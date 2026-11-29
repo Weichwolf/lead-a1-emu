@@ -288,7 +288,7 @@ sections 2.3.2, 2.3.13, and 4.3). The CPU model supplies zero initial CPSR
 condition flags in this probe and leaves general-purpose registers unknown.
 The FLAG, pull and logical clock inputs are the ARM0 reference values above.
 The optional trailing `--sharc-release <dsp0-tick> <dsp1-tick>` supplies
-separate unsigned decimal RESETOUT deassertion times on the same calendar as
+separate unsigned decimal SHARC core release times on the same calendar as
 MCU reset at tick 0. DSPs 0 and 1 are the logical receivers on bank 2 selects
 11 and 12 respectively. If both `--ptcmd` and `--sharc-release` are present, place
 the release option last. Omission uses the candidate input of release at
