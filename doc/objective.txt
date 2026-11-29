@@ -1,9 +1,10 @@
 Complete acceptance objective
 
-Build a standalone Nord Lead A1 emulator that executes unmodified original
-OS 1.36, including its actual startup/loaders and required processors/peripherals,
-receives MIDI and produces the original instrument's audio. This is a firmware
-development and regression target as well as a playable host application.
+Build a standalone emulator with the Nord Lead A1R as the first reference
+instrument. Execute unmodified original Nord Lead A1 OS 1.36, including its
+startup/loaders and required processors/peripherals, receive MIDI and produce
+the original instrument's audio. The emulator serves firmware development and
+regression testing and runs as a playable host application.
 A host synthesizer or silently successful hardware stub does not qualify.
 
 The target is the complete hardware emulator. The original firmware is known
@@ -25,8 +26,8 @@ remain mandatory; this clarification does not narrow the objective.
    changes in their own repositories. Keep the Lead A1 board model, host
    transport and time-critical audio separate. Unsupported operations fail with
    address, operation, PC and context. Preserve original behavior, including
-   defects. Qualify Lead A1 keyboard behavior first and derive any A1R profile
-   only from evidence of actual variant differences.
+   defects. Qualify the A1R first. Derive the Lead A1 keyboard profile from
+   evidenced hardware and behavior differences.
 3. Reach complete cold boot and reset through original firmware, then exercise
    every manual-documented function: four-slot layering/split/routing, voices,
    oscillators/configurations, filter, envelopes/LFO, Morph, arpeggiator/master
@@ -68,7 +69,7 @@ remain mandatory; this clarification does not narrow the objective.
    evidence category and reproducible failures. Reuse verified semantics without
    publishing private reconstruction sources or manufacturer code. Establish
    source-built/unmodified-original equivalence when that build becomes available.
-10. Validate incrementally against a stock real Lead A1 when available, including
+10. Validate incrementally against a stock Lead A1R when available, including
     MIDI replies, state transitions, audio and timing. Detection is not validation.
     Do not flash hardware. Any later physical update experiment needs explicit
     authorization and a separately verified recovery procedure. Keep coverage,

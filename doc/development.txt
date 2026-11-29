@@ -27,9 +27,12 @@ their respective repositories. Use the shared issue/branch workflow for each
 repository. Commit and push verified increments. Update cmake/native-cores.json
 after the required core revision has been merged and verify the consumer build.
 
-Lead A1 #2 covers board composition, #4 the ARMv5 binding and #5 both SHARC
-bindings. Cold boot and reset are tracked in #3. Record original-firmware
-findings and reconstruction interface questions in private lead-a1-src issues.
+Lead A1 #1 establishes the A1R hardware profile, starting with the reset and
+boot-medium handoff. #2 covers board composition, #4 the ARMv5 binding and #5
+both SHARC bindings. #3 covers cold boot and reset, including the image
+preparation required for that path. #6 covers persistent cache and preparation
+across the firmware lifecycle. Record original-firmware findings and
+reconstruction interface questions in private lead-a1-src issues.
 Public core issues use owned fixtures and generic behavior.
 
 Quality and reference checks

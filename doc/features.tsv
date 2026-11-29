@@ -11,7 +11,8 @@ morph	Velocity/wheel/pedal Morph, latch and mappings	pending
 mutator	Mutate, randomize and protection	pending
 arpeggiator	Directions, range and clock sync	pending
 effects	FX, delay, ping pong and reverb	pending
-controllers	Keyboard, pitch stick, wheel, pedals and hold	pending
+controllers	MIDI pitch bend/modulation, pedals, hold and local keyboard/pitch stick/wheel where fitted	pending
+note_trig	A1R Note Trig and note selection	pending
 menus	System, MIDI and Sound settings	pending
 midi	DIN/USB, channel routing, CC, bank/program, clock and SysEx	pending
 manager	Nord Sound Manager backup/restore and transfers	pending
