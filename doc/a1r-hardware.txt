@@ -495,6 +495,18 @@ unresolved. Detailed provenance is kept in private lead-a1-src issue #1.
 Public identities are pinned in reference/1.36.json, reference/sections.json
 and reference/sharc-source-equivalence.json.
 
+The official legacy 1.32 and 1.34 installers each carry the same CAB on
+Windows and macOS. The 1.32, 1.34 and 1.36 bundles share the exact same
+packed TP 1.14 build 82 image. OS 1.34 build 358 and 1.36 build 364 differ
+in two decoded bytes, the low bytes of the OS version and build words.
+OS 1.32 build 350 has a different CODE and SRAM but the same ARM0 entry
+address. The legacy bundles and their decoded sections contain no direct
+AIS signature or documented AM17xx ROM identifier. All six sections in
+each bundle begin at the same load addresses as 1.36. These references
+leave the bytes before the first original instruction, including the
+installed reset vectors and first-stage loader, missing. See
+reference/historical-firmware.json and firmware-format.txt.
+
 Offline execution of the original macOS x86-64 updater follows the bundle
 through its image-transfer protocol. On the CAB path, the updater reads the
 first area in the first memory list returned by the device. Its block size
@@ -532,8 +544,11 @@ and sends 0x9f to CS0 first. With a supplied JEDEC reply 20 ba 16, it then
 reaches I2C1.MDR at 0x01e28024 and the first I2C1.PDIN line sample. The
 trace contains no SYSCFG, PSC1, PSC0 SPI0-module or PLL clock configuration
 accesses before those checkpoints. The supplied RSTYPE values 1, 2 and 4
-all reach the same checkpoints with zero retained startup markers. See
-private lead-a1-src issue #1 for PCs, alternate paths and fixture inputs.
+all reach the same checkpoints with zero retained startup markers. Under
+the same inputs, the original 1.32 OS has the same bus operations through
+the I2C1 line sample. Its one changed MMIO write value is the relocated
+default interrupt vector. See private lead-a1-src issue #1 for PCs,
+alternate paths and fixture inputs.
 
 On the AM1705 candidate, SPI0 and I2C1 default to SwRstDisable at POR
 (SPRUH93D Tables 8-1/2). This firmware path needs effective SPI0 enable

@@ -97,6 +97,18 @@ to the Windows instrument bundle (`7z x -so` and `cmp`). The known TI AIS
 magic and documented ROM revision IDs are absent from direct scans of both
 host executables, the firmware bundle and all six decoded sections. These
 inventory checks leave the board's actual boot medium unresolved.
+
+The official legacy OS 1.32 and 1.34 Windows and macOS bundles are pinned in
+reference/historical-firmware.json. Extract the PE resource and the mounted
+DMG app member with `7z x -so` and compare the results byte for byte. In
+the legacy OS parts, the descriptor's ARM0 file offset is even and two
+bytes past a four-byte boundary. The decoded ARM0 load address is still
+0xffff0020. An independent descriptor-driven check verified the legacy
+header/payload checksums and safely decoded all six sections per bundle.
+The current native inspector expects the 1.36 four-byte alignment and
+rejects these legacy files. See private lead-a1-src issue #1 for the
+legacy comparison and original 1.32 startup trace.
+
 Keep detailed instruction/address analysis in ignored doc/local/ and private
 coordination issues. Native ARM reference execution completes BSS initialization
 under explicit reference control/cache/buffer inputs (arm-reference.txt).

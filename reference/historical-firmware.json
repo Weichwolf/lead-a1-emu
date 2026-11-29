@@ -1,0 +1,81 @@
+{
+  "product": "Nord Lead A1",
+  "update_history": "https://www.nordkeyboards.com/update-history/nord-lead-a1-update-history/",
+  "releases": [
+    {
+      "os_version": "1.32",
+      "archived_source_page": "https://web.archive.org/web/20140702034616/http://www.nordkeyboards.com/downloads/products/nord-lead-a1",
+      "windows_archive": {
+        "url": "http://www.nordkeyboards.com/sites/default/files/files/downloads/os/nord-lead-a1/Nord%20Lead%20A1%20OS%20v1.32%20Update.zip",
+        "archive_url": "https://web.archive.org/web/20140706021136id_/http://www.nordkeyboards.com/sites/default/files/files/downloads/os/nord-lead-a1/Nord%20Lead%20A1%20OS%20v1.32%20Update.zip",
+        "bytes": 2950191,
+        "sha256": "14bf763ebc080f95e2f93539bc8fbe80cbcec788a75e63f9ebb3bf1616282cb8",
+        "updater_member": "Nord Lead A1 OS v1.32 Update.exe",
+        "updater_bytes": 4611840,
+        "updater_sha256": "3f73f62952c02f6d3b188f1aca3703e934dfacf04eae3bb16694e5dd576fc719"
+      },
+      "macos_archive": {
+        "url": "http://www.nordkeyboards.com/sites/default/files/files/downloads/os/nord-lead-a1/Nord%20Lead%20A1%20OS%20v1.32%20Update.dmg",
+        "archive_url": "https://web.archive.org/web/20140706021136id_/http://www.nordkeyboards.com/sites/default/files/files/downloads/os/nord-lead-a1/Nord%20Lead%20A1%20OS%20v1.32%20Update.dmg",
+        "bytes": 5735619,
+        "sha256": "677cca95456a3a5a3f8da3bb1bbb8920969f508153daf5e8898f56c35d4a01cf",
+        "app_path": "Nord Lead A1 OS v1.32 Update/Nord Lead A1 OS v1.32 Update.app",
+        "updater_bytes": 9710416,
+        "updater_sha256": "df042f551fc28da32fdb3f4f8c8d7ef3d3ffbf97f1bb70e6bf5e30e1d15e9b0b"
+      },
+      "bundle": {
+        "bytes": 2076046,
+        "sha256": "1ceaab652d1bd413cb4954b9f9e6af68e867837a78b180ebc9ad09b530ee9f11",
+        "os_build": 350,
+        "os_part_sha256": "c65ea00219e5a309a297e0623d9f2db7d215fa07adb979ba9abcb053247ee607",
+        "os_arm0_stored_offset": "0x1add72",
+        "decoded_os_sha256": {
+          "SRAM": "9576367c4808bfde30246e2b13db359895097597aefae6a080ab63bb62fb3ab8",
+          "CODE": "344c3fe46fd0c17ca87db14a513c8a08c7b6cdde457a621cbb7911446c29648a",
+          "ARM0": "e977a9baa9f701c6df105dc5a338f3946a66a8851645187a113135344ff4440b"
+        }
+      }
+    },
+    {
+      "os_version": "1.34",
+      "archived_source_page": "https://web.archive.org/web/20240612143456/https://www.nordkeyboards.com/products/nord-lead-a1/downloads/",
+      "windows_archive": {
+        "url": "https://www.nordkeyboards.com/wt/documents/94/Nord%20Lead%20A1%20OS%20v1.34%20Update.zip",
+        "bytes": 2940461,
+        "sha256": "85a95086b6c08036e2052e66a8642892c5d70d76e6e73ea77552c4a09202db43",
+        "updater_member": "Nord Lead A1 OS v1.34 Update.exe",
+        "updater_bytes": 4615888,
+        "updater_sha256": "d3a8181cbb03a6e793d0879bd0dd75783c236112fe624b33249572fc9bdb7237"
+      },
+      "macos_archive": {
+        "url": "https://www.nordkeyboards.com/wt/documents/96/Update%20Nord%20Lead%20A1%20OS%20v1.34.dmg",
+        "bytes": 8588600,
+        "sha256": "dd1c969c04c9832243658fd78ff327402b75f2e8d82acf6e6619288dd0c1e90f",
+        "app_path": "Update Nord Lead A1 OS v1.34/Update Nord Lead A1 OS v1.34.app",
+        "updater_bytes": 13556800,
+        "updater_sha256": "634f385601c51022d888afc218e3a8ab6b6f21b8be9b36e799c95b142bf2575e"
+      },
+      "bundle": {
+        "bytes": 2076970,
+        "sha256": "6bd809ecd66452bf9901fb6fff18508f9bfd7eacf6e59b047374cb9b1865900d",
+        "os_build": 358,
+        "os_part_sha256": "12aed375664d5744c79e00f1f864497dd7251854ce6bcc62308756f6807cd1e0",
+        "os_arm0_stored_offset": "0x1ae10e",
+        "decoded_os_sha256": {
+          "SRAM": "1fb141d3241293b80abd3e16b7a29c781ea105be0129c764184ccba8e9cb50aa",
+          "CODE": "c88bd761a940366dba229a5f3d384f2df09857c8f046e361ded9b53e4fd07cdf",
+          "ARM0": "ef70a9bc3b2d4aaa4be2a79c05e357376a359aa00105d00f091a6f87dadb3d58"
+        }
+      }
+    }
+  ],
+  "windows_bundle_resource": ".rsrc/1053/BIN/101",
+  "macos_bundle_member": "Contents/Resources/os.cab",
+  "macos_updater_member": "Contents/MacOS/Nord OS Update",
+  "shared_test_program": {
+    "version": "1.14",
+    "build": 82,
+    "bytes": 314772,
+    "sha256": "ab0ad90b0fc0ca920a64f131f6c4e670e54ed8bcc45d3b803594b2050680c5aa"
+  }
+}
