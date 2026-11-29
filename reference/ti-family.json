@@ -27,6 +27,14 @@
     },
     {
       "author": "Texas Instruments",
+      "title": "Using the AM17xx Bootloader application report collateral",
+      "url": "https://www.ti.com/lit/zip/SPRABA4",
+      "bytes": 171578,
+      "sha256": "514c3e77af1ee2a47ac2ad1f21522c8630fd13249506ad7227753a5a792d05a0",
+      "sections": "Archive and AISgenD800K005-0.8.2.0 installer contents listed statically for the ROM/input inventory"
+    },
+    {
+      "author": "Texas Instruments",
       "title": "AM1808/AM1810 ARM Microprocessor Technical Reference Manual, SPRUH82C",
       "url": "https://www.ti.com/lit/ug/spruh82c/spruh82c.pdf",
       "bytes": 10393534,

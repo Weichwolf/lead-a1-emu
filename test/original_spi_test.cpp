@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "arm/core/arm.hpp"
+#include "arm/core/arm_mmu.hpp"
 #include "arm/core/arm_system.hpp"
+#include "arm/peripherals/aintc.hpp"
 #include "arm/peripherals/gpio.hpp"
+#include "arm/peripherals/pll_reset_status.hpp"
 #include "arm/peripherals/spi.hpp"
 #include "board/processor_links.hpp"
 #include "board/scheduler.hpp"
@@ -190,6 +193,8 @@ struct Fixture {
                               ticks};
   Recorded<lead_a1::Gpio> gpio{lead_a1::Gpio::reset_reference(gpio_pins), ticks};
   lead_a1::Memory memory;
+  lead_a1::PllResetStatus pll_reset;
+  std::optional<lead_a1::Aintc> aintc;
   std::optional<std::uint64_t> due;
   std::vector<std::uint16_t> transmitted;
   std::optional<lead_a1::SharcSpiBoot> dsp;
@@ -211,7 +216,21 @@ struct Fixture {
   std::optional<lead_a1::SpiSharcBus> shared_bus;
   bool external_serial_dma{};
 
-  Fixture(std::span<const std::byte> image, Placement placement) : reference_image(image) {
+  explicit Fixture(std::span<const std::byte> image) : reference_image(image) {
+    memory.map_device({.address = spi0_base, .size = 0x1000, .name = "SPI0", .executable = false},
+                      spi0);
+    memory.map_device({.address = spi1_base, .size = 0x1000, .name = "SPI1", .executable = false},
+                      spi1);
+    memory.map_device({.address = gpio_base, .size = 0x1000, .name = "GPIO", .executable = false},
+                      gpio);
+  }
+
+  Fixture(std::span<const std::byte> image, Placement placement) : Fixture(image) {
+    map_uploader_memory(placement);
+  }
+
+  void map_uploader_memory(Placement placement) {
+    const auto image = reference_image;
     constexpr std::uint32_t bin_bytes = 1040;
     const std::array<lead_a1::MemoryAccess, 2> data{
         {{.address = placement.clock, .size = 4}, {.address = placement.bins, .size = bin_bytes}}};
@@ -247,12 +266,6 @@ struct Fixture {
     constexpr std::size_t caller_bytes = 0x5000;
     const std::vector<std::byte> pattern(caller_bytes, std::byte{0xa5});
     memory.map({.address = caller, .size = pattern.size(), .name = "owned caller RAM"}, pattern);
-    memory.map_device({.address = spi0_base, .size = 0x1000, .name = "SPI0", .executable = false},
-                      spi0);
-    memory.map_device({.address = spi1_base, .size = 0x1000, .name = "SPI1", .executable = false},
-                      spi1);
-    memory.map_device({.address = gpio_base, .size = 0x1000, .name = "GPIO", .executable = false},
-                      gpio);
     memory.write({.address = placement.clock, .size = 4}, clock_input);
   }
 
@@ -309,7 +322,9 @@ struct Fixture {
     const auto serial = spi0.device.pins();
     constexpr std::uint16_t clock_pin = 0x200;
     constexpr std::uint16_t data_pin = 0x400;
-    require((serial.enabled & (clock_pin | data_pin)) == (clock_pin | data_pin));
+    if (!shared_bus) {
+      require((serial.enabled & (clock_pin | data_pin)) == (clock_pin | data_pin));
+    }
     if (runtime) {
       if (shared_bus) {
         shared_bus->observe();
@@ -2171,6 +2186,10 @@ struct PairedUploaderRun {
     if (event.source == 2) {
       const auto pc = arm.state().registers[15];
       const auto count = fixture.gpio.events.size();
+      if (fixture.aintc) {
+        const auto lines = fixture.aintc->outputs();
+        arm.set_interrupts({.irq = lines[1], .fiq = lines[0]});
+      }
       require(!arm.step().exception);
       for (std::size_t index = count; index < fixture.gpio.events.size(); ++index) {
         const auto &access = fixture.gpio.events[index];
@@ -2236,7 +2255,7 @@ struct PairedUploaderRun {
   }
 
   void run(bool first_block) {
-    constexpr unsigned int event_limit = 8000000;
+    constexpr unsigned int event_limit = 10000000;
     unsigned int events{};
     while (arm.state().registers[15] != sentinel && events < event_limit &&
            (!first_block || !reached_first_block())) {
@@ -2329,22 +2348,112 @@ void check_first_block(const PairedUploaderRun &run, unsigned int part) {
           run.first.clocks == run.second.clocks);
 }
 
+struct Arm0Image {
+  std::span<const std::byte> shared;
+  std::span<const std::byte> local;
+  bool ignore_first_level_bit4{};
+};
+
+constexpr std::uint32_t arm0_entry = 0xffff0020;
+constexpr std::array<std::uint32_t, 2> uploader_entries{0xc01348b8, 0xc00051cc};
+
+void map_arm0(Fixture &fixture, Arm0Image image) {
+  constexpr std::size_t external_bytes = std::size_t{16} * 1024 * 1024;
+  constexpr std::size_t shared_bytes = std::size_t{128} * 1024;
+  constexpr std::size_t local_bytes = std::size_t{8} * 1024;
+  constexpr std::uint32_t local_base = 0xffff0000;
+  constexpr std::uint32_t pll_base = 0x01c11000;
+  constexpr std::uint32_t aintc_base = 0xfffee000;
+  fixture.aintc.emplace(lead_a1::Aintc::reset_reference());
+  fixture.memory.map_device(
+      {.address = aintc_base, .size = 0x2000, .name = "AINTC", .executable = false},
+      *fixture.aintc);
+  fixture.pll_reset.latch(lead_a1::PllResetCause::power_on);
+  fixture.memory.map_device(
+      {.address = pll_base, .size = 0x1000, .name = "PLLC", .executable = false},
+      fixture.pll_reset);
+  fixture.memory.map({.address = code, .size = external_bytes, .name = "reference external RAM"},
+                     fixture.reference_image);
+  fixture.memory.map({.address = 0x80000000, .size = shared_bytes, .name = "reference shared RAM"},
+                     image.shared);
+  fixture.memory.map(
+      {.address = local_base, .size = local_bytes, .name = "reference ARM local RAM"},
+      image.local,
+      arm0_entry - local_base);
+}
+
+lead_a1::ArmSystemInitial arm0_system(bool ignore_first_level_bit4) {
+  auto system = profile();
+  constexpr std::size_t cache_bytes = std::size_t{16} * 1024;
+  system.instruction_cache_bytes = cache_bytes;
+  system.data_cache_bytes = cache_bytes;
+  // Explicit candidate loader inputs, including one I-cache way and empty TLB.
+  constexpr std::uint32_t only_way_zero = 0xfffe;
+  constexpr std::uint32_t all_ways = 0xfff0;
+  system.instruction_lockdown = only_way_zero;
+  system.data_lockdown = all_ways;
+  system.mmu = lead_a1::ArmMmuInitial{.translation_table = {},
+                                      .domain_access = {},
+                                      .fcse_pid = 0,
+                                      .context_id = {},
+                                      .tlb_lockdown = 0,
+                                      .tlb_invalid = true,
+                                      .locked_tlb_invalid = true,
+                                      .ignore_first_level_bit4 = ignore_first_level_bit4};
+  return system;
+}
+
+lead_a1::ArmState initialize_paired_arm(Fixture &fixture,
+                                        const std::filesystem::path &spec,
+                                        unsigned int part,
+                                        std::optional<Arm0Image> arm0) {
+  lead_a1::ArmState initial;
+  if (arm0) {
+    map_arm0(fixture, *arm0);
+    constexpr std::uint32_t masked_supervisor = 0xd3;
+    constexpr std::uint32_t saved_r3 = 0x33445566;
+    constexpr std::uint32_t saved_r7 = 0x778899aa;
+    constexpr std::uint32_t saved_r9 = 0x99aabbcc;
+    constexpr std::uint32_t saved_r10 = 0xaabbccdd;
+    constexpr std::uint32_t saved_r11 = 0xbbccddee;
+    initial.cpsr = masked_supervisor;
+    initial.registers[3] = saved_r3;
+    initial.registers[7] = saved_r7;
+    initial.registers[9] = saved_r9;
+    initial.registers[10] = saved_r10;
+    initial.registers[11] = saved_r11;
+    initial.registers[15] = arm0_entry;
+    return initial;
+  }
+  fixture.map_uploader_memory(placements[part]);
+  const auto endpoint = factory(fixture, spec, placements[part], false);
+  initial.cpsr = uploader_status;
+  constexpr std::uint32_t marker = 0x11223300;
+  for (unsigned int reg = 0; reg < 13; ++reg) { initial.registers[reg] = marker + reg; }
+  initial.registers[0] = endpoint;
+  initial.registers[13] = stack;
+  initial.registers[14] = sentinel;
+  initial.registers[15] = uploader_entries[part];
+  return initial;
+}
+
 std::vector<UploadEvent> original_paired_uploader(std::span<const std::byte> image,
                                                   const std::filesystem::path &spec,
                                                   unsigned int part,
-                                                  bool first_block) {
-  constexpr std::array<std::uint32_t, 2> entries{0xc01348b8, 0xc00051cc};
-  Fixture fixture(image, placements[part]);
-  const auto endpoint = factory(fixture, spec, placements[part], false);
+                                                  bool first_block,
+                                                  std::optional<Arm0Image> arm0 = {}) {
+  Fixture fixture(image);
+  const auto initial = initialize_paired_arm(fixture, spec, part, arm0);
   fixture.runtime.emplace(lead_a1::SharcSpiSlaveBootReference{}, fixture.dsp_steps);
   fixture.dsp_channel = 1;
   fixture.external_serial_dma = true;
-  fixture.serial_link.emplace(
-      fixture.spi0.device,
-      fixture.gpio.device,
-      fixture.dsp_memory,
-      lead_a1::SpiSharcWiring{
-          .bank = 2, .select_pin = 12, .clock_pin = 9, .mosi_pin = 10, .active_low = true});
+  auto wiring = lead_a1::SpiSharcWiring{
+      .bank = 2, .select_pin = 12, .clock_pin = 9, .mosi_pin = 10, .active_low = true};
+  if (arm0) {
+    wiring.clock_pull = true;
+    wiring.select_pull = true;
+  }
+  fixture.serial_link.emplace(fixture.spi0.device, fixture.gpio.device, fixture.dsp_memory, wiring);
   fixture.connect_peer();
   if (!fixture.other_receiver) { throw std::logic_error("Missing actual paired boot receiver"); }
   // Explicit LOW latch/pull reference inputs, not measured Nord reset values.
@@ -2361,15 +2470,8 @@ std::vector<UploadEvent> original_paired_uploader(std::span<const std::byte> ima
   fixture.gpio.device.sample(3, {.known = unconnected});
   links.sample();
   fixture.transmitted.clear();
-  lead_a1::ArmState initial;
-  initial.cpsr = uploader_status;
-  constexpr std::uint32_t marker = 0x11223300;
-  for (unsigned int reg = 0; reg < 13; ++reg) { initial.registers[reg] = marker + reg; }
-  initial.registers[0] = endpoint;
-  initial.registers[13] = stack;
-  initial.registers[14] = sentinel;
-  initial.registers[15] = entries[part];
-  lead_a1::Arm arm(fixture.memory, spec, initial, profile());
+  const auto system = arm0 ? arm0_system(arm0->ignore_first_level_bit4) : profile();
+  lead_a1::Arm arm(fixture.memory, spec, initial, system);
   PairedUploaderRun run{.fixture = fixture,
                         .arm = arm,
                         .first = first,
@@ -2391,7 +2493,9 @@ enum class SpiCheckMode : std::uint8_t {
   reset_kernel,
   boot_entry,
   uploader_paired,
-  uploader_first_block
+  uploader_first_block,
+  uploader_arm0,
+  uploader_arm0_ignore_l1_bit4
 };
 
 struct SpiCheck {
@@ -2415,6 +2519,13 @@ SpiCheck check_mode(int argc, char **argv) {
   }
   if (argc == 5 && std::string_view(argv[3]) == "--uploader-scheduled") {
     return {.mode = SpiCheckMode::uploader_scheduled, .selected = {.part = check_index(argv[4])}};
+  }
+  if (argc == 5 && std::string_view(argv[3]) == "--uploader-arm0") {
+    return {.mode = SpiCheckMode::uploader_arm0, .selected = {.part = check_index(argv[4])}};
+  }
+  if (argc == 5 && std::string_view(argv[3]) == "--uploader-arm0-ignore-l1-bit4") {
+    return {.mode = SpiCheckMode::uploader_arm0_ignore_l1_bit4,
+            .selected = {.part = check_index(argv[4])}};
   }
   if (argc == 5 && std::string_view(argv[3]) == "--uploader-first-block") {
     return {.mode = SpiCheckMode::uploader_first_block, .selected = {.part = check_index(argv[4])}};
@@ -2442,7 +2553,8 @@ SpiCheck check_mode(int argc, char **argv) {
       "Usage: original-spi-test spec images "
       "[--controllers part | --kernel part channel | --uploader part | "
       "--uploader-pulls part | --uploader-scheduled part | --reset-kernel part channel | "
-      "--boot-entry part channel | --uploader-paired part | --uploader-first-block part]");
+      "--boot-entry part channel | --uploader-paired part | --uploader-first-block part | "
+      "--uploader-arm0 part | --uploader-arm0-ignore-l1-bit4 part]");
 }
 
 void check_part(const SpiCheck &check,
@@ -2513,9 +2625,19 @@ int main(int argc, char **argv) {
     const auto check = check_mode(argc, argv);
     for (unsigned int part = 0; part < placements.size(); ++part) {
       if (check.mode != SpiCheckMode::all && part != check.selected.part) { continue; }
-      const auto image =
-          read_image(std::filesystem::path(argv[2]) / (std::to_string(part) + "-CODE.bin"));
-      check_part(check, image, argv[1], part);
+      const auto prefix = std::filesystem::path(argv[2]) / std::to_string(part);
+      const auto image = read_image(prefix.string() + "-CODE.bin");
+      const bool ignore_first_level_bit4 = check.mode == SpiCheckMode::uploader_arm0_ignore_l1_bit4;
+      if (check.mode == SpiCheckMode::uploader_arm0 || ignore_first_level_bit4) {
+        const auto shared = read_image(prefix.string() + "-SRAM.bin");
+        const auto local = read_image(prefix.string() + "-ARM0.bin");
+        const Arm0Image entry{
+            .shared = shared, .local = local, .ignore_first_level_bit4 = ignore_first_level_bit4};
+        const auto first = original_paired_uploader(image, argv[1], part, true, entry);
+        require(first == original_paired_uploader(image, argv[1], part, true, entry));
+      } else {
+        check_part(check, image, argv[1], part);
+      }
     }
   } catch (const std::exception &error) {
     std::cerr << error.what() << '\n';

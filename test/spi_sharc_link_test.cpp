@@ -205,6 +205,33 @@ void selection_and_observation_order() {
   }
 }
 
+void select_pull_and_output_takeover() {
+  for (const bool active_low : {false, true}) {
+    Fixture fixture(active_low);
+    auto wires = fixture.link.wiring();
+    wires.select_pull = active_low;
+    wires.clock_pull = true;
+    const lead_a1::SpiSharcLink reset_link(fixture.master, fixture.gpio, fixture.memory, wires);
+    fixture.gpio.write({.address = gpio_direction, .size = 2}, mask16);
+    fixture.master.write({.address = serial_direction, .size = 4}, 0);
+    reset_link.observe(fixture.boot);
+    require(!fixture.boot.state().selected && fixture.boot.state().clock == true &&
+            fixture.boot.state().bits == 0);
+
+    const auto active = active_low ? gpio_clear : gpio_set;
+    fixture.gpio.write({.address = active, .size = 2}, select_bit);
+    reset_link.observe(fixture.boot);
+    require(!fixture.boot.state().selected);
+    fixture.gpio.write({.address = gpio_direction, .size = 2}, mask16 ^ select_bit);
+    reset_link.observe(fixture.boot);
+    require(fixture.boot.state().selected && fixture.boot.state().clock == true);
+
+    fixture.gpio.write({.address = gpio_direction, .size = 2}, mask16);
+    reset_link.observe(fixture.boot);
+    require(!fixture.boot.state().selected && fixture.boot.state().bits == 0);
+  }
+}
+
 void undriven_miso_and_missing_pull() {
   for (const bool pull : {false, true}) {
     Fixture fixture;
@@ -327,6 +354,7 @@ int main() try {
   owned_boot_and_missing_destination();
   ownership_and_unknown_sources();
   selection_and_observation_order();
+  select_pull_and_output_takeover();
   undriven_miso_and_missing_pull();
   unknown_driven_miso_and_loopback();
   actual_slave_return_data();

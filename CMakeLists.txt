@@ -43,6 +43,7 @@ add_library(lead_a1_arm STATIC
   src/arm/core/arm_system.cpp
   src/arm/peripherals/aintc.cpp
   src/arm/peripherals/gpio.cpp
+  src/arm/peripherals/pll_reset_status.cpp
   src/arm/peripherals/spi.cpp
   src/arm/peripherals/spi_shift.cpp
   src/common/memory.cpp
@@ -572,6 +573,9 @@ if(BUILD_TESTING)
   add_test(NAME arm_mmu_cpu COMMAND lead-a1-mmu-cpu-test
     "${CMAKE_CURRENT_BINARY_DIR}/share/ARM5_le.sla"
     "${CMAKE_CURRENT_BINARY_DIR}/generated/arm-mmu-cases.bin")
+  add_executable(lead-a1-pll-reset-status-test test/pll_reset_status_test.cpp)
+  target_link_libraries(lead-a1-pll-reset-status-test PRIVATE lead_a1_arm)
+  add_test(NAME arm_pll_reset_status COMMAND lead-a1-pll-reset-status-test)
   add_executable(lead-a1-mmu-walk-test test/arm_mmu_walk_test.cpp)
   target_include_directories(lead-a1-mmu-walk-test PRIVATE src)
   target_link_libraries(lead-a1-mmu-walk-test PRIVATE lead_a1_arm)
@@ -774,7 +778,7 @@ if(BUILD_TESTING)
       lead-a1-sharc-loop-idle-test
       lead-a1-sharc-operand-test lead-a1-sharc-memory-bus-test lead-a1-sharc-spi-bus-test lead-a1-sharc-float-test lead-a1-sharc-float-multiply-test lead-a1-sharc-compare-test lead-a1-sharc-multiplier-branch-test lead-a1-sharc-float-fixed-stall-test lead-a1-sharc-idle-branch-test
       lead-a1-arm-test lead-a1-arm-status-test lead-a1-arm-system-test
-      lead-a1-memory-test lead-a1-original-arm-test lead-a1-mmu-walk-test
+      lead-a1-memory-test lead-a1-original-arm-test lead-a1-mmu-walk-test lead-a1-pll-reset-status-test
       lead-a1-mmu-cpu-test lead-a1-arm-data-test lead-a1-original-cache-test
       lead-a1-arm-exception-test lead-a1-original-exception-test lead-a1-aintc-test
       lead-a1-aintc-cpu-test lead-a1-original-interrupt-test lead-a1-aintc-nesting-test

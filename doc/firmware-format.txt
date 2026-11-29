@@ -57,6 +57,12 @@ fffd0000 with strap-selected boot. The decoded update first supplies ARM local
 RAM at ffff0020; the preceding reset vector and the internal ROM contents are
 missing from these sections. Exact device/ROM version, straps, boot medium and
 its loader bytes and the inherited CPU state remain explicit input gaps.
+The AM17xx boot report's collateral archive lists AIS generation/inspection
+and serial boot-host tools. The updater has an instrument bundle and a Windows
+installer resource. The known TI AIS magic and documented ROM revision IDs
+are absent from direct scans of the updater executable, firmware bundle and
+all six decoded sections.
+These inventory checks leave the board's actual boot medium unresolved.
 Keep detailed instruction/address analysis in ignored doc/local/ and private
 coordination issues. Native ARM reference execution completes BSS initialization
 under explicit reference control/cache/buffer inputs (arm-reference.txt).

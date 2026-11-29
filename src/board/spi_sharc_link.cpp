@@ -57,15 +57,17 @@ SharcBootLines SpiSharcLink::lines() const {
   const auto serial = master_.pins();
   const auto driven_clock = output(serial, wiring_.clock_pin);
   const auto clock = driven_clock ? driven_clock : wiring_.clock_pull;
-  if ((driver.enabled & select) == 0 || !clock) {
+  const auto selected_level = (driver.enabled & select) != 0
+                                  ? std::optional{(driver.high & select) != 0}
+                                  : wiring_.select_pull;
+  if (!selected_level || !clock) {
     std::ostringstream message;
-    message << "Undriven SPI/SHARC " << ((driver.enabled & select) == 0 ? "select" : "clock")
+    message << "Undriven SPI/SHARC " << (!selected_level ? "select" : "clock")
             << " bank=" << wiring_.bank << " select-pin=" << wiring_.select_pin
             << " clock-pin=" << wiring_.clock_pin << " core-pc=0x" << std::hex << memory_.pc();
     throw std::runtime_error(message.str());
   }
-  const bool high = (driver.high & select) != 0;
-  return {.selected = high != wiring_.active_low,
+  return {.selected = *selected_level != wiring_.active_low,
           .clock = *clock,
           .mosi = output(serial, wiring_.mosi_pin)};
 }

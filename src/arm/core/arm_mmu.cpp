@@ -106,6 +106,7 @@ ArmMmu::ArmMmu(Memory &memory, const std::optional<ArmMmuInitial> &initial, ArmD
   state_.tlb_lockdown = initial->tlb_lockdown;
   state_.tlb_known = initial->tlb_invalid;
   state_.locked_tlb_known = initial->locked_tlb_invalid;
+  state_.ignore_first_level_bit4 = initial->ignore_first_level_bit4;
   if (initial->translation_table) {
     require_zero(*initial->translation_table, table_low_mask, "TTBR alignment");
   }
@@ -275,11 +276,17 @@ ArmMmu::page(const MmuRequest &request, std::uint32_t modified, std::uint32_t fi
 ArmMmu::Entry ArmMmu::walk(const MmuRequest &request, std::uint32_t modified) const {
   const auto table = known(pending_.translation_table, "TTBR");
   constexpr unsigned int first_level_index_shift = 18;
-  const auto first = descriptor(table | ((modified >> first_level_index_shift) & table_index_mask));
+  const auto first_address = table | ((modified >> first_level_index_shift) & table_index_mask);
+  const auto first = descriptor(first_address);
   const auto type = first & 3;
   if (type == 0) { throw MmuFault(request, modified, translation_section, std::nullopt); }
   constexpr std::uint32_t descriptor_sbo = 16;
-  if ((first & descriptor_sbo) == 0) { throw std::runtime_error("Invalid ARM MMU descriptor SBO"); }
+  if ((first & descriptor_sbo) == 0 && !pending_.ignore_first_level_bit4) {
+    std::ostringstream text;
+    text << "Invalid ARM MMU descriptor SBO on walk read pa=0x" << std::hex << first_address
+         << " va=0x" << modified << " descriptor=0x" << first;
+    throw std::runtime_error(text.str());
+  }
   if (type != 2) {
     const auto reserved = type == 1 ? 0x20cU : 0xe0cU;
     require_zero(first, reserved, "page-table reserved bits");

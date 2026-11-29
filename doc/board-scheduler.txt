@@ -98,7 +98,46 @@ The weak pulls, initial FLAG1 levels, select/FLAG wiring, I/O phases and
 clock ratios are explicit logical reference inputs. The MCU starts with
 owned zero BSS/heap, patterned stack memory, caller registers and a CP15
 reference profile. MCU reset-to-uploader execution, physical clock/reset
-qualification and reception of subsequent blocks remain open. The local images are checked by hash before
-running either placement.
+qualification and reception of subsequent blocks remain open. The local images
+are checked by hash before running either placement.
 
   ctest --preset strict -R '^original_arm_spi_uploader_first_block_[01]$' --output-on-failure
+
+Paired ARM0 software-entry probe
+
+The optional `--uploader-arm0` probe supplies the three verified decoded
+sections, a masked ARM Supervisor entry, caller-register markers, a one-way
+I-cache allocation profile and an explicitly empty TLB. RAM beyond the
+sections starts unknown. Both SHARCs execute boot IDLE and stay on the same
+calendar. Select and SCLK candidate pull-ups cover undriven startup pads.
+The candidate PLLC latches POR at entry (AM1705 SPRUH93D, Table 7-4), and the
+existing AINTC model supplies sampled IRQ/FIQ outputs. Only the PLLC RSTYPE
+register is implemented in this window. The uploader must be reached by the
+original ARM0 startup, with the same first-block trace oracle as before.
+
+Part 1 stops at tick 152391 at the CP15 c1 write, guest PC c002e16c. The actual
+L1 walk reads c0000c0e at PA c00a3000 for VA c002e170. The documented ARM926
+policy requires descriptor bit 4 to be one. An explicit
+`--uploader-arm0-ignore-l1-bit4` comparison profile performs the walk with
+identical guest descriptor bytes. Unicorn 2.1.0 ARM926 accepts both values in
+independently authored section, coarse and fine table examples. Its original
+ARM0 run with the same mapped sections reaches PLLC RSTYPE in both parts. The
+comparison does not identify which behavior the physical Nord MCU uses.
+
+Part 1 of the native comparison progresses through RSTYPE to tick 152408.
+The original halfword operand at PC c002e580 is 8001fff6. The data-cache refill
+reports the first aligned word at 8001fff4; both addresses lie beyond the
+supplied SRAM section. An independent original trace with POR observes the
+same halfword read before either runtime store to 8001fff4/8001fff6. Part 0
+reads the same operand at c0172a8c in that comparison. The original validates
+complementary bytes in the halfword and later uses values from 8001fff2,
+8001fff4 and 8001fff6. Stock loader/retained SRAM contents, the earlier physical
+reset sequence, and the path from this read to the uploader remain open.
+
+After verifying the pinned local inputs with `ctest --preset strict -R
+'^(original_reference|original_images)$'`, extract the same local bundle into
+a directory under `doc/local/` using the emulator's `--extract` option. Run
+`build/strict/lead-a1-original-spi-test build/strict/share/ARM5_le.sla
+<extracted-directory> --uploader-arm0-ignore-l1-bit4 1`. The current missing
+input is reported as a nonzero diagnostic. A successful run requires the
+complete first-block trace and an identical repeat.

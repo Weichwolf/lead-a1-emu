@@ -15,7 +15,9 @@ ID  State    Evidence / remaining work
              AM1808 remains comparative register evidence. The MCU marking is
              obscured. Candidate reset ffff0000 and ROM fffd0000 precede the
              supplied ARM0 entry ffff0020; straps, ROM, boot storage and the
-             loader handoff remain open (firmware-format.txt).
+             loader handoff remain open. Nord updater and TI boot-report
+             collateral inventories contain an update bundle and host tools
+             respectively (firmware-format.txt).
              Actual original PP_CTL setup now establishes800ff000 after DAI
              clock/hold routing to pins11/12 and input enables13..20. This is a
              logical byte-wide PDAP configuration; physical producer/wiring,
@@ -647,6 +649,14 @@ ID  State    Evidence / remaining work
              original high vectors and every MMU table/pool word match
              independent expectations. Descriptor bit-4 and inherited TLB/V
              constraints remain explicit (arm-reference.txt).
+             A joint ARM0 probe clocks both SPI boot IDLE cores while part 1
+             executes original startup through its MMU transition. With an
+             explicit empty TLB, the documented walk stops on clear L1 bit 4.
+             The separately selected comparison walk follows unchanged table
+             bytes, reads the modeled PLLC reset cause and stops at the original
+             8001fff6 halfword read. A cache refill names the containing word
+             at 8001fff4. The missing upper-SRAM handoff and physical reset
+             provenance remain explicit (board-scheduler.txt).
              Separately, both original indexed cache sweeps issue all 512 expected
              operands in 2578 instructions and drain two dirty half-lines through
              original helpers with owned MMU/caller inputs (arm-data.txt).
