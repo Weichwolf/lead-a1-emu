@@ -69,6 +69,9 @@ ID  State    Current evidence / remaining work
              probes establish its four bank addresses and the first bus
              recovery line sample. The original OS scheduler reads all
              256 KiB in 2048 transfers with supplied readiness and data.
+             The test program validates a six-byte serial-number record at
+             I2C1 offset zero. Its CRC conflicts with a documented AIS
+             header if reset and runtime read the same bytes.
              The installed device, bytes and routing remain open.
              Original I2C0, I2C1 and UART1 divisors corroborate the candidate
              clock domains. Physical clocks and routing remain open.

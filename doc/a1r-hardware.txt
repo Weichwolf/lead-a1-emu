@@ -146,9 +146,11 @@ Boot selection / first medium access
   The documented first address phase is START, write address byte 0xa0,
   pointer bytes 0x00 0x00, repeated START, and read address byte 0xa1. The
   ROM starts with a random read per byte. SCL/SDA are PTP pins 3/2 for I2C0
-  and 13/14 for I2C1 (SPRS657F Table 3-13). The original OS is verified
-  below to read the same address and offset on I2C1 at runtime. The fitted
-  device, startup ACK and initial bytes on the selected bus remain open.
+  and 13/14 for I2C1 (SPRS657F Table 3-13). Both original images read the
+  same address and offset on I2C1 at runtime. The test program's serial
+  number check conflicts with the documented AIS prefix at that location
+  if it sees the same bytes. See the runtime trace below. The fitted device,
+  startup ACK and initial bytes on the selected bus remain open.
 
   The AIS magic is 54 49 50 41 in storage order on both serial media. The
   Sequential Read Enable command can change later transaction framing
@@ -553,10 +555,26 @@ then reports completion of the first pass. The supplied read pattern matches
 the cache byte for byte. The test program's uncached constructor queues no
 initial cache fill. The probe supplies ticks, line levels, controller
 readiness and read data. It establishes the access order and transfer sizes
-without a wall-clock duration. A physical I2C1 ROM boot would use the same
-device address and starting offset as the first OS cache read. The installed
-bytes and their interpretation by the earliest consumer remain open.
-See private lead-a1-src issue #1 for the instruction and register trace.
+without a wall-clock duration.
+
+The original TP 1.14 Serial Number display reads six bytes directly from
+I2C1 at 0x50:0x0000. With supplied board-object links and controller responses,
+the getter accepts a 32-bit little-endian value followed by its little-endian
+CRC-16 (polynomial 0x1021, seed 0xffff). The fixture distinguishes NACK from
+CRC failure. A separate original writer issues the same six-byte format at
+offset zero and follows it with an ACK probe. Its invocation on a stock unit
+is unverified.
+
+For the documented AM17xx ROM, the AIS magic at those same offsets would
+require serial-record CRC 0xee6c. Bytes 4 and 5 of each documented AIS
+command encode the low halfword of the first opcode, which differs from
+that CRC. The original getter rejected all documented command prefixes in
+the fixture (TI SPRABA4C §§4, 9). A fixed device returning the same prefix
+at reset and at runtime cannot simultaneously supply both valid records.
+The A1R boot straps, device selection and installed bytes remain open at
+the first ROM read. The use of the serial-number display in the installed
+test program remains unverified. See private lead-a1-src issue #1 for the
+instruction and register traces.
 
 For the AM1705 candidate, I2C1 is PSC1 module 11, and SCL/SDA are PTP pins
 13/14 with PINMUX8[7:0] = 0x22 (SPRS657F Table 3-13, SPRUH93D Tables 8-2
