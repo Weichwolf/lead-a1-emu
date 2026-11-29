@@ -43,6 +43,22 @@
     },
     {
       "author": "Texas Instruments",
+      "title": "Sitara device support for Code Composer Studio, version 1.5.1",
+      "url": "https://software-dl.ti.com/sdo/sdo_apps_public_sw/CCSv9/sitara_device_support_1.5.1.zip",
+      "bytes": 6215330,
+      "sha256": "f987f61f953f5639042205ff6605e4d4d4d1a7c666cafe6aaf78cfaf4c019dfc",
+      "sections": "common/targetdb/devices/AM1705.xml agrees with the AM1705 ARM926 and ETB router ports. emulation/boards/evmam1707_v1/gel/evmam1707.gel, 38080 bytes, SHA-256 4d4c45c7fb30da4e52ab4984ee62799580a6d80b4e904d3a480dc33816f9d2f1, sets pinmux, PLL, PSC and EMIFs on attach and writes four self-branch vectors before explicitly enabling the ARM. Its program-load hook resets the target. AM1707 debugger setup only."
+    },
+    {
+      "author": "Texas Instruments",
+      "title": "AM1705 PTP BSDL model, SPRM490",
+      "url": "https://www.ti.com/lit/zip/sprm490",
+      "bytes": 5507,
+      "sha256": "8714bca813f44fcfe6cb981a253cf042b25185000c2436688784fe7aa63d27d6",
+      "sections": "Preliminary revision 1.0 model. Its 304-bit boundary register corroborates the five BOOT pad assignments and their bidirectional sample cells. The IDCODE model encodes 0x0b7df02f. Use the data sheet for later revision IDCODE fields. The compliance pattern requires RESET released, so a later pad sample is separate from the BOOTCFG latch."
+    },
+    {
+      "author": "Texas Instruments",
       "title": "Using the AM17xx Bootloader, SPRABA4C",
       "url": "https://www.ti.com/lit/pdf/SPRABA4",
       "bytes": 2500752,

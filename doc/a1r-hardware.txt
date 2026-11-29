@@ -94,6 +94,15 @@ Board reset / ARM release
   as the candidate reader after ARM release. The fitted A1R's ROM and
   transaction ordering remain open. See reference/ti-family.json.
 
+  AM1705 JTAG PTP signals are TRST at 150, TMS at 152, TDI at 153, TCK at
+  155, TDO at 156 and RTCK at 157. The ICEPick-C router exposes the ARM926
+  and embedded trace buffer at ports 18 and 19 (SPRS657F Tables 3-3 and
+  6-98, corroborated by TI's AM1705 CCS target XML). SPRM490 identifies the
+  package and manufacturer fields in the preliminary revision 1.0 IDCODE.
+  Use the later data sheet and CHIPREVID to distinguish the candidate
+  production revisions. The TP5 nets and usable access on a fitted A1R
+  remain open.
+
 First ARM fetch / ROM execution
   Documented for AM1705: high reset vector 0xffff0000 in ARM-local RAM, internal
   64 KiB ROM at 0xfffd0000. See SPRUH93D §2.4 and SPRS657F Table 3-2.
@@ -116,6 +125,19 @@ First ARM fetch / ROM execution
   Both regions are separate inputs from the sections carried in the decoded
   update. The historical reset probe in board-scheduler.txt starts at ARM
   release with explicit vector/ROM inputs.
+
+  TI's AM1707 EVM GEL attach hook initializes pinmux, clocks, PSC and EMIFs.
+  Its Enable_ARM turns on PSC0 module 7, writes self-branches to the first
+  four ARM vectors, then sets HOST0CFG.BOOTRDY and enables module 14 with
+  local reset released. The program-load hook invokes a debugger reset.
+  This sequence describes the related EVM debugger state. An offline ARM926
+  probe ran the four debugger-supplied vector words and stayed at 0xffff0000.
+  Starting at the supplied original ARM0 entry separately, each Nord image
+  overwrote all eight vector words before its first RSTYPE read. The installed
+  reset vector dispatches to ARM0 at 0xffff0020. Nord's separate software
+  reset request installs a branch to ROM at 0xfffd0000. Attribute a vector
+  capture to its producer and reset class before interpreting it. The first
+  A1R fetch remains open with the debugger's target initialization disabled.
 
 Boot selection / first medium access
   AM17xx selects a boot mode from latched pins. The five decoded inputs are
@@ -140,6 +162,13 @@ Boot selection / first medium access
   The documented internal pulls alone would select I2C0 slave (0x0008).
   Each listed mode requires external levels on at least one pad. The A1R
   strap levels and corresponding latched BOOTCFG remain open at selection.
+
+  TI's preliminary PTP BSDL model independently lists sample cells in its
+  304-bit boundary register. For BOOT[7,2,1,0,3] the cell indices are
+  279, 287, 275, 277 and 285. The model's compliance pattern requires
+  RESET released. Any later boundary sample describes the live pad levels.
+  Compare those with BOOTCFG and the levels at the reset edge, especially
+  after SPI pinmux changes the shared pads' functions.
 
   SPI0 flash requires high levels on PTP pins 11 (BOOT[2]/SPI0_CLK) and
   17 (BOOT[0]/SPI0_SOMI) at the reset latch. A deselected U38 in extended
