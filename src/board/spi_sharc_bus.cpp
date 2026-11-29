@@ -5,8 +5,10 @@
 #include "arm/peripherals/spi.hpp"
 #include "board/spi_nor_link.hpp"
 #include "board/spi_sharc_link.hpp"
+#include "sharc/peripherals/sharc_spi.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <exception>
 #include <ios>
 #include <optional>
@@ -46,22 +48,45 @@ SpiSharcBus::SpiSharcBus(Spi &master,
     endpoints_.push_back(
         Endpoint{.receiver = endpoint.receiver,
                  .memory = endpoint.memory,
-                 .link = SpiSharcLink(master, gpio, *endpoint.memory, endpoint.wiring)});
+                 .link = SpiSharcLink(master, gpio, *endpoint.memory, endpoint.wiring),
+                 .held_in_reset = endpoint.held_in_reset});
   }
+}
+
+void SpiSharcBus::release_receiver(SharcSpi &receiver) {
+  const auto endpoint = std::ranges::find(endpoints_, &receiver, &Endpoint::receiver);
+  if (endpoint == endpoints_.end() || !endpoint->held_in_reset) {
+    throw std::invalid_argument("SPI/SHARC receiver is not held in reset");
+  }
+  const auto levels = endpoint->link.lines();
+  if (levels.selected) {
+    std::ostringstream message;
+    message << "SPI/SHARC reset release with active select bank=" << endpoint->link.wiring().bank
+            << " pin=" << endpoint->link.wiring().select_pin << " core-pc=0x" << std::hex
+            << endpoint->memory->pc();
+    throw std::runtime_error(message.str());
+  }
+  receiver.observe(*endpoint->memory, levels);
+  endpoint->held_in_reset = false;
 }
 
 void SpiSharcBus::observe() const {
   // Each runtime observation is serial/FIFO-only. No RAM write, external event
   // or shared owner can run between these validations and publications.
-  for (const auto &endpoint : endpoints_) { endpoint.link.check_observe(*endpoint.receiver); }
+  for (const auto &endpoint : endpoints_) {
+    if (!endpoint.held_in_reset) { endpoint.link.check_observe(*endpoint.receiver); }
+  }
   if (flash_ != nullptr) { flash_->check_observe(); }
-  for (const auto &endpoint : endpoints_) { endpoint.link.observe(*endpoint.receiver); }
+  for (const auto &endpoint : endpoints_) {
+    if (!endpoint.held_in_reset) { endpoint.link.observe(*endpoint.receiver); }
+  }
   if (flash_ != nullptr) { flash_->observe(); }
 }
 
 SpiInput SpiSharcBus::input(std::optional<bool> miso_pull) const {
   auto result = flash_ != nullptr ? flash_->input() : SpiInput{};
   for (const auto &endpoint : endpoints_) {
+    if (endpoint.held_in_reset) { continue; }
     try {
       const auto input = endpoint.link.input(*endpoint.receiver, {});
       result.observed_output = input.observed_output;
@@ -79,7 +104,14 @@ SpiInput SpiSharcBus::input(std::optional<bool> miso_pull) const {
       throw std::runtime_error(message.str());
     }
   }
-  if (master_.samples_external_input() && !result.received) { result.received = miso_pull; }
+  if (master_.samples_external_input()) {
+    if (!result.received) { result.received = miso_pull; }
+    if (!result.observed_output && !endpoints_.empty()) {
+      const auto mask = std::uint32_t{1} << endpoints_.front().link.wiring().mosi_pin;
+      const auto pins = master_.pins();
+      if ((pins.enabled & mask) != 0) { result.observed_output = (pins.high & mask) != 0; }
+    }
+  }
   return result;
 }
 

@@ -19,6 +19,7 @@ struct SpiSharcEndpoint {
   SharcSpi *receiver{};
   SharcMemory *memory{};
   SpiSharcWiring wiring;
+  bool held_in_reset{};
 };
 
 // Explicit shared SCLK/MOSI/MISO bus; select polarity/pads belong to each endpoint.
@@ -30,6 +31,9 @@ public:
               Gpio &gpio,
               std::span<const SpiSharcEndpoint> endpoints,
               SpiNorLink *flash = nullptr);
+  // Publish the initial reset release with select inactive. A failed sample
+  // leaves the endpoint held. The caller supplies reset-initialized devices.
+  void release_receiver(SharcSpi &receiver);
   // Validate every receiver before publishing any serial/FIFO transition.
   void observe() const;
   // Combine actual MISO drivers only on a consuming master event. Equal drives
@@ -41,6 +45,7 @@ private:
     SharcSpi *receiver;
     SharcMemory *memory;
     SpiSharcLink link;
+    bool held_in_reset;
   };
 
   Spi &master_;

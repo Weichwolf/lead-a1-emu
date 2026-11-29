@@ -76,19 +76,20 @@ struct Fixture {
                                              lead_a1::SharcSpiPort{receivers[1]}};
   lead_a1::SpiSharcBus bus;
 
-  std::array<lead_a1::SpiSharcEndpoint, 2> endpoints() {
-    return {
-        {{.receiver = receivers.data(),
-          .memory = memory.data(),
-          .wiring =
-              {.bank = 4, .select_pin = 7, .clock_pin = 9, .mosi_pin = 10, .active_low = true}},
-         {.receiver = &receivers[1],
-          .memory = &memory[1],
-          .wiring = {
-              .bank = 4, .select_pin = 8, .clock_pin = 9, .mosi_pin = 10, .active_low = true}}}};
+  std::array<lead_a1::SpiSharcEndpoint, 2> endpoints(std::array<bool, 2> held = {}) {
+    return {{{.receiver = receivers.data(),
+              .memory = memory.data(),
+              .wiring =
+                  {.bank = 4, .select_pin = 7, .clock_pin = 9, .mosi_pin = 10, .active_low = true},
+              .held_in_reset = held[0]},
+             {.receiver = &receivers[1],
+              .memory = &memory[1],
+              .wiring =
+                  {.bank = 4, .select_pin = 8, .clock_pin = 9, .mosi_pin = 10, .active_low = true},
+              .held_in_reset = held[1]}}};
   }
 
-  Fixture() : bus(master, gpio, endpoints()) {
+  explicit Fixture(std::array<bool, 2> held = {}) : bus(master, gpio, endpoints(held)) {
     master.write({.address = 0, .size = 4}, 1);
     master.write({.address = serial_direction, .size = 4}, serial_bits);
     master.write({.address = serial_output, .size = 4}, clock_bit);
@@ -144,6 +145,35 @@ struct Fixture {
     return master.read({.address = spi_buffer, .size = 4});
   }
 };
+
+void independent_reset_release() {
+  Fixture fixture({true, true});
+  const auto reset = fixture.receivers[0].state();
+  const auto send = [&](std::uint32_t word) {
+    require(fixture.halfword(static_cast<std::uint16_t>(word)) == mask16);
+    require(fixture.halfword(static_cast<std::uint16_t>(word >> 16)) == mask16);
+  };
+
+  fixture.serial();
+  fixture.select(0);
+  constexpr std::uint32_t word_during_reset = 0x12347564;
+  send(word_during_reset);
+  require(fixture.receivers[0].state() == reset && fixture.receivers[1].state() == reset);
+  rejected([&] { fixture.bus.release_receiver(fixture.receivers[0]); },
+           "reset release with active select");
+  require(fixture.receivers[0].state() == reset);
+  fixture.bus.release_receiver(fixture.receivers[1]);
+  fixture.select(1);
+  send(incoming1);
+  require(fixture.receivers[0].state() == reset && fixture.receivers[1].state().occupied == 1 &&
+          fixture.receivers[1].state().fifo[0] == incoming1);
+  fixture.bus.release_receiver(fixture.receivers[0]);
+  fixture.select(0);
+  send(incoming0);
+  require(fixture.receivers[0].state().occupied == 1 &&
+          fixture.receivers[0].state().fifo[0] == incoming0 &&
+          fixture.receivers[1].state().occupied == 1);
+}
 
 void independent_kernel_receivers() {
   Fixture fixture;
@@ -363,6 +393,7 @@ void driven_clock_overrides_pull() {
 }
 
 int main() try {
+  independent_reset_release();
   independent_kernel_receivers();
   late_receiver_rejection_and_retry();
   actual_selected_miso();

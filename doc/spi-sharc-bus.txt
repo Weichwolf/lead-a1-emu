@@ -36,9 +36,19 @@ slave-boot profile. DMA requests, RAM grants, completion IRQ routing, processor
 execution and time remain owner operations. The bus supplies no synthesized
 readiness, source acknowledgement or initial core activation.
 
+An endpoint may start held in reset with its supplied state already at the
+reset reference. It contributes no MISO and receives no serial observations.
+The owner releases it at the chosen RESETOUT boundary with inactive select
+and resolved clock. ADSP-214xx HWR 24-15 calls for SPI_DS_I assertion only
+after RESETOUT deasserts. The initial observation publishes the idle state without
+sampling earlier edges. A failed release leaves the receiver held. Later reset
+assertion and release during an active select remain unqualified.
+
 Owned checks send two distinct complete 384-word kernels with explicit DMA grants
 and independently check destination/count/IRQ and an unchanged unselected peer.
 Two real 32-bit duplex exchanges check selected MISO and separate receive data.
+A staggered release check completes real master transfers while receivers are
+held and compares received words once each receiver is live.
 A failed final-bit observation of the second receiver preserves both before
 same-boundary repair. Further checks retain contention/selection repair, equal
 broadcast drivers, unknown driven data, unused external input, explicit pulls,

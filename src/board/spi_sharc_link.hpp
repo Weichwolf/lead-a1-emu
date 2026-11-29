@@ -34,6 +34,9 @@ public:
 
   [[nodiscard]] SpiSharcWiring wiring() const { return wiring_; }
 
+  // Resolve the current input levels without clocking the receiver.
+  [[nodiscard]] SharcBootLines lines() const;
+
   void observe(SharcSpiBoot &boot) const;
   void observe(SharcSpi &runtime) const;
   void check_observe(const SharcSpi &runtime) const;
@@ -44,7 +47,6 @@ public:
   [[nodiscard]] SpiInput input(const SharcSpi &runtime, std::optional<bool> miso_pull) const;
 
 private:
-  [[nodiscard]] SharcBootLines lines() const;
   Spi &master_;
   Gpio &gpio_;
   SharcMemory &memory_;
