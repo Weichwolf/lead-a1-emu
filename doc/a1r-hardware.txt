@@ -475,6 +475,24 @@ Early startup after entry
   loaded CODE extent. That data needs writable SDRAM at the first runtime
   initializer. The code and data share the same update section.
 
+  With the supplied RSTYPE=1 and panel inputs used for the first SPI and
+  I2C1 exchanges below, the runtime constructor makes the first read of
+  inherited data within each loaded SRAM section. It saves the current
+  scheduler phase before setting it to 2. Both images later read two
+  packed status halfwords and preserve the bits outside their update masks.
+  The phase and both halfwords are zero in the pinned sections. Separate
+  probes changed the supplied SRAM values and verified that the original
+  instructions used them at those boundaries. The retained startup line is
+  a separate input outside the loaded SRAM section.
+
+  In the same fixture, starting at CODE with ARM-local RAM mapped and
+  the ARM0 section unpopulated reaches the same first I2C1 line sample.
+  Both images write their vector table on this uninterrupted path. ARM0
+  entry needs the two original entry instructions and their target literal,
+  and an exception needs the selected handler. The cold entry path and
+  the source of each initial RAM value remain open on the A1R. See
+  private lead-a1-src issue #1 for the original read sites and test inputs.
+
   Both original images install the high vectors, build the page tables and
   enable the MMU. A continuous native run from ARM0 reaches the first device
   access, a 32-bit PLLC0 RSTYPE read at 0x01c110e4 (SPRUH93D §7.4.2).
