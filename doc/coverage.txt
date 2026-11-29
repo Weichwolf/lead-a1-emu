@@ -32,6 +32,9 @@ ID  State    Current evidence / remaining work
              The versions advertised for Update mode use separate SRAM input.
              The original updater's reboot requests reach the firmware's
              software-reset method with the requested retained mode.
+             The original CAB updater takes the destination base and erase
+             geometry from the Update-mode memory reply. The A1R reply and
+             its mapping to the boot medium remain open.
              Original instruction probes verify reset-marker consumption and
              two independent board inputs, EMIFA CS2 selector 1 and GP4[6].
              Both images set GP4[6] to input before sampling and publish it
@@ -97,10 +100,12 @@ ID  State    Current evidence / remaining work
 7   partial  Offline original updater and firmware probes cover the software
              reboot request through the first shutdown access. Separate
              original same-image probes cover quiesce and the reset request
-             with explicit controller inputs. The original OS loader installs
-             the test program and rejects a corrupt CODE payload after the SRAM copy
-             in an owned SPI fixture. USB delivery, reset and installed image
-             selection, transfer, recovery and power-loss cases remain open.
+             with explicit controller inputs. With an owned memory reply and
+             acknowledgements, the original host transfers the exact bundle
+             through Transfer End. The original OS loader installs the test
+             program and rejects a corrupt CODE payload after the SRAM copy in
+             an owned SPI fixture. End-to-end USB delivery, device-side update,
+             reset selection, recovery and power-loss cases remain open.
 8   partial  LLVM 19/C++23, mandatory clang-format and clang-tidy, hardening and
              ASan/UBSan gates cover the current build. The local suite covers
              synthetic execution, component transitions, parser and snapshot

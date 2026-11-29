@@ -162,9 +162,13 @@ Loader / image selection and installation
   loader through each candidate attachment.
   The original runtime installation and its writable memory requirements are
   verified separately below.
-  Nord's shared OS Update Instructions describe holding Shift + Store at power-on
-  to request Update mode. The first missing recovery-path evidence is where
-  the installed startup code samples that input on the A1R and selects an image.
+  Nord's shared OS Update Instructions describe entering Update mode with
+  Shift + Store at power-on when a damaged OS cannot start. This documents a
+  recovery entry that can work without a usable OS. The first missing evidence
+  is where A1R startup samples that input and selects the recovery code.
+  The updater obtains its destination from that device mode (see below).
+  The actual memory description and the first-stage bytes at the boot
+  medium's offset zero remain separate missing inputs.
   See reference/nord-support.json.
 
   Cross-model evidence supports looking for a distinct loader in the same
@@ -387,6 +391,23 @@ reset, the cold recovery path and any model-specific byte selection remain
 unresolved. Detailed provenance is kept in private lead-a1-src issue #1.
 Public identities are pinned in reference/1.36.json, reference/sections.json
 and reference/sharc-source-equivalence.json.
+
+Offline execution of the original macOS x86-64 updater follows the bundle
+through its image-transfer protocol. On the CAB path, the updater reads the
+first area in the first memory list returned by the device. Its block size
+and block count govern whether the update fits and how many logical blocks
+the updater asks to erase. The erase requests carry a zero-based logical
+block index. Transfer Begin carries the reported base unchanged
+and the exact length. The data requests contain consecutive chunks of the
+whole 2,076,968-byte CAB, verified against its pinned SHA-256. With supplied
+64 KiB blocks, the original updater requests 32 erases. Changing only the
+reported base changes Transfer Begin's destination field while all relative
+erase indices and CAB bytes remain the same. The original USB frame parser
+receives the supplied memory reply and acknowledgements in this probe.
+The A1R's actual area description is missing at the first memory reply.
+The mapping to media and physical offsets and any protection of startup
+storage are missing at the first device-side erase. See private lead-a1-src
+issue #1 for scope and reproduction details.
 
 Both parts pass their runtime SPI flash backend to stored-image readers. Both
 original factories assert the SPI0 hardware CS0 output for the flash identity
