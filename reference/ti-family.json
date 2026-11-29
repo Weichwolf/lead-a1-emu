@@ -7,7 +7,7 @@
       "url": "https://www.ti.com/lit/ds/symlink/am1705.pdf",
       "bytes": 1990387,
       "sha256": "f2c16110300e04aaf3271a17616f3881dc70ee4cfb88a5a89c0601fd6ba4fe6b",
-      "sections": "Tables 3-1/2 device package, speed grades and memory apertures. Figure 3-1 and Tables 3-3/4/6/7/11 package, reset, oscillator, EMIFB and SPI/boot pins. 4.1 ROM boot and strap sampling. 6.4 and Table 6-1 reset domains and electrical timing. Table 6-6 AINTC timer sources. Figure 6-18 SDRAM interface and Table 6-22 EMIFB registers. Table 6-76 Timer64P registers. 6.26 PRUSS maps. 6.28.1 DEVIDR0. Figure 7-1 device nomenclature."
+      "sections": "Tables 3-1/2 device package, speed grades and memory apertures. Figure 3-1 and Tables 3-3/4/6/7/11/12/13 package, reset, oscillator, EMIFB, SPI/boot, UART and I2C pins. 4.1 ROM boot and strap sampling. 6.4 and Table 6-1 reset domains and electrical timing. Table 6-6 AINTC timer sources. Figure 6-18 SDRAM interface and Table 6-22 EMIFB registers. Table 6-76 Timer64P registers. 6.26 PRUSS maps. 6.28.1 DEVIDR0. Figure 7-1 device nomenclature."
     },
     {
       "author": "Texas Instruments",
@@ -15,7 +15,7 @@
       "url": "https://www.ti.com/lit/pdf/SPRUH93",
       "bytes": 7403096,
       "sha256": "b8f1e0db77f04fa9574df97f6d7a68707d6068bf7589cd4edcf4a7da50422034",
-      "sections": "2.4 high vectors at ffff0000; 6.3.2 EMIFB bus and memory clocks; Tables 6-2 and 7-1 AUXCLK and PLLC0 clock domains; 7.4.2 RSTYPE; 8.2 PSC module reset states; 8.3.2 and 8.6 PSC transitions and registers; 10.2.1.2 and 10.5.5 KICK; 10.5.2/3/4 DEVIDR0, BOOTCFG and CHIPREVID; 10.5.6 HOST0CFG.ARM BOOTRDY; 10.5.10 SPI output pinmux; 10.5.17 CFGCHIP3.EMB_CLKSRC; 12.1 ROM boot modes and strap sampling; 26.1.5.4.2.2 unchained timer, 26.1.7 reset, 26.2.5 to 26.2.8 counter and configuration registers; 20.2.6.5 SDRAM startup and Table 20-25 SDCFG geometry"
+      "sections": "2.4 high vectors at ffff0000; 6.3.2 EMIFB bus and memory clocks; Tables 6-2 and 7-1 AUXCLK and PLLC0 clock domains; 7.4.2 RSTYPE; 8.2 PSC module reset states; 8.3.2 and 8.6 PSC transitions and registers; 10.2.1.2 and 10.5.5 KICK; 10.5.2/3/4 DEVIDR0, BOOTCFG and CHIPREVID; 10.5.6 HOST0CFG.ARM BOOTRDY; 10.5.10 SPI, I2C and UART output pinmux; 10.5.17 CFGCHIP3.EMB_CLKSRC; 12.1 ROM boot modes and strap sampling; 20.2.6.5 SDRAM startup and Table 20-25 SDCFG geometry; 22.2.2 I2C clock generation; 26.1.5.4.2.2 unchained timer, 26.1.7 reset, 26.2.5 to 26.2.8 counter and configuration registers; 27.2.1 and Table 27-25 UART clock division and oversampling"
     },
     {
       "author": "Texas Instruments",
@@ -111,6 +111,8 @@
     "mcasp_instance_zero_base": "0x01d00000",
     "gpio_base": "0x01e26000",
     "spi_bases": ["0x01c41000", "0x01e12000"],
+    "i2c_bases": ["0x01c22000", "0x01e28000"],
+    "uart_midi_output_base": "0x01d0c000",
     "gpio_spi_provenance": "Private reconstruction 3e3fcf2/c5a3a46 reports MCU operands and bank/channel mapping; no electrical DSP assignment, pinmux or clock claim"
   },
   "candidate_facts": {

@@ -48,6 +48,11 @@ ID  State    Current evidence / remaining work
              at the first medium read.
              Both original runtime readers access a directory at 0x080000
              and follow relative image offsets in an owned SPI fixture.
+             Both images also configure a 256 KiB paged I2C1 store. The
+             probes establish its four bank addresses and the first bus
+             recovery line sample. The device, bytes and routing remain open.
+             Original I2C0, I2C1 and UART1 divisors corroborate the candidate
+             clock domains. Physical clocks and routing remain open.
              The OS's original runtime loader installs the exact test program
              through SPI and reaches the overwritten board callback address.
              The reverse probe reaches a write into the test program loader.
@@ -69,9 +74,9 @@ ID  State    Current evidence / remaining work
              composition and the processor bindings.
 3   pending  Original A1R cold boot and reset remain open in Lead A1 #3.
              Prepare the ARM and SHARC images required by that boot path.
-             A local armv5::core probe repeats original ARM0 through the BSS
-             clear of both images using a checked ELF binding. Separate native
-             slices reach the first RSTYPE read after enabling the MMU. The
+             A local armv5::core probe runs both original ARM0 entries through
+             BSS and MMU setup to the first RSTYPE read using a checked ELF
+             binding. All RAM matches an independent ARM926 trace. The
              strict-build JIT dispatcher still has a host fault. See
              a1r-hardware.txt.
              Earlier software-entry, handoff, SPI bootstrap and application
