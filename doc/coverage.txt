@@ -149,7 +149,11 @@ ID  State    Current evidence / remaining work
              Original I2C0, I2C1 and UART1 divisors corroborate the candidate
              clock domains. Both original images select AUXCLK at 24 MHz
              for the USB PHY and wait for clock-good. Physical clocks
-             and routing remain open.
+             and routing remain open. Both 1.36 images complete the initial
+             9fh identification exchange through the edge model with
+             explicit NOR ID bytes. Its format defines the runtime SCLK
+             ratio, and the UART divider bounds the effective PLL tuple
+             for each possible oversampling mode.
              The OS's original runtime loader installs the exact test program
              through SPI and reaches the overwritten board callback address.
              The reverse probe reaches a write into the test program loader.

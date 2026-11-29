@@ -52,6 +52,7 @@ constexpr std::uint32_t odd = 0x800000;
 constexpr std::uint32_t marker = 0xa54b;
 constexpr std::uint32_t serial_clock = 0x200;
 constexpr std::uint32_t serial_output = 0x400;
+constexpr std::uint32_t pullup_byte = 0xff;
 
 void require(bool condition, const std::source_location &where = std::source_location::current()) {
   if (!condition) {
@@ -348,6 +349,29 @@ void explicit_previous_hold() {
   require(read(spi, buffer) == marker);
 }
 
+std::uint32_t nor_exchange(lead_a1::Spi &spi,
+                           lead_a1::SpiNorLink &nor,
+                           std::uint32_t reg,
+                           std::uint32_t value,
+                           bool expect_drive) {
+  write(spi, reg, value);
+  constexpr unsigned int limit = 32;
+  unsigned int samples = 0;
+  for (unsigned int event = 0; spi.next_event() && event < limit; ++event) {
+    nor.observe();
+    auto input = nor.input();
+    if (spi.samples_external_input()) {
+      require(input.received.has_value() == expect_drive);
+      input.received = input.received.value_or(true);
+      ++samples;
+    }
+    spi.advance(input);
+  }
+  nor.observe();
+  require(!spi.next_event() && samples == 8);
+  return read(spi, buffer);
+}
+
 void nor_read_requires_three_address_bytes() {
   constexpr auto stored_byte = std::byte{0x9d};
   std::vector<std::byte> image(lead_a1::SpiNorLink::capacity);
@@ -355,29 +379,15 @@ void nor_read_requires_three_address_bytes() {
   constexpr std::uint32_t byte_bits = 8;
   constexpr std::uint32_t prescale = 0x200;
   constexpr std::uint32_t read_command = 0x03;
-  constexpr std::uint32_t pullup_byte = 0xff;
   // Both device modes in Micron Rev J Table 7 sample on rising edges.
   for (const auto mode : {phase, polarity}) {
     lead_a1::Spi spi({.chip_selects = 1, .previous_hold = false});
     lead_a1::SpiNorLink nor(spi, image, true);
     configure(spi, byte_bits | prescale | mode, false);
     const auto exchange = [&](std::uint32_t byte, bool keep, bool expect_drive) {
-      write(spi, data1, byte | (keep ? hold : 0));
-      constexpr unsigned int limit = 32;
-      unsigned int samples = 0;
-      for (unsigned int event = 0; spi.next_event() && event < limit; ++event) {
-        nor.observe();
-        auto input = nor.input();
-        if (spi.samples_external_input()) {
-          require(input.received.has_value() == expect_drive);
-          input.received = input.received.value_or(true);
-          ++samples;
-        }
-        spi.advance(input);
-      }
-      nor.observe();
-      require(!spi.next_event() && samples == byte_bits && nor.selected() == keep);
-      return read(spi, buffer);
+      const auto result = nor_exchange(spi, nor, data1, byte | (keep ? hold : 0), expect_drive);
+      require(nor.selected() == keep);
+      return result;
     };
     for (const auto address_bytes : {2U, 3U}) {
       require(exchange(read_command, true, false) == pullup_byte);
@@ -389,6 +399,56 @@ void nor_read_requires_three_address_bytes() {
               (flash_framing ? std::to_integer<std::uint32_t>(stored_byte) : pullup_byte));
     }
   }
+}
+
+void nor_read_id_uses_captured_bytes() {
+  constexpr std::uint32_t manufacturer = 0x8b;
+  constexpr std::uint32_t family = 0x65;
+  constexpr std::uint32_t capacity_code = 0x39;
+  constexpr std::array id{std::byte{manufacturer}, std::byte{family}, std::byte{capacity_code}};
+  constexpr std::uint32_t read_id = 0x9f;
+  constexpr std::uint32_t flash_format = 0x14010408;
+  constexpr std::uint32_t delay_fields = 0x01010000;
+  constexpr std::uint32_t first_dummy = 0xee;
+  constexpr std::uint32_t last_dummy = 0xc0;
+  std::vector<std::byte> image(lead_a1::SpiNorLink::capacity);
+  lead_a1::Spi spi({.chip_selects = 1, .previous_hold = false});
+  lead_a1::SpiNorLink nor(spi, image, true, id);
+  configure(spi, flash_format, false);
+  write(spi, delay, delay_fields);
+  for (unsigned int transaction = 0; transaction < 2; ++transaction) {
+    require(nor_exchange(spi, nor, data1, hold | read_id, false) == pullup_byte && nor.selected());
+    require(nor_exchange(spi, nor, data0, first_dummy, true) == manufacturer && nor.selected());
+    require(nor_exchange(spi, nor, data0, 0, true) == family && nor.selected());
+    require(nor_exchange(spi, nor, data1, last_dummy, true) == capacity_code && !nor.selected());
+  }
+}
+
+void nor_read_id_guards_unknown_bytes() {
+  constexpr std::uint32_t read_id = 0x9f;
+  constexpr std::uint32_t format = 0x20208; // Idle high, sample on the trailing rising edge.
+  std::vector<std::byte> image(lead_a1::SpiNorLink::capacity);
+  lead_a1::Spi spi({.chip_selects = 1, .previous_hold = false});
+  constexpr std::array<std::byte, 21> oversized{};
+  rejected([&] { static_cast<void>(lead_a1::SpiNorLink(spi, image, true, oversized)); },
+           "at most 20");
+  lead_a1::SpiNorLink empty_id(spi, image, true);
+  configure(spi, format, false);
+  rejected([&] { static_cast<void>(nor_exchange(spi, empty_id, data1, hold | read_id, false)); },
+           "requires explicit identification bytes");
+
+  lead_a1::Spi partial_spi({.chip_selects = 1, .previous_hold = false});
+  constexpr std::uint32_t captured_byte = 0xa0;
+  constexpr std::array id{std::byte{captured_byte}};
+  lead_a1::SpiNorLink partial(partial_spi, image, true, id);
+  configure(partial_spi, format, false);
+  require(nor_exchange(partial_spi, partial, data1, hold | read_id, false) == pullup_byte);
+  require(nor_exchange(partial_spi, partial, data0, 0, true) == captured_byte &&
+          partial.selected());
+  rejected([&] { static_cast<void>(nor_exchange(partial_spi, partial, data1, 0, true)); },
+           "beyond captured byte 0x1");
+  require(partial.selected() && partial_spi.samples_external_input());
+  rejected([&] { static_cast<void>(partial.input()); }, "beyond captured byte 0x1");
 }
 
 }
@@ -404,6 +464,8 @@ int main() {
     transactional_reads();
     explicit_previous_hold();
     nor_read_requires_three_address_bytes();
+    nor_read_id_uses_captured_bytes();
+    nor_read_id_guards_unknown_bytes();
   } catch (const std::exception &error) {
     std::cerr << error.what() << '\n';
     return 1;

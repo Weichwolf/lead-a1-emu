@@ -10,13 +10,17 @@
 
 namespace lead_a1 {
 
-// N25Q032 extended-SPI READ on the TI master's functional CS0, SCLK and data
-// pads. The board supplies the physical attachment, capture and idle CS level.
+// N25Q032 extended SPI on the TI master's functional CS0, SCLK and data pads.
+// The board supplies the physical attachment, array capture, idle CS level
+// and any observed identification bytes.
 class SpiNorLink final {
 public:
   static constexpr std::size_t capacity = std::size_t{4} * 1024 * 1024;
 
-  SpiNorLink(Spi &master, std::span<const std::byte> image, std::optional<bool> select_pull);
+  SpiNorLink(Spi &master,
+             std::span<const std::byte> image,
+             std::optional<bool> select_pull,
+             std::span<const std::byte> identification = {});
 
   [[nodiscard]] bool selected() const { return state_.selected; }
 
@@ -38,11 +42,14 @@ private:
   };
 
   [[nodiscard]] State next_state() const;
-  static void receive_bit(State &next, std::optional<bool> mosi);
+  [[nodiscard]] static bool identifying(const State &state);
+  [[nodiscard]] static bool data_phase(const State &state);
+  void receive_bit(State &next, std::optional<bool> mosi) const;
   void drive_bit(State &next) const;
 
   Spi &master_;
   std::span<const std::byte> image_;
+  std::span<const std::byte> identification_;
   std::optional<bool> select_pull_;
   State state_;
 };

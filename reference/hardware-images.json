@@ -184,6 +184,14 @@
     "sections": "Section 6 and Tables 6-1 through 6-3 memory organization and address format; sections 7.2 and 8.2 page writes and random reads.",
     "scope": "Example matching the original I2C1 driver's observed organization and address format. The fitted A1R part and connections remain unresolved."
   },
+  "midi_wire_reference": {
+    "title": "MMA/AMEI MIDI 1.0 Electrical Specification Update CA-033, 2014",
+    "url": "https://midi.org/wp-content/uploads/wpforo/default_attachments/1709416667-ca33-MIDI-10-Electrical-Specification-Update.pdf",
+    "local": "doc/local/references/midi-ca033.pdf",
+    "bytes": 206124,
+    "sha256": "a1670586320e88a60723145e4833723157dfa29ce3fb807954d0b4c0df3fbd0a",
+    "sections": "Hardware specifies 31.25 kbaud ±1%, async 8N1. Used to bound candidate UART clock settings."
+  },
   "flash_references": [
     {
       "title": "Micron TN-12-24 Serial Flash Product Marks, Tables 9 and 10, in the Alliance Memory package marking notice",

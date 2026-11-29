@@ -20,6 +20,8 @@ constexpr std::uint16_t dq0 = 0x400;
 constexpr unsigned int byte_bits = 8;
 constexpr unsigned int header_length = 32;
 constexpr unsigned int read_command = 0x03;
+constexpr unsigned int read_id_command = 0x9f;
+constexpr std::size_t max_id_bytes = 20;
 constexpr std::uint32_t address_mask = 0xffffff;
 
 std::optional<bool> level(SpiPins pins, std::uint16_t mask) {
@@ -31,18 +33,33 @@ std::optional<bool> level(SpiPins pins, std::uint16_t mask) {
 
 SpiNorLink::SpiNorLink(Spi &master,
                        std::span<const std::byte> image,
-                       std::optional<bool> select_pull)
-    : master_(master), image_(image), select_pull_(select_pull) {
+                       std::optional<bool> select_pull,
+                       std::span<const std::byte> identification)
+    : master_(master), image_(image), identification_(identification), select_pull_(select_pull) {
   if (image.size() != capacity || (master.state().chip_selects & cs0) == 0) {
     throw std::invalid_argument("N25Q032 needs a 4 MiB image and SPI CS0");
   }
+  if (identification.size() > max_id_bytes) {
+    throw std::invalid_argument("N25Q032 READ ID accepts at most 20 identification bytes");
+  }
 }
 
-void SpiNorLink::receive_bit(State &next, std::optional<bool> mosi) {
+bool SpiNorLink::identifying(const State &state) {
+  return state.header_bits == byte_bits && state.header == read_id_command;
+}
+
+bool SpiNorLink::data_phase(const State &state) {
+  return state.header_bits == header_length || identifying(state);
+}
+
+void SpiNorLink::receive_bit(State &next, std::optional<bool> mosi) const {
   if (!mosi) { throw std::runtime_error("Unknown N25Q032 command/address input on DQ0"); }
   next.header = (next.header << 1) | static_cast<std::uint32_t>(*mosi);
   ++next.header_bits;
-  if (next.header_bits == byte_bits && next.header != read_command) {
+  if (identifying(next) && identification_.empty()) {
+    throw std::runtime_error("N25Q032 READ ID requires explicit identification bytes");
+  }
+  if (next.header_bits == byte_bits && next.header != read_command && !identifying(next)) {
     std::ostringstream message;
     message << "Unsupported N25Q032 command 0x" << std::hex << next.header;
     throw std::runtime_error(message.str());
@@ -51,12 +68,19 @@ void SpiNorLink::receive_bit(State &next, std::optional<bool> mosi) {
 }
 
 void SpiNorLink::drive_bit(State &next) const {
-  if (next.address >= image_.size()) {
+  const auto data = identifying(next) ? identification_ : image_;
+  if (identifying(next) && next.address == data.size()) {
+    // The last bit has already been sampled. The master may deassert CS now.
+    // Report exhaustion only if it samples another bit.
+    next.miso.reset();
+    return;
+  }
+  if (next.address >= data.size()) {
     std::ostringstream message;
     message << "N25Q032 read outside capture at 0x" << std::hex << next.address;
     throw std::runtime_error(message.str());
   }
-  const auto byte = std::to_integer<unsigned int>(image_[next.address]);
+  const auto byte = std::to_integer<unsigned int>(data[next.address]);
   const auto shift = byte_bits - next.output_bit - 1;
   next.miso = ((byte >> shift) & 1) != 0;
   ++next.output_bit;
@@ -79,8 +103,8 @@ SpiNorLink::State SpiNorLink::next_state() const {
   auto next = state_;
   if (*clock == next.clock) { return next; }
   next.clock = *clock;
-  if (*clock && next.header_bits < header_length) { receive_bit(next, level(pins, dq0)); }
-  if (!*clock && next.header_bits == header_length) { drive_bit(next); }
+  if (*clock && !data_phase(next)) { receive_bit(next, level(pins, dq0)); }
+  if (!*clock && data_phase(next)) { drive_bit(next); }
   return next;
 }
 
@@ -98,6 +122,11 @@ SpiInput SpiNorLink::input() const {
     throw std::logic_error("SPI NOR input before current select/clock observation");
   }
   if (!master_.samples_external_input()) { return {}; }
+  if (identifying(state_) && !state_.miso && state_.address == identification_.size()) {
+    std::ostringstream message;
+    message << "N25Q032 READ ID beyond captured byte 0x" << std::hex << state_.address;
+    throw std::runtime_error(message.str());
+  }
   return {.received = state_.miso, .observed_output = level(master_.pins(), dq0)};
 }
 
