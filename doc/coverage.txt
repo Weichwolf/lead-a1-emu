@@ -85,8 +85,11 @@ ID  State    Current evidence / remaining work
              Both original runtime readers access a directory at 0x080000
              and follow relative image offsets in an owned SPI fixture.
              The unchanged host CAB provides this directory and both slots
-             when mapped to 0x080000 in the fixture. The fitted flash contents
-             and first-stage writer or loader remain open.
+             when mapped to 0x080000 in the fixture. The original test program
+             independently starts its erase diagnostic at 0x080000 and ends
+             at the last sector of the 4 MiB fixture. The first 512 KiB stays
+             outside that range. Its fitted contents and the first-stage
+             writer or loader remain open.
              Both images also configure a 256 KiB paged I2C1 store. The
              probes establish its four bank addresses and the first bus
              recovery line sample. The original OS scheduler reads all
