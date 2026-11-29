@@ -3,15 +3,15 @@ Acceptance coverage — see objective.txt for the complete scope
 ID  State    Current evidence / remaining work
 1   partial  reference/1.36.json pins the updater, bundle and both parts.
              Optional checks verify all six decoded sections and four DSP
-             kernel identities. The manual is pinned in reference/manual.json.
-             The A1R is the first hardware target. Nord documents its Note Trig
-             function. The photographed CLA29B board shows U26 as ADSP-21489
-             and U38 as Micron N25Q032. TI AM1705 is a candidate MCU for that
-             board. Its correspondence to a verified A1R board revision is open.
-             The first milestone is A1R reset through firmware entry, with
-             MCU identity, straps, ROM, boot medium and inherited state. Exact
-             bundle-part roles, package wiring and clocks also remain open.
-             See firmware-format.txt, dsp-roles.txt and reference/sharc.json.
+             kernel identities. The manual, update and restore instructions,
+             factory restore and ten partial banks are hash-pinned. Nord Service
+             lists shared replacement mainboard 60261 and distinct A1R panel
+             60266. Both photographed CLA29B DSPs are ADSP-21489. TI AM1705 is
+             a candidate MCU. See a1r-hardware.txt for the source, board scope,
+             reset-to-entry evidence and first use of each missing input. A
+             serial-linked revision, exact MCU and ROM, straps, boot medium,
+             inherited state, installed image selection, wiring and clocks
+             remain open in #1.
 2   partial  The executable prepares and runs owned programs using armv5::core
              and two independent sharc::core instances. Board calendar, panel,
              SPI links, DMA, memory and peripheral models have component checks.

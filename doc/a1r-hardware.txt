@@ -1,0 +1,151 @@
+Nord Lead A1R hardware profile — OS 1.36 evidence and open inputs
+
+Scope
+
+Nord Service's model-to-board table identifies replacement mainboard 60261 and
+power board 60231 for both NL A1R and NL A1. The A1R panel is 60266 and the
+keyboard panel is 60259. The separate parts list corroborates the panel numbers.
+See reference/hardware-images.json for the service documents and retailer
+photos. The photographed AMS-60261 is silk-marked CLA29B, Main Vers 1.0, with
+an NLA1 1.02 assembly sticker. The service table establishes its applicability as
+a replacement part. A serial-linked A1R inspection is still needed to establish
+the fitted PCB and assembly revisions, population and variant setup. The photo
+shows a header marked NordRack Jumper. Its as-shipped position, electrical net,
+sampling point and function on an A1R are missing.
+
+Nord's OS history introduces A1R Note Trig in v1.24. The manual (pp. 5, 26)
+documents the keyboard model's local playing controls and the A1R's Shift +
+Note Trig behavior. Turning the Program Dial while holding the combination
+selects the note. These are model-level documented behaviors. A1R panel scan
+coordinates, the runtime model discriminator and observed hardware behavior
+remain open. See reference/1.36.json and reference/manual.json.
+
+Reset to original image entry
+
+The order below identifies the first affected boundary for each missing input.
+The AM1705 rows describe a candidate silicon path. The update rows describe the
+original bundle independently of which board or loader selects it.
+
+Boundary                 Evidence, scope and first missing input
+
+Board reset / ARM release
+  Inferred for CLA29B: a leaded TI MCU, adjacent SDR SDRAM and matching software
+  addresses favor AM1705 (ARM926EJ-S, 176-pin PTP, EMIFB). See the photo and
+  reference/ti-family.json, especially SPRS657F Table 3-2. The exact part and
+  stepping, reset and clock sources, and pre-ARM release sequence are missing
+  at board reset. SPRZ311E advisory 2.0.20 documents a revision-dependent
+  internal DSP/PRU0 vector initialization path. That DSP is inside the candidate
+  SoC and is distinct from the two photographed ADSPs.
+
+First ARM fetch / ROM execution
+  Documented for AM1705: high reset vector 0xffff0000 in ARM-local RAM, internal
+  64 KiB ROM at 0xfffd0000. See SPRUH93D §2.4 and SPRS657F Table 3-2.
+  Candidate inputs for the first fetch and ROM execution are the first 32
+  ARM-local bytes at ARM release and the exact ROM identity and bytes. Neither
+  region is supplied by the decoded update. The historical reset probe in
+  board-scheduler.txt starts at ARM release with explicit vector/ROM inputs.
+
+Boot selection / first medium access
+  Documented for AM17xx: ROM selects a boot mode from latched pins. In the SPI
+  flash candidates, BOOT[7,2:0] = 0101 selects SPI0 and 0110 selects SPI1.
+  Each uses CS0 and a 24-bit 03h read of AIS at offset zero (SPRABA4C §9,
+  Table 6 and SPRUH93D §10.5.3). Missing at selection are A1R strap levels and
+  the corresponding BOOTCFG sample. The photographed CLA29B U38 marking
+  matches a compatible 4 MiB Micron N25Q032 family device. Its connection to
+  the boot controller and its selection during reset are unverified. The first
+  physical medium read requires the selected device, board wiring and its
+  contents. Record offset zero and the full image identity if SPI is observed.
+
+Loader / image selection and installation
+  Verified for the public update: both parts carry SRAM, CODE and ARM0 sections
+  for the same three CPU load addresses (0x80000000, 0xc0000000, 0xffff0020).
+  CODE is compressed in both. See reference/sections.json and firmware-format.txt.
+  Static OS 1.36 evidence establishes a runtime SPI flash backend and a
+  stored-image loader. The installed medium layout, preceding loader bytes,
+  selected slot/part and reset path into that loader remain missing at the
+  first stored-image selection. Candidate TI ROM workspace overlaps the decoded
+  SRAM and ARM0 destinations (SPRABA4C §9). An original AIS or downstream
+  loader trace must establish the order and handoff. The historical owned SPI
+  flash boot case verifies a synthetic loader through each candidate attachment.
+
+First original ARM0 instruction and inherited state
+  Verified for both update images: 0xffff0020 is the first ARM0 byte and a
+  historical fixture's software-entry PC. Installed entry and arrival state
+  remain missing. Capture the actual transfer target and ARM state, including
+  mode, byte order, interrupt masks, banked SP/LR and caller registers used,
+  CP15 vector/MMU/cache controls, mappings and TLB/cache state where relevant,
+  IRQ/FIQ levels and known RAM. The first instruction or dependent access
+  needs each field it consumes. Existing BSS and high-vector comparisons use
+  explicit reference states (arm-reference.txt, board-scheduler.txt).
+
+Early startup after entry
+  Historical software-entry traces in both placements stop at the first
+  required halfword at 0x8001fff6 when the handoff/retained area is absent.
+  Nearby reset-dependent reads also use 0x8001fff4 and 0x8001fff2. Missing at
+  those reads are the A1R loader/retained bytes and their cold/warm reset
+  provenance. Record the full 32-byte line at 0x8001ffe0 before first use.
+  Memory/peripheral and cache fixture choices later in the historical traces
+  remain explicit. A matched software-entry trace cannot supply reset inputs.
+
+Image roles and storage
+
+Each pinned update part carries an ARM program and two SHARC payloads. Part 0
+has the advertised version field 136 and two substantial synthesis streams.
+Part 1 has version field 114, diagnostic UI evidence and two much smaller DSP
+streams. The contents support a normal-instrument versus diagnostic-use
+interpretation. The installed selection, recovery role and any model-specific
+byte selection remain unresolved. Detailed static provenance is kept in private
+lead-a1-src issue #1. Public section and stream identities are pinned in
+reference/sections.json and reference/sharc-source-equivalence.json.
+
+Both parts contain a runtime flash backend with an SPI0 controller construction
+path, and both pass the backend to stored-image readers. That static evidence
+supports U38 as a candidate storage device on the photographed board. It leaves
+the physical chip select, installed partitions and reset-time controller open.
+See firmware-format.txt.
+Nord publishes a Factory Restore archive for sounds and settings and ten
+partial sound bank archives. The official update and restore instructions and
+factory artifacts are pinned in reference/nord-support.json. Factory archives
+serve program/performance/settings restore. Their on-device offsets, raw
+storage state and any board-specific calibration inputs are unverified. A
+stock storage/read trace must identify the first consumer of those values.
+Earlier reset and handoff requirements remain as listed above.
+
+Processors, addresses, signals and clocks
+
+- Verified on photographed CLA29B: U25 and U26 are both ADSP-21489. The
+  ADSP data sheet supplies the 5-Mbit internal RAM geometry and distinct
+  short, normal and long word views. The ADSP word map is separate from the
+  ARM byte map. The U25/U26 binding to logical transports and the exact
+  installed parts on a serial-linked A1R remain missing. See sharc.txt and
+  reference/hardware-images.json.
+- Verified from OS 1.36, candidate physical map: ARM uses shared RAM at
+  0x80000000, ARM-local RAM at 0xffff0000 and external memory at 0xc0000000.
+  The AINTC, GPIO, SPI, EMIFA CS2, PRUSS, timer, EDMA and McASP evidence is
+  indexed in reference/ti-family.json and board-scheduler.txt. Actual memory
+  population, complete decode/aliases and package pinmux require board evidence.
+- Verified from OS 1.36 and exercised in historical fixtures: the MCU drives
+  the two logical DSP selects and exchanges readiness/release via GPIO. The
+  fixtures use bank 2 pins 11/12 for the logical selects and bank 3 GPIOs for
+  the FLAG handshake. ADSP SPI slave boot provides the hardware DMA/interrupt
+  candidate for the first 384 words. A1R boot and CLK_CFG straps, package reset
+  timing, select-to-package binding, FLAG nets and their idle bias remain
+  missing at DSP reset or the first respective transfer/read. See
+  processor-links.txt, spi-slave-boot.txt and board-scheduler.txt.
+- Verified logical DSP selectors: PDAP routes and SPORT clock/frame selections
+  are observed in the firmware; the main-image SPORT paths use PCG A/B on
+  one transport and DAI inputs on the other (sharc-pdap.txt, sharc-dai-timing.txt,
+  dsp-roles.txt). A1R continuity and active signal direction through the MCU,
+  DSPs and codecs are missing at the first PDAP/SPORT exchange.
+- Documented silicon clock relationships and observed programming establish
+  candidate MCU PLL/peripheral/AUXCLK domains and DSP CLKIN/CCLK/PCLK/PCG
+  domains (reference/ti-family.json, sharc-clock.txt, sharc-pcg.txt). A1R source
+  frequencies, strap divisors, reset phases, serial bit/frame timing and codec
+  sample rate need measurements. The relative SHARC kernel ratios in
+  sharc-clock.txt use a specified reference CLK_CFG and settling sequence.
+
+The next board-specific evidence is a traceable A1R board identification and
+read-only reset evidence from that same unit. Preserve manufacturer bytes,
+images and traces in ignored local storage with provenance, sizes and hashes.
+Issue #1 remains open until the reset path and the remaining physical and
+installed-image claims are evidenced. Issue #3 tracks executable cold boot.
