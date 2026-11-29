@@ -100,8 +100,12 @@ Board reset / ARM release
   6-98, corroborated by TI's AM1705 CCS target XML). SPRM490 identifies the
   package and manufacturer fields in the preliminary revision 1.0 IDCODE.
   Use the later data sheet and CHIPREVID to distinguish the candidate
-  production revisions. The TP5 nets and usable access on a fitted A1R
-  remain open.
+  production revisions. The photographed TP5 is an unpopulated 2-by-10
+  footprint at about 2.0 mm pitch, estimated independently from the adjacent
+  U27 and U38 lead pitches. The legacy Arm 20-pin and cTI 20-pin pitches
+  are 2.54 and 1.27 mm (SLAA777A Table 1). The TP5 net assignments, reference
+  voltage and usable access on a fitted A1R remain open. See
+  reference/hardware-images.json for the measurement.
 
 First ARM fetch / ROM execution
   Documented for AM1705: high reset vector 0xffff0000 in ARM-local RAM, internal
@@ -978,12 +982,14 @@ instruction and bus trace boundaries.
 
 Processors, addresses, signals and clocks
 
-- Verified on photographed CLA29B: U25 and U26 are both ADSP-21489. The
-  ADSP data sheet supplies the 5-Mbit internal RAM geometry and distinct
-  short, normal and long word views. The ADSP word map is separate from the
-  ARM byte map. The U25/U26 binding to logical transports and the exact
-  installed parts on a serial-linked A1R remain missing. See sharc.txt and
-  reference/hardware-images.json.
+- On the photographed CLA29B replacement sample, U25 and U26 are marked
+  ADSP-21489KSWZ-4B and 0.2. The Rev I ordering guide gives 400 MHz maximum
+  instruction rate, 5 Mbit RAM and the 176-lead SW-176-2 package. NR004008L
+  and HWR Table 24-17 give expected REVPID[7:0]=0x26 at word 0x30026 and
+  ROMID[4:0]=0 at word 0x20ff. These readbacks, package population in a
+  particular A1R, actual clock rate and U25/U26 transport binding remain
+  open. The ADSP short, normal and long word views are separate from the ARM
+  byte map. See sharc.txt, reference/hardware-images.json and reference/sharc.json.
 - Both OS 1.36 images map shared RAM at 0x80000000, ARM-local RAM at
   0xffff0000 and 16 MiB of external memory at 0xc0000000. The replacement
   board's U29 provides a part-level match for the candidate EMIFB SDRAM.
@@ -1005,10 +1011,32 @@ Processors, addresses, signals and clocks
   at the 2.0 ROM change and dropping ROM relock. The fitted A1R's protection
   behavior and post-ROM pinmux still need evidence.
   ADSP SPI slave boot supplies the hardware DMA/interrupt
-  candidate for the first 384 words. A1R boot and CLK_CFG straps, package reset
-  timing, select-to-package binding, FLAG nets and their idle bias remain
-  missing at DSP reset or the first respective transfer/read. See
+  candidate for the first 384 words. For the pictured package, Rev I Tables
+  10 and 63 select SPI slave with BOOT_CFG[2:0]=000 on leads 106/14/7.
+  CLK_CFG[1:0] is on leads 5/22, CLKIN on 24, RESET on 173 and RESETOUT on
+  36. ADI's preliminary revision-0.2 BSDL agrees on those leads, with
+  IDCODE 0x200c00cb and 418 boundary cells. Its input cell indices for
+  BOOT_CFG[2:0] are 284/38/20 and for CLK_CFG[1:0] are 11/53.
+  A live pad sample and PMCTL.CRAT report different observation points.
+  A1R strap levels, package reset timing, select-to-package binding, FLAG
+  nets and their idle bias remain missing at DSP reset or the first
+  respective transfer/read. See reference/sharc.json,
   processor-links.txt, spi-slave-boot.txt and board-scheduler.txt.
+- All four hash-verified SHARC streams share the same boot kernel. Its two
+  bypass intervals and six wait loops match the transition order specified
+  by ADI anomaly 15000020. As programmed, the final VCO is 36 × CLKIN and
+  CCLK is 18 × CLKIN. The photographed 400 MHz grade gives a conditional
+  CLKIN ceiling of 22.22 MHz (Rev I Figure 3 and Table 20). With CLK_CFG=00,
+  the first bypass exit uses the reset multiplier 8 and the input divide
+  by two, so the rated 200 MHz VCO minimum would require at least 25 MHz.
+  Those limits have no intersection. With CLK_CFG=01, the reset multiplier
+  32 limits CLKIN to 12.5 MHz at the initial 800 MHz VCO ceiling. With
+  CLK_CFG=10, the first bypass exit requires at least 12.5 MHz at the
+  200 MHz VCO minimum. These are partial frequency bounds for a constant
+  reference within the rated VCO range. The fitted straps, clock source and
+  frequency remain open at DSP reset and the first PLL programming step.
+  See sharc-clock.txt for original instruction evidence and the current
+  native-core boundary.
 - Both images configure transport 0 as the source of the clock/frame pair on
   DAI PB03/04 and transport 1 to receive on those pins. The complementary data
   directions on PB01/02 and PB09/10 suggest bidirectional transport. These

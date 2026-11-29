@@ -78,11 +78,25 @@ The six original loops execute 16/4096/16/4096/16/16 NOPs, 8256 total. Literal
 oracles check all five reads and six writes, final PMCTL 0x40012, an empty loop
 pipeline/stack and preserved CALL frame 0x108c008. Ideal logical ratios finish
 at CCLK 18, PCLK 9, external 36/5 relative to CLKIN; no MHz value is inferred.
-The next two original FLAGS direction operations now execute under the separate
-core-FLAG reference, reaching I0 setup at PC 0x8c0b4 after 8293 instructions
-(sharc-flags.txt). sharc-data.txt extends the original composition through RAM
-clearing and loader setup to PC0x8c013/171769 instructions. Remaining loader records,
+The next two original FLAGS direction operations reach I0 setup at PC 0x8c0b4
+after 8293 instructions (sharc-flags.txt). sharc-data.txt extends the former
+core's composition through RAM clearing and loader setup to
+PC 0x8c013 after 171769 instructions. Remaining loader records,
 application execution, MIDI/audio and complete boot remain open.
+
+ADI NR004008L anomaly 15000020 specifies the same two bypass transitions
+and wait order for revision 0.2. The original kernel uses a temporary PLLD
+of 4, enables INDIV for the first bypass and clears it for the second,
+when it sets PLLM to 18. The six waits are in instruction counts.
+The manufacturer's bounds and the photographed package markings constrain
+candidate CLKIN and CLK_CFG values in a1r-hardware.txt.
+
+All four current pinned streams were hash-checked and their 1536-byte
+kernels matched. The private source-only assembly of that kernel also
+matched the original bytes. A local preparation probe on pinned
+sharc::core stops at 0x8c091, the first absolute PMCTL read, because it
+lacks lowering for the Type 14a memory transfer. The historical tests above
+ran with the former local core. See private lead-a1-src issue #1.
 
 sharc_clock independently checks three reset-pin profiles, unknown pins, shadow
 and active dividers, multiplier 0/63 encodings, fractional ratios, absent time,
