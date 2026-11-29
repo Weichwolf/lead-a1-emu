@@ -132,6 +132,32 @@ Loader / image selection and installation
   SPI flash IC on the Nord Grand. See reference/hardware-images.json. The
   A1R's reset-time device, boot PROM bytes and offset remain open.
 
+  The photographed replacement board has Micron 48LC8M16A2 SDR SDRAM at
+  U29. Its 54-pin package and visible P / -6A / L markings are consistent
+  with MT48LC8M16A2P-6A:L. Four banks of 4096 rows by 512 columns by 16 bits
+  give 16 MiB. Surface traces between U27 and U29 are consistent with
+  EMB_CLK and CKE through RN8. Together with the firmware's 16 MiB mapping
+  and the AM1705 memory map, this supports the EMIFB assignment at 0xc0000000.
+  End-to-end continuity and fitted A1R memory are unverified.
+
+  For this candidate, EMIFB must be usable by the loader's first CODE store.
+  PSC1 module 6 defaults to SwRstDisable (SPRUH93D Table 8-2). The documented
+  AIS function 2 applies pinmux, wakes EMIFB and configures geometry, timing
+  and refresh (SPRABA4C Appendix D). The actual first writer and order remain
+  unknown. The matching geometry fields in SDCFG are NM=1, IBANK=2,
+  PAGESIZE=1, IBANK_POS=0 and MSDRAM_ENABLE=0 (SPRUH93D Table 20-25).
+  The actual SDCFG, SDTIM1/2, SDRFC, PSC and clock/mux state are missing at
+  the first external-memory access. TI documents SYSCLK2 for the bus.
+  CFGCHIP3.EMB_CLKSRC selects SYSCLK5 or the PLL multiplier output divided
+  by 4.5 for the memory clock.
+  Relevant capture points are PSC1.MDSTAT6 at 0x01e27818, CFGCHIP3 and PINMUX0,
+  and the EMIFB timing block at 0xb0000008..0xb0000014. Micron requires a
+  100 us wait after stable power and clock, precharge, two refreshes and a
+  mode-register load (Micron Rev V Figure 17). TI's controller setup procedure
+  specifies 200 us before precharge (SPRUH93D §20.2.6.5). The part's 64 ms
+  period for 4096 refreshes gives 15.625 us between evenly spaced refreshes
+  for the standard temperature grades (Micron Rev V pp. 1, 25).
+
 First original instruction and inherited state
   Verified for both update images: ARM0 at 0xffff0020 branches to CODE at
   0xc0000000. Both also contain a software image handoff that selects the CODE
@@ -149,6 +175,18 @@ First original instruction and inherited state
   through that write. These offsets are verified by decoding both hash-pinned
   original CODE sections. Existing BSS and high-vector comparisons use explicit
   reference states (arm-reference.txt, board-scheduler.txt).
+
+  Both CODE images fetch at 0xc0000000 and first read an in-image data literal
+  at 0xc0000034 (address 0xc00000ac). Their first stack write is at PC
+  0xc0000158 to shared SRAM. The region initializer skips the CODE copy
+  because source and destination are equal, then writes BSS starting at PC
+  0xc0000248. In the AM1705 mapping, the loader must leave readable CODE
+  in SDRAM and both memories accessible before these instructions. The later
+  firmware MMU setup maps the 16 MiB extent.
+
+  Image          First stack write    External BSS range [start, end)
+  OS             0x8001e790           0xc0300550 .. 0xc0774ac8
+  Test program   0x8001f780           0xc008a438 .. 0xc00a9690
 
 Early startup after entry
   Both images read PLLC0 RSTYPE at 0x01c110e4 (SPRUH93D §7.4.2). If POR is
@@ -359,8 +397,9 @@ Processors, addresses, signals and clocks
   ARM byte map. The U25/U26 binding to logical transports and the exact
   installed parts on a serial-linked A1R remain missing. See sharc.txt and
   reference/hardware-images.json.
-- Verified from OS 1.36, candidate physical map: ARM uses shared RAM at
-  0x80000000, ARM-local RAM at 0xffff0000 and external memory at 0xc0000000.
+- Both OS 1.36 images map shared RAM at 0x80000000, ARM-local RAM at
+  0xffff0000 and 16 MiB of external memory at 0xc0000000. The replacement
+  board's U29 provides a part-level match for the candidate EMIFB SDRAM.
   The AINTC, GPIO, SPI, EMIFA CS2, PRUSS, timer, EDMA and McASP evidence is
   indexed in reference/ti-family.json and board-scheduler.txt. Actual memory
   population, complete decode/aliases and package pinmux require board evidence.

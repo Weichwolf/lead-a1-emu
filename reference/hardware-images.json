@@ -78,6 +78,12 @@
       "observation": "U27 has a pin-1 mark. Y1 and the unpopulated two-pad TP2 and 2x10 TP5 footprints are next to the U27 edge containing candidate AM1705 RESET, TRST and oscillator leads.",
       "scope": "Visually located features on the replacement board. Component identity, continuity and TP2/TP5 functions are unresolved."
     },
+    "U29": {
+      "source": "Top photo redelivery, crop 390x230+1470+890, rotated 180 degrees. For the U27/U29 fanout use 560x650+1435+858 with the same rotation.",
+      "observation": "Micron logo, 48LC8M16A2 and P / -6A / L markings on a 54-lead TSOP at U29. Parallel top-side traces and resistor arrays occupy the area between U27 and U29.",
+      "inference": "Consistent with Micron MT48LC8M16A2P-6A:L, a 16 MiB x16 SDRAM. Apparent paths across RN8 match candidate AM1705 U27 pin 86 to U29 pin 38 (CLK) and pin 88 to pin 37 (CKE), from SPRS657F Table 3-6 and Micron Rev V Figure 4.",
+      "scope": "Photographed CLA29B replacement board. Actual continuity, bus timing, selected operating mode and fitted A1R components remain open."
+    },
     "P6": "Header beside U38 silk-marked NordRack Jumper. Electrical routing, variant population and function are unresolved.",
     "U38": {
       "source": "Top photo redelivery, crop 300x240+2000+1540, rotated 90 degrees clockwise.",
@@ -90,6 +96,15 @@
       "observation": "U45 and U46 have 10 leads per side. They are next to four repeated networks U1 through U4 and the signal jacks. Top-layer trace segments are visible between the area beneath U46 and the DSP area.",
       "scope": "Photographed CLA29B replacement board only. Part markings and exact pad endpoints cannot be established from these images. Converter identity and fitted A1R wiring are unresolved."
     }
+  },
+  "sdram_reference": {
+    "title": "Micron 128Mb x4/x8/x16 SDR SDRAM, Revision V, September 2014",
+    "url": "https://www.alliancememory.com/wp-content/uploads/Micron_128M_SDRAM_PartNo.MT48LC8M16A2_MT48LC16M8A2_MT48LC32M4A2.pdf",
+    "local": "doc/local/references/micron-128mb-sdr.pdf",
+    "retrieved": "2026-11-29",
+    "bytes": 1018913,
+    "sha256": "7595a363b60ec5a7770e900f8665dc00f8339fa49e08daad84b859d8d8333a64",
+    "sections": "Pages 1/8/25 and Tables 1-3 x16 organization, refresh and ordering; Figure 4 TSOP pins; pages 42/43 and Figure 17 initialization and mode register load"
   },
   "flash_references": [
     {

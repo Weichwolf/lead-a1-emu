@@ -11,6 +11,10 @@ ID  State    Current evidence / remaining work
              photo and the shared Nord host part. See a1r-hardware.txt for
              source, board scope, reset-to-entry evidence and first use of
              each missing input.
+             Replacement-board U29 identifies 16 MiB SDR SDRAM, matching the
+             mapping in both images. CODE fetch and literal read precede the
+             firmware MMU setup. Actual loader EMIFB setup remains open at
+             the first external-memory store or fetch.
              Isolated original OS 1.36 probes corroborate direct CODE handoff
              and the software-reset vector's branch to internal ROM. Both CODE
              entries require privilege before assigning their stacks. The
