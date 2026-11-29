@@ -664,6 +664,17 @@ Update mode before negotiating the transfer and requests OS mode after a
 successful transfer. The device reports the Update-mode version separately
 from OS and TP, using the SRAM pair listed above.
 
+The pinned macOS updater queries a separate Boot version during device
+identification. In offline USB message replay, the original OS and test
+program both reply to the Boot query with result 3 and version/build
+0xffff/0xffff. The same handlers return the opposite image's pinned pair
+and the supplied Update pair from their initialized tables. The Boot query
+causes no further SPI reads. The original updater records the unavailable
+pair and continues with its Update version query. This covers the original
+application and diagnostic endpoints. A reply from the installed first-stage
+loader or recovery endpoint remains open. The installed boot bytes and
+first-stage version remain missing at the pre-entry boundary.
+
 Evidence is static inspection of both macOS architectures and bounded probes
 of the original x86-64 updater and the two original ARM placements. This
 establishes roles within the pinned bundle. Installed image selection after
