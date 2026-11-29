@@ -16,6 +16,8 @@ ID  State    Current evidence / remaining work
              traces have documented straps, framing and a ROM-close boundary.
              The I2C1 candidate starts at the address used by the original
              OS cache fill. The internal pulls alone select I2C0 slave.
+             The documented NOR boot mode first reads the same CS2 aperture
+             the firmware uses for panel I/O. The A1R reset-time target is open.
              The actual reset gate states, trace and first-stage target on
              an A1R remain open.
              Replacement-board U29 identifies 16 MiB SDR SDRAM, matching the
@@ -41,6 +43,9 @@ ID  State    Current evidence / remaining work
              its mapping to the boot medium remain open.
              Original instruction probes verify reset-marker consumption and
              two independent board inputs, EMIFA CS2 selector 1 and GP4[6].
+             Continuous ARM0 traces reach CS2 with inherited EMIFA power,
+             mux and timing requirements. The package pins for the first
+             transactions are mapped for the AM1705 candidate.
              Both images set GP4[6] to input before sampling and publish it
              as the macOS updater's USB model property. Replacement-board
              P6 is labelled NordRack Jumper, with open pins in the photo.
