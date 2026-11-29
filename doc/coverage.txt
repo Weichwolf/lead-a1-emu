@@ -6,11 +6,14 @@ ID  State    Current evidence / remaining work
              kernel identities. The manual, update and restore instructions,
              factory restore and ten partial banks are hash-pinned. Nord Service
              lists shared replacement mainboard 60261 and distinct A1R panel
-             60266. Both photographed CLA29B DSPs are ADSP-21489. TI AM1705 is
-             a candidate MCU. See a1r-hardware.txt for the source, board scope,
-             reset-to-entry evidence and first use of each missing input.
+             60266. Both photographed CLA29B DSPs are ADSP-21489. TI
+             AM1705DPTP4 is the MCU candidate, corroborated by a Nord Piano 4
+             photo and the shared Nord host part. See a1r-hardware.txt for
+             source, board scope, reset-to-entry evidence and first use of
+             each missing input.
              Isolated original OS 1.36 probes corroborate direct CODE handoff
-             and the software-reset vector's branch to internal ROM. The OS
+             and the software-reset vector's branch to internal ROM. Both CODE
+             entries require privilege before assigning their stacks. The OS
              and test program roles are established for the pinned bundle.
              The versions advertised for Update mode use separate SRAM input.
              The original updater's reboot requests reach the firmware's

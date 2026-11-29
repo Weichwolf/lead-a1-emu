@@ -7,7 +7,7 @@
       "url": "https://www.ti.com/lit/ds/symlink/am1705.pdf",
       "bytes": 1990387,
       "sha256": "f2c16110300e04aaf3271a17616f3881dc70ee4cfb88a5a89c0601fd6ba4fe6b",
-      "sections": "Tables 3-1/2 device package, speed grades and memory apertures; 4.1 ROM boot and strap sampling; 6.4 power-on versus external warm reset; Table 6-6 AINTC timer sources; Figure 6-18 SDRAM interface; Table 6-76 Timer64P registers; 6.26 PRUSS maps; 6.28.1 DEVIDR0"
+      "sections": "Tables 3-1/2 device package, speed grades and memory apertures. Tables 3-3/4/11 reset, oscillator and boot pins. 4.1 ROM boot and strap sampling. 6.4 and Table 6-1 reset domains and electrical timing. Table 6-6 AINTC timer sources. Figure 6-18 SDRAM interface. Table 6-76 Timer64P registers. 6.26 PRUSS maps. 6.28.1 DEVIDR0. Figure 7-1 device nomenclature."
     },
     {
       "author": "Texas Instruments",
@@ -47,7 +47,7 @@
       "url": "https://www.ti.com/lit/er/sprz311e/sprz311e.pdf",
       "bytes": 204420,
       "sha256": "68b1a8f3ec0128c58405ebb25cf6a496a56f081fd6e5ea18e406a10507d175c2",
-      "sections": "1 package revision marking; advisory 2.0.20 internal boot DSP and PRU0 writing the ARM local reset vectors on affected silicon"
+      "sections": "Section 1 package revision marking. Advisory 2.0.20 documents an internal DSP and PRU0 writing the ARM local reset vectors on revisions 2.0 and earlier."
     },
     {
       "author": "Texas Instruments",
@@ -116,8 +116,19 @@
     "tcm": "SPRUH82C section 2.1 specifies no TCM memory/interface"
   },
   "am1705_candidate": {
-    "evidence": "A leaded TI-logo MCU package and adjacent 48LC8M16A2 SDRAM marking on the CLA29B photo in reference/hardware-images.json; the sticker obscures the full part ID. The 176-pin AM1705 offers the observed addresses and EMIFB SDR SDRAM at c0000000. AM1808 shares addresses but lists PBGA packages and DDR2/mDDR at c0000000.",
-    "reset_boundary": "Candidate high reset vector ffff0000 and ROM fffd0000 differ from the first supplied ARM0 byte at ffff0020. Actual chip lettering, reset aliases and contents, BOOTCFG straps, ROM revision, secondary boot image and launch state still require evidence."
+    "part_number_candidate": "AM1705DPTP4",
+    "evidence": "The CLA29B U27 package, adjacent SDR SDRAM and original firmware operands fit the AM1705. Nord service host part 25655 covers NLA1 and NP4. The exact TI marking is observed on NP4 Main v 0.72 only. See reference/hardware-images.json.",
+    "silicon_revision_if_confirmed": "3.0",
+    "speed_grade_mhz_if_confirmed": 456,
+    "revision_checks": {
+      "devidr0_address": "0x01c14018",
+      "devidr0_2_0_2_1_3_0": "0x9b7df02f",
+      "chiprevid_address": "0x01c14024",
+      "chiprevid_3_0_low_nibble": "0x4",
+      "rom_id_address": "0xfffd0008",
+      "rom_id_scope": "SPRABA4C Appendix E maps 1.0/1.1 to D800K001, 2.0 to D800K003 and 2.1 to D800K005. It leaves revision 3.0 unassigned."
+    },
+    "reset_boundary": "Candidate high reset vector ffff0000 and ROM fffd0000 precede the first supplied ARM0 byte at ffff0020. Actual chip marking, reset release and vector contents, BOOTCFG straps, ROM revision, secondary boot image and launch state still require evidence."
   },
   "unresolved": [
     "Exact Nord SoC/package and silicon revision",
