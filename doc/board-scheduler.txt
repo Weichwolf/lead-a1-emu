@@ -330,8 +330,8 @@ capture, SPRABA4C Table 6 determines which controller receives the boot
 medium. BOOT[7,2:0] values 5 and 6 select SPI0 and SPI1 flash respectively.
 The other modes reject this optional SPI flash attachment.
 
-The privileged SYSCFG power-on profile starts with KICK protection locked
-and PINMUX7/8/9 zero. The documented KICK0-then-KICK1 sequence permits
+The privileged SYSCFG reference profile starts with KICK protection locked
+and PINMUX7/8/9 zero. The modeled KICK0-then-KICK1 sequence permits
 PINMUX writes. Either invalid key locks further writes. The board applies
 committed SPI0/1 CS0, SCLK and SIMO selections before observing serial pads.
 SOMI input sampling remains independent of PINMUX, as specified in SPRUH93D
@@ -339,7 +339,8 @@ section 10.5.10. The same SPI controller can therefore prepare local outputs
 while those outputs remain unavailable to the flash or SHARC links.
 Other pin functions, remaining SYSCFG registers, user-mode protection,
 and the hardware fault IRQ remain open. The probe uses the documented
-power-on register values at ARM release as candidate inputs.
+power-on register values at ARM release as candidate inputs. See
+a1r-hardware.txt for unresolved fitted KICK behavior and ROM changes.
 
 The reset probe maps SPI0 and PRU in PSC0 PD0 and SPI1 in PSC1 PD0.
 SPI0 is PSC0 module 4, PRU is PSC0 module 13 and SPI1 is PSC1 module 10

@@ -49,20 +49,30 @@ Board reset / ARM release
   TP5 pads, and the U27 pin-1 mark. Their end-to-end nets and the source,
   levels and timing at RESET/TRST/OSCIN remain open at board reset.
 
-  SPRUH93D §10.5.6 documents HOST0CFG at 0x01c14040. BOOTRDY bit 0 at zero
-  holds the ARM subsystem in reset. One releases it, also the documented
-  register default. This defines the gate. The actual reset sequence and
-  pre-release writer on the A1R are missing. SPRZ311E advisory 2.0.20
-  documents internal DSP/PRU0 vector initialization in silicon 2.0 and
-  earlier. SPRABA4C attributes the 2.1 fix to PRU code. Neither identifies
-  the release sequence on revision 3.0.
+  Both AM1705 manuals give PSC0 module 14 (ARM) a default of SwRstDisable.
+  ARM RAM/ROM is an independently enabled module (PSC0 module 7). The
+  older SPRUGU3 §10.4.5 shows HOST0CFG.BOOTRDY reset to zero and describes
+  setting it and enabling PSC0 module 14 for ARM release. The newer SPRUH93D
+  §10.5.6 shows BOOTRDY reset to one and documents the same bit polarity.
+  Treat these as different documented defaults. Capture HOST0CFG (0x01c14040)
+  together with PSC0.MDSTAT14 (0x01c10838), including its module and local
+  reset status. The actual pre-release state and writer on an A1R are missing.
+  SPRZ311E advisory 2.0.20 documents internal DSP/PRU0 vector initialization
+  in silicon 2.0 and earlier. SPRABA4C attributes the 2.1 fix to PRU code.
+  The 3.0 release sequence still requires evidence.
 
 First ARM fetch / ROM execution
   Documented for AM1705: high reset vector 0xffff0000 in ARM-local RAM, internal
   64 KiB ROM at 0xfffd0000. See SPRUH93D §2.4 and SPRS657F Table 3-2.
-  Candidate inputs for the first fetch and ROM execution are the first 32
-  ARM-local bytes at ARM release and the exact ROM identity and bytes. Check
-  the candidate ROM revision string at 0xfffd0008. SPRABA4C Appendix E maps
+  At architectural ARM reset, the candidate first fetch is little-endian
+  ARM state, Supervisor, IRQ/FIQ masked and MMU and both caches disabled
+  (ARM DDI 0222B §2.9.4, DDI 0198E §§2.2, 4.3 and SPRUH93D §§2.1, 2.4).
+  That state is specific to ARM reset release. Condition flags and general
+  registers are indeterminate. The loader's later transfer has its own state.
+  Capture the 32 vector bytes and all ARM-local RAM reached by the initial
+  vector code. A full 8 KiB local RAM capture at ARM release preserves that
+  context. Also capture the exact ROM bytes and identifier at 0xfffd0008.
+  SPRABA4C Appendix E maps
   D800K001, D800K003 and D800K005 to revisions 1.0/1.1, 2.0 and 2.1 respectively.
   The identifier for revision 3.0 remains open. Both regions are separate
   inputs from the sections carried in the decoded update. The historical
@@ -104,6 +114,13 @@ Boot selection / first medium access
   24 MHz input or 962 kHz at 25 MHz. This is a candidate ROM timing signature
   to compare with the first transaction on the board.
 
+  In the documented SPI Flash AIS path, sampling is on rising SCLK edges.
+  Reads start with random access, with a fresh 03h and 24-bit address for
+  each byte. The AIS magic at offset zero is 54 49 50 41 in storage order.
+  The Sequential Read Enable command can change later transaction framing
+  (SPRABA4C §§4, 4.8, 9). A capture must establish the command/address framing
+  and returned bytes. The first command alone cannot identify the AIS image.
+
 Loader / image selection and installation
   Verified for the public update: both parts carry SRAM, CODE and ARM0 sections
   for the same three CPU load addresses (0x80000000, 0xc0000000, 0xffff0020).
@@ -114,10 +131,14 @@ Loader / image selection and installation
   preceding loader bytes, selected slot/part and reset path into image
   selection remain missing. Capture the complete device to preserve the
   128-byte directory and the bytes below it, where a loader on the same
-  device may reside. Candidate TI ROM workspace overlaps the decoded SRAM
-  and ARM0 destinations (SPRABA4C §9). An original AIS or downstream
-  loader trace must establish the order and handoff. The historical owned SPI
-  flash boot case verifies a synthetic loader through each candidate attachment.
+  device may reside. Candidate TI non-NAND ROM workspace is 16 KiB at
+  0x80000000 and 2 KiB at 0xffff0000, overlapping the decoded SRAM and ARM0
+  destinations (SPRABA4C §9). The AIS Jump & Close command carries an
+  explicit entry address. The ROM closes the peripheral and restores selected
+  configuration before transferring control (SPRABA4C §4.6). Establish that
+  target, the post-ROM pinmux and clock state, and which stage writes each
+  Nord section. The historical owned SPI flash boot case verifies a synthetic
+  loader through each candidate attachment.
   The original runtime installation and its writable memory requirements are
   verified separately below.
   Nord's shared OS Update Instructions describe holding Shift + Store at power-on
@@ -411,7 +432,13 @@ Processors, addresses, signals and clocks
   SIMO and SOMI (SPRS657F and SPRUH93D Tables 10-29 and 10-31). The exercised
   SPI0 setup programs SPIPC0 inside the controller. The package-level
   PINMUX7/9 state and its producer remain open at the first outgoing serial
-  transfer. ADSP SPI slave boot supplies the hardware DMA/interrupt
+  transfer. Both firmware images write the SYSCFG KICK0R/KICK1R key pair and
+  later write zero to those registers in scoped configuration code. These
+  stores establish the software's sequence. SPRUH93D documents KICK
+  protection. SPRABA4C Appendix E describes hardware disabling of the keys
+  at the 2.0 ROM change and dropping ROM relock. The fitted A1R's protection
+  behavior and post-ROM pinmux still need evidence.
+  ADSP SPI slave boot supplies the hardware DMA/interrupt
   candidate for the first 384 words. A1R boot and CLK_CFG straps, package reset
   timing, select-to-package binding, FLAG nets and their idle bias remain
   missing at DSP reset or the first respective transfer/read. See

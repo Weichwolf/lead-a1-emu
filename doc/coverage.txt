@@ -11,6 +11,11 @@ ID  State    Current evidence / remaining work
              photo and the shared Nord host part. See a1r-hardware.txt for
              source, board scope, reset-to-entry evidence and first use of
              each missing input.
+             TI sources distinguish the ARM PSC reset gate from BOOTRDY and
+             give conflicting BOOTRDY defaults. The candidate SPI AIS trace
+             has a documented byte signature and peripheral-close boundary.
+             The actual reset gate states, trace and first-stage target on
+             an A1R remain open.
              Replacement-board U29 identifies 16 MiB SDR SDRAM, matching the
              mapping in both images. CODE fetch and literal read precede the
              firmware MMU setup. Actual loader EMIFB setup remains open at
