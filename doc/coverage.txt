@@ -29,8 +29,12 @@ ID  State    Current evidence / remaining work
              initialized data within the CODE extent during runtime setup.
              Isolated original OS 1.36 probes corroborate direct CODE handoff
              and the software-reset vector's branch to internal ROM. Both CODE
-             entries require privilege before assigning their stacks. The
-             original quiesce path orders panel/GPIO, interrupt and CPU
+             entries require privilege before assigning their stacks. ARM0
+             reads its target literal in local RAM. In the ARM926 fixtures an
+             inherited identity map reaches RSTYPE. A shifted SDRAM map
+             reaches BSS completion and faults after the firmware writes its
+             own TTBR. The fitted loader and mappings remain open.
+             The original quiesce path orders panel/GPIO, interrupt and CPU
              shutdown, with explicit controller and MMU inputs. The OS
              and test program roles are established for the pinned bundle.
              The versions advertised for Update mode use separate SRAM input.

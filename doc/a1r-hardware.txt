@@ -245,9 +245,10 @@ Loader / image selection and installation
   for the standard temperature grades (Micron Rev V pp. 1, 25).
 
 First original instruction and inherited state
-  Verified for both update images: ARM0 at 0xffff0020 branches to CODE at
-  0xc0000000. Both also contain a software image handoff that selects the CODE
-  entry and branches there directly. See the separate software paths below.
+  Verified for both update images: ARM0 at 0xffff0020 first reads the branch
+  target from ARM-local RAM at 0xffff013c, then branches to CODE at 0xc0000000.
+  Both also contain a software image handoff that selects the CODE entry
+  and branches there directly. See the separate software paths below.
   The entry and arrival state from the first cold loader remain missing.
   Capture the actual transfer target and ARM state, including
   mode, byte order, interrupt masks, banked SP/LR and caller registers used,
@@ -261,6 +262,9 @@ First original instruction and inherited state
   through that write. These offsets are verified by decoding both hash-pinned
   original CODE sections. Existing BSS and high-vector comparisons use explicit
   reference states (arm-reference.txt, board-scheduler.txt).
+  The first cache operation discards dirty lines before the write-buffer drain
+  (ARM DDI 0198E Tables 2-17 and 2-18). Required loader writes must already
+  survive cache invalidation. Capture RAM along with the CP15 state.
 
   Both CODE images fetch at 0xc0000000 and first read an in-image data literal
   at 0xc0000034 (address 0xc00000ac). Their first stack write is at PC
@@ -273,6 +277,16 @@ First original instruction and inherited state
   Image          First stack write    External BSS range [start, end)
   OS             0x8001e790           0xc0300550 .. 0xc0774ac8
   Test program   0x8001f780           0xc008a438 .. 0xc00a9690
+
+  Both original ARM0 runs complete BSS initialization with the MMU disabled
+  or an inherited identity section map with the MMU enabled. With that map
+  enabled, removing the ARM-local or CODE translation causes a prefetch
+  abort at 0xffff0020 or 0xc0000000 respectively. Disabling the shared SRAM
+  domain causes a data abort at the first stack store (0xc0000158). User mode
+  stops at the first CP15 instruction (0xc0000010). Direct CODE entry with
+  the ARM-local mapping missing reaches the first attempted high-vector store
+  at 0xffff0000 before aborting. This identifies the first local-RAM access
+  for each entry point in the ARM926 fixture.
 
   Local probes run both images with the pinned armv5::core from the original
   ARM0 entry at 0xffff0020. They supply the three decoded sections and enter
@@ -309,6 +323,15 @@ Early startup after entry
   fixtures. Earlier RAM reads use decoded data or bytes written by startup.
   The supplied handoff uses the original update sections. The actual cold
   loader's state and the RSTYPE value on the A1R remain open.
+
+  With the MMU enabled at ARM0 entry, an inherited identity map also reaches
+  RSTYPE in the independent ARM926 fixture. A supplied non-identity map that
+  places SDRAM at physical 0xc0800000 reaches BSS completion. It then stops
+  on a prefetch abort after the firmware changes TTBR and domain access.
+  The original TTBR writes use physical 0xc076c000 (OS) or 0xc00a0000 (test
+  program). Neither physical table exists in the shifted fixture. The actual
+  loader map, TLB contents and transition timing remain open at the first
+  translated fetch after the table switch. See private lead-a1-src issue #1.
 
   If POR is clear, both images check the complementary marker at 0x8001fff4.
   They check the independent marker at 0x8001fff6 in either case, save the
