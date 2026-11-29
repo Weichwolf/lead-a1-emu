@@ -1,9 +1,10 @@
 Nord Lead A1 firmware emulator — development bootstrap
 
-Execute unmodified OS 1.36 with an evidence-based board model, original MIDI and
-audio, and reproducible firmware-development tests. The native GTK4 UI presents
-current parameter values in a table for slots A-D. The complete acceptance scope
-is in doc/objective.txt; actual evidence and missing work are in doc/coverage.txt.
+The first reference instrument is the Nord Lead A1R. The project targets
+unmodified OS 1.36 on an evidence-based board model, original MIDI and audio,
+and reproducible firmware-development tests. The native GTK4 UI presents
+current parameter values in a table for slots A-D. See doc/objective.txt for
+the acceptance scope and doc/coverage.txt for current evidence and gaps.
 
 The application links armv5::core from Weichwolf/armv5 and sharc::core from
 Weichwolf/sharc. The integration check executes owned test programs on one ARMv5

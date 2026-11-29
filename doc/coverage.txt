@@ -4,9 +4,13 @@ ID  State    Current evidence / remaining work
 1   partial  reference/1.36.json pins the updater, bundle and both parts.
              Optional checks verify all six decoded sections and four DSP
              kernel identities. The manual is pinned in reference/manual.json.
-             Board evidence identifies U26 as ADSP-21489 and U38 as Micron
-             N25Q032. TI AM1705 is a candidate MCU. Exact roles, straps,
-             package wiring, clocks and complete cold-boot inputs remain open.
+             The A1R is the first hardware target. Nord documents its Note Trig
+             function. The photographed CLA29B board shows U26 as ADSP-21489
+             and U38 as Micron N25Q032. TI AM1705 is a candidate MCU for that
+             board. Its correspondence to a verified A1R board revision is open.
+             The first milestone is A1R reset through firmware entry, with
+             MCU identity, straps, ROM, boot medium and inherited state. Exact
+             bundle-part roles, package wiring and clocks also remain open.
              See firmware-format.txt, dsp-roles.txt and reference/sharc.json.
 2   partial  The executable prepares and runs owned programs using armv5::core
              and two independent sharc::core instances. Board calendar, panel,
@@ -15,10 +19,11 @@ ID  State    Current evidence / remaining work
              delivery need binding to the external cores. ARM cache/write-buffer
              support is tracked in armv5 #3. Lead A1 #2, #4 and #5 track
              composition and the processor bindings.
-3   pending  Original cold boot and reset remain open in Lead A1 #3. Earlier
-             software-entry, handoff, SPI bootstrap and application traces were
-             exercised with explicit inputs using the former local cores.
-             Reconnect those regression oracles to the external core bindings.
+3   pending  Original A1R cold boot and reset remain open in Lead A1 #3.
+             Prepare the ARM and SHARC images required by that boot path.
+             Earlier software-entry, handoff, SPI bootstrap and application
+             traces used explicit inputs and the former local cores. Reconnect
+             those regression oracles to the external core bindings.
 4   pending  Host MIDI, firmware USB-MIDI and Sound Manager transfers remain open.
 5   partial  Owned SPORT serial/framing, DMA and buffer checks cover component
              behavior. Original producer clocks, data, full guest coupling and
@@ -35,7 +40,7 @@ ID  State    Current evidence / remaining work
 9   partial  Private reconstruction coordination and known image equivalence
              evidence are in coordination.txt and reconstruction-equivalence.txt.
              Full source-only bundle and execution equivalence remain open.
-10  pending  Runtime and timing comparisons against a stock Lead A1 remain open.
+10  pending  Runtime and timing comparisons against a stock Lead A1R remain open.
 
 Reference traces before the core migration
 
