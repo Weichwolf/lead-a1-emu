@@ -71,7 +71,10 @@ ID  State    Current evidence / remaining work
              A keyboard A1 photo corroborates the installed board layout.
              An A1R panel photo corroborates the Note Trig label and location.
              A1R P6 routing, startup level and board revision remain open.
-             The test program uses a saved marker to select a startup branch.
+             The test program uses the second saved marker to select its
+             "Heat" storage diagnostics while retaining software mode 1.
+             The updater's mode-4 restart markers take normal TP startup
+             when applied at the original TP entry's retained-state reader.
              Both original flash factories target SPI0 CS0 and share the
              controller with the GPIO-selected SHARC paths. A continuous
              ARM0 trace under supplied panel/GPIO inputs reaches SPI0 and
