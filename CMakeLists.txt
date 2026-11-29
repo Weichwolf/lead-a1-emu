@@ -143,7 +143,7 @@ target_include_directories(lead_a1_sharc PUBLIC src)
 target_link_libraries(lead_a1_sharc PUBLIC lead_a1_quality)
 
 add_library(lead_a1_board STATIC src/board/processor_links.cpp src/board/scheduler.cpp
-  src/board/spi_sharc_link.cpp src/board/spi_sharc_bus.cpp)
+  src/board/spi_sharc_link.cpp src/board/spi_sharc_bus.cpp src/board/spi_nor_link.cpp)
 target_include_directories(lead_a1_board PUBLIC src)
 target_link_libraries(lead_a1_board PUBLIC lead_a1_arm lead_a1_sharc)
 
@@ -446,6 +446,20 @@ if(BUILD_TESTING)
   target_link_libraries(lead-a1-original-spi-test PRIVATE lead_a1_board)
   add_test(NAME board_paired_mcu_reset COMMAND lead-a1-original-spi-test
     "${CMAKE_CURRENT_BINARY_DIR}/share/ARM5_le.sla" --paired-reset-fixture)
+  add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/paired-flash-loader.bin"
+    COMMAND "${LEAD_A1_LLVM_MC}" --triple=armv5-none-eabi --mcpu=arm926ej-s
+      --filetype=obj "${CMAKE_CURRENT_SOURCE_DIR}/test/paired_flash_loader.S"
+      -o "${CMAKE_CURRENT_BINARY_DIR}/generated/paired-flash-loader.o"
+    COMMAND "${LEAD_A1_LLVM_OBJCOPY}" -O binary -j .text
+      "${CMAKE_CURRENT_BINARY_DIR}/generated/paired-flash-loader.o"
+      "${CMAKE_CURRENT_BINARY_DIR}/generated/paired-flash-loader.bin"
+    DEPENDS test/paired_flash_loader.S VERBATIM)
+  add_custom_target(lead-a1-paired-flash-loader
+    DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/generated/paired-flash-loader.bin")
+  add_dependencies(lead-a1-original-spi-test lead-a1-paired-flash-loader)
+  add_test(NAME board_paired_spi_flash_boot COMMAND lead-a1-original-spi-test
+    "${CMAKE_CURRENT_BINARY_DIR}/share/ARM5_le.sla" --paired-flash-fixture
+    "${CMAKE_CURRENT_BINARY_DIR}/generated/paired-flash-loader.bin")
   add_executable(lead-a1-original-sharc-test test/original_sharc_test.cpp)
   target_link_libraries(lead-a1-original-sharc-test PRIVATE lead_a1_sharc)
   add_test(NAME spi_serial COMMAND lead-a1-spi-test)

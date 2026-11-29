@@ -162,8 +162,7 @@ sections 2.3.2, 2.3.13, and 4.3). The CPU model supplies zero initial CPSR
 condition flags in this probe and leaves general-purpose registers unknown.
 The DSP reset, timing, FLAG and pull inputs are the ARM0 reference values
 above. Physical board reset relationships, ROM revision, boot straps and
-boot-medium behavior still need evidence. Boot-medium modeling and mapping
-depend on the identified board interface.
+boot-medium behavior still need evidence.
 
 The MCU fetches ffff0000 on the shared calendar. Beyond the vector area, ARM
 local, shared and external RAM start unknown. ROM is read-only. The decoded
@@ -174,3 +173,25 @@ The trace then applies the same SPI and first-block expectations. The owned
 driven section loading, matching traces across fresh runs, rejection of a
 mismatched section, and the separate ARM0 SRAM capture's address boundaries.
 Original reset-to-block execution requires the board-specific inputs.
+
+An optional trailing `<spi-controller> <flash>` attaches an exact 4 MiB image
+at CS0 of SPI0 or SPI1. The controller is an explicit board input. On SPI0,
+the flash and both SHARCs share the physical serial pads and MISO resolution.
+The N25Q032 reference accepts the documented extended-SPI command 03h, a
+24-bit address and sequential output from the captured bytes on clock edges.
+CS0 uses the probe's explicit weak pull-up. Unsupported commands and reads
+beyond the capture diagnose at the current board event. Device writes, other
+command modes, boot-strap sampling and physical clock timing remain open.
+Record the image's provenance, size and hash locally with the other inputs.
+AM1705 SPRUH93D section 10.5.3 identifies BOOTCFG at 01c14020 as the latched
+boot-mode pin value. A hardware value from that register would constrain
+the controller choice independently of the flash contents.
+
+The owned `board_paired_spi_flash_boot` case starts at the MCU reset vector
+and executes a synthetic ARM ROM loader through both controller attachments.
+The loader reads all three sections via real SPIBUF polls and installs the
+bytes in RAM before branching to ARM0. Both SHARCs stay clocked during the
+read. The test checks all transmitted/received words, repeats the trace from
+fresh state, and rejects an unsupported command. The confirmed flash family
+is compatible with the documented AM17xx SPI boot protocol. The actual board
+attachment and original contents still require an instrument capture.

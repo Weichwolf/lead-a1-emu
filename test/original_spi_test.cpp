@@ -8,6 +8,7 @@
 #include "arm/peripherals/spi.hpp"
 #include "board/processor_links.hpp"
 #include "board/scheduler.hpp"
+#include "board/spi_nor_link.hpp"
 #include "board/spi_sharc_bus.hpp"
 #include "board/spi_sharc_link.hpp"
 #include "common/memory.hpp"
@@ -23,6 +24,7 @@
 #include "sharc/peripherals/sharc_spi_port.hpp"
 #include "sharc/pipeline/sharc_fetch.hpp"
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <cstddef>
@@ -196,7 +198,9 @@ struct Fixture {
   lead_a1::PllResetStatus pll_reset;
   std::optional<lead_a1::Aintc> aintc;
   std::optional<std::uint64_t> due;
+  std::optional<std::uint64_t> spi1_due;
   std::vector<std::uint16_t> transmitted;
+  std::vector<std::pair<std::uint32_t, std::uint32_t>> flash_transfers;
   std::optional<lead_a1::SharcSpiBoot> dsp;
   std::uint64_t dsp_steps{};
   Recorded<lead_a1::SharcClock> clock{
@@ -213,7 +217,9 @@ struct Fixture {
   std::optional<lead_a1::SpiSharcLink> serial_link;
   lead_a1::SharcMemory other_memory;
   std::optional<lead_a1::SharcSpi> other_receiver;
+  std::optional<lead_a1::SpiNorLink> flash;
   std::optional<lead_a1::SpiSharcBus> shared_bus;
+  std::optional<lead_a1::SpiSharcBus> spi1_bus;
   bool external_serial_dma{};
 
   explicit Fixture(std::span<const std::byte> image) : reference_image(image) {
@@ -287,7 +293,16 @@ struct Fixture {
             .receiver = &runtime->device, .memory = &dsp_memory, .wiring = primary},
         lead_a1::SpiSharcEndpoint{
             .receiver = &*other_receiver, .memory = &other_memory, .wiring = secondary}};
-    shared_bus.emplace(spi0.device, gpio.device, endpoints);
+    auto *primary_flash = flash && flash->uses(spi0.device) ? &*flash : nullptr;
+    shared_bus.emplace(spi0.device, gpio.device, endpoints, primary_flash);
+  }
+
+  void connect_flash(std::span<const std::byte> image, unsigned int controller) {
+    auto &master = controller == 0 ? spi0.device : spi1.device;
+    flash.emplace(master, image, true);
+    if (controller == 1) {
+      spi1_bus.emplace(master, gpio.device, std::span<const lead_a1::SpiSharcEndpoint>{}, &*flash);
+    }
   }
 
   void service_serial_dma() {
@@ -345,35 +360,67 @@ struct Fixture {
     }
   }
 
-  void progress() {
-    ++ticks;
-    observe_dsp();
-    const auto interval = spi0.device.next_event();
+  void record_spi_word(const lead_a1::SpiTransfer &before,
+                       const lead_a1::SpiTransfer &after,
+                       bool flash_selected,
+                       std::uint32_t controller) {
+    if (flash_selected) {
+      constexpr unsigned int received_bits = 16;
+      const auto data = (std::uint32_t{before.word.data} << received_bits) | after.received;
+      flash_transfers.emplace_back(controller, data);
+    } else if (controller == spi0_base) {
+      transmitted.push_back(before.word.data);
+    }
+  }
+
+  void clock_spi(lead_a1::Spi &master,
+                 std::optional<std::uint64_t> &deadline,
+                 const lead_a1::SpiSharcBus *spi1_connection) {
+    const auto observe = [&] {
+      if (spi1_connection != nullptr) {
+        spi1_connection->observe();
+      } else {
+        observe_dsp();
+      }
+    };
+    observe();
+    const auto interval = master.next_event();
     if (!interval) {
-      due.reset();
+      deadline.reset();
       return;
     }
-    if (!due) { due = ticks + *interval; }
-    while (due && *due <= ticks) {
-      const auto before = spi0.device.state().active;
-      if (dsp || runtime) {
-        // Explicit owned weak pull-up, used only when the real DSP output is undriven.
-        spi0.device.advance(serial_input());
-        observe_dsp();
+    if (!deadline) { deadline = ticks + *interval; }
+    while (deadline && *deadline <= ticks) {
+      const auto before = master.state().active;
+      const bool flash_selected = flash && flash->uses(master) && flash->selected();
+      if (spi1_connection != nullptr) {
+        master.advance(spi1_connection->input(true));
+        observe();
+      } else if (dsp || runtime) {
+        // An explicit weak pull-up applies only when the slave output is undriven.
+        master.advance(serial_input());
+        observe();
       } else {
-        spi0.device.advance();
+        master.advance();
       }
-      const auto after = spi0.device.state().active;
+      const auto after = master.state().active;
       if (before && after && !before->receive_committed && after->receive_committed) {
-        transmitted.push_back(before->word.data);
+        record_spi_word(
+            *before, *after, flash_selected, spi1_connection == nullptr ? spi0_base : spi1_base);
       }
-      const auto next = spi0.device.next_event();
+      const auto next = master.next_event();
       if (next) {
-        *due += *next;
+        *deadline += *next;
       } else {
-        due.reset();
+        deadline.reset();
       }
     }
+  }
+
+  void progress() {
+    ++ticks;
+    clock_spi(spi0.device, due, nullptr);
+    if (spi1_bus) { clock_spi(spi1.device, spi1_due, &*spi1_bus); }
   }
 };
 
@@ -2115,6 +2162,7 @@ enum class UploadEventKind : std::uint8_t {
   boot_idle,
   arm_reset,
   arm0_entry,
+  flash_word,
   serial,
   dma,
   boot_irq,
@@ -2155,6 +2203,8 @@ struct ArmSections {
 struct ResetImages {
   std::span<const std::byte> vectors;
   std::span<const std::byte> rom;
+  std::span<const std::byte> flash;
+  unsigned int flash_controller{};
 };
 
 void check_loaded_section(const lead_a1::Memory &memory,
@@ -2263,9 +2313,14 @@ struct PairedUploaderRun {
 
   void publish(lead_a1::BoardEvent event) {
     const auto sent = fixture.transmitted.size();
+    const auto flash_words = fixture.flash_transfers.size();
     if (event.source == mcu_source) { fixture.progress(); }
     for (std::size_t i = sent; i < fixture.transmitted.size(); ++i) {
       record(event, UploadEventKind::serial, static_cast<std::uint32_t>(i), fixture.transmitted[i]);
+    }
+    for (std::size_t i = flash_words; i < fixture.flash_transfers.size(); ++i) {
+      const auto &[controller, data] = fixture.flash_transfers[i];
+      record(event, UploadEventKind::flash_word, controller, data);
     }
     const auto before = fixture.gpio.device.state().banks[3].input;
     links.sample();
@@ -2303,7 +2358,12 @@ struct PairedUploaderRun {
       }
       scheduler.retire(event);
     }
-    publish(event);
+    try {
+      publish(event);
+    } catch (const std::exception &error) {
+      report(event, error);
+      throw;
+    }
     scheduler.complete(event, event.timestamp + 1);
   }
 
@@ -2363,6 +2423,10 @@ void check_first_block(const PairedUploaderRun &run, unsigned int part) {
         require(reset_retired && !arm0_entered && event.source == mcu_source &&
                 event.address == arm0_entry);
         arm0_entered = true;
+        break;
+      case UploadEventKind::flash_word:
+        require(reset_retired);
+        require(event.source == mcu_source);
         break;
       case UploadEventKind::serial:
         require(boot_owners == 2 && (!run.reset_reference || arm0_entered) &&
@@ -2478,6 +2542,7 @@ void map_reset(Fixture &fixture, ResetImages images) {
   fixture.memory.map(
       {.address = rom_base, .size = rom_bytes, .name = "reference ARM ROM", .writable = false},
       images.rom);
+  if (!images.flash.empty()) { fixture.connect_flash(images.flash, images.flash_controller); }
 }
 
 constexpr std::size_t arm_cache_bytes = std::size_t{16} * 1024;
@@ -2682,7 +2747,7 @@ void check_paired_reset(const std::filesystem::path &spec) {
   put_fixture_word(expected_code, code_word);
   const auto run = [&] {
     Fixture fixture(expected_code);
-    map_reset(fixture, {.vectors = vectors, .rom = rom});
+    map_reset(fixture, {.vectors = vectors, .rom = rom, .flash = {}});
     require(!fixture.memory.peek(arm0_entry) && !fixture.memory.peek(shared_base) &&
             !fixture.memory.peek(handoff_line) && !fixture.memory.peek(code));
     lead_a1::Arm arm(fixture.memory, spec, reset_state(), reset_system());
@@ -2730,6 +2795,78 @@ void check_paired_reset(const std::filesystem::path &spec) {
   throw std::logic_error("Accepted a mismatched CODE section at ARM0 entry");
 }
 
+void check_flash_trace(std::span<const UploadEvent> trace, std::uint32_t controller) {
+  constexpr std::array words{
+      0x0300ffffU, 0x0125ffffU, 0x2a20U, 0xa0e3U, 0x5aa5U, 0x5aa5U, 0x4433U, 0x2211U};
+  require(trace.size() == words.size() + 4);
+  require(trace[0].kind == UploadEventKind::boot_idle && trace[0].source == 0 &&
+          trace[1].kind == UploadEventKind::boot_idle && trace[1].source == 1 &&
+          trace[2].kind == UploadEventKind::arm_reset && trace[2].value == rom_base &&
+          trace.back().kind == UploadEventKind::arm0_entry);
+  for (std::size_t i = 0; i < words.size(); ++i) {
+    const auto &entry = trace[i + 3];
+    require(entry.kind == UploadEventKind::flash_word && entry.source == mcu_source &&
+            entry.address == controller && entry.value == words[i]);
+    require(entry.clock > trace[i + 2].clock);
+  }
+}
+
+void check_paired_flash(const std::filesystem::path &spec, std::span<const std::byte> loader) {
+  require(loader.size() <= rom_bytes);
+  std::vector<std::byte> rom(rom_bytes);
+  std::ranges::copy(loader, rom.begin());
+  std::vector<std::byte> flash(lead_a1::SpiNorLink::capacity);
+  constexpr unsigned int start = 0x125;
+  constexpr std::size_t word_size = 4;
+  constexpr std::uint32_t local_word = 0xe3a0202a;
+  constexpr std::uint32_t shared_word = 0xa55aa55a;
+  constexpr std::uint32_t code_word = 0x11223344;
+  put_fixture_word(std::span(flash).subspan(start), local_word);
+  put_fixture_word(std::span(flash).subspan(start + word_size), shared_word);
+  put_fixture_word(std::span(flash).subspan(start + (2 * word_size)), code_word);
+  const auto payload = std::span(flash).subspan(start, 3 * word_size);
+  const auto code_image = payload.last(word_size);
+  const ArmSections expected{.shared = payload.subspan(word_size, word_size),
+                             .local = payload.first(word_size)};
+  const auto run = [&](unsigned int controller, std::uint32_t command) {
+    std::array<std::byte, arm0_entry - reset_vector> vectors{};
+    constexpr std::uint32_t vector_branch = 0xeaff7ffe;
+    put_fixture_word(vectors, vector_branch);
+    put_fixture_word(std::span(vectors).subspan(word_size),
+                     controller == 0 ? spi0_base : spi1_base);
+    put_fixture_word(std::span(vectors).subspan(2 * word_size), start);
+    put_fixture_word(std::span(vectors).subspan(3 * word_size), command);
+    Fixture fixture(code_image);
+    map_reset(fixture,
+              {.vectors = vectors, .rom = rom, .flash = flash, .flash_controller = controller});
+    require(!fixture.memory.peek(arm0_entry) && !fixture.memory.peek(shared_base) &&
+            !fixture.memory.peek(code));
+    lead_a1::Arm arm(fixture.memory, spec, reset_state(), reset_system());
+    return with_paired_board(fixture, arm, true, expected, [&](PairedUploaderRun &board) {
+      constexpr unsigned int event_limit = 5000;
+      for (unsigned int i = 0; i < event_limit && !board.entered_arm0; ++i) { board.dispatch(); }
+      constexpr unsigned int expected_r2 = 42;
+      require(board.entered_arm0 && arm.state().registers[2] == expected_r2 &&
+              board.first.clocks == board.second.clocks && board.first.dma_words == 0 &&
+              board.second.dma_words == 0 && fixture.transmitted.empty());
+    });
+  };
+  constexpr std::uint32_t read_command = 0x0300;
+  for (unsigned int controller = 0; controller < 2; ++controller) {
+    const auto first = run(controller, read_command);
+    check_flash_trace(first, controller == 0 ? spi0_base : spi1_base);
+    require(first == run(controller, read_command));
+  }
+  try {
+    constexpr std::uint32_t unsupported_read = 0x0b00;
+    static_cast<void>(run(0, unsupported_read));
+  } catch (const std::runtime_error &error) {
+    require(std::string_view(error.what()) == "Unsupported N25Q032 command 0xb");
+    return;
+  }
+  throw std::logic_error("Accepted an unsupported flash command");
+}
+
 enum class SpiCheckMode : std::uint8_t {
   all,
   controllers,
@@ -2761,7 +2898,10 @@ unsigned int check_index(std::string_view text) {
 }
 
 std::optional<SpiCheckMode> early_arm_mode(int argc, std::string_view flag) {
-  if (argc == 7 && flag == "--uploader-reset") { return SpiCheckMode::uploader_reset; }
+  constexpr int reset_with_flash_args = 9;
+  if ((argc == 7 || argc == reset_with_flash_args) && flag == "--uploader-reset") {
+    return SpiCheckMode::uploader_reset;
+  }
   if (argc != 5 && argc != 6) { return {}; }
   if (flag == "--uploader-arm0") { return SpiCheckMode::uploader_arm0; }
   if (flag == "--uploader-arm0-ignore-l1-bit4") {
@@ -2811,7 +2951,7 @@ SpiCheck check_mode(int argc, char **argv) {
       "--uploader-pulls part | --uploader-scheduled part | --reset-kernel part channel | "
       "--boot-entry part channel | --uploader-paired part | --uploader-first-block part | "
       "--uploader-arm0 part [handoff] | --uploader-arm0-ignore-l1-bit4 part [handoff] | "
-      "--uploader-reset part vectors rom]\n"
+      "--uploader-reset part vectors rom [spi-controller flash]]\n"
       "Synthetic fixture: original-spi-test spec --paired-reset-fixture");
 }
 
@@ -2897,7 +3037,12 @@ void check_early_arm(const SpiCheck &check,
   if (check.mode == SpiCheckMode::uploader_reset) {
     const auto vectors = read_boot_input(argv[5], arm0_entry - reset_vector);
     const auto rom = read_boot_input(argv[6], rom_bytes);
-    const ResetImages inputs{.vectors = vectors, .rom = rom};
+    const auto flash = argc > 7 ? read_boot_input(argv[8], lead_a1::SpiNorLink::capacity)
+                                : std::vector<std::byte>{};
+    const ResetImages inputs{.vectors = vectors,
+                             .rom = rom,
+                             .flash = flash,
+                             .flash_controller = argc > 7 ? check_index(argv[7]) : 0};
     const auto first = original_paired_reset(code_image, spec, part, sections, inputs);
     require(first == original_paired_reset(code_image, spec, part, sections, inputs));
     std::cout << "Part " << part << ": identical paired traces from MCU reset (" << first.size()
@@ -2920,6 +3065,10 @@ int main(int argc, char **argv) {
   try {
     if (argc == 3 && std::string_view(argv[2]) == "--paired-reset-fixture") {
       check_paired_reset(argv[1]);
+      return 0;
+    }
+    if (argc == 4 && std::string_view(argv[2]) == "--paired-flash-fixture") {
+      check_paired_flash(argv[1], read_image(argv[3]));
       return 0;
     }
     const auto check = check_mode(argc, argv);
