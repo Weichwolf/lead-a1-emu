@@ -55,7 +55,7 @@
       "url": "https://www.ti.com/lit/er/sprz311e/sprz311e.pdf",
       "bytes": 204420,
       "sha256": "68b1a8f3ec0128c58405ebb25cf6a496a56f081fd6e5ea18e406a10507d175c2",
-      "sections": "Section 1 package revision marking. Advisory 2.0.20 documents an internal DSP and PRU0 writing the ARM local reset vectors on revisions 2.0 and earlier."
+      "sections": "Section 1 package revision marking. Advisory 2.0.20 documents initial ARM idle vectors written through PRU0, acknowledgement to the internal boot DSP, and lack of boot-medium activity on PRU failure, on revisions 2.0 and earlier."
     },
     {
       "author": "Texas Instruments",

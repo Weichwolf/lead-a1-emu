@@ -61,9 +61,14 @@ Board reset / ARM release
   Treat these as different documented defaults. Capture HOST0CFG (0x01c14040)
   together with PSC0.MDSTAT14 (0x01c10838), including its module and local
   reset status. The actual pre-release state and writer on an A1R are missing.
-  SPRZ311E advisory 2.0.20 documents internal DSP/PRU0 vector initialization
-  in silicon 2.0 and earlier. SPRABA4C attributes the 2.1 fix to PRU code.
-  The 3.0 release sequence still requires evidence.
+  SPRZ311E advisory 2.0.20 documents the reset sequence on silicon 2.0 and
+  earlier. The on-chip DSP programs PRU0 instruction RAM to install an ARM
+  vector table containing an idle loop. Only ARM and PRU0 can access the
+  ARM-local RAM (also SPRS657F Table 3-2). The documented failure can stop
+  the DSP waiting for the PRU acknowledgement before boot-medium activity
+  begins, even after RESETOUT toggles. SPRABA4C attributes the 2.1 fix to the
+  PRU code. Exact on-chip DSP and PRU contents, initial vector bytes and the
+  3.0 release sequence still require evidence at this boundary.
 
 First ARM fetch / ROM execution
   Documented for AM1705: high reset vector 0xffff0000 in ARM-local RAM, internal
@@ -78,8 +83,9 @@ First ARM fetch / ROM execution
   context. Also capture the exact ROM bytes and identifier at 0xfffd0008.
   SPRABA4C Appendix E maps
   D800K001, D800K003 and D800K005 to revisions 1.0/1.1, 2.0 and 2.1 respectively.
-  The identifier for revision 3.0 remains open. Both regions are separate
-  inputs from the sections carried in the decoded update. The historical
+  The identifier for revision 3.0 remains open. Section 1 limits the report's
+  ROM behavior to the identifiers it lists. Both regions are separate inputs
+  from the sections carried in the decoded update. The historical
   reset probe in board-scheduler.txt starts at ARM release with explicit
   vector/ROM inputs.
 
@@ -273,17 +279,24 @@ Early startup after entry
   If POR is clear, both images check the complementary marker at 0x8001fff4.
   They check the independent marker at 0x8001fff6 in either case, save the
   decoded values and validity flags, and clear the two SRAM halfwords in
-  their published OS and test program configurations. Further startup
-  reads include 0x8001fff2. Software producers for the first two markers
-  are established below. Actual RSTYPE, retained content and installed loader
-  writes remain missing at those reads. Record the full 32-byte line at
-  0x8001ffe0 before first use. On a POR the 0x8001fff6 check still runs.
+  their published OS and test program configurations. Both then read the
+  halfword at 0x8001fff2 and publish it to a runtime identity field. Software
+  producers for the first two markers are established below. Actual RSTYPE,
+  retained content and installed loader writes remain missing at those reads.
+  Record the full 32-byte line at 0x8001ffe0 before first use. On a POR the
+  0x8001fff6 check still runs.
   To interpret its input, establish the cold loader's SRAM initialization and
   any write to the marker before CODE entry.
   Both images read the separate Update-mode version/build pair at 0x8001fff8
   and 0x8001fffa while populating the control version table. The OS and test
   program configurations preserve these words. Their cold-start writer and
   actual values remain missing at the version-table initialization.
+  Both original startup routines also support an Update-mode configuration.
+  With that branch selected in a fixture, they write the configuration's
+  halfword at offset 0x12 to 0x8001fff2 before reading it and write the
+  configuration's version/build to 0x8001fff8/0x8001fffa. These writes make
+  Update mode a verified software producer for all three words. The actual
+  installed configuration and its selection remain open.
   Memory/peripheral and cache fixture choices later in the historical traces
   remain explicit. A matched software-entry trace cannot supply reset inputs.
 
@@ -362,6 +375,15 @@ The independent EMIFA CS2 bit does not contribute to this property. The first
 missing device evidence is the GP4[6] level at startup and the corresponding
 model reply from an identified A1R. Board assembly revision still requires
 direct identification. See private lead-a1-src issue #1.
+
+The original EP0 vendor input request 1 returns the published value from
+0x8001fff2 as a little-endian halfword. The control Version reply independently
+transmits it as a big-endian halfword after its instrument and model bytes.
+Both paths were exercised after original startup continued through RSTYPE,
+using explicitly supplied retained bytes and saved ARM handoff state. The
+pinned macOS updater's original Version decoder parses the field. Its
+correspondence to the fitted board revision remains open. See private
+lead-a1-src issue #1.
 
 The test program checks the saved 0x8001fff6 marker independently of its
 earlier CS2 branch. A valid value of 1 selects its alternate application
