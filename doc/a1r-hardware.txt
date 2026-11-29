@@ -893,8 +893,18 @@ separate six-byte record at I2C1 EEPROM [0x00000c, 0x000012). The original
 code accepts the supplied value with a valid CRC. With a bad CRC it reads
 again and prepares a replacement of value 1 plus a fresh CRC. The probe
 stops at the request to write that replacement. The installed six bytes
-remain open at that first application storage initialization. See private
-lead-a1-src issue #1 for the original code and storage traces.
+remain open at that first application storage initialization.
+
+Bit 0 of the little-endian value implements System Menu Memory Protect
+(manual, p. 30). The original reader returns enabled on a bad CRC.
+The original program and performance transfer handlers take their rejection
+paths with either a set bit or a bad CRC. A valid record with the bit clear
+passes both guards. The original setter preserves the other bits of a
+valid word and recomputes the CRC. With an invalid word it starts from
+zero before applying the requested bit. The fixture checks the six bytes
+and offset at the write request. Actual EEPROM write completion and the
+full import remain open. See private lead-a1-src issue #1 for the original
+code and storage traces.
 
 Original stored-image installation
 
