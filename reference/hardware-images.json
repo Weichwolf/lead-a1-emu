@@ -98,6 +98,12 @@
       "observation": "U27 has a pin-1 mark. Y1 and the unpopulated two-pad TP2 and 2x10 TP5 footprints are next to the U27 edge containing candidate AM1705 RESET, TRST and oscillator leads.",
       "scope": "Visually located features on the replacement board. Component identity, continuity and TP2/TP5 functions are unresolved."
     },
+    "U27_usb_area": {
+      "source": "Top photo redelivery, crop 890x610+1350+1140 rotated 180 degrees. The angled original identifies the J8 connector as USB Type B.",
+      "observation": "On the top photo, Y1 lies above the U27 package edge. Closely spaced traces from the area of U27 leads 137/138 run toward the passives below J8. The lead positions are counted from the pin-1 mark on the 44-lead edges.",
+      "inference": "The route is consistent with candidate AM1705 USB0_DP and USB0_DM at PTP leads 137 and 138 (SPRS657F Figure 3-1 and Table 3-16).",
+      "scope": "Replacement board only. The photographed trace group does not establish individual end-to-end continuity, the fitted Y1 frequency or the A1R population."
+    },
     "U29": {
       "source": "Top photo redelivery, crop 390x230+1470+890, rotated 180 degrees. For the U27/U29 fanout use 560x650+1435+858 with the same rotation.",
       "observation": "Micron logo, 48LC8M16A2 and P / -6A / L markings on a 54-lead TSOP at U29. Parallel top-side traces and resistor arrays occupy the area between U27 and U29.",
@@ -119,6 +125,7 @@
       "source": "Top photo redelivery, crop 300x240+2000+1540, rotated 90 degrees clockwise.",
       "observation": "The top reads 25Q03213 and E40. The four leads on each side and the molded dot agree with TN-12-24 Figure 10. The body width across the lead rows is about 60 pixels and three lead pitches span about 44 pixels in this crop.",
       "inference": "With the 1.27 mm lead pitch, the approximately 5.2 mm body width fits the SE package (5.08 to 5.49 mm) and exceeds the SC package width (3.80 to 4.00 mm). TN-12-24 Table 10 matches N25Q032A13ESE40E/F/G. The suffix distinguishes shipping material. The fitted variant has RESET# on pin 7 according to the ordering table and pinout.",
+      "reset_area": "In the same top photo, use crop 890x610+1350+1140 rotated 180 degrees. Counting from the molded dot shows surface traces from pin 8 toward C181 and from pin 7 toward RN27. Supply and reset network endpoints remain unconfirmed.",
       "scope": "Replacement-board photograph. No physical A1R identity, continuity, startup configuration or contents observed."
     },
     "audio_area": {

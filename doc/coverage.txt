@@ -79,7 +79,9 @@ ID  State    Current evidence / remaining work
              header if reset and runtime read the same bytes.
              The installed device, bytes and routing remain open.
              Original I2C0, I2C1 and UART1 divisors corroborate the candidate
-             clock domains. Physical clocks and routing remain open.
+             clock domains. Both original images select AUXCLK at 24 MHz
+             for the USB PHY and wait for clock-good. Physical clocks
+             and routing remain open.
              The OS's original runtime loader installs the exact test program
              through SPI and reaches the overwritten board callback address.
              The reverse probe reaches a write into the test program loader.
