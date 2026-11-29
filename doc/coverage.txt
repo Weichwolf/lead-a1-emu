@@ -36,6 +36,9 @@ ID  State    Current evidence / remaining work
              Both establish writable staging ranges beyond decoded CODE.
              A Nord Grand service document corroborates the separate SPI
              boot PROM arrangement for that model.
+             Both images program complementary SHARC DAI clock/frame and
+             data pad directions. The replacement-board photos locate U45/U46
+             and the adjacent analog section. End-to-end wiring remains open.
              A serial-linked revision, exact MCU and ROM, straps, boot medium,
              inherited state, installed selection, wiring and clocks remain
              open in #1.
@@ -53,8 +56,9 @@ ID  State    Current evidence / remaining work
              those regression oracles to the external core bindings.
 4   pending  Host MIDI, firmware USB-MIDI and Sound Manager transfers remain open.
 5   partial  Owned SPORT serial/framing, DMA and buffer checks cover component
-             behavior. Original producer clocks, data, full guest coupling and
-             host audio remain open.
+             behavior. Firmware and family timing establish conditional
+             PCG frame/bit ratios. Physical clocks, data, full guest coupling
+             and host audio remain open.
 6   partial  Searchable GTK parameter table covers slots A-D. Snapshot checks
              cover missing, invalid and stale state. A firmware-state producer
              and live parameter qualification remain open (parameter-ui.txt).

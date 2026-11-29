@@ -29,12 +29,38 @@ timing, silicon revision and the binding of either stream to a photographed
 package need execution and hardware evidence. Callback/record counts alone
 must not become a host voice-allocation policy.
 
-The initializer's final logical SRU selectors are independently corroborated
-by factual handoff6400242285: transport0 SPORT0/1/3 clock/frame use PCG B,
-SPORT2 uses PCG A; transport1 SPORT0..3 clock uses DAI pin-buffer3 and frame
-uses pin-buffer4. Transport0 programs PCG A/B before its FLAGS synchronization
-loop but enables them only after that loop. These are software routing facts,
-not a physical inter-DSP/codec connection or evidence of present clock signals.
+Both OS 1.36 images program the following pin selectors and enables. PB is a
+logical DAI pin buffer. The lead numbers are from ADSP-21489 Data Sheet Rev I
+Table 63 for the 176-lead package seen on the CLA29B replacement board.
+Directions describe the programmed pad enable and local consumer or producer.
+
+PB      Lead(s)  Transport 0               Transport 1
+01/02    76/77   In to SPORT1 A/B          Out from SPORT0 A/B
+03/04    55/96   Out from PCG B CLK/FS     In to SPORT0..3 CLK/FS
+05       87      Out from SPORT2 A         Out from SPORT2 A
+06       86      Out from SPORT2 B         In to SPORT3 A
+07/08    73/94   Out from PCG A CLK/FS     Out from local PB03/04
+09/10    88/89   Out from SPORT0 A/B        In to SPORT1 A/B
+
+The matching pin numbers and directions at PB01..04 and PB09/10 are candidates
+for bidirectional data and a clock/frame pair sourced by transport 0. PB05
+and PB07/08 have output enables on both transports. Keep those pads separate
+unless the board wiring is established. PB06 has compatible directions, but
+transport 0 SPORT2 uses PCG A while transport 1 SPORT3 uses the same external
+PB03/04 as its other SPORTs. Treat the PB06 destination as unresolved.
+The package-to-transport mapping and pad-to-pad continuity remain open at
+the first exchange. See a1r-hardware.txt for photographs and scope.
+
+Transport 0 selects PCG B clock/frame for SPORT0/1/3 and PCG A for SPORT2.
+After the FLAG0 wait it sets both enable bits in CTLA0 and writes that exact
+result to CTLB0. With family reset defaults for the untouched SYNC1 bits,
+the programmed bit clocks are CLKIN/4 (A) and PCLK/6 (B), while both frame
+rates are CLKIN/256. Frame pulse widths are 128 CLKIN periods (A) and one
+CLKIN period (B). With the prior kernel reference ratio PCLK=9*CLKIN, A has
+64 bit clocks per frame and B has 384. The latter matches the 12-slot,
+32-bit TDM programming of SPORT0/1. This is a conditional frequency ratio.
+Actual CLKIN, bit-to-frame edge phase and codec sample rate remain unknown.
+See sharc-clock.txt and sharc-pcg.txt for the bounds of the execution evidence.
 
 Preserve both original programs and their causal exchanges in the emulator.
 Choose host SIMD packing or concurrency from observed workloads after exact
@@ -43,5 +69,11 @@ does not establish safe four-slot batching or independent physical DSP clocks.
 
 Evidence is the private factual contracts at reconstruction451227479304608ec879f079cf581c3ff4fec353,
 not a copy of its assembler, decoder, source or manufacturer instructions.
+The pin table uses the four initializer projections at reconstruction
+72db1067c0273dbc14a54b16619001f5da9b585e and ADSP-214xx HWR rev 1.1
+Tables A-77/A-79/A-81/A-84/A-86/A-98/A-100. The combined routing table uses
+the family register defaults and the historical execution reference's signed
+compact immediates. Exact upper-bit hardware readback remains open where
+the firmware uses compact masks (sharc-visa-execution.txt).
 Kernel transfer qualification in sharc-four-loops.txt/sharc-px.txt is separate
 from application execution; full boot, slot behavior and audio remain open.
