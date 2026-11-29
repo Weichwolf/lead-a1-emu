@@ -70,7 +70,11 @@ ID  State    Current evidence / remaining work
              P6 is labelled NordRack Jumper, with open pins in the photo.
              A keyboard A1 photo corroborates the installed board layout.
              An A1R panel photo corroborates the Note Trig label and location.
-             A1R P6 routing, startup level and board revision remain open.
+             Both images construct 49 key states for GP4[6] low and skip
+             that setup for GP4[6] high when the CS2 bit is clear. The
+             documented keybed supports model 0 for A1 and model 1 for A1R
+             as a firmware inference. A1R startup samples, model reply,
+             P6 routing and board revision remain open.
              The test program uses the second saved marker to select its
              "Heat" storage diagnostics while retaining software mode 1.
              The updater's mode-4 restart markers take normal TP startup
