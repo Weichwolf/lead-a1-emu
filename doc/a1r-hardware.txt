@@ -133,6 +133,10 @@ Boot selection / first medium access
 
   At the first physical read, the connection to the selected controller,
   the actual U38 supply and RESET# state, and the stored bytes remain open.
+  On the pictured CLA29B, surface traces from U38 pin 8 run toward C181
+  and from pin 7 toward RN27. These locate the candidate supply and reset
+  networks near the flash. The distant endpoints, including any MCU reset
+  connection, remain open. See reference/hardware-images.json.
   Micron Rev J Table 29 allows up to 150 us from VCC,min to array read.
   Table 30 specifies RESET# pulse and recovery timing separately. Capture
   S#, RESET# and the supply during power-up and reset. NVCR controls the
@@ -744,6 +748,23 @@ Processors, addresses, signals and clocks
   of 5 for flash and 6 for SHARC, corresponding to 45.6 and 38 MHz with the
   nominal SPI source. Timer setup uses a 24 MHz nominal source. These
   values corroborate the candidate clock tree in SPRUH93D Tables 6-2 and 7-1.
+  Both original images independently select PLL0 AUXCLK and the 24 MHz
+  reference setting for the USB0 PHY in CFGCHIP2 at 0x01c14184. They select
+  normal data polarity. The internal reference leaves the candidate PTP
+  pin 125 available for GP2[11], the original logical DSP 0 select.
+  For the AM1705 candidate, AUXCLK comes from the PLL reference clock
+  without the SYSCLK dividers (SPRUH93D Figure 7-1 and Tables 6-4, 10-47).
+  This supports the 24 MHz source assumption used in the candidate ROM
+  bus-rate calculations above. Actual source frequency remains open at
+  reset release. The replacement-board photographs place Y1 beside U27
+  and show a group of traces from the candidate USB0 data-pin area toward
+  the passives below USB connector J8. Y1's marking, the J8 data endpoints
+  and A1R continuity remain unverified.
+  Original USB0 initialization polls CFGCHIP2.USB0PHYCLKGD before enabling
+  endpoint interrupts. A bounded probe with that status held low stayed in
+  the poll. With supplied status high it reached the interrupt-enable writes.
+  Clock-good timing is an open input at the first poll on the A1R.
+  See reference/hardware-images.json and private lead-a1-src issue #1.
   The verified I2C constructors use prescalers 2 and 10 and low/high divider
   pairs 5/5 and 8/8 for I2C0 and I2C1 respectively. With the candidate AUXCLK
   at 24 MHz and SYSCLK4 at 114 MHz, these produce 400.0 and 398.6 kHz before
