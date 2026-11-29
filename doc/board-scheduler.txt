@@ -226,7 +226,8 @@ output data at offsets 1, 2 and 4 and selects an output row at offset 0.
 
 Isolated runs of both original images establish that the first selector
 sample is followed by a separate GP4[6] read even when the CS2 sample has
-bit 6 set. Each image saves two independent bits. With CS2 bit 6 clear,
+bit 6 set. The preceding board setup in both images sets GP4[6] to input by
+setting DIR45 bit 6. Each image saves two independent bits. With CS2 bit 6 clear,
 GP4[6] selects whether the CS3 contact-scan startup runs. The physical
 signal identity and A1R input levels remain open. See a1r-hardware.txt.
 
