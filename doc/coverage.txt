@@ -649,12 +649,12 @@ ID  State    Evidence / remaining work
              original high vectors and every MMU table/pool word match
              independent expectations. Descriptor bit-4 and inherited TLB/V
              constraints remain explicit (arm-reference.txt).
-             A joint ARM0 probe clocks both SPI boot IDLE cores while part 1
-             executes original startup through its MMU transition. With an
-             explicit empty TLB, the documented walk stops on clear L1 bit 4.
-             The separately selected comparison walk follows unchanged table
-             bytes, reads the modeled PLLC reset cause and stops at the original
-             8001fff6 halfword read. A cache refill names the containing word
+             A joint ARM0 probe clocks both SPI boot IDLE cores during original
+             startup. With an explicit empty TLB, part 1's documented walk stops
+             on clear L1 bit 4. A separately selected comparison walk follows
+             unchanged table bytes, reaches the modeled PLLC reset cause in both
+             parts and stops at their original 8001fff6 halfword read. A cache
+             refill names the containing word
              at 8001fff4. The missing upper-SRAM handoff and physical reset
              provenance remain explicit (board-scheduler.txt).
              Separately, both original indexed cache sweeps issue all 512 expected

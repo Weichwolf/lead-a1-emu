@@ -124,12 +124,12 @@ independently authored section, coarse and fine table examples. Its original
 ARM0 run with the same mapped sections reaches PLLC RSTYPE in both parts. The
 comparison does not identify which behavior the physical Nord MCU uses.
 
-Part 1 of the native comparison progresses through RSTYPE to tick 152408.
-The original halfword operand at PC c002e580 is 8001fff6. The data-cache refill
-reports the first aligned word at 8001fff4; both addresses lie beyond the
-supplied SRAM section. An independent original trace with POR observes the
-same halfword read before either runtime store to 8001fff4/8001fff6. Part 0
-reads the same operand at c0172a8c in that comparison. The original validates
+The native comparison progresses through RSTYPE in both parts. Both reach the
+same halfword read of 8001fff6: part 0 at tick 2539290 (PC c0172a8c) and part 1
+at tick 152408 (PC c002e580). The data-cache refill reports the first aligned
+word at 8001fff4; both addresses lie beyond the supplied SRAM section. An
+independent original trace with POR observes the same halfword read before
+either runtime store to 8001fff4/8001fff6. The original validates
 complementary bytes in the halfword and later uses values from 8001fff2,
 8001fff4 and 8001fff6. Stock loader/retained SRAM contents, the earlier physical
 reset sequence, and the path from this read to the uploader remain open.
