@@ -347,11 +347,18 @@ Processors, addresses, signals and clocks
   timing, select-to-package binding, FLAG nets and their idle bias remain
   missing at DSP reset or the first respective transfer/read. See
   processor-links.txt, spi-slave-boot.txt and board-scheduler.txt.
-- Verified logical DSP selectors: PDAP routes and SPORT clock/frame selections
-  are observed in the firmware; the main-image SPORT paths use PCG A/B on
-  one transport and DAI inputs on the other (sharc-pdap.txt, sharc-dai-timing.txt,
-  dsp-roles.txt). A1R continuity and active signal direction through the MCU,
-  DSPs and codecs are missing at the first PDAP/SPORT exchange.
+- Both images configure transport 0 as the source of the clock/frame pair on
+  DAI PB03/04 and transport 1 to receive on those pins. The complementary data
+  directions on PB01/02 and PB09/10 suggest bidirectional transport. These
+  are candidate nets for the first SPORT exchange. The PDAP and SPORT routes,
+  pad enables and 176-lead SHARC pin numbers are mapped in sharc-pdap.txt,
+  sharc-dai-timing.txt and dsp-roles.txt.
+- The replacement CLA29B photographs show 20-lead U45/U46 next to four
+  repeated component networks U1..U4 and the jacks. Visible traces run from
+  beneath U46 toward the DSP area. U45/U46 markings, complete continuity,
+  transport binding and the identity and routing of any converter inputs
+  remain open at the first serial audio transfer.
+  See reference/hardware-images.json.
 - Documented silicon clock relationships and observed programming establish
   candidate MCU PLL/peripheral/AUXCLK domains and DSP CLKIN/CCLK/PCLK/PCG
   domains (reference/ti-family.json, sharc-clock.txt, sharc-pcg.txt). Both OS
@@ -361,8 +368,10 @@ Processors, addresses, signals and clocks
   nominal SPI source. Timer setup uses a 24 MHz nominal source. These
   values corroborate the candidate clock tree in SPRUH93D Table 7-1. A1R source
   frequencies, strap divisors, reset phases, serial bit/frame timing and codec
-  sample rate need measurements. The relative SHARC kernel ratios in
-  sharc-clock.txt use a specified reference CLK_CFG and settling sequence.
+  sample rate need measurements. The reference SHARC kernel clock setup gives
+  PCLK=9*CLKIN. Under the documented reset defaults, that gives 64 and 384
+  bit clocks per frame on PCG A and B respectively, once the firmware enables
+  them after the FLAG0 wait. See dsp-roles.txt for the inputs to this calculation.
 
 The next board-specific evidence is a traceable A1R board identification and
 read-only reset evidence from that same unit. Preserve manufacturer bytes,

@@ -36,7 +36,7 @@
       "title": "ADSP-21483/21486/21487/21488/21489 Data Sheet, Revision I, February 2024",
       "official_url": "https://www.analog.com/media/en/technical-documentation/data-sheets/ADSP-21483_21486_21487_21488_21489.pdf",
       "provenance": "Official document consulted directly; local byte identity not yet pinned.",
-      "sections": "Table5 5-Mbit RAM geometry for ADSP-21486/21487/21489; Tables19/21 and Figure4 external RESET to RESETOUT and setup-dependent CLKIN cycle; Table36/Figure21 page39 external late-FS/MCE MFD0 first data and enable timed from FS, subsequent serial drive/sample timing; logical ordering only, no nanosecond/pad qualification"
+      "sections": "Table5 5-Mbit RAM geometry for ADSP-21486/21487/21489; Tables19/21 and Figure4 external RESET to RESETOUT and setup-dependent CLKIN cycle; Table36/Figure21 page39 external late-FS/MCE MFD0 first data and enable timed from FS, subsequent serial drive/sample timing; Table63/Figure51 ADSP-21489 176-lead DAI package endpoints and orientation; logical ordering and package numbering, no board wiring or nanosecond/pad qualification"
     },
     {
       "author": "Analog Devices",

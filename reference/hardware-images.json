@@ -74,7 +74,12 @@
     "U26": "Analog Devices ADSP-21489, read from the top photograph. Logical DSP channel unresolved.",
     "U27": "The top photo redelivery shows 44 leads on each side, consistent with a 176-pin package. The label obstructs the exact TI part marking.",
     "P6": "Header beside U38 silk-marked NordRack Jumper. Electrical routing, variant population and function are unresolved.",
-    "U38": "The 25Q03213 and E40 marks match Micron N25Q032 32-Mbit serial NOR variants. Exact variant, wiring and contents are unresolved."
+    "U38": "The 25Q03213 and E40 marks match Micron N25Q032 32-Mbit serial NOR variants. Exact variant, wiring and contents are unresolved.",
+    "audio_area": {
+      "source": "Top photo redelivery, crop 1080x780+2150+780, or angled original for corroboration.",
+      "observation": "U45 and U46 have 10 leads per side. They are next to four repeated networks U1 through U4 and the signal jacks. Top-layer trace segments are visible between the area beneath U46 and the DSP area.",
+      "scope": "Photographed CLA29B replacement board only. Part markings and exact pad endpoints cannot be established from these images. Converter identity and fitted A1R wiring are unresolved."
+    }
   },
   "flash_references": [
     {
