@@ -12,8 +12,10 @@ ID  State    Current evidence / remaining work
              source, board scope, reset-to-entry evidence and first use of
              each missing input.
              TI sources distinguish the ARM PSC reset gate from BOOTRDY and
-             give conflicting BOOTRDY defaults. The candidate SPI AIS trace
-             has a documented byte signature and peripheral-close boundary.
+             give conflicting BOOTRDY defaults. The candidate SPI and I2C AIS
+             traces have documented straps, framing and a ROM-close boundary.
+             The I2C1 candidate starts at the address used by the original
+             OS cache fill. The internal pulls alone select I2C0 slave.
              The actual reset gate states, trace and first-stage target on
              an A1R remain open.
              Replacement-board U29 identifies 16 MiB SDR SDRAM, matching the
@@ -50,7 +52,9 @@ ID  State    Current evidence / remaining work
              and follow relative image offsets in an owned SPI fixture.
              Both images also configure a 256 KiB paged I2C1 store. The
              probes establish its four bank addresses and the first bus
-             recovery line sample. The device, bytes and routing remain open.
+             recovery line sample. The original OS scheduler reads all
+             256 KiB in 2048 transfers with supplied readiness and data.
+             The installed device, bytes and routing remain open.
              Original I2C0, I2C1 and UART1 divisors corroborate the candidate
              clock domains. Physical clocks and routing remain open.
              The OS's original runtime loader installs the exact test program

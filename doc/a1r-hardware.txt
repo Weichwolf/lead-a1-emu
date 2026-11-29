@@ -84,15 +84,24 @@ First ARM fetch / ROM execution
   vector/ROM inputs.
 
 Boot selection / first medium access
-  Documented for AM17xx: ROM selects a boot mode from latched pins. In the SPI
-  flash candidates, BOOT[7,2,1,0] = 0101 selects SPI0 and 0110 selects SPI1.
-  Those signals are PTP pins 16, 11, 18 and 17 with documented internal
-  pulldowns. BOOT[3] is immaterial to these two selections. SPRS657F Table
-  6-1 gives 20 ns minimum setup and hold around reset release (see its reset
-  class footnote). Both SPI flash modes use CS0 and a 24-bit 03h read of AIS
-  at offset zero (SPRABA4C §9, Table 6 and SPRUH93D §10.5.3). Missing at
-  selection are A1R strap levels and the corresponding BOOTCFG sample at
-  0x01c14020. For those two modes, BOOTCFG masked by 0x0087 is 0x0005 or 0x0006.
+  AM17xx selects a boot mode from latched pins. The five decoded inputs are
+  BOOT[7,2,1,0,3] on PTP pins 16, 11, 18, 17 and 12. The first four have
+  internal pulldowns and pin 12 has a pullup (SPRS657F Table 3-11). SPRS657F
+  Table 6-1 gives 20 ns minimum setup and hold around reset release, subject
+  to its reset-class footnote. The local serial-memory modes below use
+  BOOTCFG at 0x01c14020 (SPRABA4C Table 6 and SPRUH93D §10.5.3).
+
+  Mode                        BOOT[7,2,1,0,3]    BOOTCFG mask/value
+  SPI0 flash                  0 1 0 1 X         0x0087 / 0x0005
+  SPI1 flash                  0 1 1 0 X         0x0087 / 0x0006
+  I2C0 master (EEPROM)         0 0 0 0 0         0x008f / 0x0000
+  I2C1 master (EEPROM)         0 0 1 1 0         0x008f / 0x0003
+
+  The documented internal pulls alone would select I2C0 slave (0x0008).
+  Each listed mode requires external levels on at least one pad. The A1R
+  strap levels and corresponding latched BOOTCFG remain open at selection.
+
+  Both SPI flash modes start with a 24-bit 03h read at offset zero on CS0.
 
   U38 on the photographed CLA29B is consistent with Micron N25Q032A13ESE40,
   a wide SOIC-8 4 MiB part with RESET# on pin 7. The package estimate and
@@ -114,16 +123,24 @@ Boot selection / first medium access
   startup protocol, XIP and RESET# enable (Table 10). Record the configuration
   or establish the effective state from the first transaction, together with
   offset zero and the full image identity when SPI is observed.
-  SPRABA4C Table 4 gives a default SPI master rate of about 923 kHz at a
-  24 MHz input or 962 kHz at 25 MHz. This is a candidate ROM timing signature
-  to compare with the first transaction on the board.
-
   In the documented SPI Flash AIS path, sampling is on rising SCLK edges.
-  Reads start with random access, with a fresh 03h and 24-bit address for
-  each byte. The AIS magic at offset zero is 54 49 50 41 in storage order.
-  The Sequential Read Enable command can change later transaction framing
-  (SPRABA4C §§4, 4.8, 9). A capture must establish the command/address framing
-  and returned bytes. The first command alone cannot identify the AIS image.
+  Each initial byte read sends a fresh 03h and 24-bit address.
+
+  Both I2C EEPROM modes look for AIS at offset zero at 7-bit address 0x50.
+  The documented first address phase is START, write address byte 0xa0,
+  pointer bytes 0x00 0x00, repeated START, and read address byte 0xa1. The
+  ROM starts with a random read per byte. SCL/SDA are PTP pins 3/2 for I2C0
+  and 13/14 for I2C1 (SPRS657F Table 3-13). The original OS is verified
+  below to read the same address and offset on I2C1 at runtime. The fitted
+  device, startup ACK and initial bytes on the selected bus remain open.
+
+  The AIS magic is 54 49 50 41 in storage order on either medium. The
+  Sequential Read Enable command can change later transaction framing
+  (SPRABA4C §§4, 4.8, 9 and Figure 27). At 24/25 MHz input, the documented
+  default master clocks are 923/962 kHz on SPI, 47.6/49.6 kHz on I2C0 and
+  93.8/97.7 kHz on I2C1 (Table 4). Use these as candidate timing signatures
+  along with command/address framing and returned bytes. Full image identity
+  requires the image contents.
 
 Loader / image selection and installation
   Verified for the public update: both parts carry SRAM, CODE and ARM0 sections
@@ -413,6 +430,19 @@ as the AT24CM02 (Microchip DS20006197C §§6, 7.2, 8.2). The fitted device and
 its ACK timing are open at completion of the first address phase. The
 installed bytes are needed at the first I2C1 receive-data read.
 See reference/hardware-images.json and private lead-a1-src issue #1.
+
+With the original scheduler allocation and poll routines, the OS queues
+its initial cache fill at a 240-tick interval. The tested cache callback
+reads two 128-byte ranges per dispatch, starting at 0x50:0x0000 and
+0x50:0x0080. Across 1024 dispatches it reads all 256 KiB using 2048 transfers,
+then reports completion of the first pass. The supplied read pattern matches
+the cache byte for byte. The test program's uncached constructor queues no
+initial cache fill. The probe supplies ticks, line levels, controller
+readiness and read data. It establishes the access order and transfer sizes
+without a wall-clock duration. A physical I2C1 ROM boot would use the same
+device address and starting offset as the first OS cache read. The installed
+bytes and their interpretation by the earliest consumer remain open.
+See private lead-a1-src issue #1 for the instruction and register trace.
 
 For the AM1705 candidate, I2C1 is PSC1 module 11, and SCL/SDA are PTP pins
 13/14 with PINMUX8[7:0] = 0x22 (SPRS657F Table 3-13, SPRUH93D Tables 8-2
