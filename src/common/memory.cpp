@@ -24,6 +24,10 @@ constexpr std::size_t maximum_ram_region = std::size_t{64} * 1024 * 1024;
 constexpr unsigned int byte_bits = 8;
 constexpr auto byte_mask = std::numeric_limits<std::uint8_t>::max();
 
+constexpr std::uint32_t byte_validity(unsigned int size) {
+  return (std::uint32_t{1} << size) - 1;
+}
+
 std::string
 fault_message(AccessKind kind, MemoryAccess access, std::uint32_t pc, const std::string &reason) {
   std::ostringstream text;
@@ -135,20 +139,16 @@ const Memory::Region &Memory::region(MemoryAccess access, AccessKind kind) const
   throw MemoryFault(kind, access, pc_, "unmapped or crossing region boundary");
 }
 
-std::uint8_t Memory::read_byte(const Region &entry,
-                               std::uint32_t address,
-                               MemoryAccess access,
-                               AccessKind kind) const {
+std::optional<std::uint8_t> Memory::read_byte(const Region &entry, std::uint32_t address) const {
   for (const auto &write : std::views::reverse(writes_)) {
     if (address >= write.access.address && address - write.access.address < write.access.size) {
-      const auto shift = (address - write.access.address) * byte_bits;
-      return static_cast<std::uint8_t>((write.value >> shift) & byte_mask);
+      const auto offset = address - write.access.address;
+      if ((write.data.known & (std::uint32_t{1} << offset)) == 0) { return {}; }
+      return static_cast<std::uint8_t>((write.data.value >> (offset * byte_bits)) & byte_mask);
     }
   }
   const auto offset = address - entry.mapping.address;
-  if (!entry.known[offset]) {
-    throw MemoryFault(kind, access, pc_, "uninitialized RAM: " + entry.mapping.name);
-  }
+  if (!entry.known[offset]) { return {}; }
   return std::to_integer<std::uint8_t>(entry.bytes[offset]);
 }
 
@@ -172,21 +172,36 @@ std::uint64_t Memory::read(MemoryAccess access, AccessKind kind) const {
   const auto &entry = region(access, kind);
   std::uint64_t value{};
   for (unsigned int index = 0; index < access.size; ++index) {
-    value |= static_cast<std::uint64_t>(read_byte(entry, access.address + index, access, kind))
-             << (index * byte_bits);
+    const auto byte = read_byte(entry, access.address + index);
+    if (!byte) { throw MemoryFault(kind, access, pc_, "uninitialized RAM: " + entry.mapping.name); }
+    value |= static_cast<std::uint64_t>(*byte) << (index * byte_bits);
   }
   return value;
 }
 
-void Memory::apply_write(MemoryAccess access, std::uint64_t value) {
+RamValue Memory::read_ram(MemoryAccess access) const {
+  validate_access(access, AccessKind::read);
+  const auto &entry = region(access, AccessKind::read);
+  RamValue result;
+  for (unsigned int index = 0; index < access.size; ++index) {
+    if (const auto byte = read_byte(entry, access.address + index)) {
+      result.value |= static_cast<std::uint64_t>(*byte) << (index * byte_bits);
+      result.known |= std::uint32_t{1} << index;
+    }
+  }
+  return result;
+}
+
+void Memory::apply_write(const PendingWrite &write) {
+  const auto access = write.access;
   for (auto &entry : regions_) {
     if (access.address >= entry.mapping.address &&
         access.address - entry.mapping.address < entry.mapping.size) {
       const auto offset = access.address - entry.mapping.address;
       for (unsigned int index = 0; index < access.size; ++index) {
         entry.bytes[offset + index] =
-            static_cast<std::byte>((value >> (index * byte_bits)) & byte_mask);
-        entry.known[offset + index] = true;
+            static_cast<std::byte>((write.data.value >> (index * byte_bits)) & byte_mask);
+        entry.known[offset + index] = (write.data.known & (std::uint32_t{1} << index)) != 0;
       }
       return;
     }
@@ -209,11 +224,23 @@ void Memory::write(MemoryAccess access, std::uint64_t value) {
       throw MemoryFault(AccessKind::write, access, pc_, entry->mapping.name + ": " + error.what());
     }
   }
-  static_cast<void>(region(access, AccessKind::write));
+  stage_write({.access = access, .data = {.value = value, .known = byte_validity(access.size)}});
+}
+
+void Memory::write_ram(MemoryAccess access, RamValue value) {
+  validate_access(access, AccessKind::write);
+  if ((value.known & ~byte_validity(access.size)) != 0) {
+    throw MemoryFault(AccessKind::write, access, pc_, "invalid RAM byte validity mask");
+  }
+  stage_write({.access = access, .data = value});
+}
+
+void Memory::stage_write(PendingWrite write) {
+  static_cast<void>(region(write.access, AccessKind::write));
   if (active_) {
-    writes_.push_back({.access = access, .value = value});
+    writes_.push_back(write);
   } else {
-    apply_write(access, value);
+    apply_write(write);
   }
 }
 
@@ -234,7 +261,7 @@ void Memory::begin_instruction() {
 
 void Memory::commit_instruction() {
   if (!active_) { throw std::logic_error("No active memory instruction transaction"); }
-  for (const auto &write : writes_) { apply_write(write.access, write.value); }
+  for (const auto &write : writes_) { apply_write(write); }
   for (auto &entry : devices_) {
     if (entry.joined) {
       entry.device->commit_instruction();

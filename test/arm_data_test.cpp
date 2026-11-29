@@ -285,7 +285,7 @@ void failed_eviction_and_drain() {
   rejected(
       [&] {
         transaction(
-            memory, data, [&] { static_cast<void>(data.read(address(line_bytes), cached)); });
+            memory, data, [&] { static_cast<void>(data.read(address(line_bytes + 4), cached)); });
       },
       "uninitialized");
   require(data.state() == before);
@@ -311,6 +311,48 @@ void failed_eviction_and_drain() {
            "permission denied");
   require(protected_data.state() == buffered);
   require(protected_memory.read({.address = physical_base, .size = 4}) == initial_word);
+}
+
+void partially_known_refill_and_writeback() {
+  lead_a1::Memory memory;
+  memory.map({.address = physical_base, .size = line_bytes, .name = "owned sparse cache line"});
+  ArmDataPath data(memory, profile());
+  constexpr unsigned int source_offset = 5;
+  constexpr std::uint8_t source_value = 0x2b;
+  constexpr std::uint8_t stored_value = 0x7d;
+  auto source = address(source_offset);
+  source.physical.size = 1;
+  auto target = address(source_offset + 1);
+  target.physical.size = 1;
+  const auto overwritten = address(8).physical;
+  const auto preserved = address(16).physical;
+  memory.write(source.physical, source_value);
+  transaction(memory, data, [&] { require(data.read(source, cached) == source_value); });
+  require(data.state().cached_lines == 1 && data.state().read_misses == 1);
+
+  memory.write(overwritten, initial_word);
+  memory.write(preserved, other_marker);
+  const auto before_fault = data.state();
+  rejected(
+      [&] { transaction(memory, data, [&] { static_cast<void>(data.read(address(8), cached)); }); },
+      "uninitialized ARM data-cache operand");
+  require(data.state() == before_fault);
+
+  transaction(memory, data, [&] {
+    data.write(target, cached, stored_value);
+    require(data.read(target, cached) == stored_value);
+    data.maintain({.operation = 10, .selector = 1, .operand = virtual_base});
+  });
+  require(data.state().writeback_words == 4 && !memory.peek(target.physical.address) &&
+          memory.read(overwritten) == initial_word);
+  transaction(memory, data, [&] {
+    data.drain();
+    require(memory.read(target.physical) == stored_value &&
+            memory.read_ram(overwritten).known == 0);
+  });
+  require(memory.peek(source.physical.address) == std::byte{source_value} &&
+          memory.peek(target.physical.address) == std::byte{stored_value} &&
+          !memory.peek(overwritten.address) && memory.read(preserved) == other_marker);
 }
 
 void buffered_page_table_walk() {
@@ -505,6 +547,7 @@ int main() {
     physical_writeback_tag_and_eviction();
     capacity_and_lockdown();
     failed_eviction_and_drain();
+    partially_known_refill_and_writeback();
     buffered_page_table_walk();
     widths_and_pending_writeback();
     modified_tags_and_set_index();

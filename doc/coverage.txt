@@ -658,11 +658,15 @@ ID  State    Evidence / remaining work
              startup. With an explicit empty TLB, part 1's documented walk stops
              on clear L1 bit 4. A separately selected comparison walk follows
              unchanged table bytes, reaches the modeled PLLC reset cause in both
-             parts and stops at their original 8001fff6 halfword read. A cache
-             refill names the containing word
-             at 8001fff4. The missing upper-SRAM handoff and physical reset
-             provenance remain explicit. A separate reset profile executes a
-             supplied high vector and read-only ROM on the same paired calendar.
+             parts and stops at their original 8001fff6 halfword read without
+             a handoff sample. Data-cache fills and dirty half-line writeback
+             preserve per-byte knowledge. A demanded unknown byte diagnoses
+             with the access address. The missing upper-SRAM handoff and
+             physical reset provenance remain explicit. With two owned handoff
+             lines, part 1 passes the sparse cache load and stops at the PSC0
+             PTSTAT read in original PRU enable. A separate reset profile
+             executes a supplied high vector and read-only ROM on the same
+             paired calendar.
              The test schedules both initial SHARC reset releases independently.
              Until release each held receiver ignores SPI, and its core and DMA
              stay idle. Owned cases check the separate release ticks and bytes

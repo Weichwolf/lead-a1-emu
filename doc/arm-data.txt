@@ -10,8 +10,10 @@ ArmSystemInitial supplies data_cache_bytes and explicit initial cache validity.
 Unresolved validity fails until whole-cache invalidation. Lines are 32 bytes,
 four-way, indexed/tagged by MVA; each retains its fill's physical address for
 writeback. Two dirty bits track the separate 16-byte halves. Read misses request
-the critical word first, then wrap around the line. The complete known line
-commits with the instruction; early restart/asynchronous linefill is pending.
+the critical word first, then wrap around the line. Each byte retains its known
+or unknown state. A load requires only the bytes it addresses to be known.
+The line commits with the instruction. Early restart and asynchronous linefill
+remain outside this functional model.
 
 M=1/C=1 and the descriptor C bit enable cache access. Disabled/noncacheable
 accesses bypass the cache and retain its contents. Translation and permissions
@@ -30,8 +32,9 @@ is caller supplied; tiny owned fixtures do not qualify a physical cache size.
 c7 supports whole invalidation, plus single-line invalidate, clean and clean/
 invalidate by MVA or Set/Way. MVA operands are already modified addresses; no
 translation/PID is added. Word/SBZ and unused index bits are checked. Cleaning
-queues only dirty halves using the stored PA tag, clears dirty state and retains
-validity unless invalidation is requested. Invalidation discards dirty cache
+queues only dirty halves using the stored PA tag and their current per-byte
+knowledge, clears dirty state and retains validity unless invalidation is
+requested. Invalidation discards dirty cache
 data but preserves previously queued writes. Test-and-clean MRC, I-cache
 prefetch and WFI remain unsupported. No successful substitute
 for their unqualified scan/result flags is supplied.
@@ -60,15 +63,17 @@ paths until cleaned and drained. Clean/drain does not invalidate I-cache.
 Rollback and tests
 CPU registers, RAM stores, TLB changes, D-cache line edits, both buffers and their
 counters commit together. A bounded 32-line journal avoids copying the whole
-cache each instruction. Diagnostic failures in partial STM, unknown linefill and
-partial dirty write-back preserve prior committed state. Unknown RAM is not a
-fabricated external-abort response. Actual MMU aborts commit completed effects
+cache each instruction. Diagnostic failures in partial STM, a load of an unknown
+operand and a failed dirty write-back preserve prior committed state. Unknown
+RAM produces a diagnostic. Actual MMU aborts commit completed effects
 and their fault registers/exception state (arm-aborts.txt), including a dirty
 first STM half-line or a descriptor-buffer drain before the failing access.
 
 Owned tests use independent little-endian width/value expectations, stale RAM
 and modified/physical tags, half-line dirty masks, no-write-allocate, write-through,
 lockdown masks/protected hits, Set/Way validation and capacity-triggered drains.
+A sparse line checks a known byte surrounded by unknown bytes, a fault on an
+unknown cache hit, and the committed byte mask after a dirty half-line drain.
 Executed ARM programs check write-back visibility/maintenance, disable/re-enable
 retention and cached partial-STM rollback. Buffered page-table tests check both
 successful walks and diagnostic failed-walk rollback, including the queued
