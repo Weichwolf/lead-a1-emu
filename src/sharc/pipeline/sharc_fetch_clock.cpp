@@ -155,25 +155,20 @@ SharcFetchEvent clock_transport(SharcMemory &memory,
                                 SharcFetchBus bus,
                                 bool sequenced,
                                 SharcFetchRead read) {
-  if (previous.pending_fetch2 && (!previous.lookup || !previous.lookup->wait)) {
-    throw std::runtime_error("SHARC F2 memory response must arrive before advancing Decode");
-  }
-  if (sequenced && detail::sharc_fetch_dag_stall(cpu, previous, bus)) {
+  const auto hold = detail::sharc_fetch_holds(cpu, previous, bus, sequenced);
+  if (hold.dag) {
     const auto event = dag_stalled_clock(previous, next);
     // The unrelated DO still reaches Address while its body waits before Decode.
     detail::sharc_fetch_loop_flow(cpu, previous, next);
     return event;
   }
-  const auto interlock =
-      sequenced ? detail::sharc_fetch_interlock(cpu, previous) : detail::SharcFetchInterlock::none;
+  const auto interlock = hold.interlock;
   const bool interlocked = interlock != detail::SharcFetchInterlock::none;
-  if (sequenced && detail::sharc_fetch_interrupt_mode(cpu)) {
+  if (hold.interrupt_mode) {
     return interrupt_mode_clock(cpu, previous, next, cache, bus, interlocked);
   }
-  const bool cache_stall = previous.lookup && previous.lookup->wait;
-  if (sequenced && detail::sharc_fetch_loop_stall(previous)) {
-    return loop_startup_clock(previous, next, bus, interlocked, cache_stall);
-  }
+  const bool cache_stall = hold.cache;
+  if (hold.loop) { return loop_startup_clock(previous, next, bus, interlocked, cache_stall); }
   if (cache_stall || interlocked) {
     auto event = stalled_clock(previous, next, cache, bus, interlocked);
     if (interlock == detail::SharcFetchInterlock::fixed_compute) {

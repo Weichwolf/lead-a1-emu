@@ -114,6 +114,7 @@ add_library(lead_a1_sharc STATIC
   src/sharc/pipeline/sharc_fetch_cache.cpp
   src/sharc/pipeline/sharc_fetch_clock.cpp
   src/sharc/pipeline/sharc_fetch_dag.cpp
+  src/sharc/pipeline/sharc_fetch_data_request.cpp
   src/sharc/pipeline/sharc_fetch_effect.cpp
   src/sharc/pipeline/sharc_fetch_fixed.cpp
   src/sharc/pipeline/sharc_fetch_flow.cpp
@@ -129,6 +130,7 @@ add_library(lead_a1_sharc STATIC
   src/sharc/pipeline/sharc_fetch_memory.cpp
   src/sharc/pipeline/sharc_fetch_multiplier.cpp
   src/sharc/pipeline/sharc_fetch_operand.cpp
+  src/sharc/pipeline/sharc_fetch_request.cpp
   src/sharc/pipeline/sharc_fetch_visa.cpp
   src/sharc/pipeline/sharc_fetch_visa_loop.cpp
   src/sharc/visa/sharc_visa.cpp
@@ -280,6 +282,9 @@ if(BUILD_TESTING)
   add_executable(lead-a1-sharc-fetch-bus-test test/sharc_fetch_bus_test.cpp)
   target_link_libraries(lead-a1-sharc-fetch-bus-test PRIVATE lead_a1_sharc)
   add_test(NAME sharc_fetch_ram_grants COMMAND lead-a1-sharc-fetch-bus-test)
+  add_executable(lead-a1-sharc-fetch-request-test test/sharc_fetch_request_test.cpp)
+  target_link_libraries(lead-a1-sharc-fetch-request-test PRIVATE lead_a1_sharc)
+  add_test(NAME sharc_instruction_ram_requests COMMAND lead-a1-sharc-fetch-request-test)
   add_executable(lead-a1-sharc-immediate-indexed-test test/sharc_immediate_indexed_test.cpp)
   target_link_libraries(lead-a1-sharc-immediate-indexed-test PRIVATE lead_a1_sharc)
   add_test(NAME sharc_immediate_indexed_moves COMMAND lead-a1-sharc-immediate-indexed-test)
@@ -733,6 +738,7 @@ if(BUILD_TESTING)
       lead-a1-sharc-dai-pin-test
       lead-a1-sharc-dai-pin-bus-test
       lead-a1-sharc-fetch-test
+      lead-a1-sharc-fetch-request-test
       lead-a1-sharc-fetch-iop-test
       lead-a1-sharc-spi-port-bus-test
       lead-a1-sharc-spi-port-test

@@ -22,6 +22,13 @@ struct SharcFetchIopAccess {
   bool operator==(const SharcFetchIopAccess &) const = default;
 };
 
+struct SharcFetchDataAccess {
+  std::uint32_t pc{};
+  SharcAccess access;
+  AccessKind operation{AccessKind::read};
+  bool program{};
+};
+
 struct SharcFetchBranch {
   bool taken{};
   std::optional<std::uint32_t> target{std::nullopt};
@@ -170,6 +177,16 @@ public:
   // its bus event. Qualified interlocks report no new request; this grants no
   // RAM port and does not resolve general conditional-transfer hazards.
   [[nodiscard]] bool address_pm_request(const Sharc &cpu) const;
+  // Actual native F1-to-F2 RAM read for the next qualified clock. Holds and
+  // cache/input-bus responses request no RAM. This reads no instruction data,
+  // advances no owner and grants no port. VISA transport remains separate.
+  [[nodiscard]] std::optional<SharcAccess>
+  instruction_ram_request(const Sharc &cpu, SharcFetchBus bus = SharcFetchBus::available) const;
+  // RAM operand of the current Address word, before its next Execute clock.
+  // Scalar direct and captured DAG accesses report actual width/DM-or-PM;
+  // register-only operations and IOP accesses request no data RAM. Source data,
+  // memory and architectural address registers remain untouched.
+  [[nodiscard]] std::optional<SharcFetchDataAccess> data_ram_request(const Sharc &cpu) const;
 
   // Complete an explicitly deferred uncached F2 read from actual instruction
   // RAM. This is an owner memory-response event, not a processor clock. A ready

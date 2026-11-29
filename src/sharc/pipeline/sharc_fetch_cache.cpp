@@ -106,29 +106,35 @@ void sharc_fetch_reserve(SharcCacheState &cache, SharcFetchState &state) {
   lookup.wait = false;
 }
 
+std::optional<unsigned int> sharc_fetch_cache_source(const SharcCacheState &cache,
+                                                     const SharcFetchState &state) {
+  if (!state.fetch1) { throw std::logic_error("Missing SHARC F1 address"); }
+  const auto lookup = state.lookup;
+  if (!lookup || !lookup->entry) { return {}; }
+  bound_tag(*lookup->entry, cache, *state.fetch1);
+  return lookup->hit ? lookup->entry : std::nullopt;
+}
+
 SharcFetchWord sharc_fetch_read(const SharcMemory &memory,
                                 const SharcCacheState &cache,
                                 const SharcFetchState &state,
                                 bool &forwarded) {
   if (!state.fetch1) { throw std::logic_error("Missing SHARC F1 address"); }
   const auto address = *state.fetch1;
-  if (state.lookup && state.lookup->entry) {
-    const auto entry = *state.lookup->entry;
-    bound_tag(entry, cache, address);
-    if (state.lookup->hit) {
-      if (state.fill && state.fill->entry == entry) {
-        if (!state.fetch2 || state.fetch2->address != address) {
-          throw std::runtime_error("SHARC cache load-bus forwarding context changed");
-        }
-        forwarded = true; // PGR4-84/85 Table4-33: instruction input bus, before Decode fill.
-        return {.address = address, .opcode = state.fetch2->opcode};
+  if (const auto cached = sharc_fetch_cache_source(cache, state)) {
+    const auto entry = *cached;
+    if (state.fill && state.fill->entry == entry) {
+      if (!state.fetch2 || state.fetch2->address != address) {
+        throw std::runtime_error("SHARC cache load-bus forwarding context changed");
       }
-      const auto word = cache.instructions[entry];
-      if (word.known != native_bits) {
-        throw std::runtime_error("Unknown SHARC cached instruction at F2");
-      }
-      return {.address = address, .opcode = word.value};
+      forwarded = true; // PGR4-84/85 Table4-33: instruction input bus, before Decode fill.
+      return {.address = address, .opcode = state.fetch2->opcode};
     }
+    const auto word = cache.instructions[entry];
+    if (word.known != native_bits) {
+      throw std::runtime_error("Unknown SHARC cached instruction at F2");
+    }
+    return {.address = address, .opcode = word.value};
   }
   return {.address = address,
           .opcode =

@@ -1,5 +1,25 @@
 Explicit uncached instruction-memory response
 
+instruction_ram_request(cpu,bus) previews the native48 RAM read represented by
+the actual F1 latch and the supplied Address-stage bus input. It shares the
+clock's DAG/control/MODE1/loop/cache hold classification and its bound cache
+source selection. Held clocks, cache hits and input-bus forwarding request no
+RAM. A fresh uncached request reports its actual address even if RAM is unknown
+or unmapped; only the later response reads instruction data. The query changes
+no core, cache, frontend, controller or memory state. Boot-channel/IDLE holds
+request no program RAM. Occupied Execute, foreign/active RAM, invalid bus/cache
+metadata, absent pending responses and unqualified VISA requests diagnose.
+This is an instruction request, distinct from address_pm_request's PM data
+request. It supplies neither a grant nor a CPU-data request, arbitration clock,
+partial denial stall, branch cancellation or physical memory phase.
+
+The matching data_ram_request(cpu) previews the current Address word before
+Execute. Qualified scalar absolute and captured DAG accesses report the actual
+DM/PM direction, address, operation and effective RAM width without reading
+source data or committing address effects. Register-only operations and
+qualified direct IOP forms report no internal data RAM request. Unknown or
+unsupported forms fail with the guest PC and captured operand context.
+
 The default bound fetch clock retains its existing immediate F2 RAM read.
 SharcFetchRead::deferred instead records the previous F1 address as
 pending_fetch2, with no opcode and no ready F2 word. This is an explicit
