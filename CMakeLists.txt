@@ -664,6 +664,8 @@ if(BUILD_TESTING)
     lead_a1_add_original_check("original_arm_spi_uploader_${part}" "spi-uploader-${part}")
     lead_a1_add_original_check("original_arm_spi_uploader_pulls_${part}" "spi-uploader-pulls-${part}")
     lead_a1_add_original_check("original_arm_spi_uploader_scheduled_${part}" "spi-uploader-scheduled-${part}")
+    lead_a1_add_original_check("original_arm_spi_uploader_first_block_${part}"
+      "spi-uploader-first-block-${part}")
     foreach(channel RANGE 0 1)
       lead_a1_add_original_check("original_arm_spi_reset_kernel_${part}_${channel}"
         "spi-reset-kernel-${part}-${channel}")

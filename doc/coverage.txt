@@ -10,8 +10,12 @@ ID  State    Evidence / remaining work
              Static DSP dataflow supports synthesis/filter/effects in both main
              transport programs, with replace/add and final-conversion differences
              (dsp-roles.txt). Physical package and slot A-D bindings remain open.
-             Candidate TI AM18xx primary documentation is pinned and corroborates
-             observed RAM/peripheral bases; exact SoC/loader state is unproven.
+             TI AM1705 primary documents now corroborate the photographed leaded
+             MCU package, apparent SDR SDRAM and observed RAM/MMIO bases.
+             AM1808 remains comparative register evidence. The MCU marking is
+             obscured. Candidate reset ffff0000 and ROM fffd0000 precede the
+             supplied ARM0 entry ffff0020; straps, ROM, boot storage and the
+             loader handoff remain open (firmware-format.txt).
              Actual original PP_CTL setup now establishes800ff000 after DAI
              clock/hold routing to pins11/12 and input enables13..20. This is a
              logical byte-wide PDAP configuration; physical producer/wiring,
@@ -404,7 +408,7 @@ ID  State    Evidence / remaining work
              Neither this prefix nor the separate functional streams qualifies
              a complete cold boot or physical bus/clock timing.
              Bound native fetch and data request previews share the transport's
-             clock classification and report actual physical RAM operands
+             clock classification and report actual internal RAM operands
              without consuming a grant. Owned tests cover hold phases,
              cached responses, scalar PM/DM widths, captured DAG addressing
              and unsupported or foreign contexts (sharc-fetch-memory.txt).
@@ -813,6 +817,13 @@ ID  State    Evidence / remaining work
              Unknown global boot-unmask readback survives; actual guest IMASK
              initialization establishes known3. Neither physical straps/FLAG/reset
              timing nor whole cold boot is established (sharc-boot-input.txt).
+             A paired software-entry reference now schedules both reset-derived
+             SHARC owners and the actual MCU uploader through the first
+             runtime SPI header. It checks every boot and header word, P1I/RTI,
+             GPIO readiness and real poll reads. Two runs of each placement
+             match 58,424 time/owner/effect records. The peer stays in real
+             SPI boot IDLE. MCU reset-to-uploader, physical inputs and later
+             transfers remain open (board-scheduler.txt).
 4   pending  No host MIDI, USB device, firmware descriptors or Sound Manager test.
 5   partial  Native SPORT word-buffer/DMA reference now transfers owned32-bit
              words through actual RAM grants, with chaining and distinct internal/

@@ -65,3 +65,40 @@ continuous upload, both executing DSPs, final FLAG-clear/release, cold boot,
 application operation and original audio remain mandatory open work.
 
   ctest --preset strict -R '^(board_causal_event_scheduler|original_arm_spi_uploader_scheduled_[01])$' --output-on-failure
+
+Paired original first-block reference
+
+original_arm_spi_uploader_first_block_0/1 start at the original MCU uploader
+software entry with an endpoint built by the original factory. The board
+calendar clocks both initially SPI-boot-held SHARCs and the MCU at the same
+logical cadence, with both DSP clocks before the MCU operation at each time.
+The owners are instantiated from explicit 214xx SPI-slave reset references,
+with both real IDLE inputs retired by scheduled events. One shared SPI bus
+selects the receiver and its same programmable port later receives the
+first runtime transfer. The peer and MCU stay scheduled through the selected
+DSP's boot interrupt, original RTI and RAM initialization.
+
+Each run records both IDLE transitions, all 768 boot halfwords, all 384 boot
+DMA writes, the actual P1I frame and RTI, GPIO readiness and actual MCU polls,
+then all six transmitted halfwords and all three IOD0 writes of the first
+runtime block (the first record's header). The values and addresses match
+independent expectations and verified original CODE. The unselected peer
+remains in boot IDLE on the same calendar and receives no DMA grant. The
+same test repeats from fresh state and compares every recorded time, owner,
+operation and value. Both bundle placements produce 58,424 events per run.
+
+The first runtime header finishes even when a real DMA word is due during a
+CPU clock with no conflicting internal RAM request. The fixture previews
+actual F1/native48 and Address/Execute RAM requests and compares physical
+blocks. Concurrent requests to the same block still require an explicit
+arbitrated fetch/retirement path. The trace captures actual serial,
+RAM and processor effects.
+
+The weak pulls, initial FLAG1 levels, select/FLAG wiring, I/O phases and
+clock ratios are explicit logical reference inputs. The MCU starts with
+owned zero BSS/heap, patterned stack memory, caller registers and a CP15
+reference profile. MCU reset-to-uploader execution, physical clock/reset
+qualification and reception of subsequent blocks remain open. The local images are checked by hash before
+running either placement.
+
+  ctest --preset strict -R '^original_arm_spi_uploader_first_block_[01]$' --output-on-failure

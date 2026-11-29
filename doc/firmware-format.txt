@@ -45,11 +45,18 @@ Architecture handoff: little-endian ARM-state instructions are established in
 SRAM/ARM0 and CODE startup. Several MMIO addresses support a TI DA8xx-family
 hypothesis; exact SoC, silicon/DSP identities, reset/vector/MMU setup and board
 timing remain unresolved. Physical reset is not established by a software entry.
-reference/ti-family.json pins official AM1808/AM1810 documentation matching the
-three observed RAM bases and the reconstructed EDMA3CC/McASP maps. That candidate
-has 16 KiB I/D caches, 8 KiB local RAM, a 64 KiB internal boot ROM and high reset
-vectors. Exact Nord part/package, ROM/loader inputs and software-entry state
-remain unresolved; candidate reset values do not replace explicit test inputs.
+The AM1705 is a stronger MCU candidate for the photographed CLA29B board.
+Its leaded package and EMIFB SDR SDRAM at c0000000 match the package evidence,
+apparent 48LC8M16A2 and observed firmware addresses. AM1808 also matches several
+addresses and lists BGA packages and DDR2/mDDR at that base. The MCU sticker
+still obscures the exact part number. The primary documents and photo identities
+are pinned in reference/ti-family.json and reference/hardware-images.json.
+
+The AM1705 documents high vectors at ffff0000 and a 64 KiB internal ROM at
+fffd0000 with strap-selected boot. The decoded update first supplies ARM local
+RAM at ffff0020; the preceding reset vector and the internal ROM contents are
+missing from these sections. Exact device/ROM version, straps, boot medium and
+its loader bytes and the inherited CPU state remain explicit input gaps.
 Keep detailed instruction/address analysis in ignored doc/local/ and private
 coordination issues. Native ARM reference execution completes BSS initialization
 under explicit reference control/cache/buffer inputs (arm-reference.txt).

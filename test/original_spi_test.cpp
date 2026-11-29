@@ -9,8 +9,10 @@
 #include "board/spi_sharc_link.hpp"
 #include "common/memory.hpp"
 #include "sharc/core/sharc.hpp"
+#include "sharc/memory/sharc_iop_bridge.hpp"
 #include "sharc/memory/sharc_memory.hpp"
 #include "sharc/memory/sharc_memory_bus.hpp"
+#include "sharc/memory/sharc_memory_view.hpp"
 #include "sharc/peripherals/sharc_boot.hpp"
 #include "sharc/peripherals/sharc_clock.hpp"
 #include "sharc/peripherals/sharc_control.hpp"
@@ -31,10 +33,12 @@
 #include <optional>
 #include <source_location>
 #include <span>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -205,6 +209,7 @@ struct Fixture {
   lead_a1::SharcMemory other_memory;
   std::optional<lead_a1::SharcSpi> other_receiver;
   std::optional<lead_a1::SpiSharcBus> shared_bus;
+  bool external_serial_dma{};
 
   Fixture(std::span<const std::byte> image, Placement placement) : reference_image(image) {
     constexpr std::uint32_t bin_bytes = 1040;
@@ -314,7 +319,7 @@ struct Fixture {
       // Explicit functional owner grant between ARM instructions/serial edges.
       // Cooperative stepping below is an explicit functional reference,
       // not physical IOP bus timing or a measured processor-clock ratio.
-      service_serial_dma();
+      if (!external_serial_dma) { service_serial_dma(); }
       if (cooperative_dsp != nullptr && runtime->device.state().interrupt_pending) {
         constexpr std::uint32_t primary_spi = 0x1000;
         cooperative_dsp->latch_interrupt(primary_spi);
@@ -1832,6 +1837,550 @@ void reset_kernel_transfer(std::span<const std::byte> image,
                "shared peer unchanged, no DSP activation/return-frame claim\n";
 }
 
+lead_a1::SharcState paired_boot_state(std::optional<bool> latch) {
+  auto state = lead_a1::Sharc::spi_slave_boot_reference_214xx();
+  if (latch) {
+    constexpr std::uint32_t flag1_level = 4;
+    state.system[5].known |= flag1_level;
+    if (*latch) { state.system[5].value |= flag1_level; }
+    state.effective[5] = state.system[5];
+  }
+  return state;
+}
+
+struct PairedKernel {
+  static constexpr lead_a1::SharcIoMapping spi_window{.first_word = 0x1000, .words = 0x85};
+  lead_a1::SharcMemory &memory;
+  lead_a1::SharcSpi &spi;
+  std::uint64_t clocks{};
+  std::uint64_t instructions{};
+  std::uint64_t dma_words{};
+  Recorded<lead_a1::SharcClock> clock{
+      lead_a1::SharcClockReference{.configuration = 0, .input_stable = true, .reset_settled = true},
+      clocks};
+  lead_a1::SharcControl control{true};
+  lead_a1::SharcMemory peripheral;
+  lead_a1::SharcSpiPort spi_port;
+  lead_a1::SharcIopBridge bridge;
+  lead_a1::SharcMemoryBus bus;
+  lead_a1::Sharc cpu;
+  lead_a1::SharcFetch fetch;
+  unsigned int entry_wait{};
+  bool ram_done{};
+  bool core_done{};
+  bool interval_done{};
+  bool pmctl_done{};
+  bool peripheral_done{};
+  std::size_t clock_events{};
+
+  [[nodiscard]] static lead_a1::SharcFetchState frontend() {
+    lead_a1::SharcFetchState state;
+    state.flow = lead_a1::SharcFetchFlow{.next = dsp_boot_idle};
+    return state;
+  }
+
+  PairedKernel(lead_a1::SharcMemory &ram, lead_a1::SharcSpi &receiver, std::optional<bool> latch)
+      : memory(ram),
+        spi(receiver),
+        spi_port(receiver),
+        bridge(ram, peripheral, spi_window),
+        bus(ram, lead_a1::SharcPeripheralPhase::active),
+        cpu(ram, paired_boot_state(latch), &control),
+        fetch(ram, frontend()) {
+    memory.map_2148x_5mbit_ram();
+    memory.map_io({.first_word = 0x2000, .words = 1}, clock);
+    memory.map_io({.first_word = dsp_sysctl, .words = 1}, control);
+    peripheral.map_io(spi_window, spi_port);
+    memory.map_io(spi_window, bridge);
+  }
+
+  [[nodiscard]] std::optional<lead_a1::SharcFetchIopAccess> bridge_access() const {
+    const auto word = fetch.state().execute;
+    if (!word || !bridge.bound_to(memory, static_cast<std::uint32_t>(word->opcode))) { return {}; }
+    return fetch.peripheral_access(cpu);
+  }
+
+  [[noreturn]] void ram_conflict(lead_a1::SharcMemoryRequest request) const {
+    std::ostringstream message;
+    message << "Paired RAM scheduling pc=0x" << std::hex << cpu.state().pc << " word-address=0x"
+            << request.access.address
+            << " operation=" << (request.kind == lead_a1::AccessKind::write ? "write" : "read")
+            << " requester=IO0";
+    const auto &pipeline = fetch.state();
+    if (!pipeline.execute) {
+      const auto mode = fetch.address_pm_request(cpu) ? lead_a1::SharcFetchBus::pm_data
+                                                      : lead_a1::SharcFetchBus::available;
+      const auto instruction = fetch.instruction_ram_request(cpu, mode);
+      message << " instruction-request=";
+      if (instruction) {
+        message << "0x" << instruction->address;
+      } else {
+        message << "absent";
+      }
+    }
+    message << " F1=";
+    if (pipeline.fetch1) {
+      message << "0x" << *pipeline.fetch1;
+    } else {
+      message << "absent";
+    }
+    const auto stage = [&](std::string_view name,
+                           const std::optional<lead_a1::SharcFetchWord> &word) {
+      message << ' ' << name << '=';
+      if (word) {
+        message << "0x" << word->address;
+      } else {
+        message << "absent";
+      }
+    };
+    stage("F2", pipeline.fetch2);
+    stage("Decode", pipeline.decode);
+    stage("Address", pipeline.address);
+    stage("Execute", pipeline.execute);
+    message << ": active CPU memory arbitration is not qualified";
+    throw std::runtime_error(message.str());
+  }
+
+  [[nodiscard]] bool core_contends_for_ram(lead_a1::SharcAccess dma) const {
+    if (fetch.state().execute) {
+      const auto access = bridge_access();
+      return !access || !bridge.bound_to(memory, access->address);
+    }
+    const auto bank = lead_a1::sharc_memory_view(dma).bank;
+    const auto data = fetch.data_ram_request(cpu);
+    if (data && lead_a1::sharc_memory_view(data->access).bank == bank) { return true; }
+    const auto pm_bus = fetch.address_pm_request(cpu) ? lead_a1::SharcFetchBus::pm_data
+                                                      : lead_a1::SharcFetchBus::available;
+    const auto instruction = fetch.instruction_ram_request(cpu, pm_bus);
+    return instruction && lead_a1::sharc_memory_view(*instruction).bank == bank;
+  }
+
+  void ram_clock() {
+    constexpr auto master = lead_a1::SharcMemoryMaster::io0;
+    const auto request = spi.dma_word_request();
+    if (bus.state().clocks == clocks) {
+      if (request && bus.state().next_phase == lead_a1::SharcPeripheralPhase::active &&
+          cpu.state().spi_boot != lead_a1::SharcSpiBootPhase::idle && entry_wait == 0 &&
+          core_contends_for_ram(request->access)) {
+        ram_conflict(*request);
+      }
+      const auto pending = bus.state().pending[0];
+      if (pending) {
+        require(pending == request);
+      } else if (request) {
+        bus.request(master, *request);
+      }
+      bus.advance();
+    }
+    require(bus.state().clocks == clocks + 1);
+    if (bus.grant(master)) {
+      spi.service_dma_word(bus);
+      ++dma_words;
+    }
+    ram_done = true;
+  }
+
+  [[nodiscard]] static bool interrupt_bit(lead_a1::SharcKnown32 word, std::string_view name) {
+    constexpr std::uint32_t bit = 0x1000;
+    if ((word.known & bit) == 0) {
+      throw std::runtime_error("Paired SPI interrupt operation=recognition unknown " +
+                               std::string(name));
+    }
+    return (word.value & bit) != 0;
+  }
+
+  bool runtime_interrupt() {
+    const auto &state = cpu.state();
+    if (state.interrupt || fetch.state().execute ||
+        !interrupt_bit(state.effective[10], "IRPTL.P1I") ||
+        !interrupt_bit(state.effective[11], "IMASK.P1I") ||
+        !interrupt_bit(state.effective[2], "MODE1.IRPTEN")) {
+      return false;
+    }
+    const auto event = cpu.service_interrupt(fetch, {.vector_base = dsp_reset});
+    if (!event) { return false; }
+    entry_wait = event->minimum_core_cycles - 1;
+    return true;
+  }
+
+  bool recognize() {
+    if (cpu.state().spi_boot == lead_a1::SharcSpiBootPhase::input) {
+      require(cpu.step_boot_input().pc == dsp_boot_idle);
+      return true;
+    }
+    if (spi.interrupt_request()) {
+      cpu.latch_programmable_interrupt(1);
+      spi.acknowledge_interrupt();
+    }
+    if (cpu.state().spi_boot == lead_a1::SharcSpiBootPhase::idle) {
+      const auto event = cpu.service_boot_interrupt(fetch);
+      if (event) { entry_wait = event->minimum_core_cycles - 1; }
+      return true;
+    }
+    if (entry_wait != 0) {
+      --entry_wait;
+      return true;
+    }
+    return runtime_interrupt();
+  }
+
+  void peripheral_clock() {
+    if (!pmctl_done) {
+      if (clock.events.size() == clock_events) {
+        constexpr std::uint32_t bypass = 0x8000;
+        clock.device.advance(
+            {.core_cycles = 1,
+             .clkin_cycles = (clock.device.state().control & bypass) != 0 ? 1U : 0U});
+      }
+      pmctl_done = true;
+    }
+    if (!peripheral_done) {
+      if (bridge.snapshot().clocks == clocks) {
+        bridge.tick();
+      } else {
+        require(bridge.snapshot().clocks == clocks + 1);
+        bridge.retry_due();
+      }
+      peripheral_done = true;
+    }
+  }
+
+  void execute() {
+    const auto access = bridge_access();
+    if (access && bridge.bound_to(memory, access->address)) {
+      const bool read = access->operation == lead_a1::AccessKind::read;
+      if (!bridge.snapshot().request) {
+        bridge.issue({.pc = access->pc,
+                      .address = access->address,
+                      .operation = access->operation,
+                      .delivery_cycles = read ? 8U : 5U});
+      }
+      if (read) { peripheral_clock(); }
+      if (!bridge.ready()) {
+        fetch.wait_iop(cpu, bridge);
+        return;
+      }
+    }
+    static_cast<void>(cpu.step(fetch));
+    ++instructions;
+  }
+
+  void advance() {
+    if (!interval_done) {
+      control.advance_half_pclk(1);
+      interval_done = true;
+    }
+    if (!ram_done) {
+      clock_events = clock.events.size();
+      ram_clock();
+    }
+    if (!core_done) {
+      if (!recognize()) {
+        if (!fetch.state().execute) {
+          const auto request = fetch.address_pm_request(cpu);
+          static_cast<void>(fetch.advance_sequenced(
+              cpu, request ? lead_a1::SharcFetchBus::pm_data : lead_a1::SharcFetchBus::available));
+        }
+        if (fetch.state().execute) { execute(); }
+      }
+      core_done = true;
+    }
+    peripheral_clock();
+    ++clocks;
+    ram_done = false;
+    core_done = false;
+    interval_done = false;
+    pmctl_done = false;
+    peripheral_done = false;
+  }
+};
+
+enum class UploadEventKind : std::uint8_t {
+  boot_idle,
+  serial,
+  dma,
+  boot_irq,
+  boot_return,
+  ready,
+  poll
+};
+
+struct UploadEvent {
+  std::uint64_t clock;
+  unsigned int source;
+  UploadEventKind kind;
+  std::uint32_t address;
+  std::uint64_t value;
+  bool operator==(const UploadEvent &) const = default;
+};
+
+constexpr std::uint64_t boot_dma_words = 384;
+constexpr std::uint64_t first_block_words = 3;
+constexpr std::uint32_t uploader_poll_input = 0x4a;
+constexpr std::uint32_t first_block_address = 0x92003;
+constexpr std::uint32_t first_ready_pin = 8;
+
+struct PairedUploaderRun {
+  Fixture &fixture;
+  lead_a1::Arm &arm;
+  PairedKernel &first;
+  PairedKernel &second;
+  lead_a1::ProcessorLinks &links;
+  lead_a1::BoardScheduler scheduler{
+      {.sources = {{.next = 0}, {.next = 0}, {.next = 0, .priority = 1}}}};
+
+  std::vector<UploadEvent> trace;
+
+  void record(lead_a1::BoardEvent event,
+              UploadEventKind kind,
+              std::uint32_t address,
+              std::uint64_t value) {
+    trace.push_back({event.timestamp, event.source, kind, address, value});
+  }
+
+  void advance_kernel(lead_a1::BoardEvent event, PairedKernel &kernel) {
+    const auto serial_address = kernel.spi.state().serial.next_word;
+    const auto words = kernel.dma_words;
+    const auto pc = kernel.cpu.state().pc;
+    const auto before = kernel.cpu.state().spi_boot;
+    kernel.advance();
+    if (kernel.dma_words != words) {
+      record(event,
+             UploadEventKind::dma,
+             serial_address,
+             kernel.memory.read({.address = serial_address}));
+    }
+    const auto &after = kernel.cpu.state();
+    if (before == lead_a1::SharcSpiBootPhase::input &&
+        after.spi_boot == lead_a1::SharcSpiBootPhase::idle) {
+      record(event, UploadEventKind::boot_idle, pc, after.pc);
+    }
+    if (before == lead_a1::SharcSpiBootPhase::idle &&
+        after.spi_boot == lead_a1::SharcSpiBootPhase::interrupt) {
+      require(after.interrupt && after.interrupt->source == 0x1000 && after.depth == 1);
+      const auto frame = after.pc_stack[0];
+      if (!frame) { throw std::logic_error("Original SPI boot interrupt frame missing"); }
+      record(event, UploadEventKind::boot_irq, after.pc, *frame);
+    }
+    if (before == lead_a1::SharcSpiBootPhase::interrupt && !after.spi_boot) {
+      record(event, UploadEventKind::boot_return, after.pc, 0);
+    }
+  }
+
+  void guest(lead_a1::BoardEvent event) {
+    if (event.source == 2) {
+      const auto pc = arm.state().registers[15];
+      const auto count = fixture.gpio.events.size();
+      require(!arm.step().exception);
+      for (std::size_t index = count; index < fixture.gpio.events.size(); ++index) {
+        const auto &access = fixture.gpio.events[index];
+        if (!access.write && access.offset == uploader_poll_input) {
+          if (!pc) { throw std::logic_error("Original uploader poll PC missing"); }
+          require(access.width == 2);
+          record(event, UploadEventKind::poll, *pc, access.value);
+        }
+      }
+    } else {
+      advance_kernel(event, event.source == 0 ? first : second);
+    }
+  }
+
+  void publish(lead_a1::BoardEvent event) {
+    const auto sent = fixture.transmitted.size();
+    if (event.source == 2) { fixture.progress(); }
+    for (std::size_t i = sent; i < fixture.transmitted.size(); ++i) {
+      record(event, UploadEventKind::serial, static_cast<std::uint32_t>(i), fixture.transmitted[i]);
+    }
+    const auto before = fixture.gpio.device.state().banks[3].input;
+    links.sample();
+    const auto after = fixture.gpio.device.state().banks[3].input;
+    if ((before.value & first_ready_pin) == 0 &&
+        (after.known & after.value & first_ready_pin) != 0) {
+      record(event, UploadEventKind::ready, second.cpu.state().pc, first_ready_pin);
+    }
+  }
+
+  void report(lead_a1::BoardEvent event, const std::exception &error) const {
+    std::cerr << "Paired uploader frontier=" << event.timestamp << " source=" << event.source
+              << " ARM=";
+    if (const auto pc = arm.state().registers[15]) {
+      std::cerr << std::hex << *pc;
+    } else {
+      std::cerr << "unknown";
+    }
+    std::cerr << " DSP0=" << std::hex << first.cpu.state().pc << " DSP1=" << second.cpu.state().pc
+              << std::dec << " retired=" << first.instructions << ',' << second.instructions
+              << " DMA=" << first.dma_words << ',' << second.dma_words
+              << " halfwords=" << fixture.transmitted.size() << ": " << error.what() << '\n';
+  }
+
+  void dispatch() {
+    const auto claimed = scheduler.claim();
+    if (!claimed) { throw std::logic_error("Missing paired uploader event"); }
+    const auto event = claimed->event;
+    if (!claimed->retired) {
+      try {
+        guest(event);
+      } catch (const std::exception &error) {
+        report(event, error);
+        throw;
+      }
+      scheduler.retire(event);
+    }
+    publish(event);
+    scheduler.complete(event, event.timestamp + 1);
+  }
+
+  [[nodiscard]] bool reached_first_block() const {
+    return second.dma_words == boot_dma_words + first_block_words;
+  }
+
+  void run(bool first_block) {
+    constexpr unsigned int event_limit = 8000000;
+    unsigned int events{};
+    while (arm.state().registers[15] != sentinel && events < event_limit &&
+           (!first_block || !reached_first_block())) {
+      dispatch();
+      ++events;
+    }
+    require(events < event_limit);
+    if (first_block) {
+      require(reached_first_block());
+    } else {
+      require(arm.state().registers[15] == sentinel);
+      std::cout << "Paired original uploader returned after " << events << " actual events\n";
+    }
+  }
+};
+
+void check_first_block(const PairedUploaderRun &run, unsigned int part) {
+  constexpr std::array<std::uint32_t, 2> source{0xc02ab0f8, 0xc00701d8};
+  constexpr std::array<std::uint32_t, 2> poll{0xc0134948, 0xc000525c};
+  constexpr std::uint32_t boot_dma_start = 0x92000;
+  constexpr std::uint32_t boot_vector = 0x8c030;
+  constexpr std::uint32_t boot_frame = 0x0208c005;
+  constexpr unsigned int receiver = 1;
+  constexpr unsigned int mcu = 2;
+  constexpr std::size_t boot_halfwords = boot_dma_words * 2;
+  std::size_t sent{};
+  std::size_t written{};
+  std::size_t boot_owners{};
+  bool boot_irq{};
+  bool boot_returned{};
+  bool ready{};
+  bool saw_low{};
+  bool saw_high{};
+  for (const auto &event : run.trace) {
+    switch (event.kind) {
+      case UploadEventKind::boot_idle:
+        require(boot_owners < 2 && event.source == boot_owners && event.clock == 0 &&
+                event.address == dsp_boot_idle && event.value == dsp_boot_start);
+        ++boot_owners;
+        break;
+      case UploadEventKind::serial:
+        require(boot_owners == 2 && event.source == mcu && event.address == sent &&
+                event.value == reference_word(run.fixture, source[part] + (event.address * 2), 2));
+        require(sent < boot_halfwords || saw_high);
+        ++sent;
+        break;
+      case UploadEventKind::dma: {
+        const bool boot = written < boot_dma_words;
+        const auto index = static_cast<std::uint32_t>(written);
+        const auto address =
+            boot ? boot_dma_start + index : first_block_address + index - boot_dma_words;
+        require(event.source == receiver && event.address == address &&
+                event.value == reference_word(run.fixture, source[part] + (index * 4), 4));
+        require(boot || saw_high);
+        ++written;
+        break;
+      }
+      case UploadEventKind::boot_irq:
+        require(!boot_irq && written == boot_dma_words && event.source == receiver &&
+                event.address == boot_vector && event.value == boot_frame);
+        boot_irq = true;
+        break;
+      case UploadEventKind::boot_return:
+        require(boot_irq && !boot_returned && event.source == receiver &&
+                event.address == dsp_boot_start);
+        boot_returned = true;
+        break;
+      case UploadEventKind::ready:
+        require(boot_returned && saw_low && !ready && event.source == receiver);
+        ready = true;
+        break;
+      case UploadEventKind::poll:
+        require(event.source == mcu && event.address == poll[part] && !saw_high);
+        if ((event.value & first_ready_pin) != 0) {
+          require(ready);
+          saw_high = true;
+        } else {
+          saw_low = true;
+        }
+        break;
+      default: throw std::logic_error("Unknown original uploader trace event");
+    }
+  }
+  require(saw_high && written == boot_dma_words + first_block_words &&
+          sent == (boot_dma_words + first_block_words) * 2);
+  const auto &received = run.second.spi.state();
+  require(received.serial.remaining == 0 && received.occupied == 0 && !received.overflow);
+  require(run.first.dma_words == 0 && run.first.instructions == 0 &&
+          run.first.cpu.state().spi_boot == lead_a1::SharcSpiBootPhase::idle &&
+          run.first.clocks == run.second.clocks);
+}
+
+std::vector<UploadEvent> original_paired_uploader(std::span<const std::byte> image,
+                                                  const std::filesystem::path &spec,
+                                                  unsigned int part,
+                                                  bool first_block) {
+  constexpr std::array<std::uint32_t, 2> entries{0xc01348b8, 0xc00051cc};
+  Fixture fixture(image, placements[part]);
+  const auto endpoint = factory(fixture, spec, placements[part], false);
+  fixture.runtime.emplace(lead_a1::SharcSpiSlaveBootReference{}, fixture.dsp_steps);
+  fixture.dsp_channel = 1;
+  fixture.external_serial_dma = true;
+  fixture.serial_link.emplace(
+      fixture.spi0.device,
+      fixture.gpio.device,
+      fixture.dsp_memory,
+      lead_a1::SpiSharcWiring{
+          .bank = 2, .select_pin = 12, .clock_pin = 9, .mosi_pin = 10, .active_low = true});
+  fixture.connect_peer();
+  if (!fixture.other_receiver) { throw std::logic_error("Missing actual paired boot receiver"); }
+  // Explicit LOW latch/pull reference inputs, not measured Nord reset values.
+  PairedKernel first(fixture.other_memory, *fixture.other_receiver, false);
+  PairedKernel second(fixture.dsp_memory, fixture.runtime->device, false);
+  const std::array participants{&first.cpu, &second.cpu};
+  lead_a1::ProcessorLinks links(fixture.gpio.device,
+                                participants,
+                                {{.bank = 3, .pin = 0, .dsp = 0, .flag = 0},
+                                 {.bank = 3, .pin = 1, .dsp = 0, .flag = 1, .pull = false},
+                                 {.bank = 3, .pin = 2, .dsp = 1, .flag = 0},
+                                 {.bank = 3, .pin = 3, .dsp = 1, .flag = 1, .pull = false}});
+  constexpr std::uint16_t unconnected = 0xfff0;
+  fixture.gpio.device.sample(3, {.known = unconnected});
+  links.sample();
+  fixture.transmitted.clear();
+  lead_a1::ArmState initial;
+  initial.cpsr = uploader_status;
+  constexpr std::uint32_t marker = 0x11223300;
+  for (unsigned int reg = 0; reg < 13; ++reg) { initial.registers[reg] = marker + reg; }
+  initial.registers[0] = endpoint;
+  initial.registers[13] = stack;
+  initial.registers[14] = sentinel;
+  initial.registers[15] = entries[part];
+  lead_a1::Arm arm(fixture.memory, spec, initial, profile());
+  PairedUploaderRun run{.fixture = fixture,
+                        .arm = arm,
+                        .first = first,
+                        .second = second,
+                        .links = links,
+                        .trace = {}};
+  run.run(first_block);
+  if (first_block) { check_first_block(run, part); }
+  return std::move(run.trace);
+}
+
 enum class SpiCheckMode : std::uint8_t {
   all,
   controllers,
@@ -1840,7 +2389,9 @@ enum class SpiCheckMode : std::uint8_t {
   uploader_pulls,
   uploader_scheduled,
   reset_kernel,
-  boot_entry
+  boot_entry,
+  uploader_paired,
+  uploader_first_block
 };
 
 struct SpiCheck {
@@ -1865,6 +2416,12 @@ SpiCheck check_mode(int argc, char **argv) {
   if (argc == 5 && std::string_view(argv[3]) == "--uploader-scheduled") {
     return {.mode = SpiCheckMode::uploader_scheduled, .selected = {.part = check_index(argv[4])}};
   }
+  if (argc == 5 && std::string_view(argv[3]) == "--uploader-first-block") {
+    return {.mode = SpiCheckMode::uploader_first_block, .selected = {.part = check_index(argv[4])}};
+  }
+  if (argc == 5 && std::string_view(argv[3]) == "--uploader-paired") {
+    return {.mode = SpiCheckMode::uploader_paired, .selected = {.part = check_index(argv[4])}};
+  }
   if (argc == 5 && (std::string_view(argv[3]) == "--uploader" ||
                     std::string_view(argv[3]) == "--uploader-pulls")) {
     return {.mode = std::string_view(argv[3]) == "--uploader" ? SpiCheckMode::uploader
@@ -1885,7 +2442,7 @@ SpiCheck check_mode(int argc, char **argv) {
       "Usage: original-spi-test spec images "
       "[--controllers part | --kernel part channel | --uploader part | "
       "--uploader-pulls part | --uploader-scheduled part | --reset-kernel part channel | "
-      "--boot-entry part channel]");
+      "--boot-entry part channel | --uploader-paired part | --uploader-first-block part]");
 }
 
 void check_part(const SpiCheck &check,
@@ -1893,6 +2450,17 @@ void check_part(const SpiCheck &check,
                 const std::filesystem::path &spec,
                 unsigned int part) {
   const auto placement = placements[part];
+  if (check.mode == SpiCheckMode::uploader_paired) {
+    static_cast<void>(original_paired_uploader(image, spec, part, false));
+    return;
+  }
+  if (check.mode == SpiCheckMode::uploader_first_block) {
+    const auto first = original_paired_uploader(image, spec, part, true);
+    require(first == original_paired_uploader(image, spec, part, true));
+    std::cout << "Part " << part << ": identical paired uploader traces (" << first.size()
+              << " events) through the first original runtime SPI block\n";
+    return;
+  }
   if (check.mode == SpiCheckMode::uploader_scheduled || check.mode == SpiCheckMode::all) {
     constexpr std::array<ScheduledReference, 4> references{{{.latch = std::nullopt},
                                                             {.latch = true},
