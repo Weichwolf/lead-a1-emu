@@ -77,10 +77,11 @@ ID  State    Current evidence / remaining work
              A keyboard A1 photo corroborates the installed board layout.
              An A1R panel photo corroborates the Note Trig label and location.
              Both images construct 49 key states for GP4[6] low and skip
-             that setup for GP4[6] high when the CS2 bit is clear. The
-             documented keybed supports model 0 for A1 and model 1 for A1R
-             as a firmware inference. A1R startup samples, model reply,
-             P6 routing and board revision remain open.
+             that setup for GP4[6] high when the CS2 bit is clear. The OS
+             independently gates the logical Note Trig mode on GP4[6] high.
+             The keybed and Note Trig match the inference of model 0 for
+             A1 and model 1 for A1R. A1R startup samples, model reply, P6
+             routing and board revision remain open.
              The test program uses the second saved marker to select its
              "Heat" storage diagnostics while retaining software mode 1.
              The updater's mode-4 restart markers take normal TP startup
@@ -155,6 +156,9 @@ ID  State    Current evidence / remaining work
              Earlier software-entry, handoff, SPI bootstrap and application
              traces used explicit inputs and the former local cores. Reconnect
              those regression oracles to the external core bindings.
+             Bounded original-code Note Trig probes cover logical press,
+             release and note selection through the internal voice queue.
+             Physical scan, continuous dispatch and sound remain open.
 4   pending  Host MIDI, firmware USB-MIDI and Sound Manager transfers remain open.
 5   partial  Owned SPORT serial/framing, DMA and buffer checks cover component
              behavior. Firmware and family timing establish conditional

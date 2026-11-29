@@ -580,13 +580,27 @@ sampled GP4[6] bit. With GP4[6] low, they observed 49 distinct key states
 for notes 36 through 84. With GP4[6] high, the setup skipped the constructor.
 With the CS2 bit set, it branched to the alternate setup before this check.
 The pinned Nord manual identifies the 49-key keybed as specific to the
-keyboard A1 and identifies Note Trig as specific to the A1R. Together these
-support an inferred model mapping for the CS2-clear setup path: GP4[6] low
-and USB model 0 for the keyboard A1, GP4[6] high and USB model 1 for the
-keyless A1R. The first missing device evidence is the CS2 and GP4[6] state
-at the original startup samples on an identified board. The P6 continuity,
-device model reply and assembly revision remain open. See private
-lead-a1-src issue #1.
+keyboard A1 and identifies Note Trig as specific to the A1R. The unmodified
+1.36 OS independently uses the saved GP4[6] value to gate the logical
+button's route to the UI mode that owns the Note Trig handler. A bounded
+ARM926 probe followed the original GPIO sample, board getter, application
+model initialization and panel dispatch to the two distinct branch targets.
+These observations support the inferred mapping for the CS2-clear setup:
+GP4[6] low and USB model 0 for the keyboard A1, GP4[6] high and USB model 1
+for the keyless A1R. The first missing device evidence is the CS2 and
+GP4[6] state at the original startup samples on an identified board. The P6
+continuity, device model reply and assembly revision remain open.
+
+Separate bounded probes ran the original Note Trig handler and note store
+with supplied logical panel events and voice queue state. With the handler
+active, a shifted press queued a press and release queued the matching note
+release. A repeated shifted press queued release before the next press, and
+an unshifted press left the queue unchanged. A Program Dial delta changed
+the selected note from 72 to 77, preserved the active note for release, and
+the next press used 77. The dial clamped the selection at 0 and 127. The
+panel scan coordinates, continuous panel-to-voice execution and device
+behavior remain open. See the pinned Nord manual and private lead-a1-src
+issue #1 for sources and probe details.
 
 The original EP0 vendor input request 1 returns the published value from
 0x8001fff2 as a little-endian halfword. The control Version reply independently
