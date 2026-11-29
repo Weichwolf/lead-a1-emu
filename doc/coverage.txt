@@ -13,6 +13,8 @@ ID  State    Current evidence / remaining work
              and the software-reset vector's branch to internal ROM. The OS
              and test program roles are established for the pinned bundle.
              The versions advertised for Update mode use separate SRAM input.
+             The original updater's reboot requests reach the firmware's
+             software-reset method with the requested retained mode.
              Original instruction probes verify reset-marker consumption and
              two independent board inputs, EMIFA CS2 selector 1 and GP4[6].
              The test program uses a saved marker to select a startup branch.
@@ -38,7 +40,10 @@ ID  State    Current evidence / remaining work
 6   partial  Searchable GTK parameter table covers slots A-D. Snapshot checks
              cover missing, invalid and stale state. A firmware-state producer
              and live parameter qualification remain open (parameter-ui.txt).
-7   pending  Original update/recovery execution and power-loss cases remain open.
+7   partial  Offline original updater and firmware probes cover the software
+             reboot request through the first shutdown access and the
+             isolated reset tail. USB delivery, reset and installed image
+             selection, transfer, recovery and power-loss cases remain open.
 8   partial  LLVM 19/C++23, mandatory clang-format and clang-tidy, hardening and
              ASan/UBSan gates cover the current build. The local suite covers
              synthetic execution, component transitions, parser and snapshot
