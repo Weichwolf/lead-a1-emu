@@ -664,7 +664,10 @@ ID  State    Evidence / remaining work
              with the access address. The missing upper-SRAM handoff and
              physical reset provenance remain explicit. With two owned handoff
              lines, part 1 passes the sparse cache load and stops at the PSC0
-             PTSTAT read in original PRU enable. A separate reset profile
+             PTSTAT read in original PRU enable. An explicit idle PSC0 profile
+             now lets the unchanged PRU enable routine complete and reaches
+             the original PRUSS INTC global enable read. PRUSS execution and
+             the hardware handoff state remain open. A separate reset profile
              executes a supplied high vector and read-only ROM on the same
              paired calendar.
              The test schedules both initial SHARC reset releases independently.
@@ -682,8 +685,8 @@ ID  State    Evidence / remaining work
              PINMUX7/8/9 in guest code. Those committed writes gate the real
              SPI0/1 outputs. Both traces repeat exactly. Stock strap and
              pre-ARM PINMUX values remain unverified.
-             Both boot SPI controllers now use the corresponding PSC PD0
-             module, actual GO/busy/status handshakes and a scheduled
+             Both boot SPI controllers and the PSC0 PRU use their PD0 modules,
+             actual GO/busy/status handshakes and a scheduled
              completion before accessing SPI. The original PSC helper
              reads the documented write-only PTCMD. The reset probe accepts
              independent optional samples and traces actual guest reads.

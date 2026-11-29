@@ -116,8 +116,8 @@ I-cache allocation profile and an explicitly empty TLB. RAM beyond the
 sections starts unknown. Both SHARCs execute boot IDLE and stay on the same
 calendar. Select and SCLK candidate pull-ups cover undriven startup pads.
 The candidate PLLC latches POR at entry (AM1705 SPRUH93D, Table 7-4), and the
-existing AINTC model supplies sampled IRQ/FIQ outputs. Only the PLLC RSTYPE
-register is implemented in this window. The uploader must be reached by the
+existing AINTC model supplies sampled IRQ/FIQ outputs. The PLLC aperture
+implements RSTYPE. The uploader must be reached by the
 original ARM0 startup, with the same first-block trace oracle as before.
 
 Part 1 stops at tick 152391 at the CP15 c1 write, guest PC c002e16c. The actual
@@ -150,9 +150,8 @@ marker under the same POR comparison profile. Both pass the byte load at
 PC c002e5f0. Its operand at c00a9fc5 is known while other bytes in the same
 D-cache line are unknown. Both continue to tick 152762, the first PSC0
 PTSTAT read at 01c10128 (PC c0042e3c). That read opens the original PRU
-enable routine. The ARM0 probe has no PSC mapping, and the reset probe's
-PSC model covers SPI only. SPRUH93D Table 8-1 identifies PRU as PSC0
-module 13 in PD0, with a documented reset state of SwRstDisable.
+enable routine. SPRUH93D Table 8-1 identifies PRU as PSC0 module 13 in PD0,
+with a documented reset state of SwRstDisable.
 
 After verifying the pinned local inputs with `ctest --preset strict -R
 '^(original_reference|original_images)$'`, extract the same local bundle into
@@ -162,11 +161,28 @@ a directory under `doc/local/` using the emulator's `--extract` option. Run
 input is reported as a nonzero diagnostic. A successful run requires the
 complete first-block trace and an identical repeat.
 
-Both ARM0 options accept one optional final path to an exact 32-byte SRAM
+Both ARM0 options accept an optional path to an exact 32-byte SRAM
 capture for 8001ffe0..8001ffff. Supply values established for the selected
 part at the handoff, before the original code reads them. The rest of SRAM
 keeps its previous initialization state. Record the capture's provenance,
 address, size and hash locally.
+
+After the optional SRAM path, `--psc0-handoff <spi0-state> <pru-state>
+<ptcmd>` attaches PSC0 with explicitly supplied stable states. The state
+codes are 0 through 3. This input describes an idle PD0 with MDCTL.NEXT
+matching MDSTAT.STATE for both modules. Supply the idle PTCMD word in
+hexadecimal or `unknown`. An unknown sample diagnoses at the original read.
+Omitting the option leaves the PSC0 aperture unmapped in the ARM0 probe.
+The reset probe instead starts from the documented power-on module states.
+
+The paired part 1 comparison with an owned SRAM line and
+`--psc0-handoff 0 0 0` completes original PRU enable and reaches the first
+PRUSS INTC GER read at 01c34010, PC c0046c98, tick 152879. With an explicitly
+enabled PRU and unknown PTCMD, the same read occurs at tick 152861. Starting
+with a disabled PRU and unknown PTCMD instead holds at PC c0042e68 before the
+GO write. SPRS657F Table 6-93 identifies the PRUSS INTC aperture. The AM18x
+PRUSS migration guide corroborates GER offset 10h. Actual ARM0 handoff
+states remain an input to establish.
 
 Paired MCU reset probe
 
@@ -241,22 +257,27 @@ Other pin functions, remaining SYSCFG registers, user-mode protection,
 and the hardware fault IRQ remain open. The probe uses the documented
 power-on register values at ARM release as candidate inputs.
 
-The reset probe also maps the PD0 SPI modules in PSC0/1. SPI0 is PSC0
-module 4 and SPI1 is PSC1 module 10 in SPRUH93D Tables 8-1/2. Both start
-reset and clock-gated. An MDCTL request becomes active after a committed
-PTCMD.GO[0] and an explicit completion on the board calendar. Firmware
+The reset probe maps SPI0 and PRU in PSC0 PD0 and SPI1 in PSC1 PD0.
+SPI0 is PSC0 module 4, PRU is PSC0 module 13 and SPI1 is PSC1 module 10
+in SPRUH93D Tables 8-1/2. All three start reset and clock-gated. A committed
+PTCMD.GO[0] and an explicit completion on the board calendar make the
+pending MDCTL requests active together. A module with the same request and
+applied state continues to report its stable MDSTAT. Firmware
 can observe PTSTAT busy before the new MDSTAT state. The test uses a
 three-tick completion delay as a reference input. SPI MMIO and serial
 clocks are gated while the module is unavailable. A clock-only disable
 retains its SPI state and pending serial deadline. An applied module
-reset clears it. Other PSC modules and transition-state MDSTAT
-encodings remain open.
+reset clears it. The PRU PSC state tracks clock and module reset only.
+PRUSS register access and execution remain open, along with other PSC
+modules and transition-state MDSTAT encodings.
 
 SPRUH93D section 8.6.9 labels PTCMD write-only. Both original CODE
 placements read PTCMD in the module-state helper before OR-ing the domain
 command bit. The original_arm_spi_controls_0/1 cases call that firmware helper
 for each SPI module with an explicitly supplied zero readback. They check
 the NEXT write, PTCMD read and command write, busy poll and enabled status.
+The same cases run the original PRU enable and synchronous-reset helpers in
+both CODE placements and check their complete word accesses and final states.
 The reset probe accepts optional
 trailing `--ptcmd <psc0> <psc1>` inputs. Each input is a 32-bit hexadecimal word
 or `unknown`. Omission leaves both unknown. The trace records committed PTCMD
