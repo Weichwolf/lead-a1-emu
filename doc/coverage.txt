@@ -43,9 +43,13 @@ ID  State    Current evidence / remaining work
              the candidate NOR in extended SPI mode. An owned edge test
              checks this distinction. Actual A1R bias and mode remain open.
              The I2C1 candidate starts at the address used by the original
-             OS cache fill. The internal pulls alone select I2C0 slave.
-             The documented NOR boot mode first reads the same CS2 aperture
-             the firmware uses for panel I/O. The A1R reset-time target is open.
+             OS cache fill. The internal pulls alone select I2C0 slave,
+             which waits for a master. TI's host parser verifies a UART
+             greeting before transmission. Its host-side handshake was
+             checked offline. NOR needs a configuration word on CS2 and
+             the unchanged CAB does not match. NAND needs geometry and
+             block reads on CS3. The firmware also uses these selects for
+             panel and optional keyboard traffic after entry.
              The actual reset gate states, trace and first-stage target on
              an A1R remain open.
              Replacement-board U29 identifies 16 MiB SDR SDRAM, matching the
