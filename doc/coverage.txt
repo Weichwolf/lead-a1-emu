@@ -67,11 +67,14 @@ ID  State    Current evidence / remaining work
              reads its target literal in local RAM. In the ARM926 fixtures an
              inherited identity map reaches RSTYPE. A shifted SDRAM map
              reaches BSS completion and faults after the firmware writes its
-             own TTBR. Both images consume a preloaded scheduler phase and
-             packed status halfwords from their SRAM section. With direct
-             CODE entry, an ARM926 fixture reaches the first I2C1 line sample
-             with local RAM mapped and ARM0 bytes unpopulated. The original
-             entry route, RAM contents and mappings remain open.
+             own TTBR. Both images preserve inherited FCSE PID. With their
+             page tables and no cached remap, only PID zero reaches PLLC0
+             at the first device read. Both images consume a preloaded
+             scheduler phase and packed status halfwords from their SRAM
+             section. Direct CODE entry reaches the first I2C1 line sample
+             in an ARM926 fixture with local RAM mapped and ARM0 bytes
+             unpopulated. The original entry route, RAM contents and
+             mappings remain open.
              The original quiesce path orders panel/GPIO, interrupt and CPU
              shutdown, with explicit controller and MMU inputs. The OS
              and test program roles are established for the pinned bundle.
