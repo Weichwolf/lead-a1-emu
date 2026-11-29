@@ -623,6 +623,15 @@ diagnostic range. Its contents, protection on an installed A1R and use by
 the Update-mode handler remain open. The probe establishes original firmware
 behavior under the supplied geometry, pending board-correlated evidence.
 
+The original test program's checksum diagnostic uses SPI0 and I2C1 together.
+In the owned 4 MiB flash and 256 KiB EEPROM fixture, it adds the bytes in
+SPI flash [0x080000, 0x400000) and in I2C1 storage [0x000006, 0x03fff0).
+It compares that 32-bit sum with the little-endian value read separately at
+I2C1 offset 0x03fffc. A matching record passes and a different value fails.
+The SPI prefix and the I2C1 serial record are outside the checksum scope.
+The first ROM read and the installed values for both stores remain open.
+See private lead-a1-src issue #1 for the original code and bus traces.
+
 The original application USB port setup ran in both images with supplied
 board objects and storage responses. The OS advertises protocols 6, 7 and
 12. The test program advertises protocol 7. The original macOS reply decoder

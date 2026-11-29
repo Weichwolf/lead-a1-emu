@@ -97,6 +97,9 @@ ID  State    Current evidence / remaining work
              The test program validates a six-byte serial-number record at
              I2C1 offset zero. Its CRC conflicts with a documented AIS
              header if reset and runtime read the same bytes.
+             Its separate checksum diagnostic reads the SPI suffix from
+             0x080000 and most I2C1 bytes, then compares their combined sum
+             with the record at I2C1 offset 0x03fffc in the owned fixture.
              The installed device, bytes and routing remain open.
              Original I2C0, I2C1 and UART1 divisors corroborate the candidate
              clock domains. Both original images select AUXCLK at 24 MHz
@@ -148,8 +151,10 @@ ID  State    Current evidence / remaining work
              capability replies from both application USB ports. The original
              OS loader installs the test program from the captured CAB in an
              SPI fixture. It rejects a corrupt CODE payload after the SRAM
-             copy in a separate fixture. End-to-end USB delivery, device-side
-             update, reset selection, recovery and power-loss cases remain open.
+             copy in a separate fixture. The original test program diagnostic
+             detects a mismatch in the combined SPI/I2C storage checksum.
+             End-to-end USB delivery, device-side update, reset selection,
+             recovery and power-loss cases remain open.
 8   partial  LLVM 19/C++23, mandatory clang-format and clang-tidy, hardening and
              ASan/UBSan gates cover the current build. The local suite covers
              synthetic execution, component transitions, parser and snapshot
