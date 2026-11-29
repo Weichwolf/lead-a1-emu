@@ -665,11 +665,13 @@ ID  State    Evidence / remaining work
              physical reset provenance remain explicit. With two owned handoff
              lines, part 1 passes the sparse cache load and stops at the PSC0
              PTSTAT read in original PRU enable. An explicit idle PSC0 profile
-             now lets the unchanged PRU enable routine complete and reaches
-             the original PRUSS INTC global enable read. PRUSS execution and
-             the hardware handoff state remain open. A separate reset profile
-             executes a supplied high vector and read-only ROM on the same
-             paired calendar.
+             lets the unchanged PRU enable and PRUSS INTC configuration complete
+             before the first Timer0 TGCR read. PRUSS INTC configuration follows
+             the applied PRU PSC state. Both original constructors qualify GER,
+             HMR byte writes, polarity and type. An already-enabled PRU stops on
+             unknown inherited GER. PRUSS event routing, execution and hardware
+             handoff state remain open. A separate reset profile executes a
+             supplied high vector and read-only ROM on the same paired calendar.
              The test schedules both initial SHARC reset releases independently.
              Until release each held receiver ignores SPI, and its core and DMA
              stay idle. Owned cases check the separate release ticks and bytes

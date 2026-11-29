@@ -176,13 +176,14 @@ Omitting the option leaves the PSC0 aperture unmapped in the ARM0 probe.
 The reset probe instead starts from the documented power-on module states.
 
 The paired part 1 comparison with an owned SRAM line and
-`--psc0-handoff 0 0 0` completes original PRU enable and reaches the first
-PRUSS INTC GER read at 01c34010, PC c0046c98, tick 152879. With an explicitly
-enabled PRU and unknown PTCMD, the same read occurs at tick 152861. Starting
-with a disabled PRU and unknown PTCMD instead holds at PC c0042e68 before the
-GO write. SPRS657F Table 6-93 identifies the PRUSS INTC aperture. The AM18x
-PRUSS migration guide corroborates GER offset 10h. Actual ARM0 handoff
-states remain an input to establish.
+`--psc0-handoff 0 0 0` completes original PRU enable and PRUSS INTC
+configuration. It reaches the Timer0 TGCR read at 01c20024, PC c0041f10,
+tick 152941. With an explicitly enabled PRU and unknown PTCMD, the run
+holds on unknown inherited GER at 01c34010, PC c0046c98, tick 152861.
+Starting with a disabled PRU and unknown PTCMD holds at PC c0042e68 before
+the GO write. SPRS657F Table 6-93 identifies the PRUSS INTC aperture. The
+AM18x PRUSS migration guide corroborates GER offset 10h. The actual ARM0
+handoff state remains an input to establish.
 
 Paired MCU reset probe
 
@@ -267,9 +268,20 @@ can observe PTSTAT busy before the new MDSTAT state. The test uses a
 three-tick completion delay as a reference input. SPI MMIO and serial
 clocks are gated while the module is unavailable. A clock-only disable
 retains its SPI state and pending serial deadline. An applied module
-reset clears it. The PRU PSC state tracks clock and module reset only.
-PRUSS register access and execution remain open, along with other PSC
-modules and transition-state MDSTAT encodings.
+reset clears it. The applied PRU PSC state also gates the PRUSS INTC aperture
+at 01c34000..01c36fff. Other PSC modules and transition-state MDSTAT
+encodings remain open.
+
+The PRUSS INTC startup model covers GER, writes to the HMR0–2 byte lanes,
+and word access to SIPR0/1 and SITR0/1. The compatible-family reset profile
+sets GER, the host map and SITR to zero. SIPR readback remains unknown
+until initialized by a guest write. An already-enabled ARM0 handoff leaves
+the inherited register values unknown. PSC clock disable preserves state
+while synchronous or module reset reapplies the reset profile.
+SPRUH73Q identifies HMR2 lanes 10 and 11 as reserved. Both original
+constructors write those bytes. The model qualifies the access order
+and leaves readback of the affected lanes unknown. Event sources, pending
+interrupts, routing to processors and PRU execution require further modeling.
 
 SPRUH93D section 8.6.9 labels PTCMD write-only. Both original CODE
 placements read PTCMD in the module-state helper before OR-ing the domain
@@ -278,6 +290,8 @@ for each SPI module with an explicitly supplied zero readback. They check
 the NEXT write, PTCMD read and command write, busy poll and enabled status.
 The same cases run the original PRU enable and synchronous-reset helpers in
 both CODE placements and check their complete word accesses and final states.
+They also check the original PRUSS INTC constructor's GER read/write,
+twelve HMR byte writes, SIPR/SITR writes and published controller pointer.
 The reset probe accepts optional
 trailing `--ptcmd <psc0> <psc1>` inputs. Each input is a 32-bit hexadecimal word
 or `unknown`. Omission leaves both unknown. The trace records committed PTCMD

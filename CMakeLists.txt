@@ -44,6 +44,7 @@ add_library(lead_a1_arm STATIC
   src/arm/peripherals/aintc.cpp
   src/arm/peripherals/gpio.cpp
   src/arm/peripherals/pll_reset_status.cpp
+  src/arm/peripherals/pruss_intc.cpp
   src/arm/peripherals/psc.cpp
   src/arm/peripherals/spi.cpp
   src/arm/peripherals/spi_shift.cpp

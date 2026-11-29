@@ -27,6 +27,14 @@
     },
     {
       "author": "Texas Instruments",
+      "title": "AM335x and AMIC110 Sitara Processors Technical Reference Manual, SPRUH73Q",
+      "url": "https://www.ti.com/lit/pdf/spruh73",
+      "bytes": 24382525,
+      "sha256": "4c069cba3fe69df2f4873dad424536d27cc49450429d23120dad383f1d832c07",
+      "sections": "4.5.3.3 GER. 4.5.3.36–38 HMR0–2 and reserved upper lanes. 4.5.3.49–52 SIPR0/1 and SITR0/1. Compatible-family register evidence with AM18x migration guide and AM1705 aperture map."
+    },
+    {
+      "author": "Texas Instruments",
       "title": "Using the AM17xx Bootloader, SPRABA4C",
       "url": "https://www.ti.com/lit/pdf/SPRABA4",
       "bytes": 2500752,
