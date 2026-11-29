@@ -158,14 +158,15 @@ Part 0 is the operating system (1.36 build 364). Part 1 is the test program
 images register their own version/build pairs in the corresponding control
 slots, named OS and TP by the pinned macOS updater. The updater selects part 0
 for version display and forwards the whole bundle for transfer. It requests
-Update mode before negotiating the transfer. The device reports the Update-mode
-version separately from OS and TP, using the SRAM pair listed above.
+Update mode before negotiating the transfer and requests OS mode after a
+successful transfer. The device reports the Update-mode version separately
+from OS and TP, using the SRAM pair listed above.
 
 Evidence is static inspection of both macOS architectures and bounded probes
 of the original x86-64 updater and the two original ARM placements. This
-establishes roles within the pinned bundle. The installed selection after reset,
-entry into Update mode, recovery path and any model-specific byte selection
-remain unresolved. Detailed provenance is kept in private lead-a1-src issue #1.
+establishes roles within the pinned bundle. Installed image selection after
+reset, the cold recovery path and any model-specific byte selection remain
+unresolved. Detailed provenance is kept in private lead-a1-src issue #1.
 Public identities are pinned in reference/1.36.json, reference/sections.json
 and reference/sharc-source-equivalence.json.
 
@@ -181,6 +182,25 @@ serve program/performance/settings restore. Their on-device offsets, raw
 storage state and any board-specific calibration inputs are unverified. A
 stock storage/read trace must identify the first consumer of those values.
 Earlier reset and handoff requirements remain as listed above.
+
+Updater-initiated software reset
+
+An offline probe runs the original macOS updater's request-writing paths and
+feeds the resulting frames to the original USB receive-event handler in each
+published ARM image. The handler checks the frame and dispatches the reboot
+request to the software-reset method above. In the probe, both requests reach
+the board shutdown callback, where the first hardware operation is a byte
+write of 0xff to EMIFA CS2 +0. The separately exercised reset tail encodes
+the requested mode in the first retained marker and zero in the second, then
+requests a PLLC0 reset with the vector pointing to internal ROM.
+
+The receive event and board objects are explicit test inputs. USB endpoint
+delivery and completion of board shutdown remain unverified. After the PLLC0
+request, the first missing hardware input is the resulting reset-domain state
+at ARM release. The installed ROM and loader must then establish which storage
+bytes select and start the requested image. The identity of the installed
+Update image remains open. See private lead-a1-src issue #1 for the
+instruction and bus trace boundaries.
 
 Processors, addresses, signals and clocks
 
