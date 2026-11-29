@@ -56,12 +56,13 @@ Architecture handoff: little-endian ARM-state instructions are established in
 SRAM/ARM0 and CODE startup. Several MMIO addresses support a TI DA8xx-family
 hypothesis; exact SoC, silicon/DSP identities, reset/vector/MMU setup and board
 timing remain unresolved. Physical reset is not established by a software entry.
-The AM1705 is a stronger MCU candidate for the photographed CLA29B board.
-Its leaded package and EMIFB SDR SDRAM at c0000000 match the package evidence,
-apparent 48LC8M16A2 and observed firmware addresses. AM1808 also matches several
-addresses and lists BGA packages and DDR2/mDDR at that base. The MCU sticker
-still obscures the exact part number. The primary documents and photo identities
-are pinned in reference/ti-family.json and reference/hardware-images.json.
+The AM1705DPTP4 is the MCU candidate for the photographed CLA29B board.
+Its leaded package and EMIFB SDR SDRAM at c0000000 fit the package evidence,
+apparent 48LC8M16A2 and observed firmware addresses. The part is visible on a
+Nord Piano 4 host covered by the same Nord service part as NLA1. The CLA29B
+MCU sticker obscures the exact part number. The primary documents and photo
+identities are pinned in reference/ti-family.json and
+reference/hardware-images.json.
 Nord Service identifies 60261 as the replacement mainboard for both models.
 The revision and configuration fitted in an identified A1R need device evidence.
 The photographed CLA29B has ADSP-21489 markings at U25 and U26. U38 has Micron

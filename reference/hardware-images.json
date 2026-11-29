@@ -31,13 +31,24 @@
       "access": "Public mirror rendering reviewed. The PDF download is unavailable locally."
     },
     {
-      "title": "Nord Service Spare Parts List, 240122, Panel boards and Mainboards",
+      "title": "Nord Service Spare Parts List, 240122, Panel boards, Mainboards and DSP/HOST",
       "url": "https://cdn.hackaday.io/files/1953518357897184/NORD%20Spare%20Parts%20240122.pdf",
       "bytes": 1647779,
       "sha256": "192039e9ec0161dc6bbf75c9ce9512b56f61673cfb4595f63ab21d6dfaf0aa96",
-      "observation": "Separately lists A1 and A1R panel boards and lists mainboard 60261 under NL A1. The DSP/HOST section lists TI/ARM host service part 25655 for NLA1 and other models without the silicon part number."
+      "observation": "Separately lists A1 and A1R panel boards and lists mainboard 60261 under NL A1. The DSP/HOST section lists TI/ARM host service part 25655 for NE6, NP4, NS3, NL4 and NLA1. It does not name a silicon part number."
     }
   ],
+  "cross_model_host_evidence": {
+    "model": "Nord Piano 4",
+    "board_label": "NP4 Main v 0.72",
+    "source_page": "https://www.mule.co.kr/bbs/info/guide?idx=56073806&v=v",
+    "image_url": "https://cdn.mule.co.kr/data/thumb/2021/02/22/c0840e60-74b3-11eb-baf8-a528ac652aed.jpg",
+    "retrieved": "2026-11-29",
+    "bytes": 283200,
+    "sha256": "f815dc61be177aca74ee56d944f81b153ec50e07adcddd28b866a0d5b60400f1",
+    "observation": "First-hand disassembly photo shows the TI logo and AM1705DPTP4 marking on the mounted host beside the NP4 assembly label.",
+    "scope": "Direct evidence for the pictured NP4 only. Nord's shared host service part corroborates the CLA29B U27 candidate. The fitted marking and revision on an A1R remain open."
+  },
   "observations": {
     "photo_sha256": "dbecec76b3ea4d59c833b11fa7b3b33a970c32230e47fda0dfcff6240bc569ae",
     "angled_photo_sha256": "a941e7103d17130b4db0a65f09a7baf872ba656aed344cce9d666381e721add5",

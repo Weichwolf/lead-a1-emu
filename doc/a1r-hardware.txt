@@ -22,41 +22,57 @@ remain open. See reference/1.36.json and reference/manual.json.
 
 Reset to original image entry
 
-The order below identifies the first affected boundary for each missing input.
-The AM1705 rows describe a candidate silicon path. The update rows describe the
-original bundle independently of which board or loader selects it.
+Each boundary below identifies its first missing input. The AM1705 rows
+describe a candidate silicon path. The relative order of ARM release and
+the first physical medium read remains open on the A1R. The update rows
+describe the original bundle independently of which board or loader selects it.
 
 Boundary                 Evidence, scope and first missing input
 
 Board reset / ARM release
-  Inferred for CLA29B: U27 has 44 pins per side. The TI marking, adjacent SDR
-  SDRAM, firmware addresses and the Nord service host classification support
-  AM1705 (ARM926EJ-S, 176-pin PTP, EMIFB). See reference/hardware-images.json
-  and SPRS657F Tables 3-1/2. For this candidate, DEVIDR0 at 0x01c14018 and
-  CHIPREVID at 0x01c14024 can corroborate the uncovered part marking. The
-  latter distinguishes revision 3.0 from earlier silicon. The exact part and
-  stepping, reset and clock sources, and pre-ARM release sequence are missing
-  at board reset. SPRZ311E advisory 2.0.20 documents a revision-dependent
-  internal DSP/PRU0 vector initialization path. That DSP is inside the candidate
-  SoC and is distinct from the two photographed ADSPs.
+  Inferred for CLA29B U27: AM1705DPTP4. Its 176-lead package and EMIFB SDR
+  SDRAM fit the CLA29B photo and the firmware addresses. Nord service host
+  part 25655 covers both NLA1 and NP4, and AM1705DPTP4 is visible on the mounted
+  host in a first-hand photo of NP4 Main v 0.72. SPRS657F Figure 7-1 identifies
+  revision 3.0 and the 456 MHz speed grade. Read the A1R marking to establish
+  the fitted part. For this candidate, DEVIDR0 at 0x01c14018 reads 0x9b7df02f
+  on revisions 2.0 through 3.0, and CHIPREVID at 0x01c14024 has low nibble 4
+  for 3.0. See reference/hardware-images.json and reference/ti-family.json.
+
+  For the candidate package, SPRS657F Tables 3-3/4 place RESET at pin 146,
+  TRST at 150 and OSCIN at 143. Section 6.4 specifies RESET and TRST low for
+  POR, with only RESET released for normal boot. External warm reset holds
+  TRST high while RESET pulses low. Internal memory is retained through that
+  warm reset. POR provides no retained internal memory guarantee. Use the
+  actual reset class when interpreting early SRAM contents and the first ARM
+  vector. Board reset and clock sources, their levels and timing, and the
+  pre-ARM release sequence remain missing at board reset. SPRZ311E advisory
+  2.0.20 documents the SoC's internal DSP/PRU0 vector initialization for silicon
+  revisions 2.0 and earlier. The release path for 3.0 still needs evidence.
 
 First ARM fetch / ROM execution
   Documented for AM1705: high reset vector 0xffff0000 in ARM-local RAM, internal
   64 KiB ROM at 0xfffd0000. See SPRUH93D §2.4 and SPRS657F Table 3-2.
   Candidate inputs for the first fetch and ROM execution are the first 32
   ARM-local bytes at ARM release and the exact ROM identity and bytes. Check
-  the candidate ROM revision string at 0xfffd0008 against SPRABA4C §1 and
-  Appendix E. Neither region is supplied by the decoded update. The historical
+  the candidate ROM revision string at 0xfffd0008. SPRABA4C Appendix E maps
+  D800K001, D800K003 and D800K005 to revisions 1.0/1.1, 2.0 and 2.1 respectively.
+  The identifier for revision 3.0 remains open. Both regions are separate
+  inputs from the sections carried in the decoded update. The historical
   reset probe in board-scheduler.txt starts at ARM release with explicit
   vector/ROM inputs.
 
 Boot selection / first medium access
   Documented for AM17xx: ROM selects a boot mode from latched pins. In the SPI
-  flash candidates, BOOT[7,2:0] = 0101 selects SPI0 and 0110 selects SPI1.
-  Each uses CS0 and a 24-bit 03h read of AIS at offset zero (SPRABA4C §9,
-  Table 6 and SPRUH93D §10.5.3). Missing at selection are A1R strap levels and
-  the corresponding BOOTCFG sample. The photographed CLA29B U38 marking
-  matches a compatible 4 MiB Micron N25Q032 family device. Its connection to
+  flash candidates, BOOT[7,2,1,0] = 0101 selects SPI0 and 0110 selects SPI1.
+  Those signals are PTP pins 16, 11, 18 and 17 with documented internal
+  pulldowns. BOOT[3] is immaterial to these two selections. SPRS657F Table
+  6-1 gives 20 ns minimum setup and hold around reset release (see its reset
+  class footnote). Both SPI flash modes use CS0 and a 24-bit 03h read of AIS
+  at offset zero (SPRABA4C §9, Table 6 and SPRUH93D §10.5.3). Missing at
+  selection are A1R strap levels and the corresponding BOOTCFG sample.
+  The photographed CLA29B U38 marking matches a compatible 4 MiB Micron
+  N25Q032 family device. Its connection to
   the boot controller and its selection during reset are unverified. The first
   physical medium read requires the selected device, board wiring and its
   contents. Record offset zero and the full image identity if SPI is observed.
@@ -85,9 +101,15 @@ First original instruction and inherited state
   Capture the actual transfer target and ARM state, including
   mode, byte order, interrupt masks, banked SP/LR and caller registers used,
   CP15 vector/MMU/cache controls, mappings and TLB/cache state where relevant,
-  IRQ/FIQ levels and known RAM. The first instruction or dependent access
-  needs each field it consumes. Existing BSS and high-vector comparisons use
-  explicit reference states (arm-reference.txt, board-scheduler.txt).
+  IRQ/FIQ levels and known RAM. Both original CODE entries first mask IRQ/FIQ
+  in the current mode. They execute the first privileged CP15 operation at
+  0xc0000010 before selecting Supervisor mode or assigning any banked stack
+  pointer. They invalidate caches, drain the write buffer and change only
+  the I-cache enable bit in the CP15 control word read at 0xc0000018. The
+  inherited MMU, D-cache, vector and byte-order control bits remain in effect
+  through that write. These offsets are verified by decoding both hash-pinned
+  original CODE sections. Existing BSS and high-vector comparisons use explicit
+  reference states (arm-reference.txt, board-scheduler.txt).
 
 Early startup after entry
   Both images read PLLC0 RSTYPE at 0x01c110e4 (SPRUH93D §7.4.2). If POR is
@@ -98,7 +120,9 @@ Early startup after entry
   reads include 0x8001fff2. Software producers for the first two markers
   are established below. Actual RSTYPE, retained content and installed loader
   writes remain missing at those reads. Record the full 32-byte line at
-  0x8001ffe0 before first use.
+  0x8001ffe0 before first use. On a POR the 0x8001fff6 check still runs.
+  To interpret its input, establish the cold loader's SRAM initialization and
+  any write to the marker before CODE entry.
   Both images read the separate Update-mode version/build pair at 0x8001fff8
   and 0x8001fffa while populating the control version table. The OS and test
   program configurations preserve these words. Their cold-start writer and
