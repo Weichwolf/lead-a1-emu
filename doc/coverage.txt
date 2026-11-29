@@ -28,8 +28,12 @@ ID  State    Current evidence / remaining work
              an A1R remain open.
              Replacement-board U29 identifies 16 MiB SDR SDRAM, matching the
              mapping in both images. CODE fetch and literal read precede the
-             firmware MMU setup. Actual loader EMIFB setup remains open at
-             the first external-memory store or fetch. Both images also write
+             firmware MMU setup. TI's generator emits PLL and EMIFB setup
+             before loading an owned ELF section. The U29 timing bounds and
+             cold auto-initialization sequence constrain the capture before
+             the first external-memory store or fetch. The installed loader
+             sequence and clock remain open. Both original PLLDIV3 helpers
+             expose the separate EMIFA divider transition. Both images write
              initialized data within the CODE extent during runtime setup.
              Isolated original OS 1.36 probes corroborate direct CODE handoff
              and the software-reset vector's branch to internal ROM. Both CODE
