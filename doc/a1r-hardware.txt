@@ -17,8 +17,8 @@ Nord's OS history introduces A1R Note Trig in v1.24. The manual (pp. 5, 26)
 documents the keyboard model's local playing controls and the A1R's Shift +
 Note Trig behavior. Turning the Program Dial while holding the combination
 selects the note. These are model-level documented behaviors. A1R panel scan
-coordinates, the runtime model discriminator and observed hardware behavior
-remain open. See reference/1.36.json and reference/manual.json.
+coordinates and the physical level of the runtime model input remain open.
+See reference/1.36.json and reference/manual.json.
 
 Reset to original image entry
 
@@ -194,6 +194,16 @@ pin 170 in GPIO mode (SPRS657F and SPRUH93D Table 10-35). Whether this is
 the photographed CLA29B's NordRack Jumper signal and which levels a stock
 A1R presents are unverified at the first samples. See board-scheduler.txt.
 
+Both images publish the saved GP4[6] bit as the 16-bit model property read
+by the pinned macOS updater. Its original USB capability query stores this
+value in the model field and leaves the separate hardware revision field
+untouched. Original code probes carry all four input combinations through
+the panel/GPIO sampling, firmware reply buffer and host capability getter.
+The independent EMIFA CS2 bit does not contribute to this property. The first
+missing device evidence is the GP4[6] level at startup and the corresponding
+model reply from an identified A1R. Board assembly revision still requires
+direct identification. See private lead-a1-src issue #1.
+
 The test program checks the saved 0x8001fff6 marker independently of its
 earlier CS2 branch. A valid value of 1 selects its alternate application
 path, including in a fixture with POR set. The decision uses the saved
@@ -282,6 +292,15 @@ currently active section loader's code at 0xc003e300, where the probe stops.
 A working path must keep the loader's live instructions and data available
 while writing these ranges. Which loader and mappings provide that on an
 A1R remain open. See private lead-a1-src issue #1 for the probe boundaries.
+
+The public update images contain both stored and direct-address load methods.
+An aligned ARM branch and pointer audit of all six decoded sections finds
+their calls to the inner loader and the normal application calls to query
+stored image identity. It finds no incoming reference to either outer load
+method. This audit leaves computed targets and code outside the bundle open.
+The executed payload probes supply the loader calls explicitly. Their overlap
+findings constrain such calls under the tested flat memory map. The installed
+A1R cold loader and its invocation remain unobserved.
 
 Updater-initiated software reset
 
