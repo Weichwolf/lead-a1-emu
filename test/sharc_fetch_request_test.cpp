@@ -2,6 +2,7 @@
 #include "common/memory.hpp"
 #include "sharc/core/sharc.hpp"
 #include "sharc/memory/sharc_memory.hpp"
+#include "sharc/memory/sharc_memory_bus.hpp"
 #include "sharc/peripherals/sharc_control.hpp"
 #include "sharc/pipeline/sharc_fetch.hpp"
 
@@ -445,6 +446,53 @@ void internal_operands_and_unknown_forms() {
            "SYSCTL width reference");
 }
 
+void ram_denial_preserves_pending_accesses() {
+  constexpr std::uint32_t other_block = 0x80000;
+  constexpr std::uint32_t destination = base + 8;
+  constexpr std::uint64_t value = 0x12345678;
+  constexpr std::uint64_t load = 0x1000000c0008; // R0 = DM(0xc0008).
+  constexpr auto io = lead_a1::SharcMemoryMaster::io0;
+  const lead_a1::SharcMemoryRequest dma{
+      .access = {.address = destination}, .kind = lead_a1::AccessKind::write, .value = value};
+  for (const bool data_collision : {false, true}) {
+    lead_a1::SharcMemory memory;
+    map_program(memory);
+    code(memory, base, data_collision ? load : move42);
+    lead_a1::SharcControl control(true);
+    lead_a1::Sharc cpu(memory, lead_a1::Sharc::reset_reference_214xx(base), &control);
+    lead_a1::SharcFetch fetch(memory, sequenced());
+    for (unsigned int clock = 0; clock < 4; ++clock) {
+      require(fetch.advance_sequenced(cpu).address_accepted);
+    }
+    const auto before = fetch.state();
+    const auto core = cpu.state();
+    rejected([&] { fetch.wait_ram(cpu, {.address = other_block}); }, "same-block CPU request");
+    require(fetch.state() == before && cpu.state() == core);
+    lead_a1::SharcMemoryBus arbiter(memory, lead_a1::SharcPeripheralPhase::active);
+    arbiter.request(io, dma);
+    arbiter.advance();
+    require(arbiter.grant(io) == dma && arbiter.execute(io) == value);
+    fetch.wait_ram(cpu, dma.access);
+    auto expected = before;
+    if (data_collision) {
+      require(fetch.state() == before && cpu.state() == core);
+      require(fetch.advance_sequenced(cpu).address_accepted);
+    } else {
+      expected.execute = before.address;
+      expected.address.reset();
+      require(fetch.state() == expected && cpu.state() == core);
+    }
+    static_cast<void>(cpu.step(fetch));
+    require(cpu.state().pc == base + 1);
+    if (data_collision) {
+      require(cpu.state().data[0][0].value == (value << 8));
+    } else {
+      require(cpu.state().data[0][7].value == (expected_r7 << 8));
+      request(fetch, cpu, before.fetch1);
+    }
+  }
+}
+
 }
 
 int main() try {
@@ -460,6 +508,7 @@ int main() try {
   direct_data_requests_without_data_reads();
   extended_and_captured_data_requests();
   internal_operands_and_unknown_forms();
+  ram_denial_preserves_pending_accesses();
   std::cout << "Actual instruction RAM intent, held/cache sources and unchanged owners pass\n";
   return 0;
 } catch (const std::exception &error) {

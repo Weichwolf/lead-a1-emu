@@ -69,6 +69,22 @@ They also check independent-block grant retention, stale/foreign/mismatching
 responses, active owners, failed executable reads and independent RAM/core/
 controller/fetch/bus continuation after repair without another bus clock.
 
+An owner that commits an actual higher-priority I/O access can clock the
+denied CPU access with wait_ram. The frontend independently verifies an actual
+same-block F1 or Address-stage data request. A denied F1 retains F1/F2/Decode
+while any older Address word can advance to Execute. If the Address operand
+is denied, the entire transport stays held. A clock with empty Execute
+matures qualified quiet effects. No fetch data, cached copy, extra bus grant
+or guest instruction is supplied. Arithmetic/single-counter and deferred F2
+combinations remain guarded. The owner must first commit the I/O access using
+its actual bus grant. PGRrev2.4 4-110 and 7-20/21 establish the I/O priority.
+The exact partial-stall phase remains an explicit scheduling interpretation.
+
+sharc_instruction_ram_requests uses an actual IOD0 RAM write to check an
+independent older register instruction retiring during F1 denial, an older
+DM load staying held until its retry, and rejection of a different-block
+wait with the complete machine state preserved.
+
 The optional original_sharc_deferred_f2 fixture freshly verifies the entire
 OS1.36 bundle, all six decoded sections and four kernels, then runs all four
 streams at both supplied grant cadences. It selects the explicit candidate

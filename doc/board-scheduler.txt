@@ -80,19 +80,22 @@ DSP's boot interrupt, original RTI and RAM initialization.
 
 Each run records both IDLE transitions, all 768 boot halfwords, all 384 boot
 DMA writes, the actual P1I frame and RTI, GPIO readiness and actual MCU polls,
-then all six transmitted halfwords and all three IOD0 writes of the first
-runtime block (the first record's header). The values and addresses match
-independent expectations and verified original CODE. The unselected peer
-remains in boot IDLE on the same calendar and receives no DMA grant. The
-same test repeats from fresh state and compares every recorded time, owner,
-operation and value. Both bundle placements produce 58,424 events per run.
+then the three-word runtime header and all 137/134 payload words of the first
+tag-3 code record. The values and DMA addresses match independent expectations
+and verified original CODE. The selected SHARC's receive loop stores all
+274/268 short words at SW1c0300, preserves both adjacent cells and exits at
+PC8c053. The unselected peer stays in boot IDLE on the same calendar and
+receives no DMA grant. Two fresh runs compare every recorded time, owner,
+operation and value. The traces contain 58,924 events for part 0 and 58,913
+for part 1.
 
-The first runtime header finishes even when a real DMA word is due during a
-CPU clock with no conflicting internal RAM request. The fixture previews
-actual F1/native48 and Address/Execute RAM requests and compares physical
-blocks. Concurrent requests to the same block still require an explicit
-arbitrated fetch/retirement path. The trace captures actual serial,
-RAM and processor effects.
+The fixture previews actual F1/native48 and Address-stage RAM requests. When
+an IOD0 grant wins a same-block conflict, the actual SPI RAM write commits
+before the CPU waits. A denied F1 holds F1/F2/Decode while an independent
+older Address word can advance. A denied Address operand holds the frontend.
+The trace records the original DMA writes and the CPU waits. The limited
+pipeline wait profile follows the documented I/O priority and retains the
+explicit logical cadence (sharc-fetch-memory.txt).
 
 The weak pulls, initial FLAG1 levels, select/FLAG wiring, I/O phases and
 clock ratios are explicit logical reference inputs. The MCU starts with

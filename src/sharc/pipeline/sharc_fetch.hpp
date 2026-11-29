@@ -187,6 +187,9 @@ public:
   // register-only operations and IOP accesses request no data RAM. Source data,
   // memory and architectural address registers remain untouched.
   [[nodiscard]] std::optional<SharcFetchDataAccess> data_ram_request(const Sharc &cpu) const;
+  // Clock a verified same-block denial after an actual higher-priority I/O
+  // RAM access. If only F1 was denied, the older Address word may advance.
+  void wait_ram(Sharc &cpu, SharcAccess io_access);
 
   // Complete an explicitly deferred uncached F2 read from actual instruction
   // RAM. This is an owner memory-response event, not a processor clock. A ready

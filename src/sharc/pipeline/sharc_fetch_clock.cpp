@@ -2,6 +2,7 @@
 #include "sharc/core/sharc.hpp"
 #include "sharc/core/sharc_internal.hpp"
 #include "sharc/memory/sharc_memory.hpp"
+#include "sharc/memory/sharc_memory_view.hpp"
 #include "sharc/peripherals/sharc_control.hpp"
 #include "sharc/pipeline/sharc_fetch.hpp"
 #include "sharc/pipeline/sharc_fetch_internal.hpp"
@@ -250,6 +251,39 @@ SharcFetchEvent SharcFetch::advance_sequenced(Sharc &cpu, SharcFetchBus bus, Sha
   const auto flow = state_.flow;
   if (!flow) { throw std::logic_error("SHARC sequenced clock requires its F1 cursor"); }
   return advance_clock(cpu, flow->next, bus, true, read);
+}
+
+void SharcFetch::wait_ram(Sharc &cpu, SharcAccess io_access) try {
+  const auto bank = sharc_memory_view(io_access).bank;
+  const auto data = data_ram_request(cpu);
+  const auto bus = address_pm_request(cpu) ? SharcFetchBus::pm_data : SharcFetchBus::available;
+  const auto instruction = instruction_ram_request(cpu, bus);
+  const bool data_denied = data && sharc_memory_view(data->access).bank == bank;
+  const bool fetch_denied = instruction && sharc_memory_view(*instruction).bank == bank;
+  if (!data_denied && !fetch_denied) {
+    throw std::runtime_error("SHARC RAM wait requires an actual same-block CPU request");
+  }
+  if (cpu.state_.arithmetic_loop || state_.pending_fetch2 || (state_.flow && state_.flow->loop)) {
+    throw std::runtime_error("SHARC RAM wait with arithmetic/single-counter or deferred F2");
+  }
+  auto held = state_;
+  auto core = cpu.state_;
+  if (!data_denied) {
+    held.execute = held.address;
+    held.address.reset();
+  }
+  if (!held.execute) { detail::sharc_fetch_quiet_effects(core, held, cpu.control_); }
+  detail::sharc_fetch_validate(held);
+  detail::sharc_validate_cache(core.cache);
+  if (!held.execute && cpu.control_ != nullptr) { cpu.control_->advance_internal_clocks(1); }
+  state_ = held;
+  cpu.state_ = core;
+} catch (const std::exception &error) {
+
+  std::ostringstream message;
+  message << "SHARC RAM hold pc=0x" << std::hex << cpu.state_.pc
+          << " operation=hold I/O-word-address=0x" << io_access.address << ": " << error.what();
+  throw std::runtime_error(message.str());
 }
 
 SharcFetchEvent SharcFetch::advance_clock(Sharc &cpu,

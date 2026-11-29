@@ -842,9 +842,10 @@ ID  State    Evidence / remaining work
              timing nor whole cold boot is established (sharc-boot-input.txt).
              A paired software-entry reference now schedules both reset-derived
              SHARC owners and the actual MCU uploader through the first
-             runtime SPI header. It checks every boot and header word, P1I/RTI,
-             GPIO readiness and real poll reads. Two runs of each placement
-             match 58,424 time/owner/effect records. The peer stays in real
+             runtime code record, including all 274/268 short-word stores.
+             It checks boot/header/payload words, P1I/RTI, GPIO readiness, real
+             poll reads and CPU waits at actual same-block DMA grants.
+             Fresh runs of each placement match exactly. The peer stays in
              SPI boot IDLE. MCU reset-to-uploader, physical inputs and later
              transfers remain open (board-scheduler.txt).
 4   pending  No host MIDI, USB device, firmware descriptors or Sound Manager test.
