@@ -151,8 +151,9 @@ Boot selection / first medium access
   external POR and warm-reset boundaries. Section 4.1 describes latching at
   reset release; §4.2 explicitly names POR. Verify the BOOTCFG sample for the
   actual reset class. Software PLL reset has a separate observation boundary.
-  The memory boot modes below use
-  BOOTCFG at 0x01c14020 (SPRABA4C Table 6 and SPRUH93D §10.5.3).
+  The boot modes below use BOOTCFG at 0x01c14020 (SPRABA4C Table 6 and
+  SPRUH93D §10.5.3). This list follows the AM1705 modes identified in
+  SPRS657F §4.1. The family table also lists HPI and 16-bit NAND.
 
   Mode                        BOOT[7,2,1,0,3]    BOOTCFG mask/value
   SPI0 flash                  0 1 0 1 X         0x0087 / 0x0005
@@ -162,9 +163,17 @@ Boot selection / first medium access
   I2C0 master (EEPROM)         0 0 0 0 0         0x008f / 0x0000
   I2C1 master (EEPROM)         0 0 1 1 0         0x008f / 0x0003
   Parallel NOR                0 0 0 1 X         0x0087 / 0x0001
+  Parallel NAND (8-bit)       0 1 1 1 X         0x0087 / 0x0007
+  I2C0 slave                  0 0 0 0 1         0x008f / 0x0008
+  I2C1 slave                  0 0 1 1 1         0x008f / 0x000b
+  SPI0 slave                  1 0 0 1 0         0x008f / 0x0081
+  SPI1 slave                  1 0 0 1 1         0x008f / 0x0089
+  UART0                       1 0 1 1 0         0x008f / 0x0083
+  UART1                       1 0 1 1 1         0x008f / 0x008b
+  UART2                       1 0 1 0 0         0x008f / 0x0082
 
   The documented internal pulls alone would select I2C0 slave (0x0008).
-  Each listed mode requires external levels on at least one pad. The A1R
+  Every other listed mode requires overriding at least one pull. The A1R
   strap levels and corresponding latched BOOTCFG remain open at selection.
 
   TI's preliminary PTP BSDL model independently lists sample cells in its
@@ -246,12 +255,49 @@ Boot selection / first medium access
   requires the image contents.
 
   In parallel NOR mode the documented ROM first reads a configuration word
-  through 8-bit EMIFA CS2 at 0x60000000 (SPRABA4C §3.1). It selects a copied,
-  direct or AIS loader. In the AIS case, the magic starts at 0x60000004.
-  The original OS and test program use this same CS2 aperture for the panel
-  below. Any NOR boot hypothesis needs a reset-time NOR mapping that also
-  accounts for those panel accesses. The A1R reset-time CS2 target and first
-  word remain open.
+  through 8-bit EMIFA CS2 at 0x60000000 (SPRABA4C §3.1). Legacy mode copies
+  1–16 KiB from that address into RAM and enters at 0x80000004. Direct mode
+  enters at 0x60000004. AIS mode reads the magic there. The pinned CAB
+  would set a reserved configuration bit at offset zero and lacks AIS
+  magic at +4. TI documents a 32 KiB ROM-accessible NOR window. Loading a
+  longer image from the same device requires a secondary loader to reach
+  higher addresses. Both Nord images use CS2 for panel I/O, beginning
+  with a write to 0x60000007. A NOR boot hypothesis needs a mapping or
+  device that also accounts for those accesses. The A1R reset-time CS2
+  target and first word remain open.
+
+  The documented 8-bit NAND mode selects EMA_CS[3] (PTP pin 21) and uses
+  EMA_A[1]/[2] as ALE/CLE. Device geometry comes from valid ONFI parameters
+  or the device ID, before selecting the first usable AIS block at or
+  after block 1. Capture command/address phases, data and spare bytes
+  with the fitted geometry if CS3 is observed. The keyboard contact-scan
+  branch also uses CS3 during firmware startup. Correlate a CS3 capture
+  with BOOTCFG and bus phases. See SPRS657F Tables 3-2/3-5 and §6.10.2,
+  SPRABA4C §6 and Appendix B, and the startup routing below. The A1R
+  reset-time CS3 target and NAND geometry remain open.
+
+  In SPI and I2C slave modes the ROM waits for a master outside the MCU.
+  An idle bus alone leaves both ROM release and mode unresolved. I2C0
+  and I2C1 respond at 7-bit addresses 0x28 and 0x29 respectively. TI
+  documents PLL bypass at startup with a separate PLL setup for I2C1
+  slave, which yields 60 MHz SYSCLK4 for 24 MHz OSCIN (SPRABA4C §9,
+  Table 5). SPI uses CS0, with SCLK and SIMO driven by the master. The
+  start words are 0x5853 from the master and 0x5253 from the ROM, followed
+  by the 32-bit ping and its acknowledgement in low-word-first order.
+  The A1R candidate master and its first transaction remain open.
+
+  UART mode emits BOOTME once after reset at the documented 24 MHz clock
+  input. SPRABA4C §§7.2, 9 and Table 4 specify 8N1 at 230400 baud for
+  D800K001 and 115200 baud from D800K003. TI's shipped host parser requests
+  eight initial bytes and checks BOOTME plus one space. An offline test
+  of the unmodified parser with in-memory I/O passed with 0x00 and 0xff
+  as the eighth byte. It rejected a missing space before transmission
+  and verified the subsequent 0x58/0x52 start exchange and ping handshake.
+  The ROM's eighth byte requires its own capture. PTP TX/RX pins are
+  3/2 for UART0, 123/122 for UART1 and 8/7
+  for UART2 (SPRS657F Table 3-12). On UART1, greeting and baud identify
+  a different phase from the 31.25 kbit/s DIN MIDI setup below. The A1R
+  startup TX path, bytes and host remain open. See reference/ti-family.json.
 
 Loader / image selection and installation
   Verified for the public update: both parts carry SRAM, CODE and ARM0 sections
