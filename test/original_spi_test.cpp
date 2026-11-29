@@ -9,6 +9,7 @@
 #include "arm/peripherals/psc.hpp"
 #include "arm/peripherals/spi.hpp"
 #include "arm/peripherals/syscfg.hpp"
+#include "arm/peripherals/timer64p.hpp"
 #include "board/processor_links.hpp"
 #include "board/scheduler.hpp"
 #include "board/spi_nor_link.hpp"
@@ -137,6 +138,8 @@ struct Event {
 
 template <typename Device> class Recorded final : public lead_a1::MemoryDevice {
 public:
+  explicit Recorded(const std::uint64_t &clock) : clock_(clock) {}
+
   template <typename Initial, typename... Extra>
   Recorded(const Initial &initial, const std::uint64_t &clock, const Extra &...extra)
       : device(initial, extra...), clock_(clock) {}
@@ -206,6 +209,32 @@ struct ClockedPsc {
   }
 };
 
+struct TimerClock {
+  std::uint64_t period;
+  std::uint64_t first_edge;
+};
+
+constexpr std::array timer_bases{0x01c20000U, 0x01c21000U};
+constexpr std::array timer_irqs{std::array{21U, 22U}, std::array{23U, 24U}};
+
+struct ClockedTimers {
+  TimerClock auxclk;
+  std::array<Recorded<lead_a1::Timer64p>, 2> registers;
+
+  ClockedTimers(TimerClock clock, const std::uint64_t &ticks)
+      : auxclk(clock),
+        registers{Recorded<lead_a1::Timer64p>(ticks), Recorded<lead_a1::Timer64p>(ticks)} {}
+
+  void clock(std::uint64_t tick, lead_a1::Aintc &aintc) {
+    if (tick < auxclk.first_edge || (tick - auxclk.first_edge) % auxclk.period != 0) { return; }
+    for (std::size_t i = 0; i < registers.size(); ++i) {
+      const auto matches = registers[i].device.clock();
+      if (matches.timer12) { aintc.pulse(timer_irqs[i][0]); }
+      if (matches.timer34) { aintc.pulse(timer_irqs[i][1]); }
+    }
+  }
+};
+
 void require(bool condition, const std::source_location &where = std::source_location::current()) {
   if (!condition) {
     throw std::runtime_error("Original SPI expectation at line " + std::to_string(where.line()));
@@ -236,6 +265,7 @@ struct Fixture {
   std::optional<ClockedPsc> psc1;
   std::optional<Recorded<lead_a1::PrussIntc>> pruss_intc;
   std::optional<lead_a1::Aintc> aintc;
+  std::optional<ClockedTimers> timers;
   std::optional<std::uint64_t> due;
   std::optional<std::uint64_t> spi1_due;
   std::vector<std::uint16_t> transmitted;
@@ -482,6 +512,10 @@ struct Fixture {
     ++ticks;
     clock_psc0();
     if (psc1) { psc1->clock(ticks, spi1.device); }
+    if (timers) {
+      if (!aintc) { throw std::logic_error("Missing AINTC for Timer64P clocks"); }
+      timers->clock(ticks, *aintc);
+    }
     if (syscfg) {
       spi0.device.set_output_pad_mask(syscfg->device.spi_output_mask(0));
       spi1.device.set_output_pad_mask(syscfg->device.spi_output_mask(1));
@@ -2235,6 +2269,7 @@ enum class UploadEventKind : std::uint8_t {
   dsp_reset_release,
   boot_idle,
   arm_reset,
+  arm_interrupt,
   arm0_entry,
   bootcfg_read,
   ptcmd_read,
@@ -2293,6 +2328,7 @@ struct ResetImages {
   std::optional<std::uint16_t> boot_pins;
   PscSamples idle_ptcmd{};
   DspReleaseTicks dsp_release{};
+  std::optional<TimerClock> timer_clock;
 };
 
 void check_loaded_section(const lead_a1::Memory &memory,
@@ -2406,7 +2442,13 @@ struct PairedUploaderRun {
       check_loaded_section(fixture.memory, code, fixture.reference_image);
     }
     const auto step = arm.step();
-    if (step.exception) { throw std::runtime_error("Unexpected MCU exception: " + step.assembly); }
+    if (step.exception) {
+      if (*step.exception != lead_a1::ArmException::irq &&
+          *step.exception != lead_a1::ArmException::fiq) {
+        throw std::runtime_error("Unexpected MCU exception: " + step.assembly);
+      }
+      record(event, UploadEventKind::arm_interrupt, step.before, step.after);
+    }
     if (reset_reference && event.timestamp == 0) {
       require(step.before == reset_vector);
       record(event, UploadEventKind::arm_reset, step.before, step.after);
@@ -2622,6 +2664,7 @@ void check_first_block(const PairedUploaderRun &run, unsigned int part) {
                 event.source == mcu_source && event.address == reset_vector);
         reset_retired = true;
         break;
+      case UploadEventKind::arm_interrupt: require(event.source == mcu_source); break;
       case UploadEventKind::arm0_entry:
         require(reset_retired && !arm0_entered && event.source == mcu_source &&
                 event.address == arm0_entry);
@@ -2722,6 +2765,7 @@ struct Arm0Image {
   std::span<const std::byte> handoff;
   bool ignore_first_level_bit4{};
   std::optional<Psc0Handoff> psc0;
+  std::optional<TimerClock> timer_clock;
 };
 
 constexpr std::array<std::uint32_t, 2> uploader_entries{0xc01348b8, 0xc00051cc};
@@ -2737,6 +2781,19 @@ void map_early_arm_devices(Fixture &fixture) {
   fixture.memory.map_device(
       {.address = pll_base, .size = 0x1000, .name = "PLLC", .executable = false},
       fixture.pll_reset);
+}
+
+void map_timers(Fixture &fixture, const std::optional<TimerClock> &clock) {
+  if (!clock) { return; }
+  if (clock->period == 0 || clock->first_edge == 0) {
+    throw std::invalid_argument("Timer AUXCLK period and first edge must be positive");
+  }
+  fixture.timers.emplace(*clock, fixture.ticks);
+  for (std::size_t i = 0; i < timer_bases.size(); ++i) {
+    fixture.memory.map_device(
+        {.address = timer_bases[i], .size = 0x1000, .name = "Timer64P", .executable = false},
+        fixture.timers->registers[i]);
+  }
 }
 
 void map_early_arm_ram(Fixture &fixture,
@@ -2777,6 +2834,7 @@ void map_arm0(Fixture &fixture, Arm0Image image) {
     throw std::invalid_argument("ARM0 handoff must cover exactly 32 bytes at 0x8001ffe0");
   }
   map_early_arm_devices(fixture);
+  map_timers(fixture, image.timer_clock);
   if (image.psc0) { map_psc0(fixture, *image.psc0); }
   map_early_arm_ram(fixture, fixture.reference_image, image.sections, arm0_entry - reset_vector);
   for (std::size_t i = 0; i < image.handoff.size(); ++i) {
@@ -2799,6 +2857,7 @@ void map_reset(Fixture &fixture, ResetImages images) {
     throw std::invalid_argument("MCU reset needs the 32-byte high vector area and 64 KiB ROM");
   }
   map_early_arm_devices(fixture);
+  map_timers(fixture, images.timer_clock);
   map_spi_psc(fixture, images.idle_ptcmd);
   fixture.syscfg.emplace(images.boot_pins, fixture.ticks);
   fixture.memory.map_device(
@@ -2986,7 +3045,10 @@ void check_arm0_handoff_mapping() {
   for (std::size_t i = 0; i < handoff.size(); ++i) { handoff[i] = static_cast<std::byte>(i); }
   Fixture fixture({});
   map_arm0(fixture,
-           {.sections = {.shared = prefix, .local = {}}, .handoff = handoff, .psc0 = std::nullopt});
+           {.sections = {.shared = prefix, .local = {}},
+            .handoff = handoff,
+            .psc0 = std::nullopt,
+            .timer_clock = std::nullopt});
   require(fixture.memory.peek(shared_base) == prefix.front());
   require(!fixture.memory.peek(shared_base + 1) && !fixture.memory.peek(handoff_line - 1));
   for (std::size_t i = 0; i < handoff.size(); ++i) {
@@ -3030,7 +3092,12 @@ void check_paired_reset(const std::filesystem::path &spec) {
   put_fixture_word(expected_code, code_word);
   const auto run = [&] {
     Fixture fixture(expected_code);
-    map_reset(fixture, {.vectors = vectors, .rom = rom, .flash = {}, .boot_pins = {}});
+    map_reset(fixture,
+              {.vectors = vectors,
+               .rom = rom,
+               .flash = {},
+               .boot_pins = {},
+               .timer_clock = std::nullopt});
     require(!fixture.memory.peek(arm0_entry) && !fixture.memory.peek(shared_base) &&
             !fixture.memory.peek(handoff_line) && !fixture.memory.peek(code));
     lead_a1::Arm arm(fixture.memory, spec, reset_state(), reset_system());
@@ -3252,6 +3319,92 @@ void original_pru_power(std::span<const std::byte> image,
                         .requested = lead_a1::ModuleState::sync_reset});
 }
 
+void check_timer_constructor(Fixture &fixture,
+                             const std::filesystem::path &spec,
+                             unsigned int part,
+                             unsigned int timer) {
+  constexpr std::array entries{0xc018bd6cU, 0xc0041ec0U};
+  constexpr std::array channels{1U, 3U};
+  constexpr std::array frequencies{24000U, 1U};
+  constexpr std::array periods{1000U, 24000000U};
+  constexpr std::array irq_indices{22U, 24U};
+  constexpr std::uint32_t tgcr = 0x24;
+  constexpr std::uint32_t tim34 = 0x14;
+  constexpr std::uint32_t prd34 = 0x1c;
+  constexpr std::array offsets{
+      tgcr, tgcr, tgcr, tgcr, tgcr, tgcr, tim34, tim34, tgcr, tgcr, tgcr, tgcr, prd34, prd34};
+  const std::array values{0U, 4U, 4U, 4U, 4U, 6U, 0U, 0U, 6U, 6U, 6U, 6U, 0U, periods[timer]};
+  static_cast<void>(
+      call(fixture, spec, entries[part], {object, channels[timer], frequencies[timer], 0}));
+  if (!fixture.timers) { throw std::logic_error("Missing original Timer64P"); }
+  const auto &events = fixture.timers->registers[timer].events;
+  require(events.size() == offsets.size());
+  for (std::size_t i = 0; i < offsets.size(); ++i) {
+    const auto &item = events[i];
+    require(item.offset == offsets[i] && item.width == 4 && item.value == values[i] &&
+            item.write == (i % 2 != 0));
+  }
+  require(fixture.memory.read({.address = object, .size = 4}) == timer_bases[timer]);
+  require(fixture.memory.read({.address = object + 4, .size = 1}) == irq_indices[timer]);
+  require(fixture.memory.read({.address = object + 5, .size = 1}) == 1);
+}
+
+void check_timer_irq(Fixture &fixture, lead_a1::Aintc &aintc, const std::filesystem::path &spec) {
+  constexpr std::uint32_t global_enable = 0x10;
+  constexpr std::uint32_t enable_index = 0x28;
+  constexpr std::uint32_t host_enable = 0x34;
+  constexpr std::uint32_t timer0_channel = 0x416;
+  constexpr std::uint32_t source = 22;
+  constexpr std::uint32_t unmasked_supervisor = 0x13;
+  constexpr std::uint32_t irq_vector = 0x18;
+  aintc.write({.address = global_enable, .size = 4}, 1);
+  aintc.write({.address = enable_index, .size = 4}, source);
+  aintc.write({.address = host_enable, .size = 4}, 1);
+  aintc.write({.address = timer0_channel, .size = 1}, 2);
+  lead_a1::ArmState initial;
+  initial.cpsr = unmasked_supervisor;
+  initial.registers[15] = code;
+  lead_a1::Arm arm(fixture.memory, spec, initial, profile());
+  const auto trace = with_paired_board(fixture, arm, true, {}, [&](PairedUploaderRun &board) {
+    board.advance_arm({.timestamp = fixture.ticks, .source = mcu_source});
+    require(arm.state().registers[15] == irq_vector);
+  });
+  require(trace.size() == 1 && trace.front().kind == UploadEventKind::arm_interrupt &&
+          trace.front().address == code && trace.front().value == irq_vector);
+}
+
+void original_timers(std::span<const std::byte> image,
+                     const std::filesystem::path &spec,
+                     unsigned int part) {
+  constexpr std::array start{0xc018c038U, 0xc004218cU};
+  constexpr TimerClock clock{.period = 3, .first_edge = 2};
+  constexpr std::uint32_t tim34 = 0x14;
+  constexpr std::uint32_t first_period = 1000;
+  constexpr std::uint32_t timer0_irq = 1U << 22;
+  Fixture fixture(image, placements[part]);
+  map_early_arm_devices(fixture);
+  map_timers(fixture, clock);
+  check_timer_constructor(fixture, spec, part, 1);
+  check_timer_constructor(fixture, spec, part, 0);
+  static_cast<void>(call(fixture, spec, start[part], {object, 1, 0, 0}));
+  if (!fixture.timers || !fixture.aintc) { throw std::logic_error("Missing MCU timer hardware"); }
+  auto &timers = *fixture.timers;
+  auto &timer0 = timers.registers[0].device;
+  auto &aintc = *fixture.aintc;
+  const auto initial = timer0.read({.address = tim34, .size = 4});
+  require(initial < first_period && aintc.state().pending[0] == 0);
+  const auto last_edge = fixture.ticks - ((fixture.ticks - clock.first_edge) % clock.period);
+  const auto match_tick = last_edge + ((first_period - initial) * clock.period);
+  while (fixture.ticks + 1 < match_tick) { fixture.progress(); }
+  require(aintc.state().pending[0] == 0);
+  fixture.progress();
+  require(aintc.state().pending[0] == timer0_irq &&
+          timer0.read({.address = tim34, .size = 4}) == first_period);
+  auto &timer1 = timers.registers[1].device;
+  require(timer1.read({.address = tim34, .size = 4}) == 0);
+  check_timer_irq(fixture, aintc, spec);
+}
+
 void check_flash_trace(std::span<const UploadEvent> trace, FlashBootSample sample) {
   constexpr std::array words{
       0x0300ffffU, 0x0125ffffU, 0x2a20U, 0xa0e3U, 0x5aa5U, 0x5aa5U, 0x4433U, 0x2211U};
@@ -3312,7 +3465,8 @@ void check_paired_flash(const std::filesystem::path &spec, std::span<const std::
                .flash = flash,
                .flash_controller = controller,
                .boot_pins = samples[controller].pins,
-               .idle_ptcmd = idle_ptcmd});
+               .idle_ptcmd = idle_ptcmd,
+               .timer_clock = std::nullopt});
     require(!fixture.memory.peek(arm0_entry) && !fixture.memory.peek(shared_base) &&
             !fixture.memory.peek(code));
     lead_a1::Arm arm(fixture.memory, spec, reset_state(), reset_system());
@@ -3432,11 +3586,13 @@ SpiCheck check_mode(int argc, char **argv) {
       "[--controllers part | --kernel part channel | --uploader part | "
       "--uploader-pulls part | --uploader-scheduled part | --reset-kernel part channel | "
       "--boot-entry part channel | --uploader-paired part | --uploader-first-block part | "
-      "--uploader-arm0 part [handoff] [--psc0-handoff spi0-state pru-state ptcmd] | "
-      "--uploader-arm0-ignore-l1-bit4 part [handoff] [--psc0-handoff spi0-state pru-state ptcmd] | "
+      "--uploader-arm0 part [handoff] [--psc0-handoff spi0-state pru-state ptcmd] "
+      "[--timer-reset period first-edge] | "
+      "--uploader-arm0-ignore-l1-bit4 part [handoff] [--psc0-handoff spi0-state pru-state ptcmd] "
+      "[--timer-reset period first-edge] | "
       "--uploader-reset part vectors rom [spi-controller flash | "
       "--bootcfg hex [--boot-flash flash]] [--ptcmd psc0-hex-or-unknown psc1-hex-or-unknown] "
-      "[--sharc-release dsp0-tick dsp1-tick]]\n"
+      "[--sharc-release dsp0-tick dsp1-tick] [--timer-reset period first-edge]]\n"
       "Synthetic fixture: original-spi-test spec --paired-reset-fixture");
 }
 
@@ -3483,6 +3639,7 @@ void check_part(const SpiCheck &check,
   if (check.mode != SpiCheckMode::kernel) {
     original_spi_power(image, spec, part);
     original_pru_power(image, spec, part);
+    original_timers(image, spec, part);
     Fixture fixture(image, placement);
     controllers(fixture, spec, placement);
     static_cast<void>(factory(fixture, spec, placement, false));
@@ -3529,6 +3686,7 @@ struct ResetOptions {
   unsigned int controller{};
   PscSamples idle_ptcmd{};
   DspReleaseTicks dsp_release{};
+  std::optional<TimerClock> timer_clock;
 };
 
 std::optional<std::uint32_t> parse_ptcmd(std::string_view raw) {
@@ -3549,10 +3707,32 @@ lead_a1::ModuleState parse_module_state(std::string_view raw) {
 struct Arm0Options {
   std::vector<std::byte> handoff;
   std::optional<Psc0Handoff> psc0;
+  std::optional<TimerClock> timer_clock;
 };
+
+std::uint64_t parse_board_tick(std::string_view raw) {
+  std::uint64_t tick{};
+  const auto [end, error] = std::from_chars(raw.data(), raw.data() + raw.size(), tick);
+  if (error != std::errc{} || end != raw.data() + raw.size()) {
+    throw std::invalid_argument("Board tick must be an unsigned decimal integer");
+  }
+  return tick;
+}
+
+std::optional<TimerClock> read_timer_option(std::span<char *const> &arguments) {
+  constexpr std::size_t timer_arguments = 3;
+  if (arguments.size() < timer_arguments) { return {}; }
+  const auto tail = arguments.last<timer_arguments>();
+  if (std::string_view(tail.front()) != "--timer-reset") { return {}; }
+  const TimerClock clock{.period = parse_board_tick(tail[1]),
+                         .first_edge = parse_board_tick(tail[2])};
+  arguments = arguments.first(arguments.size() - tail.size());
+  return clock;
+}
 
 Arm0Options read_arm0_options(std::span<char *const> arguments) {
   Arm0Options options;
+  options.timer_clock = read_timer_option(arguments);
   if (!arguments.empty() && !std::string_view(arguments.front()).starts_with("--")) {
     options.handoff = read_boot_input(arguments.front(), handoff_bytes);
     arguments = arguments.subspan(1);
@@ -3567,22 +3747,14 @@ Arm0Options read_arm0_options(std::span<char *const> arguments) {
   return options;
 }
 
-std::uint64_t parse_release_tick(std::string_view raw) {
-  std::uint64_t tick{};
-  const auto [end, error] = std::from_chars(raw.data(), raw.data() + raw.size(), tick);
-  if (error != std::errc{} || end != raw.data() + raw.size()) {
-    throw std::invalid_argument("SHARC release tick must be an unsigned decimal integer");
-  }
-  return tick;
-}
-
 ResetOptions read_reset_options(std::span<char *const> arguments) {
   ResetOptions options;
+  options.timer_clock = read_timer_option(arguments);
   constexpr std::size_t samples_argument_count = 3;
   if (arguments.size() >= samples_argument_count) {
     const auto tail = arguments.last<samples_argument_count>();
     if (std::string_view(tail.front()) == "--sharc-release") {
-      options.dsp_release = {parse_release_tick(tail[1]), parse_release_tick(tail[2])};
+      options.dsp_release = {parse_board_tick(tail[1]), parse_board_tick(tail[2])};
       arguments = arguments.first(arguments.size() - tail.size());
     }
   }
@@ -3610,7 +3782,7 @@ ResetOptions read_reset_options(std::span<char *const> arguments) {
   }
   if (arguments.size() != 2 || std::string_view(arguments.front()).starts_with("--")) {
     throw std::invalid_argument(
-        "Invalid reset options; check --ptcmd and --sharc-release arguments");
+        "Invalid reset options; check --ptcmd, --sharc-release and --timer-reset arguments");
   }
   options.controller = check_index(arguments.front());
   options.flash = read_boot_input(arguments[1], lead_a1::SpiNorLink::capacity);
@@ -3639,7 +3811,8 @@ void check_early_arm(const SpiCheck &check,
                              .flash_controller = options.controller,
                              .boot_pins = options.pins,
                              .idle_ptcmd = options.idle_ptcmd,
-                             .dsp_release = options.dsp_release};
+                             .dsp_release = options.dsp_release,
+                             .timer_clock = options.timer_clock};
     const auto first = original_paired_reset(code_image, spec, part, sections, inputs);
     require(first == original_paired_reset(code_image, spec, part, sections, inputs));
     std::cout << "Part " << part << ": identical paired traces from MCU reset (" << first.size()
@@ -3653,7 +3826,8 @@ void check_early_arm(const SpiCheck &check,
                         .handoff = options.handoff,
                         .ignore_first_level_bit4 =
                             check.mode == SpiCheckMode::uploader_arm0_ignore_l1_bit4,
-                        .psc0 = options.psc0};
+                        .psc0 = options.psc0,
+                        .timer_clock = options.timer_clock};
   const auto first = original_paired_uploader(code_image, spec, part, true, entry);
   require(first == original_paired_uploader(code_image, spec, part, true, entry));
 }

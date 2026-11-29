@@ -175,15 +175,52 @@ hexadecimal or `unknown`. An unknown sample diagnoses at the original read.
 Omitting the option leaves the PSC0 aperture unmapped in the ARM0 probe.
 The reset probe instead starts from the documented power-on module states.
 
-The paired part 1 comparison with an owned SRAM line and
-`--psc0-handoff 0 0 0` completes original PRU enable and PRUSS INTC
-configuration. It reaches the Timer0 TGCR read at 01c20024, PC c0041f10,
-tick 152941. With an explicitly enabled PRU and unknown PTCMD, the run
+The paired comparison with an owned SRAM line and `--psc0-handoff 0 0 0`
+completes original PRU enable and PRUSS INTC configuration in both placements.
+Without a timer profile, it stops on Timer0 TGCR at 01c20024. Part 0 stops at
+PC c018bdbc, tick 2539748, and part 1 at PC c0041f10, tick 152941.
+With an explicitly enabled PRU and unknown PTCMD, the part 1 run
 holds on unknown inherited GER at 01c34010, PC c0046c98, tick 152861.
 Starting with a disabled PRU and unknown PTCMD holds at PC c0042e68 before
 the GO write. SPRS657F Table 6-93 identifies the PRUSS INTC aperture. The
 AM18x PRUSS migration guide corroborates GER offset 10h. The actual ARM0
 handoff state remains an input to establish.
+
+Both paired probes accept a final `--timer-reset <period> <first-edge>`.
+It attaches Timer64P0/1 at 01c20000 and 01c21000 in the documented hardware
+reset state. Positive decimal inputs specify the AUXCLK period and the
+first edge in completed MCU slots on the logical board calendar. The edge
+follows the corresponding MCU slot. The next MCU slot can sample the
+resulting AINTC IRQ/FIQ. The ARM0 run assumes both timers still have reset
+state at software entry when this option is selected. Record the clock
+and inherited timer state provenance with the other local inputs.
+
+The modeled registers are TGCR, TCR, TIM12/34 and PRD12/34. The internal
+clock advances dual 32-bit unchained channels in continuous mode. TIM34
+advances after its prescaler count matches PSC34. Channel reset or disable
+holds its counter. A period match emits the channel event, then the next
+eligible edge resets its count. The board routes these events to AINTC
+sources 21 through 24. One-shot and reload operation, watchdog, chained and
+64-bit operation, plus features, external clock, and DMA routing remain open.
+SPRS657F Tables 6-6 and 6-76 give the addresses and interrupt assignments. SPRUH93D
+Table 6-2 and chapter 26 give the AUXCLK source and timer behavior.
+
+Both original controls cases exercise the unchanged Timer0/1 TIM34
+constructors from that reset state. They check every access, the
+programmed periods (1000 and 24000000), and the source numbers written to
+the objects. The original Timer0 start routine then runs on a three-slot
+AUXCLK cadence with its first edge after slot two. Only its AINTC source
+becomes pending at the independently predicted match. With an explicit AINTC
+configuration, the paired MCU dispatch then takes IRQ and records the vector.
+Both firmware placements use a nominal 24 MHz for timer setup. Actual
+MCU/SHARC clock ratios, timer phase, and timer state at software handoff
+remain open.
+
+The part 1 ARM0 comparison with the same owned SRAM and PSC0 inputs and
+`--timer-reset 3 2` reaches the byte write to 60000007 at PC c0001ad0,
+tick 154042, twice with identical diagnostics. SPRS657F Table 3-2 associates
+the address with EMIFA async CS2. The external device and its behavior
+remain to be established.
 
 Paired MCU reset probe
 
