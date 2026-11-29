@@ -10,10 +10,12 @@ ID  State    Current evidence / remaining work
              a candidate MCU. See a1r-hardware.txt for the source, board scope,
              reset-to-entry evidence and first use of each missing input.
              Isolated original OS 1.36 probes corroborate direct CODE handoff
-             and the software-reset vector's branch to internal ROM. A serial-
-             linked revision, exact MCU and ROM, straps, boot medium, inherited
-             state, installed image selection, wiring and clocks remain open
-             in #1.
+             and the software-reset vector's branch to internal ROM. The OS
+             and test program roles are established for the pinned bundle.
+             The versions advertised for Update mode use separate SRAM input.
+             A serial-linked revision, exact MCU and ROM, straps, boot medium,
+             inherited state, installed selection, wiring and clocks remain
+             open in #1.
 2   partial  The executable prepares and runs owned programs using armv5::core
              and two independent sharc::core instances. Board calendar, panel,
              SPI links, DMA, memory and peripheral models have component checks.

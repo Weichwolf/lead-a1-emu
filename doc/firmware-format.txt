@@ -9,15 +9,20 @@ Nord lists OS 1.36 in a shared update history that documents A1R Note Trig
 from v1.24. Device-side image selection and installed byte identity for the
 A1 and A1R are open. See the source links in reference/1.36.json.
 
-Outer container: eight big-endian words, two contiguous offset/length pairs and
-four reserved zero words. Both contained images have ARM startup and two SHARC
-streams. Their contents support normal-instrument and diagnostic-use roles for
-parts 0 and 1 respectively. Installed selection and recovery behavior remain
-unresolved. See a1r-hardware.txt for the evidence and input boundaries.
+The outer container uses four big-endian offset/length pairs. OS 1.36 has two
+contiguous images and zero-filled pairs 2 and 3. Part 0 is the operating system
+and part 1 is the test program. Both have ARM startup and two SHARC streams.
+The native inspector reports structural data for arbitrary inputs. The roles
+apply to the hash-pinned bundle. See a1r-hardware.txt for the evidence and the
+open installed-selection and recovery boundaries.
 
 Each image has a 20-byte header followed by sixteen 44-byte descriptor slots.
-The first header word contains uint16 version/type; three subsequent uint32
-words have unresolved semantics, and the final uint32 is the descriptor count.
+The official updater reads the version as big-endian uint16 at offset 0, type
+as a byte at offset 2, build as big-endian uint16 at offset 4 and the header
+checksum as big-endian uint16 at offset 6. The header checksum is the one's
+complement of the byte sum modulo 2^16 over offsets 8 through 723 inclusive.
+The native decoder retains version/type and other header data in its existing
+word representation. The packed descriptor count is at byte 19.
 The supported layout has three populated descriptors, tagged SRAM/CODE/ARM0;
 unused descriptors and reserved descriptor words are zero. Payload starts at
 offset 724 and stored sections are consecutive with zero four-byte padding.

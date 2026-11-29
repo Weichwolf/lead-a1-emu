@@ -72,6 +72,10 @@ Loader / image selection and installation
   SRAM and ARM0 destinations (SPRABA4C §9). An original AIS or downstream
   loader trace must establish the order and handoff. The historical owned SPI
   flash boot case verifies a synthetic loader through each candidate attachment.
+  Nord's shared OS Update Instructions describe holding Shift + Store at power-on
+  to request Update mode. The first missing recovery-path evidence is where
+  the installed startup code samples that input on the A1R and selects an image.
+  See reference/nord-support.json.
 
 First original instruction and inherited state
   Verified for both update images: ARM0 at 0xffff0020 branches to CODE at
@@ -92,6 +96,10 @@ Early startup after entry
   producers for the first two markers are established below. Actual content
   across device reset and the installed loader's writes remain missing at
   those reads. Record the full 32-byte line at 0x8001ffe0 before first use.
+  Both images read the separate Update-mode version/build pair at 0x8001fff8
+  and 0x8001fffa while populating the control version table. The OS and test
+  program configurations preserve these words. Their cold-start writer and
+  actual values remain missing at the version-table initialization.
   Memory/peripheral and cache fixture choices later in the historical traces
   remain explicit. A matched software-entry trace cannot supply reset inputs.
 
@@ -118,14 +126,21 @@ contract are in private lead-a1-src issue #1.
 
 Image roles and storage
 
-Each pinned update part carries an ARM program and two SHARC payloads. Part 0
-has the advertised version field 136 and two substantial synthesis streams.
-Part 1 has version field 114, diagnostic UI evidence and two much smaller DSP
-streams. The contents support a normal-instrument versus diagnostic-use
-interpretation. The installed selection, recovery role and any model-specific
-byte selection remain unresolved. Detailed static provenance is kept in private
-lead-a1-src issue #1. Public section and stream identities are pinned in
-reference/sections.json and reference/sharc-source-equivalence.json.
+Part 0 is the operating system (1.36 build 364). Part 1 is the test program
+(1.14 build 82). Both carry ARM startup and two SHARC payloads. Both original
+images register their own version/build pairs in the corresponding control
+slots, named OS and TP by the pinned macOS updater. The updater selects part 0
+for version display and forwards the whole bundle for transfer. It requests
+Update mode before negotiating the transfer. The device reports the Update-mode
+version separately from OS and TP, using the SRAM pair listed above.
+
+Evidence is static inspection of both macOS architectures and bounded probes
+of the original x86-64 updater and the two original ARM placements. This
+establishes roles within the pinned bundle. The installed selection after reset,
+entry into Update mode, recovery path and any model-specific byte selection
+remain unresolved. Detailed provenance is kept in private lead-a1-src issue #1.
+Public identities are pinned in reference/1.36.json, reference/sections.json
+and reference/sharc-source-equivalence.json.
 
 Both parts contain a runtime flash backend with an SPI0 controller construction
 path, and both pass the backend to stored-image readers. That static evidence
