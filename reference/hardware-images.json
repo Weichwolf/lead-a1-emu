@@ -147,7 +147,7 @@
     "retrieved": "2026-11-29",
     "bytes": 1018913,
     "sha256": "7595a363b60ec5a7770e900f8665dc00f8339fa49e08daad84b859d8d8333a64",
-    "sections": "Pages 1/8/25 and Tables 1-3 x16 organization, refresh and ordering; Figure 4 TSOP pins; pages 42/43 and Figure 17 initialization and mode register load"
+    "sections": "Pages 1/8/25 and Tables 1-3 x16 organization, refresh and ordering; Figure 4 TSOP pins; Table 12 AC limits, CAS latency and row refresh; Figure 17 initialization and mode register load"
   },
   "transceiver_reference": {
     "title": "Texas Instruments SN74LVC245A Octal Bus Transceiver With 3-State Outputs, SCAS218X",

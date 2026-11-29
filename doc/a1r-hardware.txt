@@ -252,20 +252,45 @@ Loader / image selection and installation
   For this candidate, EMIFB must be usable by the loader's first CODE store.
   PSC1 module 6 defaults to SwRstDisable (SPRUH93D Table 8-2). The documented
   AIS function 2 applies pinmux, wakes EMIFB and configures geometry, timing
-  and refresh (SPRABA4C Appendix D). The actual first writer and order remain
-  unknown. The matching geometry fields in SDCFG are NM=1, IBANK=2,
+  and refresh (SPRABA4C Appendix D). With an owned ARM ELF, HexAIS 1.27
+  emits Function Execute 0x00020000 for PLL setup and 0x00040002 for EMIFB
+  before loading the ELF section. The first writer on the A1R remains open.
+  The matching geometry fields in SDCFG are NM=1, IBANK=2,
   PAGESIZE=1, IBANK_POS=0 and MSDRAM_ENABLE=0 (SPRUH93D Table 20-25).
-  The actual SDCFG, SDTIM1/2, SDRFC, PSC and clock/mux state are missing at
-  the first external-memory access. TI documents SYSCLK2 for the bus.
-  CFGCHIP3.EMB_CLKSRC selects SYSCLK5 or the PLL multiplier output divided
-  by 4.5 for the memory clock.
-  Relevant capture points are PSC1.MDSTAT6 at 0x01e27818, CFGCHIP3 and PINMUX0,
-  and the EMIFB timing block at 0xb0000008..0xb0000014. Micron requires a
-  100 us wait after stable power and clock, precharge, two refreshes and a
-  mode-register load (Micron Rev V Figure 17). TI's controller setup procedure
-  specifies 200 us before precharge (SPRUH93D §20.2.6.5). The part's 64 ms
-  period for 4096 refreshes gives 15.625 us between evenly spaced refreshes
-  for the standard temperature grades (Micron Rev V pp. 1, 25).
+  Reset SDCFG selects 32-bit width and 256-word pages. Programming the
+  candidate width and page size writes the lower bytes and starts the TI
+  auto-initialization sequence. After eight refresh intervals it precharges,
+  issues eight AUTO REFRESH commands and loads the mode register. For x16
+  with CAS latency 3 the mode-register address bits [9:0] are 0x033,
+  encoding an eight-word sequential burst (SPRUH93D §20.2.6.4 and Table 20-12).
+
+  If OSCIN is 24 MHz and the ARM actually runs at the nominal 456 MHz,
+  the specified 300..600 MHz PLL output range forces unity post- and ARM
+  divisors. The allowed multiplier range then forces unity predivision and
+  a multiplier of 19 (PLLM field 0x12). SYSCLK2 clocks the EMIFB bus port.
+  CFGCHIP3.EMB_CLKSRC selects SYSCLK5 or DIV4P5 for the memory clock.
+  DIV4P5 additionally requires DIV4P5ENA. PINMUX0 selects either the gated
+  or free-running output on EMB_CLK. See SPRS657F Table 6-4 and SPRUH93D
+  §§6.3.2, 7.4.4, 10.5.17. The following are conditional values for U29 at
+  three possible clock settings. Micron Rev V Table 12 requires CAS latency
+  3 at all three. Field bounds use the 64 ms/4096-row refresh period and TI's
+  cycles-minus-one encoding (SPRUH93D §§20.2.6.6, 20.4.2–3).
+
+  Clock source       EMB_CLK MHz   Max REFRESH_RATE   Min T_RFC/T_RP/T_RAS
+  SYSCLK5 /3             152.000               2375                 9/2/6
+  SYSCLK5 /4             114.000               1781                 6/2/4
+  DIV4P5                 101.333               1583                 6/1/4
+
+  With the reset REFRESH_RATE of 1250, the automatic eight-interval wait
+  at those rates lasts 65.79, 87.72 or 98.68 us respectively. Micron needs
+  100 us from stable power and clock before precharge (Figure 17). TI's
+  initial configuration procedure specifies 200 us (§20.2.6.5). The
+  preload, clock and any earlier delay must account for the wait before
+  the first PRE. On the U29 candidate, capture CLK/CKE at pins 38/37 and
+  WE#/CAS#/RAS#/CS# at pins 16–19 from reset (Micron Rev V Figure 4).
+  The actual PLL, CFGCHIP3, PINMUX0 and PSC1.MDSTAT6 values and the EMIFB
+  registers at 0xb0000008..0xb0000014 are open at the first external-memory
+  access.
 
 First original instruction and inherited state
   Verified for both update images: ARM0 at 0xffff0020 first reads the branch
@@ -817,6 +842,13 @@ Processors, addresses, signals and clocks
   of 5 for flash and 6 for SHARC, corresponding to 45.6 and 38 MHz with the
   nominal SPI source. Timer setup uses a 24 MHz nominal source. These
   values corroborate the candidate clock tree in SPRUH93D Tables 6-2 and 7-1.
+  A separate original helper in both images changes PLLDIV3 and requests GO
+  only when GOSTAT is clear. The isolated probe observes the write and the
+  subsequent completion poll. On the AM1705 candidate, this divider feeds
+  EMIFA when CFGCHIP3 selects SYSCLK3. EMIFB uses the separate clock selection
+  above. The continuous ARM0 trace through the first I2C1 line sample has no
+  call that changes the divider. The actual inherited setting and physical
+  EMIFA clock remain open at the first panel access.
   Both original images independently select PLL0 AUXCLK and the 24 MHz
   reference setting for the USB0 PHY in CFGCHIP2 at 0x01c14184. They select
   normal data polarity. The internal reference leaves the candidate PTP
