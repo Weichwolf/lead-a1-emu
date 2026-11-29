@@ -553,14 +553,17 @@ correspondence to the fitted board revision remains open. See private
 lead-a1-src issue #1.
 
 The test program checks the saved 0x8001fff6 marker independently of its
-earlier CS2 branch. A valid value of 1 selects its alternate application
-path, including in a fixture with POR set. The decision uses the saved
-marker. The source of the cold Shift + Store request, its loader decision
-and the actual A1R input values remain open. Bounded original-instruction
-probes check the marker reads and clears in both images, the separate
-panel/GPIO samples and branches, and both test program decision paths.
-Inputs in these checks are owned fixtures and do not establish physical
-variant mapping. Detailed evidence is in private lead-a1-src issue #1.
+earlier CS2 branch. A valid value of 1 selects its alternate "Heat" task
+group, including with POR set in the fixture. It registers a storage
+checksum, an I2C storage test, a SPI flash test over 56 sectors from block 8,
+and a repeat checksum, in that order.
+The TP retains its original software mode 1 in both paths. The separate
+host reboot-to-Update request writes a second marker of 0. With those
+retained values and a software-reset sample, the original TP takes its
+normal path for both supplied CS2 input states. The path that supplies the
+Update-mode configuration and transfer handler remains missing. The installed
+loader decision, cold Shift + Store sample and actual A1R inputs remain open.
+Detailed evidence is in private lead-a1-src issue #1.
 
 Image roles and storage
 
