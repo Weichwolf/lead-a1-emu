@@ -2541,7 +2541,16 @@ struct PairedUploaderRun {
     std::cerr << " DSP0=" << std::hex << first.cpu.state().pc << " DSP1=" << second.cpu.state().pc
               << std::dec << " retired=" << first.instructions << ',' << second.instructions
               << " DMA=" << first.dma_words << ',' << second.dma_words
-              << " halfwords=" << fixture.transmitted.size() << ": " << error.what() << '\n';
+              << " halfwords=" << fixture.transmitted.size();
+    const auto interrupt =
+        std::ranges::find_if(trace.rbegin(), trace.rend(), [](const UploadEvent &item) {
+          return item.kind == UploadEventKind::arm_interrupt;
+        });
+    if (interrupt != trace.rend()) {
+      std::cerr << " last-arm-interrupt=" << interrupt->clock << ':' << std::hex
+                << interrupt->address << "->" << interrupt->value << std::dec;
+    }
+    std::cerr << ": " << error.what() << '\n';
   }
 
   void dispatch() {
@@ -2684,7 +2693,8 @@ void check_first_block(const PairedUploaderRun &run, unsigned int part) {
         require(event.address == bootcfg_address);
         break;
       case UploadEventKind::ptcmd_read:
-        require(reset_retired && event.source == mcu_source);
+        require(!run.reset_reference || reset_retired);
+        require(event.source == mcu_source);
         require(event.address == psc0_base + ptcmd_offset ||
                 event.address == psc1_base + ptcmd_offset);
         break;
@@ -2772,6 +2782,7 @@ struct Arm0Image {
   ArmSections sections;
   std::span<const std::byte> handoff;
   bool ignore_first_level_bit4{};
+  bool high_vectors{};
   std::optional<Psc0Handoff> psc0;
   std::optional<TimerClock> timer_clock;
   std::optional<PanelInputs> panel_inputs;
@@ -2898,9 +2909,11 @@ void map_reset(Fixture &fixture, ResetImages images) {
 
 constexpr std::size_t arm_cache_bytes = std::size_t{16} * 1024;
 constexpr std::uint32_t masked_supervisor = 0xd3;
+constexpr std::uint32_t high_vector_bit = 0x2000;
 
-lead_a1::ArmSystemInitial arm0_system(bool ignore_first_level_bit4) {
+lead_a1::ArmSystemInitial arm0_system(const Arm0Image &image) {
   auto system = profile();
+  if (image.high_vectors) { system.control = base_control | high_vector_bit; }
   system.instruction_cache_bytes = arm_cache_bytes;
   system.data_cache_bytes = arm_cache_bytes;
   // Explicit candidate loader inputs, including one I-cache way and empty TLB.
@@ -2915,14 +2928,13 @@ lead_a1::ArmSystemInitial arm0_system(bool ignore_first_level_bit4) {
                                       .tlb_lockdown = 0,
                                       .tlb_invalid = true,
                                       .locked_tlb_invalid = true,
-                                      .ignore_first_level_bit4 = ignore_first_level_bit4};
+                                      .ignore_first_level_bit4 = image.ignore_first_level_bit4};
   return system;
 }
 
 lead_a1::ArmSystemInitial reset_system() {
   auto system = profile();
-  constexpr std::uint32_t high_vectors = 0x2000;
-  system.control = base_control | high_vectors;
+  system.control = base_control | high_vector_bit;
   system.instruction_cache_bytes = arm_cache_bytes;
   system.data_cache_bytes = arm_cache_bytes;
   system.mmu.emplace();
@@ -3022,7 +3034,7 @@ std::vector<UploadEvent> original_paired_uploader(std::span<const std::byte> ima
                                                   std::optional<Arm0Image> arm0 = {}) {
   Fixture fixture(image);
   const auto initial = initialize_paired_arm(fixture, spec, part, arm0);
-  const auto system = arm0 ? arm0_system(arm0->ignore_first_level_bit4) : profile();
+  const auto system = arm0 ? arm0_system(*arm0) : profile();
   lead_a1::Arm arm(fixture.memory, spec, initial, system);
   constexpr DspReleaseTicks test_releases{5, 2};
   const auto releases = first_block && !arm0 ? std::optional{test_releases} : std::nullopt;
@@ -3639,9 +3651,11 @@ SpiCheck check_mode(int argc, char **argv) {
       "[--controllers part | --kernel part channel | --uploader part | "
       "--uploader-pulls part | --uploader-scheduled part | --reset-kernel part channel | "
       "--boot-entry part channel | --uploader-paired part | --uploader-first-block part | "
-      "--uploader-arm0 part [handoff] [--psc0-handoff spi0-state pru-state ptcmd] "
+      "--uploader-arm0 part [--arm0-high-vectors] [handoff] "
+      "[--psc0-handoff spi0-state pru-state ptcmd] "
       "[--timer-reset period first-edge] [--panel-inputs select1-byte bank4-halfword] | "
-      "--uploader-arm0-ignore-l1-bit4 part [handoff] [--psc0-handoff spi0-state pru-state ptcmd] "
+      "--uploader-arm0-ignore-l1-bit4 part [--arm0-high-vectors] [handoff] "
+      "[--psc0-handoff spi0-state pru-state ptcmd] "
       "[--timer-reset period first-edge] [--panel-inputs select1-byte bank4-halfword] | "
       "--uploader-reset part vectors rom [spi-controller flash | "
       "--bootcfg hex [--boot-flash flash]] [--ptcmd psc0-hex-or-unknown psc1-hex-or-unknown] "
@@ -3765,6 +3779,7 @@ struct Arm0Options {
   std::optional<Psc0Handoff> psc0;
   std::optional<TimerClock> timer_clock;
   std::optional<PanelInputs> panel_inputs;
+  bool high_vectors{};
 };
 
 template <typename UInt>
@@ -3811,6 +3826,10 @@ Arm0Options read_arm0_options(std::span<char *const> arguments) {
   Arm0Options options;
   options.panel_inputs = read_panel_option(arguments);
   options.timer_clock = read_timer_option(arguments);
+  if (!arguments.empty() && std::string_view(arguments.front()) == "--arm0-high-vectors") {
+    options.high_vectors = true;
+    arguments = arguments.subspan(1);
+  }
   if (!arguments.empty() && !std::string_view(arguments.front()).starts_with("--")) {
     options.handoff = read_boot_input(arguments.front(), handoff_bytes);
     arguments = arguments.subspan(1);
@@ -3906,6 +3925,7 @@ void check_early_arm(const SpiCheck &check,
                         .handoff = options.handoff,
                         .ignore_first_level_bit4 =
                             check.mode == SpiCheckMode::uploader_arm0_ignore_l1_bit4,
+                        .high_vectors = options.high_vectors,
                         .psc0 = options.psc0,
                         .timer_clock = options.timer_clock,
                         .panel_inputs = options.panel_inputs};

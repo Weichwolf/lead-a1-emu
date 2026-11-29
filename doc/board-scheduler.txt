@@ -247,9 +247,20 @@ These additional owned samples exercise distinct firmware paths:
   7f       0000/0040  I2C0 ICMDR word write 01c22024, PC c00424c0, tick 154568
 
 Actual CS2 and GPIO levels at startup remain inputs to establish. The ARM0
-comparison inherits c1.V=0. Candidate hardware reset starts with c1.V=1,
-and the original startup installs the high vectors. The real bootloader
-handoff and interrupt timing still require evidence.
+comparison defaults to inherited c1.V=0. Insert `--arm0-high-vectors` after
+the part number and before any SRAM input path to compare inherited c1.V=1
+from the same software entry. The original startup installs the high vector
+instructions in guest RAM. SPRUH93D section 2.4 specifies VINITHI=1 at reset
+and no physical memory at the low vector base. The real bootloader handoff
+and interrupt timing still require evidence. A failed paired run reports
+the most recent ARM interrupt entry with its tick, interrupted PC and vector.
+
+With the same owned `3f 0040` inputs and `--arm0-high-vectors`, part 1
+takes the first Timer0 IRQ at tick 156524 from c004ecc8 through ffff0018.
+The original return at ffff0124 restores CPSR and resumes at c004ecc8.
+Startup continues past repeated timer IRQs and reaches the D-cache read
+of c00cf144 at PC c0039c98, tick 223857. Choosing a valid line to replace
+with multiple eligible ways requires the unresolved pseudo-random state.
 
 Paired MCU reset probe
 
