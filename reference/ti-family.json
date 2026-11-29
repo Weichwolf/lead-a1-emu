@@ -47,7 +47,7 @@
       "url": "https://www.ti.com/lit/pdf/SPRABA4",
       "bytes": 2500752,
       "sha256": "7b45e4404a70f47df367e86e5f7d1062d02dbd6380097a434cab7555e6c4a143",
-      "sections": "1 local ROM and revision identifier; 4 AIS format including 4.6 Jump and Close and 4.8 sequential read; 9 boot constraints, SPI CS0, sampling edges, workspace and flash image start; Appendix A strap table; Appendix D function 2 EMIFB setup; Appendix E ROM revisions and KICK behavior note"
+      "sections": "1 local ROM and revision identifier; 4 AIS format including 4.6 Jump and Close and 4.8 sequential read; 9 boot constraints, SPI CS0, sampling edges, workspace and image start, Table 4 master clocks and Figure 27 I2C EEPROM framing; Appendix A Table 6 straps; Appendix D function 2 EMIFB setup; Appendix E ROM revisions and KICK behavior note"
     },
     {
       "author": "Texas Instruments",
