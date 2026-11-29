@@ -798,14 +798,30 @@ the I2C1 line sample. Its one changed MMIO write value is the relocated
 default interrupt vector. See private lead-a1-src issue #1 for PCs,
 alternate paths and fixture inputs.
 
+Both original 1.36 images complete the same first exchange with the SPI
+controller and NOR connected at their modeled pins. The fixture supplies
+the three identification bytes separately from the flash array, a high idle
+MISO level and the panel/GPIO inputs above. FMT0 = 0x14010408 selects
+eight-bit, MSB-first transfers with low idle SCLK and rising-edge sampling.
+SPIDELAY = 0x01010000 programs setup and hold counters of three and two
+module clocks. One CS0-low window contains 32 sample edges, from 9fh on
+DQ0 to 20 ba 16 on DQ1 after the command byte. This is a signature of
+the original runtime path. The documented candidate SPI ROM begins with
+03h and an address as described above. See SPRUH93D §§25.3.14, 25.3.16,
+25.3.18 and Micron Rev J Figure 13.
+
 On the AM1705 candidate, SPI0 and I2C1 default to SwRstDisable at POR
 (SPRUH93D Tables 8-1/2). This firmware path needs effective SPI0 enable
 by its first GCR0 access and effective I2C1 enable by its first MDR write.
 The respective handoff-state checks are PSC0.MDSTAT4 at 0x01c10810 and
 PSC1.MDSTAT11 at 0x01e2782c. The first flash transfer also requires SCS0,
-SCLK and SIMO at PINMUX7 (0x01c1413c), mask 0xf0ff0000, value 0x10110000.
-The stage applying those settings, actual register state and selected A1R
-startup path remain open.
+SCLK and SIMO at PINMUX7 (0x01c1413c), mask 0xf0ff0000, value 0x10110000,
+and SOMI at mask 0x0000f000, value 0x00001000, for the response. Format
+0 divides SYSCLK2 by five. With a nominal 456 MHz ARM clock this is
+45.6 MHz SCLK. Staying in 24 MHz bypass with the reset /2 SYSCLK2
+divider would give 2.4 MHz SCLK. An actual SCLK capture at this command
+distinguishes those histories. The stage applying the clock/mux settings
+and the fitted register state remain open at the first runtime transfer.
 
 Bounded execution of both original CODE images through the board flash
 factory, board getter and version query observes a zero backend base and
@@ -1086,10 +1102,22 @@ Processors, addresses, signals and clocks
   at 24 MHz and SYSCLK4 at 114 MHz, these produce 400.0 and 398.6 kHz before
   clock stretching (SPRUH93D §22.2.2). Their electrical timing and device
   connections remain open. Both images select UART1 for DIN MIDI output and
-  program divisor 456 and 8N1. A 228 MHz SYSCLK2 and 16x oversampling give
-  31,250 bit/s (SPRUH93D §27.2.1, Table 27-25). UART1 is PSC1 module 12.
-  Its effective enable, MDR mode, UART1 pinmux at PTP pins 122/123 and
-  connector routing need evidence at the first UART access or transmission.
+  program divisor 456 and 8N1. Their divisor calculations use an
+  oversampling factor of 16, and the constructors leave UART1.MDR unchanged.
+  With 24 MHz OSCIN, SYSCLK2 at ARM/2 and the rated AM1705 PLL limits, the
+  MIDI CA-033 31,250 bit/s tolerance admits the following effective tuples.
+  At the TI reset setting of 16x oversampling, the only matching clock is
+  456 MHz (predivide 1, multiplier 19, unity output and ARM dividers).
+  At 13x, the matching clock is 372 MHz (predivide 2, multiplier 31, unity
+  output and ARM dividers), giving 31,376.5 bit/s. At these two SYSCLK2
+  rates the original 9fh transfer uses 45.6 or 37.2 MHz SCLK respectively.
+  A 24 MHz bypass with /2 SYSCLK2 gives approximately 1,645 bit/s at 16x.
+  Capture UART1.MDR and the SPI clock or PLL state to distinguish the
+  two in-range cases.
+  These are conditional clock bounds (SPRS657F Table 6-4, SPRUH93D
+  Tables 6-2 and 27-25, reference/hardware-images.json). UART1 is PSC1
+  module 12. Its effective enable, pinmux at PTP pins 122/123 and connector
+  routing remain open at the first UART access or transmission.
   A1R source frequencies, strap divisors, reset phases, serial bit/frame
   timing and codec sample rate need measurements. The reference SHARC setup
   gives PCLK=9*CLKIN. Under the documented reset defaults, that gives 64 and 384

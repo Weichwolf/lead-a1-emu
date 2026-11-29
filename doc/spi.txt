@@ -111,3 +111,19 @@ both transport arguments of both images against the explicit SHARC SPI-slave
 bootstrap reference. See sharc.txt for kernel identities, word aliases, owned
 wiring/clock/pull-up inputs and the missing programmable SPI/core handoff. This
 loads kernel memory; it does not establish DSP readiness or complete boot.
+NOR identification reference
+
+SpiNorLink accepts extended SPI READ (03h) and READ ID (9fh). READ ID
+samples eight command bits on DQ0, leaves DQ1 undriven during the command
+and shifts the supplied ID bytes on DQ1 from the next byte. The capture is
+independent of the NOR array. Missing ID bytes fail at the command, and
+sampling beyond a partial capture fails at the first unavailable bit.
+Deasserting CS clears the command and cursor. Micron Rev J Figure 13 and
+Table 1 give the output pad and edge behavior. Table 18 lists DQ0 for the
+extended ID output, which differs from that diagram and the pin functions.
+The fixture follows Figure 13.
+
+The owned test uses the original format and command boundaries with
+synthetic identity bytes. The optional local trace uses unmodified ARM0
+and the candidate JEDEC triple through the modeled pins. See a1r-hardware.txt
+for provenance and the first runtime/ROM measurement boundaries.
