@@ -5,6 +5,7 @@
 #include "arm/peripherals/aintc.hpp"
 #include "arm/peripherals/gpio.hpp"
 #include "arm/peripherals/pll_reset_status.hpp"
+#include "arm/peripherals/psc.hpp"
 #include "arm/peripherals/spi.hpp"
 #include "arm/peripherals/syscfg.hpp"
 #include "board/processor_links.hpp"
@@ -52,6 +53,8 @@ namespace {
 constexpr std::uint32_t code = 0xc0000000;
 constexpr std::uint32_t spi0_base = 0x01c41000;
 constexpr std::uint32_t spi1_base = 0x01e12000;
+constexpr std::uint32_t psc0_base = 0x01c10000;
+constexpr std::uint32_t psc1_base = 0x01e27000;
 constexpr std::uint32_t gpio_base = 0x01e26000;
 constexpr std::uint32_t syscfg_base = 0x01c14000;
 constexpr std::uint32_t bootcfg_address = syscfg_base + 0x20;
@@ -133,8 +136,9 @@ struct Event {
 
 template <typename Device> class Recorded final : public lead_a1::MemoryDevice {
 public:
-  template <typename Initial>
-  Recorded(const Initial &initial, const std::uint64_t &clock) : device(initial), clock_(clock) {}
+  template <typename Initial, typename... Extra>
+  Recorded(const Initial &initial, const std::uint64_t &clock, const Extra &...extra)
+      : device(initial, extra...), clock_(clock) {}
 
   std::uint64_t read(lead_a1::MemoryAccess access) override {
     const auto value = device.read(access);
@@ -174,6 +178,32 @@ public:
   const std::uint64_t &clock_;
 };
 
+struct ClockedPsc {
+  Recorded<lead_a1::Psc> registers;
+  std::optional<std::uint64_t> due;
+
+  ClockedPsc(lead_a1::PscInstance instance,
+             const std::uint64_t &ticks,
+             std::optional<std::uint32_t> idle_ptcmd_sample)
+      : registers(instance, ticks, idle_ptcmd_sample) {}
+
+  void clock(std::uint64_t tick, lead_a1::Spi &spi) {
+    auto &psc = registers.device;
+    // Explicit board cadence for the reset fixture. No hardware speed claim.
+    constexpr unsigned int transition_ticks = 3;
+    if (psc.transitioning() && !due) { due = tick + transition_ticks; }
+    if (due && *due <= tick) {
+      psc.complete_transition();
+      due.reset();
+    }
+    const auto state = psc.spi_state();
+    using State = lead_a1::ModuleState;
+    spi.set_module_power(
+        {.clock_enabled = state == State::enabled || state == State::sync_reset,
+         .reset_asserted = state == State::sync_reset || state == State::reset_disabled});
+  }
+};
+
 void require(bool condition, const std::source_location &where = std::source_location::current()) {
   if (!condition) {
     throw std::runtime_error("Original SPI expectation at line " + std::to_string(where.line()));
@@ -200,6 +230,8 @@ struct Fixture {
   lead_a1::Memory memory;
   lead_a1::PllResetStatus pll_reset;
   std::optional<Recorded<lead_a1::Syscfg>> syscfg;
+  std::optional<ClockedPsc> psc0;
+  std::optional<ClockedPsc> psc1;
   std::optional<lead_a1::Aintc> aintc;
   std::optional<std::uint64_t> due;
   std::optional<std::uint64_t> spi1_due;
@@ -377,6 +409,15 @@ struct Fixture {
     }
   }
 
+  static void stop_or_hold_spi_clock(const lead_a1::Spi &master,
+                                     std::optional<std::uint64_t> &deadline) {
+    if (!master.state().active) {
+      deadline.reset();
+    } else if (deadline) {
+      ++*deadline;
+    }
+  }
+
   void clock_spi(lead_a1::Spi &master,
                  std::optional<std::uint64_t> &deadline,
                  const lead_a1::SpiSharcBus *spi1_connection) {
@@ -390,7 +431,7 @@ struct Fixture {
     observe();
     const auto interval = master.next_event();
     if (!interval) {
-      deadline.reset();
+      stop_or_hold_spi_clock(master, deadline);
       return;
     }
     if (!deadline) { deadline = ticks + *interval; }
@@ -423,6 +464,8 @@ struct Fixture {
 
   void progress() {
     ++ticks;
+    if (psc0) { psc0->clock(ticks, spi0.device); }
+    if (psc1) { psc1->clock(ticks, spi1.device); }
     if (syscfg) {
       spi0.device.set_output_pad_mask(syscfg->device.spi_output_mask(0));
       spi1.device.set_output_pad_mask(syscfg->device.spi_output_mask(1));
@@ -2177,7 +2220,9 @@ enum class UploadEventKind : std::uint8_t {
   arm_reset,
   arm0_entry,
   bootcfg_read,
+  ptcmd_read,
   flash_word,
+  chip_select,
   serial,
   dma,
   dma_hold,
@@ -2213,6 +2258,9 @@ constexpr std::uint32_t rom_base = 0xfffd0000;
 constexpr std::size_t rom_bytes = std::size_t{64} * 1024;
 constexpr std::uint32_t handoff_line = 0x8001ffe0;
 constexpr std::size_t handoff_bytes = 32;
+constexpr std::uint32_t ptcmd_offset = 0x120;
+
+using PscSamples = std::array<std::optional<std::uint32_t>, 2>;
 
 struct ArmSections {
   std::span<const std::byte> shared;
@@ -2225,6 +2273,7 @@ struct ResetImages {
   std::span<const std::byte> flash;
   unsigned int flash_controller{};
   std::optional<std::uint16_t> boot_pins;
+  PscSamples idle_ptcmd{};
 };
 
 void check_loaded_section(const lead_a1::Memory &memory,
@@ -2304,9 +2353,25 @@ struct PairedUploaderRun {
     }
   }
 
+  void record_ptcmd_reads(lead_a1::BoardEvent event,
+                          std::uint32_t base,
+                          const std::optional<ClockedPsc> &psc,
+                          std::size_t first_access) {
+    if (!psc) { return; }
+    const auto &accesses = psc->registers.events;
+    for (std::size_t index = first_access; index < accesses.size(); ++index) {
+      const auto &access = accesses[index];
+      if (!access.write && access.offset == ptcmd_offset) {
+        record(event, UploadEventKind::ptcmd_read, base + ptcmd_offset, access.value);
+      }
+    }
+  }
+
   void advance_arm(lead_a1::BoardEvent event) {
     const auto count = fixture.gpio.events.size();
     const auto syscfg_count = fixture.syscfg ? fixture.syscfg->events.size() : 0;
+    const auto psc0_count = fixture.psc0 ? fixture.psc0->registers.events.size() : 0;
+    const auto psc1_count = fixture.psc1 ? fixture.psc1->registers.events.size() : 0;
     if (fixture.aintc) {
       const auto lines = fixture.aintc->outputs();
       arm.set_interrupts({.irq = lines[1], .fiq = lines[0]});
@@ -2325,6 +2390,8 @@ struct PairedUploaderRun {
       record(event, UploadEventKind::arm_reset, step.before, step.after);
     }
     record_bootcfg_reads(event, syscfg_count);
+    record_ptcmd_reads(event, psc0_base, fixture.psc0, psc0_count);
+    record_ptcmd_reads(event, psc1_base, fixture.psc1, psc1_count);
     if (entering_arm0) {
       record(event, UploadEventKind::arm0_entry, step.before, step.after);
       entered_arm0 = true;
@@ -2346,10 +2413,22 @@ struct PairedUploaderRun {
     }
   }
 
+  void publish_mcu(lead_a1::BoardEvent event) {
+    const std::array before{first.spi.state().serial.selected, second.spi.state().serial.selected};
+    fixture.progress();
+    const std::array after{first.spi.state().serial.selected, second.spi.state().serial.selected};
+    constexpr unsigned int first_select_pin = 11;
+    for (unsigned int dsp = 0; dsp < after.size(); ++dsp) {
+      if (before[dsp] != after[dsp]) {
+        record(event, UploadEventKind::chip_select, first_select_pin + dsp, after[dsp] ? 1U : 0U);
+      }
+    }
+  }
+
   void publish(lead_a1::BoardEvent event) {
     const auto sent = fixture.transmitted.size();
     const auto flash_words = fixture.flash_transfers.size();
-    if (event.source == mcu_source) { fixture.progress(); }
+    if (event.source == mcu_source) { publish_mcu(event); }
     for (std::size_t i = sent; i < fixture.transmitted.size(); ++i) {
       record(event, UploadEventKind::serial, static_cast<std::uint32_t>(i), fixture.transmitted[i]);
     }
@@ -2472,6 +2551,7 @@ void check_first_block(const PairedUploaderRun &run, unsigned int part) {
   bool saw_high{};
   bool reset_retired{};
   bool arm0_entered{};
+  std::array<bool, 2> selected{};
   for (const auto &event : run.trace) {
     switch (event.kind) {
       case UploadEventKind::boot_idle:
@@ -2494,13 +2574,28 @@ void check_first_block(const PairedUploaderRun &run, unsigned int part) {
         require(event.source == mcu_source);
         require(event.address == bootcfg_address);
         break;
+      case UploadEventKind::ptcmd_read:
+        require(reset_retired && event.source == mcu_source);
+        require(event.address == psc0_base + ptcmd_offset ||
+                event.address == psc1_base + ptcmd_offset);
+        break;
       case UploadEventKind::flash_word:
         require(reset_retired);
         require(event.source == mcu_source);
         break;
+      case UploadEventKind::chip_select: {
+        constexpr unsigned int first_pin = 11;
+        require(event.address >= first_pin);
+        const auto dsp = event.address - first_pin;
+        require(event.source == mcu_source && dsp < selected.size() && event.value <= 1);
+        require(selected[dsp] != (event.value != 0));
+        selected[dsp] = event.value != 0;
+        break;
+      }
       case UploadEventKind::serial:
         require(boot_owners == 2 && (!run.reset_reference || arm0_entered) &&
-                event.source == mcu_source && event.address == sent &&
+                event.source == mcu_source && selected[receiver] && !selected[0] &&
+                event.address == sent &&
                 event.value ==
                     reference_word(run.fixture, boot_source[part] + (event.address * 2), 2));
         require(sent < boot_halfwords || saw_high);
@@ -2609,11 +2704,25 @@ void map_arm0(Fixture &fixture, Arm0Image image) {
   }
 }
 
+void map_spi_psc(Fixture &fixture, PscSamples readbacks) {
+  fixture.psc0.emplace(lead_a1::PscInstance::psc0, fixture.ticks, readbacks[0]);
+  fixture.psc1.emplace(lead_a1::PscInstance::psc1, fixture.ticks, readbacks[1]);
+  fixture.psc0->clock(fixture.ticks, fixture.spi0.device);
+  fixture.psc1->clock(fixture.ticks, fixture.spi1.device);
+  fixture.memory.map_device(
+      {.address = psc0_base, .size = 0x1000, .name = "PSC0", .executable = false},
+      fixture.psc0->registers);
+  fixture.memory.map_device(
+      {.address = psc1_base, .size = 0x1000, .name = "PSC1", .executable = false},
+      fixture.psc1->registers);
+}
+
 void map_reset(Fixture &fixture, ResetImages images) {
   if (images.vectors.size() != arm0_entry - reset_vector || images.rom.size() != rom_bytes) {
     throw std::invalid_argument("MCU reset needs the 32-byte high vector area and 64 KiB ROM");
   }
   map_early_arm_devices(fixture);
+  map_spi_psc(fixture, images.idle_ptcmd);
   fixture.syscfg.emplace(images.boot_pins, fixture.ticks);
   fixture.memory.map_device(
       {.address = syscfg_base, .size = 0x1000, .name = "SYSCFG", .executable = false},
@@ -2878,23 +2987,84 @@ void check_paired_reset(const std::filesystem::path &spec) {
 struct FlashBootSample {
   std::uint16_t pins;
   std::uint32_t controller_address;
+  std::uint32_t ptcmd_address;
+  std::uint32_t idle_ptcmd;
 };
+
+void check_spi_psc(const Fixture &fixture, unsigned int controller) {
+  const auto &psc = controller == 0 ? fixture.psc0 : fixture.psc1;
+  if (!psc) { throw std::logic_error("Missing boot PSC"); }
+  constexpr std::uint32_t ptstat = 0x128;
+  constexpr std::uint32_t spi0_mdstat = 0x810;
+  constexpr std::uint32_t spi1_mdstat = 0x828;
+  constexpr std::uint64_t state_mask = 0x3f;
+  const auto status = controller == 0 ? spi0_mdstat : spi1_mdstat;
+  bool busy{};
+  bool saw_enabled{};
+  for (const auto &event : psc->registers.events) {
+    if (event.write) { continue; }
+    if (event.offset == ptstat && event.value == 1) { busy = true; }
+    if (event.offset == status && (event.value & state_mask) == 3) { saw_enabled = true; }
+  }
+  require(busy && saw_enabled && !psc->registers.device.transitioning() &&
+          psc->registers.device.spi_state() == lead_a1::ModuleState::enabled);
+}
+
+void original_spi_power(std::span<const std::byte> image,
+                        const std::filesystem::path &spec,
+                        unsigned int part) {
+  constexpr std::array<std::uint32_t, 2> entries{0xc018cd9c, 0xc0042ef0};
+  constexpr std::array<std::uint32_t, 2> modules{4, 10};
+  constexpr std::array<std::uint32_t, 2> controls{0xa10, 0xa28};
+  constexpr std::uint32_t pd0 = 0;
+  constexpr std::uint32_t spi_enabled = 3;
+  for (unsigned int controller = 0; controller < modules.size(); ++controller) {
+    Fixture fixture(image, placements[part]);
+    map_spi_psc(fixture, {0, 0});
+    fixture.memory.write({.address = stack, .size = 4}, spi_enabled);
+    const auto result =
+        call(fixture, spec, entries[part], {0, controller, modules[controller], pd0});
+    require(result.registers[0] == 0);
+    check_spi_psc(fixture, controller);
+    if (!fixture.psc0 || !fixture.psc1) { throw std::logic_error("Missing SPI PSCs"); }
+    const auto &psc0 = *fixture.psc0;
+    const auto &psc1 = *fixture.psc1;
+    const auto &active = controller == 0 ? psc0 : psc1;
+    const auto &idle = controller == 0 ? psc1 : psc0;
+    require(idle.registers.events.empty() &&
+            idle.registers.device.spi_state() == lead_a1::ModuleState::reset_disabled);
+    std::vector<Event> commands;
+    for (const auto &event : active.registers.events) {
+      if (event.write || event.offset == ptcmd_offset) { commands.push_back(event); }
+    }
+    require(commands.size() == 3);
+    require(commands[0].write && commands[0].offset == controls[controller] &&
+            commands[0].width == 4 && commands[0].value == spi_enabled);
+    require(!commands[1].write && commands[1].offset == ptcmd_offset && commands[1].width == 4 &&
+            commands[1].value == 0);
+    require(commands[2].write && commands[2].offset == ptcmd_offset && commands[2].width == 4 &&
+            commands[2].value == 1);
+  }
+}
 
 void check_flash_trace(std::span<const UploadEvent> trace, FlashBootSample sample) {
   constexpr std::array words{
       0x0300ffffU, 0x0125ffffU, 0x2a20U, 0xa0e3U, 0x5aa5U, 0x5aa5U, 0x4433U, 0x2211U};
-  require(trace.size() == words.size() + 5);
+  require(trace.size() == words.size() + 6);
   require(trace[0].kind == UploadEventKind::boot_idle && trace[0].source == 0 &&
           trace[1].kind == UploadEventKind::boot_idle && trace[1].source == 1 &&
           trace[2].kind == UploadEventKind::arm_reset && trace[2].value == rom_base &&
           trace.back().kind == UploadEventKind::arm0_entry);
   require(trace[3].kind == UploadEventKind::bootcfg_read && trace[3].source == mcu_source &&
           trace[3].address == bootcfg_address && trace[3].value == sample.pins);
+  require(trace[4].kind == UploadEventKind::ptcmd_read && trace[4].source == mcu_source &&
+          trace[4].address == sample.ptcmd_address && trace[4].value == sample.idle_ptcmd &&
+          trace[4].clock > trace[3].clock);
   for (std::size_t i = 0; i < words.size(); ++i) {
-    const auto &entry = trace[i + 4];
+    const auto &entry = trace[i + 5];
     require(entry.kind == UploadEventKind::flash_word && entry.source == mcu_source &&
             entry.address == sample.controller_address && entry.value == words[i]);
-    require(entry.clock > trace[i + 3].clock);
+    require(entry.clock > trace[i + 4].clock);
   }
 }
 
@@ -2915,10 +3085,16 @@ void check_paired_flash(const std::filesystem::path &spec, std::span<const std::
   const auto code_image = payload.last(word_size);
   const ArmSections expected{.shared = payload.subspan(word_size, word_size),
                              .local = payload.first(word_size)};
-  constexpr std::array<FlashBootSample, 2> samples{
-      {{.pins = 0xa50d, .controller_address = spi0_base},
-       {.pins = 0x5a4e, .controller_address = spi1_base}}};
-  const auto run = [&](unsigned int controller, std::uint32_t command) {
+  constexpr std::array<FlashBootSample, 2> samples{{{.pins = 0xa50d,
+                                                     .controller_address = spi0_base,
+                                                     .ptcmd_address = 0x01c10120,
+                                                     .idle_ptcmd = 0},
+                                                    {.pins = 0x5a4e,
+                                                     .controller_address = spi1_base,
+                                                     .ptcmd_address = 0x01e27120,
+                                                     .idle_ptcmd = 1}}};
+  constexpr PscSamples readbacks{samples[0].idle_ptcmd, samples[1].idle_ptcmd};
+  const auto run = [&](unsigned int controller, PscSamples idle_ptcmd, std::uint32_t command) {
     std::array<std::byte, arm0_entry - reset_vector> vectors{};
     constexpr std::uint32_t vector_branch = 0xeaff7ffe;
     put_fixture_word(vectors, vector_branch);
@@ -2930,7 +3106,8 @@ void check_paired_flash(const std::filesystem::path &spec, std::span<const std::
                .rom = rom,
                .flash = flash,
                .flash_controller = controller,
-               .boot_pins = samples[controller].pins});
+               .boot_pins = samples[controller].pins,
+               .idle_ptcmd = idle_ptcmd});
     require(!fixture.memory.peek(arm0_entry) && !fixture.memory.peek(shared_base) &&
             !fixture.memory.peek(code));
     lead_a1::Arm arm(fixture.memory, spec, reset_state(), reset_system());
@@ -2941,17 +3118,28 @@ void check_paired_flash(const std::filesystem::path &spec, std::span<const std::
       require(board.entered_arm0 && arm.state().registers[2] == expected_r2 &&
               board.first.clocks == board.second.clocks && board.first.dma_words == 0 &&
               board.second.dma_words == 0 && fixture.transmitted.empty());
+      check_spi_psc(fixture, controller);
     });
   };
   constexpr std::uint32_t read_command = 0x0300;
   for (unsigned int controller = 0; controller < 2; ++controller) {
-    const auto first = run(controller, read_command);
+    const auto first = run(controller, readbacks, read_command);
     check_flash_trace(first, samples[controller]);
-    require(first == run(controller, read_command));
+    require(first == run(controller, readbacks, read_command));
+    auto missing = readbacks;
+    missing[controller].reset();
+    try {
+      static_cast<void>(run(controller, missing, read_command));
+      throw std::logic_error("Accepted an unqualified PTCMD read");
+    } catch (const std::runtime_error &error) {
+      const std::string_view message(error.what());
+      require(message.contains("Unqualified PSC PTCMD readback"));
+      require(message.contains(controller == 0 ? "1c10120" : "1e27120"));
+    }
   }
   try {
     constexpr std::uint32_t unsupported_read = 0x0b00;
-    static_cast<void>(run(0, unsupported_read));
+    static_cast<void>(run(0, readbacks, unsupported_read));
   } catch (const std::runtime_error &error) {
     require(std::string_view(error.what()) == "Unsupported N25Q032 command 0xb");
     return;
@@ -2990,11 +3178,7 @@ unsigned int check_index(std::string_view text) {
 }
 
 std::optional<SpiCheckMode> early_arm_mode(int argc, std::string_view flag) {
-  constexpr int reset_with_bootcfg_and_flash = 11;
-  if ((argc == 7 || argc == 9 || argc == reset_with_bootcfg_and_flash) &&
-      flag == "--uploader-reset") {
-    return SpiCheckMode::uploader_reset;
-  }
+  if (argc >= 7 && flag == "--uploader-reset") { return SpiCheckMode::uploader_reset; }
   if (argc != 5 && argc != 6) { return {}; }
   if (flag == "--uploader-arm0") { return SpiCheckMode::uploader_arm0; }
   if (flag == "--uploader-arm0-ignore-l1-bit4") {
@@ -3045,7 +3229,7 @@ SpiCheck check_mode(int argc, char **argv) {
       "--boot-entry part channel | --uploader-paired part | --uploader-first-block part | "
       "--uploader-arm0 part [handoff] | --uploader-arm0-ignore-l1-bit4 part [handoff] | "
       "--uploader-reset part vectors rom [spi-controller flash | "
-      "--bootcfg hex [--boot-flash flash]]]\n"
+      "--bootcfg hex [--boot-flash flash]] [--ptcmd psc0-hex-or-unknown psc1-hex-or-unknown]]\n"
       "Synthetic fixture: original-spi-test spec --paired-reset-fixture");
 }
 
@@ -3090,6 +3274,7 @@ void check_part(const SpiCheck &check,
     original_uploader_handshake(image, spec, part, true);
   }
   if (check.mode != SpiCheckMode::kernel) {
+    original_spi_power(image, spec, part);
     Fixture fixture(image, placement);
     controllers(fixture, spec, placement);
     static_cast<void>(factory(fixture, spec, placement, false));
@@ -3118,42 +3303,62 @@ std::vector<std::byte> read_boot_input(const std::filesystem::path &path, std::s
   return read_image(path);
 }
 
-std::uint16_t parse_bootcfg(std::string_view raw) {
+template <typename UInt> UInt parse_boot_hex(std::string_view raw, const char *diagnostic) {
   if (raw.starts_with("0x") || raw.starts_with("0X")) { raw.remove_prefix(2); }
-  std::uint16_t pins{};
+  UInt value{};
   constexpr int hexadecimal = 16;
-  const auto [end, error] = std::from_chars(raw.data(), raw.data() + raw.size(), pins, hexadecimal);
+  const auto [end, error] =
+      std::from_chars(raw.data(), raw.data() + raw.size(), value, hexadecimal);
   if (error != std::errc{} || end != raw.data() + raw.size()) {
-    throw std::invalid_argument("BOOTCFG must be hexadecimal with bits 31:16 zero");
+    throw std::invalid_argument(diagnostic);
   }
-  return pins;
+  return value;
 }
 
 struct ResetOptions {
   std::optional<std::uint16_t> pins;
   std::vector<std::byte> flash;
   unsigned int controller{};
+  PscSamples idle_ptcmd{};
 };
 
-ResetOptions read_reset_options(int argc, char **argv) {
-  if (argc == 7) { return {}; }
-  if (std::string_view(argv[7]) == "--bootcfg") {
-    const auto pins = parse_bootcfg(argv[8]);
-    if (argc == 9) { return {.pins = pins, .flash = {}}; }
-    if (std::string_view(argv[9]) != "--boot-flash") {
+std::optional<std::uint32_t> parse_ptcmd(std::string_view raw) {
+  if (raw == "unknown") { return {}; }
+  return parse_boot_hex<std::uint32_t>(raw,
+                                       "PTCMD sample must be a 32-bit hexadecimal word or unknown");
+}
+
+ResetOptions read_reset_options(std::span<char *const> arguments) {
+  ResetOptions options;
+  constexpr std::size_t ptcmd_argument_count = 3;
+  if (arguments.size() >= ptcmd_argument_count) {
+    const auto tail = arguments.last<ptcmd_argument_count>();
+    if (std::string_view(tail.front()) == "--ptcmd") {
+      options.idle_ptcmd = {parse_ptcmd(tail[1]), parse_ptcmd(tail[2])};
+      arguments = arguments.first(arguments.size() - tail.size());
+    }
+  }
+  if (arguments.empty()) { return options; }
+  if ((arguments.size() == 2 || arguments.size() == 4) &&
+      std::string_view(arguments.front()) == "--bootcfg") {
+    options.pins = parse_boot_hex<std::uint16_t>(
+        arguments[1], "BOOTCFG must be hexadecimal with bits 31:16 zero");
+    if (arguments.size() == 2) { return options; }
+    if (std::string_view(arguments[2]) != "--boot-flash") {
       throw std::invalid_argument("Expected --boot-flash after the BOOTCFG value");
     }
-    const auto controller = lead_a1::spi_flash_boot_controller(pins);
+    const auto controller = lead_a1::spi_flash_boot_controller(*options.pins);
     if (!controller) { throw std::invalid_argument("BOOTCFG does not select SPI flash boot"); }
-    return {.pins = pins,
-            .flash = read_boot_input(argv[10], lead_a1::SpiNorLink::capacity),
-            .controller = *controller};
+    options.flash = read_boot_input(arguments[3], lead_a1::SpiNorLink::capacity);
+    options.controller = *controller;
+    return options;
   }
-  if (argc != 9) { throw std::invalid_argument("Expected --bootcfg before --boot-flash"); }
-  const auto controller = check_index(argv[7]);
-  return {.pins = {},
-          .flash = read_boot_input(argv[8], lead_a1::SpiNorLink::capacity),
-          .controller = controller};
+  if (arguments.size() != 2 || std::string_view(arguments.front()).starts_with("--")) {
+    throw std::invalid_argument("Invalid reset options; --ptcmd requires two trailing samples");
+  }
+  options.controller = check_index(arguments.front());
+  options.flash = read_boot_input(arguments[1], lead_a1::SpiNorLink::capacity);
+  return options;
 }
 
 void check_early_arm(const SpiCheck &check,
@@ -3169,12 +3374,15 @@ void check_early_arm(const SpiCheck &check,
   if (check.mode == SpiCheckMode::uploader_reset) {
     const auto vectors = read_boot_input(argv[5], arm0_entry - reset_vector);
     const auto rom = read_boot_input(argv[6], rom_bytes);
-    const auto options = read_reset_options(argc, argv);
+    constexpr std::size_t first_reset_option = 7;
+    const auto options = read_reset_options(
+        std::span(argv, static_cast<std::size_t>(argc)).subspan(first_reset_option));
     const ResetImages inputs{.vectors = vectors,
                              .rom = rom,
                              .flash = options.flash,
                              .flash_controller = options.controller,
-                             .boot_pins = options.pins};
+                             .boot_pins = options.pins,
+                             .idle_ptcmd = options.idle_ptcmd};
     const auto first = original_paired_reset(code_image, spec, part, sections, inputs);
     require(first == original_paired_reset(code_image, spec, part, sections, inputs));
     std::cout << "Part " << part << ": identical paired traces from MCU reset (" << first.size()

@@ -44,6 +44,7 @@ add_library(lead_a1_arm STATIC
   src/arm/peripherals/aintc.cpp
   src/arm/peripherals/gpio.cpp
   src/arm/peripherals/pll_reset_status.cpp
+  src/arm/peripherals/psc.cpp
   src/arm/peripherals/spi.cpp
   src/arm/peripherals/spi_shift.cpp
   src/arm/peripherals/syscfg.cpp
@@ -593,6 +594,9 @@ if(BUILD_TESTING)
   add_executable(lead-a1-pll-reset-status-test test/pll_reset_status_test.cpp)
   target_link_libraries(lead-a1-pll-reset-status-test PRIVATE lead_a1_arm)
   add_test(NAME arm_pll_reset_status COMMAND lead-a1-pll-reset-status-test)
+  add_executable(lead-a1-psc-test test/psc_test.cpp)
+  target_link_libraries(lead-a1-psc-test PRIVATE lead_a1_arm)
+  add_test(NAME arm_psc COMMAND lead-a1-psc-test)
   add_executable(lead-a1-syscfg-test test/syscfg_test.cpp)
   target_link_libraries(lead-a1-syscfg-test PRIVATE lead_a1_arm)
   add_test(NAME arm_boot_config COMMAND lead-a1-syscfg-test)
@@ -751,6 +755,7 @@ if(BUILD_TESTING)
       lead-a1-spi-sharc-bus-test
       lead-a1-board-scheduler-test
       lead-a1-syscfg-test
+      lead-a1-psc-test
       lead-a1-spi-slave-boot-test
       lead-a1-sharc-boot-input-test
       lead-a1-sharc-visa-interrupt-test

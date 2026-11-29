@@ -25,13 +25,31 @@
     str r2, [r12, #0x140]
     mov r2, #1
     str r2, [r12, #0x144]    @ SPI1 CS0.
+    ldr r9, =0x01e27000      @ PSC1, module 10.
+    mov r10, #40
     ldr r0, =0x01e12000
     b configure
 spi0:
     ldr r2, =0x10111000      @ SPI0 CS0, CLK, SIMO, SOMI.
     str r2, [r12, #0x13c]
+    ldr r9, =0x01c10000      @ PSC0, module 4.
+    mov r10, #16
     ldr r0, =0x01c41000
 configure:
+    add r2, r9, r10
+    mov r1, #3
+    str r1, [r2, #0xa00]     @ MDCTL.NEXT=Enable.
+    ldr r1, [r9, #0x120]     @ Reference read-modify-write used by the OS helper.
+    orr r1, r1, #1
+    str r1, [r9, #0x120]     @ PTCMD.GO[0].
+psc_wait:
+    ldr r1, [r9, #0x128]     @ PTSTAT.GOSTAT[0].
+    tst r1, #1
+    bne psc_wait
+    ldr r1, [r2, #0x800]     @ MDSTAT.STATE.
+    and r1, r1, #0x3f
+    cmp r1, #3
+    bne unsupported_mode
     mov r1, #1
     str r1, [r0]             @ SPIGCR0 release
     ldr r1, =0xe01

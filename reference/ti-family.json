@@ -15,7 +15,7 @@
       "url": "https://www.ti.com/lit/pdf/SPRUH93",
       "bytes": 7403096,
       "sha256": "b8f1e0db77f04fa9574df97f6d7a68707d6068bf7589cd4edcf4a7da50422034",
-      "sections": "2.4 high vectors at ffff0000; 10.2.1.2 and 10.5.5 KICK; 10.5.3 BOOTCFG at 01c14020; 10.5.10 Tables 10-29 to 10-31 SPI output pinmux; 12.1 ROM boot modes and strap sampling; EMIFB SDRAM controller"
+      "sections": "2.4 high vectors at ffff0000; 8.2 Tables 8-1 to 8-3 PSC/SPI defaults and module states; 8.3.2 and 8.6.9/10/17/18/19 PSC transitions and registers; 10.2.1.2 and 10.5.5 KICK; 10.5.3 BOOTCFG at 01c14020; 10.5.10 Tables 10-29 to 10-31 SPI output pinmux; 12.1 ROM boot modes and strap sampling; EMIFB SDRAM controller"
     },
     {
       "author": "Texas Instruments",

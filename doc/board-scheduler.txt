@@ -78,16 +78,16 @@ selects the receiver and its same programmable port later receives the
 first runtime transfer. The peer and MCU stay scheduled through the selected
 DSP's boot interrupt, original RTI and RAM initialization.
 
-Each run records both IDLE transitions, all 768 boot halfwords, all 384 boot
-DMA writes, the actual P1I frame and RTI, GPIO readiness and actual MCU polls,
-then the three-word runtime header and all 137/134 payload words of the first
-tag-3 code record. The values and DMA addresses match independent expectations
-and verified original CODE. The selected SHARC's receive loop stores all
-274/268 short words at SW1c0300, preserves both adjacent cells and exits at
-PC8c053. The unselected peer stays in boot IDLE on the same calendar and
-receives no DMA grant. Two fresh runs compare every recorded time, owner,
-operation and value. The traces contain 58,924 events for part 0 and 58,913
-for part 1.
+Each run records both IDLE transitions, the resolved SHARC chip selects, all
+768 boot halfwords, all 384 boot DMA writes, the actual P1I frame and RTI, GPIO
+readiness and actual MCU polls, then the three-word runtime header and all
+137/134 payload words of the first tag-3 code record. The values and DMA
+addresses match independent expectations and verified original CODE. The
+selected SHARC's receive loop stores all 274/268 short words at SW1c0300,
+preserves both adjacent cells and exits at PC8c053. The unselected peer stays
+in boot IDLE on the same calendar and receives no DMA grant. Every SPI upload
+halfword completes with only its receiver selected. Two fresh runs compare
+every recorded time, owner, operation and value.
 
 The fixture previews actual F1/native48 and Address-stage RAM requests. When
 an IOD0 grant wins a same-block conflict, the actual SPI RAM write commits
@@ -210,13 +210,39 @@ Other pin functions, remaining SYSCFG registers, user-mode protection,
 and the hardware fault IRQ remain open. The probe uses the documented
 power-on register values at ARM release as candidate inputs.
 
+The reset probe also maps the PD0 SPI modules in PSC0/1. SPI0 is PSC0
+module 4 and SPI1 is PSC1 module 10 in SPRUH93D Tables 8-1/2. Both start
+reset and clock-gated. An MDCTL request becomes active after a committed
+PTCMD.GO[0] and an explicit completion on the board calendar. Firmware
+can observe PTSTAT busy before the new MDSTAT state. The test uses a
+three-tick completion delay as a reference input. SPI MMIO and serial
+clocks are gated while the module is unavailable. A clock-only disable
+retains its SPI state and pending serial deadline. An applied module
+reset clears it. Other PSC modules and transition-state MDSTAT
+encodings remain open.
+
+SPRUH93D section 8.6.9 labels PTCMD write-only. Both original CODE
+placements read PTCMD in the module-state helper before OR-ing the domain
+command bit. The original_arm_spi_controls_0/1 cases call that firmware helper
+for each SPI module with an explicitly supplied zero readback. They check
+the NEXT write, PTCMD read and command write, busy poll and enabled status.
+The reset probe accepts optional
+trailing `--ptcmd <psc0> <psc1>` inputs. Each input is a 32-bit hexadecimal word
+or `unknown`. Omission leaves both unknown. The trace records committed PTCMD
+reads with address, value and scheduler time. Unknown reads diagnose at the
+original guest instruction. Real idle readback on the instrument remains an
+input gap. Record sample provenance alongside the other local reset inputs.
+
 The owned `board_paired_spi_flash_boot` case starts at the MCU reset vector
 and executes a synthetic ARM ROM loader through both controller attachments.
-The loader reads BOOTCFG, chooses the SPI controller, and unlocks and programs
-its pin multiplexing in guest code. It
-reads all three sections via real SPIBUF polls and installs the bytes in RAM
-before branching to ARM0. Both SHARCs stay clocked during the read. The test
-checks the actual BOOTCFG read and every transmitted/received word, repeats
-the trace from fresh state, and rejects an unsupported command. The flash family
-is compatible with the documented AM17xx SPI boot protocol. The actual board
-attachment and original contents still require an instrument capture.
+The loader reads BOOTCFG, chooses the SPI controller, configures its
+protected pin multiplexing, and enables its PSC module in guest code.
+The test supplies distinct PTCMD values to check the address and readback
+before SPI traffic, and checks rejection when that controller's sample alone
+is absent. The loader reads all three sections via real SPIBUF polls and
+installs the bytes in RAM before branching to ARM0. Both SHARCs stay clocked
+during the read. The test checks the actual BOOTCFG read and every
+transmitted/received word, repeats the trace from fresh state, and rejects
+an unsupported command. The flash family is compatible with the documented
+AM17xx SPI boot protocol. The actual board attachment and original contents
+still require an instrument capture.

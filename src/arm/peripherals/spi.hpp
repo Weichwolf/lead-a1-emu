@@ -85,6 +85,11 @@ struct SpiInput {
   std::optional<bool> observed_output;
 };
 
+struct SpiModulePower {
+  bool clock_enabled{true};
+  bool reset_asserted{};
+};
+
 // Functional master reference. Explicit reset input, single owning thread.
 class Spi final : public MemoryDevice {
 public:
@@ -102,6 +107,7 @@ public:
   void sample_pins(SpiPins sample);
   // Board pad mux gates the functional output levels, independently of input.
   void set_output_pad_mask(std::uint16_t mask);
+  void set_module_power(SpiModulePower power);
   [[nodiscard]] std::uint64_t read(MemoryAccess access) override;
   void write(MemoryAccess access, std::uint64_t value) override;
   void begin_instruction() override;
@@ -113,6 +119,8 @@ private:
   [[nodiscard]] const SpiState &working() const;
   SpiState current_;
   std::optional<SpiState> pending_;
+  SpiResetReference reset_;
+  SpiModulePower power_;
   std::uint16_t output_pad_mask_{std::numeric_limits<std::uint16_t>::max()};
 };
 
