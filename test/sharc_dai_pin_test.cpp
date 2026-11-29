@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "common/memory.hpp"
-#include "sharc/peripherals/sharc_dai_enable.hpp"
-#include "sharc/peripherals/sharc_dai_pin.hpp"
-#include "sharc/peripherals/sharc_power.hpp"
+#include "vi/dsp/peripherals/sharc_dai_enable.hpp"
+#include "vi/dsp/peripherals/sharc_dai_pin.hpp"
+#include "vi/dsp/peripherals/sharc_power.hpp"
+#include "vi/memory.hpp"
 
 #include <algorithm>
 #include <array>

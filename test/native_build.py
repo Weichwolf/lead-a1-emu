@@ -48,7 +48,7 @@ def main():
         else:
             require(not sanitizers, f"Unexpected release instrumentation: {label}")
     require(native_count == 1, "Native miniLZO was not built from source exactly once")
-    require(len(args.native) == 3, "Expected native miniLZO, zlib and SLEIGH archives")
+    require(len(args.native) == 3, "Expected native miniLZO, armv5 and sharc archives")
     for archive in args.native:
         symbols = subprocess.check_output([args.nm, archive], text=True)
         if args.sanitizer == "address-undefined":

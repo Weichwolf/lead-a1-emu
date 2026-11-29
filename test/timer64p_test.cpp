@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "arm/peripherals/timer64p.hpp"
-#include "common/memory.hpp"
+#include "vi/mcu/timer64p.hpp"
+#include "vi/memory.hpp"
 
 #include <exception>
 #include <iostream>

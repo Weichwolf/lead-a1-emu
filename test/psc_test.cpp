@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "arm/peripherals/pruss_intc.hpp"
-#include "arm/peripherals/psc.hpp"
-#include "arm/peripherals/spi.hpp"
-#include "common/memory.hpp"
+#include "vi/mcu/pruss_intc.hpp"
+#include "vi/mcu/psc.hpp"
+#include "vi/mcu/spi.hpp"
+#include "vi/memory.hpp"
 
 #include <array>
 #include <cstdint>

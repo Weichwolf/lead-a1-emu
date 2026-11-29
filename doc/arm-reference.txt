@@ -1,5 +1,8 @@
 ARM-state native reference execution
 
+Historical reference from ac7085e. Run the commands below in a checkout of that
+revision. The current build uses armv5::core and tracks rebinding in issue #4.
+
 Native SLEIGH from pinned Ghidra 12.1.2 executes ARM5_le semantics. No JVM is
 used. reference/ghidra.json pins the release and all consumed files. SLEIGH and
 its static zlib dependency receive native sanitizers/hardening. Adapted public

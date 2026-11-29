@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "common/memory.hpp"
-#include "sharc/core/sharc.hpp"
-#include "sharc/memory/sharc_iop_bridge.hpp"
-#include "sharc/memory/sharc_memory.hpp"
-#include "sharc/peripherals/sharc_pdap.hpp"
-#include "sharc/peripherals/sharc_power.hpp"
+#include "vi/dsp/peripherals/sharc_pdap.hpp"
+#include "vi/dsp/peripherals/sharc_power.hpp"
 
 #include <array>
 #include <cstdint>
@@ -35,9 +31,6 @@ constexpr std::uint32_t overrun_status = 0x80000100;
 constexpr std::uint32_t full_status = 0x80000000;
 constexpr std::uint32_t fifo_clear = 0x80000000;
 constexpr std::array<std::uint32_t, 4> bytes{0x12, 0x34, 0x56, 0x78};
-constexpr std::uint32_t base = 0x80000;
-constexpr std::uint32_t pdap_word = 0x24b0;
-constexpr std::uint32_t fifo_word = 0x24d0;
 
 void require(bool condition, const std::source_location &where = std::source_location::current()) {
   if (!condition) {
@@ -359,71 +352,6 @@ void guarded_reconfiguration_and_hangs() {
   rejected([&] { pdap.advance_sclk(1); }, "stopped DAI clock");
 }
 
-struct FaultedReceiver final : lead_a1::MemoryDevice {
-  SharcPdap &receiver;
-  bool fail{true};
-
-  explicit FaultedReceiver(SharcPdap &pdap) : receiver(pdap) {}
-
-  std::uint64_t read(lead_a1::MemoryAccess access) override {
-    const auto value = receiver.read(access);
-    if (fail) { throw std::runtime_error("owned fault after actual PDAP FIFO pop"); }
-    return value;
-  }
-
-  void write(lead_a1::MemoryAccess access, std::uint64_t value) override {
-    receiver.write(access, value);
-  }
-
-  void begin_instruction() override { receiver.begin_instruction(); }
-
-  void commit_instruction() noexcept override { receiver.commit_instruction(); }
-
-  void abort_instruction() noexcept override { receiver.abort_instruction(); }
-};
-
-void real_core_delivery_and_cached_pop_rollback() {
-  lead_a1::SharcPower power;
-  SharcPdap pdap(power);
-  FaultedReceiver device(pdap);
-  lead_a1::SharcMemory peripheral;
-  std::optional<lead_a1::SharcIopBridge> bridge;
-  lead_a1::SharcMemory memory;
-  auto state = lead_a1::Sharc::reset_reference_214xx(base);
-  constexpr unsigned int mode1 = 2;
-  constexpr std::uint32_t bank_selection = 0x400;
-  state.effective[mode1].known &= ~bank_selection; // Destination fails after real bus read.
-  lead_a1::Sharc cpu(memory, state);
-  constexpr unsigned int register_span = 0x21;
-  peripheral.map_io({.first_word = pdap_word, .words = register_span}, device);
-  constexpr lead_a1::SharcIoMapping window{.first_word = 0x2400, .words = 0x100};
-  auto &bus = bridge.emplace(memory, peripheral, window);
-  memory.map_io(window, bus);
-  memory.map({.bank = 0, .first_halfword = 0, .halfwords = 128, .name = "owned PDAP load"});
-  constexpr std::uint64_t load_r1 = 0x1001000024d0;
-  memory.write({.address = base, .width = lead_a1::SharcWidth::wide48}, load_r1);
-  configure(pdap, enable | byte_mask);
-  byte_word(pdap);
-  const auto full = pdap.snapshot();
-  bus.issue({.pc = base,
-             .address = fifo_word,
-             .operation = lead_a1::AccessKind::read,
-             .delivery_cycles = 8});
-  for (unsigned int cycle = 0; cycle < 7; ++cycle) { bus.tick(); }
-  rejected([&] { bus.tick(); }, "owned fault after actual PDAP FIFO pop");
-  require(pdap.snapshot() == full && bus.state().clocks == 8 && cpu.state() == state);
-  device.fail = false;
-  bus.retry_due();
-  require(bus.ready() && pdap.state().count == 0 && !pdap.interrupts().threshold);
-  const auto response = bus.snapshot();
-  rejected([&] { static_cast<void>(cpu.step()); }, "Unknown SHARC register bank selection");
-  require(bus.snapshot() == response && pdap.state().count == 0 && cpu.state() == state);
-  state.effective[mode1].known |= bank_selection;
-  lead_a1::Sharc repaired(memory, state);
-  require(repaired.step().next_pc == base + 1);
-  require((repaired.state().data[0][1].value >> 8) == packed_bytes && pdap.state().count == 0);
-}
-
 }
 
 int main() try {
@@ -436,7 +364,6 @@ int main() try {
   restore_partial_and_ownership();
   malformed_state_and_accesses();
   guarded_reconfiguration_and_hangs();
-  real_core_delivery_and_cached_pop_rollback();
   std::cout << "PDAP real acquisition, packing, FIFO, interrupts, reset and rollback pass\n";
   return 0;
 } catch (const std::exception &error) {

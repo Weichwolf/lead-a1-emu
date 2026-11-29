@@ -1,27 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "arm/core/arm.hpp"
-#include "arm/peripherals/gpio.hpp"
-#include "common/memory.hpp"
+#include "vi/mcu/gpio.hpp"
 
-#include <array>
-#include <cstddef>
 #include <cstdint>
 #include <exception>
-#include <filesystem>
-#include <fstream>
 #include <iostream>
-#include <iterator>
 #include <source_location>
-#include <span>
 #include <stdexcept>
 #include <string>
-#include <vector>
 
 namespace {
 
 constexpr unsigned int pins = 144;
-constexpr std::uint32_t base = 0x01e26000;
-constexpr std::uint32_t program_base = 0x1000;
 constexpr std::uint32_t second_pair = 0x38;
 constexpr std::uint32_t last_pair = 0xb0;
 constexpr std::uint16_t all_pins = 0xffff;
@@ -63,7 +52,6 @@ constexpr std::uint32_t both_edges = 0xc0;
 constexpr std::uint32_t status2 = 0x5c;
 constexpr std::uint32_t set0 = 0x18;
 constexpr std::uint32_t last_set = 0xb8;
-constexpr std::uint32_t last_clear = 0xbc;
 constexpr std::uint32_t partial_directions = 0x1ffff;
 constexpr unsigned int partial_pins = 17;
 
@@ -172,54 +160,13 @@ void invalid_inputs() {
   require(partial.read({.address = last_pair, .size = 4}) == 0);
 }
 
-std::vector<std::byte> program(const std::filesystem::path &path) {
-  std::ifstream input(path, std::ios::binary);
-  const std::vector<char> bytes{std::istreambuf_iterator<char>(input),
-                                std::istreambuf_iterator<char>()};
-  if (!input || bytes.empty()) { throw std::runtime_error("Missing owned GPIO program"); }
-  const auto view = std::as_bytes(std::span(bytes));
-  return {view.begin(), view.end()};
 }
 
-void cpu_transactions(const std::filesystem::path &spec, std::span<const std::byte> bytes) {
-  for (const unsigned int instruction : {0U, 2U, 3U}) {
-    lead_a1::Gpio gpio(lead_a1::Gpio::reset_reference(pins));
-    lead_a1::Memory memory;
-    memory.map_device({.address = base, .size = 0x1000, .name = "GPIO", .executable = false}, gpio);
-    memory.map({.address = program_base, .size = bytes.size(), .name = "owned GPIO program"},
-               bytes);
-    lead_a1::ArmState state;
-    constexpr std::uint32_t status = 0xb80000df;
-    state.cpsr = status;
-    const auto failing_offset = instruction == 2 ? last_set : last_clear;
-    state.registers[0] = base + (instruction == 0 ? odd_set : failing_offset);
-    state.registers[1] = 1;
-    state.registers[2] = 2;
-    state.registers[3] = 4;
-    state.registers[15] = program_base + (instruction * 4);
-    lead_a1::Arm cpu(memory, spec, state);
-    const auto before = gpio.state();
-    if (instruction == 0) {
-      require(!cpu.step().exception);
-      require(gpio.state().banks[3].output == 1);
-      require(!cpu.step().exception && cpu.state().registers[2] == 1);
-    } else {
-      rejected([&] { static_cast<void>(cpu.step()); }, instruction == 2 ? "Read-only" : "Unknown");
-      require(cpu.state() == state && gpio.state() == before);
-    }
-  }
-}
-
-}
-
-int main(int argc, char **argv) {
-  if (argc != 3) { return 1; }
+int main() {
   try {
     aliases_and_widths();
     samples_and_interrupts();
     invalid_inputs();
-    const auto bytes = program(argv[2]);
-    cpu_transactions(argv[1], bytes);
   } catch (const std::exception &error) {
     std::cerr << error.what() << '\n';
     return 1;

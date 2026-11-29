@@ -1,8 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "common/memory.hpp"
-#include "sharc/core/sharc.hpp"
-#include "sharc/memory/sharc_memory.hpp"
-#include "sharc/peripherals/sharc_power.hpp"
+#include "vi/dsp/peripherals/sharc_power.hpp"
 
 #include <array>
 #include <cstdint>
@@ -19,10 +16,7 @@ using lead_a1::SharcAccelerator;
 using lead_a1::SharcClockGate;
 using lead_a1::SharcPower;
 
-constexpr std::uint32_t word_address = 0x2001;
 constexpr std::uint32_t reserved_bits = 0x80001000;
-constexpr std::uint64_t full40 = 0xffffffffff;
-constexpr std::uint32_t base = 0x80000;
 
 void require(bool condition, const std::source_location &where = std::source_location::current()) {
   if (!condition) {
@@ -203,48 +197,6 @@ void malformed_accesses_and_states() {
            "settled outputs");
 }
 
-struct FaultingPower final : lead_a1::MemoryDevice {
-  SharcPower &power;
-  bool fail{true};
-
-  explicit FaultingPower(SharcPower &bound) : power(bound) {}
-
-  std::uint64_t read(lead_a1::MemoryAccess access) override { return power.read(access); }
-
-  void write(lead_a1::MemoryAccess access, std::uint64_t value) override {
-    power.write(access, value);
-    if (fail) { throw std::runtime_error("owned late IOP delivery fault"); }
-  }
-
-  void begin_instruction() override { power.begin_instruction(); }
-
-  void commit_instruction() noexcept override { power.commit_instruction(); }
-
-  void abort_instruction() noexcept override { power.abort_instruction(); }
-};
-
-void actual_cpu_transaction_rollback() {
-  SharcPower power;
-  FaultingPower delivery(power);
-  lead_a1::SharcMemory memory;
-  constexpr unsigned int cells = 256;
-  memory.map({.bank = 0, .halfwords = cells, .name = "owned native power program"});
-  memory.map_io({.first_word = word_address, .words = 1}, delivery);
-  constexpr std::uint64_t direct_write = 0x110600002001;
-  memory.write({.address = base, .width = lead_a1::SharcWidth::wide48}, direct_write);
-  auto state = lead_a1::Sharc::reset_reference_214xx(base);
-  state.data[0][6] = {.value = std::uint64_t{reserved_bits | 1U} << 8, .known = full40};
-  lead_a1::Sharc cpu(memory, state);
-  const auto reset = power.snapshot();
-  rejected([&] { static_cast<void>(cpu.step()); }, "owned late IOP delivery fault");
-  require(cpu.state() == state && power.snapshot() == reset && !memory.active());
-  delivery.fail = false; // Retry the unchanged instruction/CPU after bus repair.
-  require(cpu.step().next_pc == base + 1 && power.state().remaining_pclk == 2);
-  require(power.enabled(SharcClockGate::uart));
-  power.advance_pclk(2);
-  require(!power.enabled(SharcClockGate::uart) && read(power) == (reserved_bits | 1U));
-}
-
 }
 
 int main() try {
@@ -253,7 +205,6 @@ int main() try {
   selection_and_restore();
   transaction_ownership();
   malformed_accesses_and_states();
-  actual_cpu_transaction_rollback();
   std::cout << "PMCTL1 delivered writes, delayed clock outputs, selections and rollback pass\n";
   return 0;
 } catch (const std::exception &error) {

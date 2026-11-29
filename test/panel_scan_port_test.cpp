@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "board/panel_scan_port.hpp"
-#include "common/memory.hpp"
+#include "vi/board/panel_scan_port.hpp"
+#include "vi/memory.hpp"
 
 #include <array>
 #include <cstddef>

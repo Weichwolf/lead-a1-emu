@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "firmware/firmware.hpp"
+#include "vi/firmware/firmware.hpp"
 
 #include <array>
 #include <cstddef>

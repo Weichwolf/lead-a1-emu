@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "sharc/peripherals/sharc_pcg.hpp"
-#include "sharc/peripherals/sharc_power.hpp"
+#include "vi/dsp/peripherals/sharc_pcg.hpp"
+#include "vi/dsp/peripherals/sharc_power.hpp"
 
 #include <array>
 #include <cstdint>

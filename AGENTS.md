@@ -16,6 +16,13 @@
   context. Distinguish observations, hypotheses and hardware-verified behavior.
 - Keep owned C++ headers beside implementations under src/ in their component
   directories. Include them by module path; do not recreate a separate include/.
+- Follow the blofeld-emu source layout: src/app for application entry points,
+  src/vi for the Lead A1 board and processor bindings, and src/host for host
+  runtime services as they are integrated.
+- Use the pinned armv5::core and sharc::core targets from Weichwolf/armv5 and
+  Weichwolf/sharc. Keep one independent SHARC instance per DSP. Develop generic
+  core changes in their own repositories under the shared issue/branch workflow,
+  then update the pinned revisions and verify Lead A1 integration.
 - Separate CPU/DSP cores, board/scheduler, host MIDI/audio and UI. Future audio
   callbacks must not allocate or throw. Run as a regular user.
 - SIMD acceleration and multiple host cores are optional design choices; the
@@ -50,8 +57,9 @@
   carry matching SPDX identifiers. THIRD_PARTY.txt records reused material.
 - Private source reconstruction: ../lead-a1-src, Weichwolf/lead-a1-src. The user
   explicitly authorizes coordination through issues in that private repository.
-  Put findings, interface questions and test summaries there, never in public
-  emulator issues. Do not modify the reconstruction worktree during coordination.
+  Put original-firmware findings, reconstruction interface questions and their
+  test summaries there. Public issues track implementation and owned fixtures.
+  Do not modify the reconstruction worktree during coordination.
 - Firmware, installers, manuals, factory banks, raw disassembly and derived
   manufacturer assets stay in ignored doc/local/ or local/. Never commit them.
   Track URLs, sizes and hashes instead. Public tests use synthetic owned inputs

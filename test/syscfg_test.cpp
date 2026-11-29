@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "arm/peripherals/spi.hpp"
-#include "arm/peripherals/syscfg.hpp"
-#include "common/memory.hpp"
+#include "vi/mcu/spi.hpp"
+#include "vi/mcu/syscfg.hpp"
+#include "vi/memory.hpp"
 
 #include <array>
 #include <cstdint>

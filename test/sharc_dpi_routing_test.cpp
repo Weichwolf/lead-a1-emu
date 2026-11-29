@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "sharc/peripherals/sharc_dpi_routing.hpp"
+#include "vi/dsp/peripherals/sharc_dpi_routing.hpp"
 
 #include <algorithm>
 #include <array>
