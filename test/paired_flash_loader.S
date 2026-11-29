@@ -12,13 +12,24 @@
     ldr r1, =0x01c14020       @ AM1705 SYSCFG BOOTCFG.
     ldr r1, [r1]
     and r1, r1, #0x87        @ SPRABA4C Table 6 uses BOOT[7] and BOOT[2:0].
+    ldr r12, =0x01c14000
+    ldr r2, =0x83e70b13
+    str r2, [r12, #0x38]     @ KICK0
+    ldr r2, =0x95a4f1e0
+    str r2, [r12, #0x3c]     @ KICK1
     cmp r1, #5
     beq spi0
     cmp r1, #6
     bne unsupported_mode
+    ldr r2, =0x00000111      @ SPI1 CLK, SIMO, SOMI.
+    str r2, [r12, #0x140]
+    mov r2, #1
+    str r2, [r12, #0x144]    @ SPI1 CS0.
     ldr r0, =0x01e12000
     b configure
 spi0:
+    ldr r2, =0x10111000      @ SPI0 CS0, CLK, SIMO, SOMI.
+    str r2, [r12, #0x13c]
     ldr r0, =0x01c41000
 configure:
     mov r1, #1

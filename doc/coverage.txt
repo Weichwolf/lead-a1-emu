@@ -670,8 +670,10 @@ ID  State    Evidence / remaining work
              of either controller. An owned ARM ROM loader reads it through
              actual SPI and loads all three section addresses before ARM0 on
              the paired calendar. It reads the supplied BOOTCFG capture at
-             01c14020 and selects its controller in guest code. Both traces
-             repeat exactly. The stock strap input remains outstanding.
+             01c14020, selects its controller and configures protected
+             PINMUX7/8/9 in guest code. Those committed writes gate the real
+             SPI0/1 outputs. Both traces repeat exactly. Stock strap and
+             pre-ARM PINMUX values remain unverified.
              Original ROM, vectors and boot-medium evidence remain outstanding
              (board-scheduler.txt).
              Separately, both original indexed cache sweeps issue all 512 expected

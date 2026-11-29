@@ -161,8 +161,8 @@ bytes represent what the ARM can fetch on reset release. The AM1705 candidate
 map and high vector selection follow SPRS657F and SPRUH93D section 2.4.
 SPRZ311E advisory 2.0.20 describes on-chip DSP/PRU0 preparation of ARM local
 vectors on affected revisions. The probe begins at ARM reset release with an
-external capture of the resulting bytes. The
-reference uses little-endian ARM Supervisor with IRQ/FIQ masked, MMU and
+external capture of the resulting bytes. The reference uses little-endian
+ARM Supervisor with IRQ/FIQ masked, MMU and
 caches disabled, 16 KiB invalid I/D caches and FCSE PID zero (ARM DDI 0198E
 sections 2.3.2, 2.3.13, and 4.3). The CPU model supplies zero initial CPSR
 condition flags in this probe and leaves general-purpose registers unknown.
@@ -193,16 +193,27 @@ Record the image's provenance, size and hash locally with the other inputs.
 Alternatively supply `--bootcfg <hex>` with the captured register value.
 The MCU can read it as a word at 01c14020 and the trace records the actual
 read. AM1705 SPRUH93D section 10.5.3 defines the low 16 latched pin bits and
-zero upper bits. Reads without a capture diagnose an unknown sample. The
-privileged reset profile covers BOOTCFG only. Other SYSCFG registers and
-user-mode protection remain open. When `--boot-flash <image>` follows the
+zero upper bits. Reads without a capture diagnose an unknown sample.
+When `--boot-flash <image>` follows the
 capture, SPRABA4C Table 6 determines which controller receives the boot
 medium. BOOT[7,2:0] values 5 and 6 select SPI0 and SPI1 flash respectively.
 The other modes reject this optional SPI flash attachment.
 
+The privileged SYSCFG power-on profile starts with KICK protection locked
+and PINMUX7/8/9 zero. The documented KICK0-then-KICK1 sequence permits
+PINMUX writes. Either invalid key locks further writes. The board applies
+committed SPI0/1 CS0, SCLK and SIMO selections before observing serial pads.
+SOMI input sampling remains independent of PINMUX, as specified in SPRUH93D
+section 10.5.10. The same SPI controller can therefore prepare local outputs
+while those outputs remain unavailable to the flash or SHARC links.
+Other pin functions, remaining SYSCFG registers, user-mode protection,
+and the hardware fault IRQ remain open. The probe uses the documented
+power-on register values at ARM release as candidate inputs.
+
 The owned `board_paired_spi_flash_boot` case starts at the MCU reset vector
 and executes a synthetic ARM ROM loader through both controller attachments.
-The loader reads BOOTCFG and chooses the SPI controller in guest code. It
+The loader reads BOOTCFG, chooses the SPI controller, and unlocks and programs
+its pin multiplexing in guest code. It
 reads all three sections via real SPIBUF polls and installs the bytes in RAM
 before branching to ARM0. Both SHARCs stay clocked during the read. The test
 checks the actual BOOTCFG read and every transmitted/received word, repeats

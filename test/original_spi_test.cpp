@@ -3,10 +3,10 @@
 #include "arm/core/arm_mmu.hpp"
 #include "arm/core/arm_system.hpp"
 #include "arm/peripherals/aintc.hpp"
-#include "arm/peripherals/boot_config.hpp"
 #include "arm/peripherals/gpio.hpp"
 #include "arm/peripherals/pll_reset_status.hpp"
 #include "arm/peripherals/spi.hpp"
+#include "arm/peripherals/syscfg.hpp"
 #include "board/processor_links.hpp"
 #include "board/scheduler.hpp"
 #include "board/spi_nor_link.hpp"
@@ -199,7 +199,7 @@ struct Fixture {
   Recorded<lead_a1::Gpio> gpio{lead_a1::Gpio::reset_reference(gpio_pins), ticks};
   lead_a1::Memory memory;
   lead_a1::PllResetStatus pll_reset;
-  std::optional<Recorded<lead_a1::BootConfig>> bootcfg;
+  std::optional<Recorded<lead_a1::Syscfg>> syscfg;
   std::optional<lead_a1::Aintc> aintc;
   std::optional<std::uint64_t> due;
   std::optional<std::uint64_t> spi1_due;
@@ -423,6 +423,10 @@ struct Fixture {
 
   void progress() {
     ++ticks;
+    if (syscfg) {
+      spi0.device.set_output_pad_mask(syscfg->device.spi_output_mask(0));
+      spi1.device.set_output_pad_mask(syscfg->device.spi_output_mask(1));
+    }
     clock_spi(spi0.device, due, nullptr);
     if (spi1_bus) { clock_spi(spi1.device, spi1_due, &*spi1_bus); }
   }
@@ -2290,19 +2294,19 @@ struct PairedUploaderRun {
   }
 
   void record_bootcfg_reads(lead_a1::BoardEvent event, std::size_t first_access) {
-    if (!fixture.bootcfg) { return; }
-    const auto &accesses = fixture.bootcfg->events;
+    if (!fixture.syscfg) { return; }
+    const auto &accesses = fixture.syscfg->events;
     for (std::size_t index = first_access; index < accesses.size(); ++index) {
       const auto &access = accesses[index];
-      if (!access.write) {
-        record(event, UploadEventKind::bootcfg_read, syscfg_base + access.offset, access.value);
+      if (!access.write && syscfg_base + access.offset == bootcfg_address) {
+        record(event, UploadEventKind::bootcfg_read, bootcfg_address, access.value);
       }
     }
   }
 
   void advance_arm(lead_a1::BoardEvent event) {
     const auto count = fixture.gpio.events.size();
-    const auto bootcfg_count = fixture.bootcfg ? fixture.bootcfg->events.size() : 0;
+    const auto syscfg_count = fixture.syscfg ? fixture.syscfg->events.size() : 0;
     if (fixture.aintc) {
       const auto lines = fixture.aintc->outputs();
       arm.set_interrupts({.irq = lines[1], .fiq = lines[0]});
@@ -2320,7 +2324,7 @@ struct PairedUploaderRun {
       require(step.before == reset_vector);
       record(event, UploadEventKind::arm_reset, step.before, step.after);
     }
-    record_bootcfg_reads(event, bootcfg_count);
+    record_bootcfg_reads(event, syscfg_count);
     if (entering_arm0) {
       record(event, UploadEventKind::arm0_entry, step.before, step.after);
       entered_arm0 = true;
@@ -2610,11 +2614,10 @@ void map_reset(Fixture &fixture, ResetImages images) {
     throw std::invalid_argument("MCU reset needs the 32-byte high vector area and 64 KiB ROM");
   }
   map_early_arm_devices(fixture);
-  fixture.bootcfg.emplace(std::nullopt, fixture.ticks);
-  fixture.bootcfg->device.latch(images.boot_pins);
+  fixture.syscfg.emplace(images.boot_pins, fixture.ticks);
   fixture.memory.map_device(
       {.address = syscfg_base, .size = 0x1000, .name = "SYSCFG", .executable = false},
-      *fixture.bootcfg);
+      *fixture.syscfg);
   map_early_arm_ram(fixture, {}, {.shared = {}, .local = images.vectors}, 0);
   fixture.memory.map(
       {.address = rom_base, .size = rom_bytes, .name = "reference ARM ROM", .writable = false},

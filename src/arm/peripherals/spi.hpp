@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstdint>
+#include <limits>
 #include <optional>
 
 namespace lead_a1 {
@@ -99,6 +100,8 @@ public:
   // Board advances emulated time by next_event(), then supplies sampled pads.
   void advance(SpiInput input = {});
   void sample_pins(SpiPins sample);
+  // Board pad mux gates the functional output levels, independently of input.
+  void set_output_pad_mask(std::uint16_t mask);
   [[nodiscard]] std::uint64_t read(MemoryAccess access) override;
   void write(MemoryAccess access, std::uint64_t value) override;
   void begin_instruction() override;
@@ -110,6 +113,7 @@ private:
   [[nodiscard]] const SpiState &working() const;
   SpiState current_;
   std::optional<SpiState> pending_;
+  std::uint16_t output_pad_mask_{std::numeric_limits<std::uint16_t>::max()};
 };
 
 }
