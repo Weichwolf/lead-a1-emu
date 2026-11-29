@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "vi/board/spi_nor_link.hpp"
 #include "vi/mcu/spi.hpp"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <exception>
 #include <iostream>
@@ -346,6 +348,49 @@ void explicit_previous_hold() {
   require(read(spi, buffer) == marker);
 }
 
+void nor_read_requires_three_address_bytes() {
+  constexpr auto stored_byte = std::byte{0x9d};
+  std::vector<std::byte> image(lead_a1::SpiNorLink::capacity);
+  image.front() = stored_byte;
+  constexpr std::uint32_t byte_bits = 8;
+  constexpr std::uint32_t prescale = 0x200;
+  constexpr std::uint32_t read_command = 0x03;
+  constexpr std::uint32_t pullup_byte = 0xff;
+  // Both device modes in Micron Rev J Table 7 sample on rising edges.
+  for (const auto mode : {phase, polarity}) {
+    lead_a1::Spi spi({.chip_selects = 1, .previous_hold = false});
+    lead_a1::SpiNorLink nor(spi, image, true);
+    configure(spi, byte_bits | prescale | mode, false);
+    const auto exchange = [&](std::uint32_t byte, bool keep, bool expect_drive) {
+      write(spi, data1, byte | (keep ? hold : 0));
+      constexpr unsigned int limit = 32;
+      unsigned int samples = 0;
+      for (unsigned int event = 0; spi.next_event() && event < limit; ++event) {
+        nor.observe();
+        auto input = nor.input();
+        if (spi.samples_external_input()) {
+          require(input.received.has_value() == expect_drive);
+          input.received = input.received.value_or(true);
+          ++samples;
+        }
+        spi.advance(input);
+      }
+      nor.observe();
+      require(!spi.next_event() && samples == byte_bits && nor.selected() == keep);
+      return read(spi, buffer);
+    };
+    for (const auto address_bytes : {2U, 3U}) {
+      require(exchange(read_command, true, false) == pullup_byte);
+      for (unsigned int i = 0; i < address_bytes; ++i) {
+        require(exchange(0, true, false) == pullup_byte);
+      }
+      const bool flash_framing = address_bytes == 3;
+      require(exchange(0, false, flash_framing) ==
+              (flash_framing ? std::to_integer<std::uint32_t>(stored_byte) : pullup_byte));
+    }
+  }
+}
+
 }
 
 int main() {
@@ -358,6 +403,7 @@ int main() {
     guards();
     transactional_reads();
     explicit_previous_hold();
+    nor_read_requires_three_address_bytes();
   } catch (const std::exception &error) {
     std::cerr << error.what() << '\n';
     return 1;
