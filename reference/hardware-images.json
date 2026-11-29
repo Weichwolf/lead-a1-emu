@@ -116,6 +116,11 @@
       "inference": "Consistent with Micron MT48LC8M16A2P-6A:L, a 16 MiB x16 SDRAM. Apparent paths across RN8 match candidate AM1705 U27 pin 86 to U29 pin 38 (CLK) and pin 88 to pin 37 (CKE), from SPRS657F Table 3-6 and Micron Rev V Figure 4.",
       "scope": "Photographed CLA29B replacement board. Actual continuity, bus timing, selected operating mode and fitted A1R components remain open."
     },
+    "U34_area": {
+      "source": "Top photo redelivery rotated 180 degrees, crop 320x335+1640+1400. Angled original rotated 180 degrees, crop 480x380+1510+1460.",
+      "observation": "U34 has four leads on each side. Two adjacent pads on the side facing C6 route visibly to R17 and R16. From the U27 pin-1 mark, two traces at leads 13/14 pass C135 toward C6.",
+      "scope": "Photographed CLA29B replacement board. U34 marking, pin-1 orientation and continuity between the two observed trace groups are unresolved."
+    },
     "P6": {
       "source": "Top photo redelivery, crop 430x245+1910+1525, rotated 180 degrees.",
       "observation": "Two exposed header pins beside U38, silk-marked NordRack Jumper, with no shunt fitted on the replacement sample.",
@@ -132,6 +137,7 @@
       "observation": "The top reads 25Q03213 and E40. The four leads on each side and the molded dot agree with TN-12-24 Figure 10. The body width across the lead rows is about 60 pixels and three lead pitches span about 44 pixels in this crop.",
       "inference": "With the 1.27 mm lead pitch, the approximately 5.2 mm body width fits the SE package (5.08 to 5.49 mm) and exceeds the SC package width (3.80 to 4.00 mm). TN-12-24 Table 10 matches N25Q032A13ESE40E/F/G. The suffix distinguishes shipping material. The fitted variant has RESET# on pin 7 according to the ordering table and pinout.",
       "reset_area": "In the same top photo, use crop 890x610+1350+1140 rotated 180 degrees. Counting from the molded dot shows surface traces from pin 8 toward C181 and from pin 7 toward RN27. Supply and reset network endpoints remain unconfirmed.",
+      "write_protect_area": "Top photo redelivery rotated 180 degrees, crop 259x168+1502+1128. A surface trace at pin 3 runs along the package toward the R13 area. Pin 3 is W#/VPP/DQ2 on the candidate. Continuity, drive and reset level remain unconfirmed.",
       "scope": "Replacement-board photograph. No physical A1R identity, continuity, startup configuration or contents observed."
     },
     "audio_area": {
@@ -180,7 +186,7 @@
       "url": "https://www.alliancememory.com/wp-content/uploads/Micron_Datasheet_N25Q032A_RevJ.pdf",
       "bytes": 826806,
       "sha256": "a90fe0ecfc46d272de60fa197c5a4c9fb5b25cab0e9f84b1008399f3d0956d0d",
-      "sections": "Figure 2 and Table 1 8-pin pinout and reset function; Table 10 NVCR; Tables 19/20 JEDEC 20 BA 16 and extended ID; Figure 14 03h read; Tables 29/30 power-up and RESET# timing; Figures 43/45 SO8N and SO8W dimensions; Table 39 ordering codes"
+      "sections": "Figure 2 and Table 1 8-pin pinout and reset function; Tables 5/6/9 block protection; Table 10 NVCR; Tables 19/20 JEDEC 20 BA 16 and extended ID; Figure 14 03h read; Tables 29/30 power-up and RESET# timing; Figures 43/45 SO8N and SO8W dimensions; Table 39 ordering codes"
     }
   ]
 }

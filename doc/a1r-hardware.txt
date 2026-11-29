@@ -668,6 +668,22 @@ diagnostic range. Its contents, protection on an installed A1R and use by
 the Update-mode handler remain open. The probe establishes original firmware
 behavior under the supplied geometry, pending board-correlated evidence.
 
+Micron Rev J Tables 6 and 9 define block protection for exactly that
+prefix with TB=1 and BP[2:0]=100. The steady status is 0x30 or 0xb0,
+depending on the status-register write-disable bit. Setting that bit while
+W# is low makes the nonvolatile status bits read-only. A visible trace from
+candidate W#/VPP pin 3 runs toward the R13 area on the CLA29B photo.
+In an owned SPI fixture, both original drivers emitted and read back these
+status bytes. With the Micron-documented protected-erase response (FSR bits
+5 and 1 set, write-enable latch retained), both reported result 13 for
+block 7. Block 8 completed with result 0 under the same settings. The
+probes invoke the driver routines separately. The fitted U38 status bits,
+W# level, per-sector locks and their use by the installed loader or updater
+remain open at the first program or erase. The Micron status and lock
+registers support separate reads (05h and E8h), and array reads remain
+available under this protection. See reference/hardware-images.json and
+private lead-a1-src issue #1.
+
 The original test program's checksum diagnostic uses SPI0 and I2C1 together.
 In the owned 4 MiB flash and 256 KiB EEPROM fixture, it adds the bytes in
 SPI flash [0x080000, 0x400000) and in I2C1 storage [0x000006, 0x03fff0).
@@ -786,6 +802,12 @@ For the AM1705 candidate, I2C1 is PSC1 module 11, and SCL/SDA are PTP pins
 and 10-30). These pins also carry SPI1 SOMI/SIMO. A SPI1 boot path would
 need the pad outputs switched to I2C before the first I2C drive on the pads.
 The continuous trace through the first I2C1.PDIN read has no such write.
+On the CLA29B photo, surface traces at U27 pins 13/14 run past C135 toward
+C6. Nearby U34 has eight leads, with two adjacent leads routed to R17/R16.
+These are points to check for continuity before assigning the device. An
+AT24CM02-compatible pinout would put SCL on pin 6 and SDA on pin 5, with
+the address input A2 low for 0x50–0x53. See reference/hardware-images.json
+and DS20006197C §§1–2, 6.1.
 The selected boot controller, these pin connections and any preceding
 mode change on an A1R remain open.
 
