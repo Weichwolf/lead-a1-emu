@@ -2,6 +2,8 @@ Acceptance coverage — see objective.txt for the complete scope
 
 ID  State    Current evidence / remaining work
 1   partial  reference/1.36.json pins the updater, bundle and both parts.
+             Historical official 1.32 and 1.34 matched Mac/Windows CABs
+             corroborate a shared TP image and stable pre-entry input gaps.
              Optional checks verify all six decoded sections and four DSP
              kernel identities. The manual, update and restore instructions,
              factory restore and ten partial banks are hash-pinned. Nord Service
