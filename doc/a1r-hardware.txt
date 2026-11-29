@@ -76,6 +76,9 @@ Boot selection / first medium access
   the boot controller and its selection during reset are unverified. The first
   physical medium read requires the selected device, board wiring and its
   contents. Record offset zero and the full image identity if SPI is observed.
+  SPRABA4C Table 4 gives a default SPI master rate of about 923 kHz at a
+  24 MHz input or 962 kHz at 25 MHz. This is a candidate ROM timing signature
+  to compare with the first transaction on the board.
 
 Loader / image selection and installation
   Verified for the public update: both parts carry SRAM, CODE and ARM0 sections
@@ -91,6 +94,8 @@ Loader / image selection and installation
   and ARM0 destinations (SPRABA4C §9). An original AIS or downstream
   loader trace must establish the order and handoff. The historical owned SPI
   flash boot case verifies a synthetic loader through each candidate attachment.
+  The original runtime installation and its writable memory requirements are
+  verified separately below.
   Nord's shared OS Update Instructions describe holding Shift + Store at power-on
   to request Update mode. The first missing recovery-path evidence is where
   the installed startup code samples that input on the A1R and selects an image.
@@ -233,6 +238,34 @@ serve program/performance/settings restore. Their on-device offsets, raw
 storage state and any board-specific calibration inputs are unverified. A
 stock storage/read trace must identify the first consumer of those values.
 Earlier reset and handoff requirements remain as listed above.
+
+Original stored-image installation
+
+With an owned directory, SPI flash and destination ranges, the OS loads the
+unmodified test program from flash. The original instructions install SRAM,
+stage and decompress CODE, then install ARM0. All three output ranges match the
+pinned decoded sections byte for byte. The first 32 high-vector bytes and the
+retained SRAM line stay intact during installation. The runtime then dispatches
+the selected CODE address and context, writes the first restart marker, and
+reaches the quiesce routine. Quiesce completion and first execution of the
+installed image remain open in this trace.
+
+The original loader stages compressed CODE in these writable half-open ranges:
+
+  Selected image     Staging range                Decoded end (exclusive)
+  OS                 0xc0160246..0xc030c57a        0xc0300550
+  Test program       0xc0041e48..0xc008c6dc        0xc008a438
+
+Both ranges extend beyond the decoded CODE section. The loader reads the
+odd-sized stored CODE rounded up to an even byte count and checksums the
+unpadded bytes. A changed padding byte still allows the test program to load.
+A changed payload byte stops before decoding and ARM0 installation, with the
+earlier SRAM copy already committed. In the reverse comparison, the test
+program stages the OS payload and begins decoding it. The output reaches the
+currently active section loader's code at 0xc003e300, where the probe stops.
+A working path must keep the loader's live instructions and data available
+while writing these ranges. Which loader and mappings provide that on an
+A1R remain open. See private lead-a1-src issue #1 for the probe boundaries.
 
 Updater-initiated software reset
 

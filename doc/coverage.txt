@@ -26,6 +26,10 @@ ID  State    Current evidence / remaining work
              and inherited output pinmux remain open at first transfer.
              Both original runtime readers access a directory at 0x080000
              and follow relative image offsets in an owned SPI fixture.
+             The OS's original runtime loader installs the exact test program
+             through SPI and reaches quiesce. The reverse probe stages the OS
+             and reaches an output write into the test program loader area.
+             Both establish writable staging ranges beyond decoded CODE.
              A Nord Grand service document corroborates the separate SPI
              boot PROM arrangement for that model.
              A serial-linked revision, exact MCU and ROM, straps, boot medium,
@@ -52,7 +56,9 @@ ID  State    Current evidence / remaining work
              and live parameter qualification remain open (parameter-ui.txt).
 7   partial  Offline original updater and firmware probes cover the software
              reboot request through the first shutdown access and the
-             isolated reset tail. USB delivery, reset and installed image
+             isolated reset tail. The original OS loader installs the test
+             program and rejects a corrupt CODE payload after the SRAM copy
+             in an owned SPI fixture. USB delivery, reset and installed image
              selection, transfer, recovery and power-loss cases remain open.
 8   partial  LLVM 19/C++23, mandatory clang-format and clang-tidy, hardening and
              ASan/UBSan gates cover the current build. The local suite covers
