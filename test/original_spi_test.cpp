@@ -5,6 +5,7 @@
 #include "arm/peripherals/aintc.hpp"
 #include "arm/peripherals/gpio.hpp"
 #include "arm/peripherals/pll_reset_status.hpp"
+#include "arm/peripherals/pruss_intc.hpp"
 #include "arm/peripherals/psc.hpp"
 #include "arm/peripherals/spi.hpp"
 #include "arm/peripherals/syscfg.hpp"
@@ -233,6 +234,7 @@ struct Fixture {
   std::optional<Recorded<lead_a1::Syscfg>> syscfg;
   std::optional<ClockedPsc> psc0;
   std::optional<ClockedPsc> psc1;
+  std::optional<Recorded<lead_a1::PrussIntc>> pruss_intc;
   std::optional<lead_a1::Aintc> aintc;
   std::optional<std::uint64_t> due;
   std::optional<std::uint64_t> spi1_due;
@@ -466,9 +468,19 @@ struct Fixture {
     }
   }
 
+  void clock_psc0() {
+    if (!psc0) { return; }
+    psc0->clock(ticks, spi0.device);
+    if (pruss_intc) {
+      const auto state = psc0->registers.device.pru_state();
+      if (!state) { throw std::logic_error("Missing PSC0 PRU module state"); }
+      pruss_intc->device.set_module_state(*state);
+    }
+  }
+
   void progress() {
     ++ticks;
-    if (psc0) { psc0->clock(ticks, spi0.device); }
+    clock_psc0();
     if (psc1) { psc1->clock(ticks, spi1.device); }
     if (syscfg) {
       spi0.device.set_output_pad_mask(syscfg->device.spi_output_mask(0));
@@ -2702,6 +2714,9 @@ struct Psc0Handoff {
   std::optional<std::uint32_t> idle_ptcmd;
 };
 
+constexpr std::uint32_t pruss_intc_base = 0x01c34000;
+constexpr std::size_t pruss_intc_bytes = 0x3000;
+
 struct Arm0Image {
   ArmSections sections;
   std::span<const std::byte> handoff;
@@ -2743,10 +2758,16 @@ void map_early_arm_ram(Fixture &fixture,
 void map_psc0(Fixture &fixture, const Psc0Handoff &initial) {
   fixture.psc0.emplace(
       lead_a1::PscInstance::psc0, fixture.ticks, initial.idle_ptcmd, initial.modules);
-  fixture.psc0->clock(fixture.ticks, fixture.spi0.device);
+  fixture.pruss_intc.emplace(initial.modules.pru, fixture.ticks);
+  fixture.clock_psc0();
   fixture.memory.map_device(
       {.address = psc0_base, .size = 0x1000, .name = "PSC0", .executable = false},
       fixture.psc0->registers);
+  fixture.memory.map_device({.address = pruss_intc_base,
+                             .size = pruss_intc_bytes,
+                             .name = "PRUSS INTC",
+                             .executable = false},
+                            *fixture.pruss_intc);
 }
 
 void map_arm0(Fixture &fixture, Arm0Image image) {
@@ -3171,6 +3192,39 @@ void check_pru_transition(Fixture &fixture,
           psc.registers.device.spi_state() == lead_a1::ModuleState::reset_disabled);
 }
 
+void check_pruss_constructor(Fixture &fixture,
+                             const std::filesystem::path &spec,
+                             unsigned int part) {
+  constexpr std::array<std::uint32_t, 2> entries{0xc01908dc, 0xc0046c90};
+  constexpr std::uint32_t ger = 0x10;
+  constexpr std::uint32_t hmr = 0x800;
+  constexpr unsigned int host_writes = 12;
+  constexpr std::uint32_t sipr = 0xd00;
+  constexpr std::uint32_t sitr = 0xd80;
+  constexpr std::uint32_t polarity = 0xffffffff;
+  constexpr std::uint32_t original_edges = 0x1c000000;
+  if (!fixture.pruss_intc) { throw std::logic_error("Missing original PRUSS INTC"); }
+  static_cast<void>(call(fixture, spec, entries[part], {object, 0, 0, 0}));
+  const auto &events = fixture.pruss_intc->events;
+  require(events.size() == 2 + host_writes + 4);
+  require(events[0].offset == ger && events[0].width == 4 && events[0].value == 0 &&
+          !events[0].write);
+  require(events[1].offset == ger && events[1].width == 4 && events[1].value == 1 &&
+          events[1].write);
+  for (unsigned int lane = 0; lane < host_writes; ++lane) {
+    const auto &event = events[lane + 2];
+    require(event.offset == hmr + lane && event.width == 1 && event.value == lane && event.write);
+  }
+  constexpr std::array offsets{sipr, sipr + 4, sitr, sitr + 4};
+  constexpr std::array values{polarity, polarity, original_edges, 0U};
+  for (std::size_t i = 0; i < offsets.size(); ++i) {
+    const auto &event = events[2 + host_writes + i];
+    require(event.offset == offsets[i] && event.width == 4 && event.value == values[i] &&
+            event.write);
+  }
+  require(fixture.memory.read({.address = object, .size = 4}) == pruss_intc_base);
+}
+
 void original_pru_power(std::span<const std::byte> image,
                         const std::filesystem::path &spec,
                         unsigned int part) {
@@ -3188,6 +3242,8 @@ void original_pru_power(std::span<const std::byte> image,
                         .before = reset_status,
                         .after = enabled_status,
                         .requested = lead_a1::ModuleState::enabled});
+  check_pruss_constructor(fixture, spec, part);
+  fixture.memory.write({.address = object, .size = 4}, psc0_base);
   check_pru_transition(fixture,
                        spec,
                        {.original_entry = sync_reset[part],

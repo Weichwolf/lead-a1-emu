@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "arm/peripherals/pruss_intc.hpp"
 #include "arm/peripherals/psc.hpp"
 #include "arm/peripherals/spi.hpp"
 #include "common/memory.hpp"
@@ -159,6 +160,58 @@ void spi_power_transitions() {
   require(spi.read(gcr0) == 0);
 }
 
+void pruss_intc_configuration() {
+  constexpr lead_a1::MemoryAccess ger{.address = 0x10, .size = 4};
+  constexpr lead_a1::MemoryAccess hmr0{.address = 0x800, .size = 4};
+  constexpr lead_a1::MemoryAccess hmr0_second_lane{.address = 0x801, .size = 1};
+  constexpr lead_a1::MemoryAccess hmr2{.address = 0x808, .size = 4};
+  constexpr lead_a1::MemoryAccess hmr2_reserved_lane{.address = 0x80a, .size = 1};
+  constexpr lead_a1::MemoryAccess hipir0{.address = 0x900, .size = 4};
+  constexpr lead_a1::MemoryAccess sipr0{.address = 0xd00, .size = 4};
+  constexpr lead_a1::MemoryAccess sitr0{.address = 0xd80, .size = 4};
+  constexpr std::uint64_t polarity = 0xffffffff;
+  constexpr std::uint64_t edge_events = 0x1c000000;
+  constexpr std::uint64_t host_in_second_lane = 0x600;
+  lead_a1::PrussIntc intc(ModuleState::reset_disabled);
+  rejected([&] { static_cast<void>(intc.read(ger)); }, "PSC0 holds");
+  intc.set_module_state(ModuleState::enabled);
+  require(intc.read(ger) == 0 && intc.read(hmr0) == 0 && intc.read(hmr2) == 0 &&
+          intc.read(sitr0) == 0);
+  rejected([&] { static_cast<void>(intc.read(sipr0)); }, "Unqualified");
+  intc.begin_instruction();
+  intc.write(ger, 1);
+  intc.write(hmr0_second_lane, 6);
+  require(intc.read(hmr0) == host_in_second_lane && intc.read(ger) == 1);
+  rejected([&] { intc.set_module_state(ModuleState::disabled); }, "active instruction");
+  intc.abort_instruction();
+  require(intc.read(hmr0) == 0 && intc.read(ger) == 0);
+
+  intc.begin_instruction();
+  intc.write(ger, 1);
+  intc.write(hmr0_second_lane, 6);
+  intc.write(hmr2_reserved_lane, 10);
+  intc.write(sipr0, polarity);
+  intc.write(sitr0, edge_events);
+  intc.commit_instruction();
+  require(intc.read(ger) == 1 && intc.read(hmr0) == host_in_second_lane &&
+          intc.read(sipr0) == polarity && intc.read(sitr0) == edge_events);
+  rejected([&] { static_cast<void>(intc.read(hmr2)); }, "Unqualified");
+  rejected([&] { static_cast<void>(intc.read(hipir0)); }, "Unsupported PRUSS INTC register read");
+  rejected([&] { intc.write(ger, 2); }, "Unsupported PRUSS INTC GER bits");
+  rejected([&] { intc.write(hmr0, 0); }, "Unsupported PRUSS INTC register write");
+
+  intc.set_module_state(ModuleState::disabled);
+  rejected([&] { intc.write(ger, 0); }, "PSC0 holds");
+  intc.set_module_state(ModuleState::enabled);
+  require(intc.read(ger) == 1 && intc.read(sitr0) == edge_events);
+  intc.set_module_state(ModuleState::sync_reset);
+  intc.set_module_state(ModuleState::enabled);
+  require(intc.read(ger) == 0 && intc.read(hmr0) == 0 && intc.read(hmr2) == 0 &&
+          intc.read(sitr0) == 0);
+  lead_a1::PrussIntc inherited(ModuleState::enabled);
+  rejected([&] { static_cast<void>(inherited.read(ger)); }, "Unqualified");
+}
+
 }
 
 int main() try {
@@ -172,6 +225,7 @@ int main() try {
                                              .control = 0x01e27a28}};
   for (const auto &controller : controllers) { module_transitions(controller); }
   shared_pru_and_spi_transition();
+  pruss_intc_configuration();
   spi_power_transitions();
   explicit_idle_readback();
   return 0;
