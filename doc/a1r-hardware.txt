@@ -213,27 +213,45 @@ First original instruction and inherited state
   OS             0x8001e790           0xc0300550 .. 0xc0774ac8
   Test program   0x8001f780           0xc008a438 .. 0xc00a9690
 
-  A local handoff probe executes the first 45 original instructions of both
-  images with the pinned armv5::core. It supplies the decoded CODE and writable
-  shared SRAM, enters at 0xc0000000 in masked Supervisor mode with the MMU
-  and caches disabled, and checks the first stack frame against an independent
-  ARM926 trace. The prepared image revalidates at 0xc0000014 after the combined
-  cache invalidation and uses the I-cache-enabled variant at 0xc0000024.
-  Both images reach 0xc000015c with the expected stack write. The probe starts
-  after the loader's handoff and uses an owned entry context.
+  Local probes run both images with the pinned armv5::core from the original
+  ARM0 entry at 0xffff0020. They supply the three decoded sections and enter
+  in masked Supervisor mode with MMU and caches disabled. The prepared image
+  revalidates at 0xc0000014 after the combined cache invalidation and uses the
+  I-cache-enabled variant at 0xc0000024. Both finish clearing BSS and reach
+  the runtime call at 0xc0000298. The OS retires 2,335,493 instructions and
+  the test program 63,861, including the two ARM0 instructions. An independent
+  ARM926 run matches those counts, the first stack frame, the zeroed BSS and
+  the untouched CODE and adjacent guard. This software-entry fixture supplies
+  the state and bytes that an installed loader must provide or make accessible.
 
   Repeated strict-build runs also expose an intermittent host failure in the
-  pinned ARM core's native dispatch. The function-type sanitizer reads eight
-  bytes before a JIT entry, which faults when that address is unmapped. This
-  prevents treating the successful traces as a repeatable native regression.
-  See private lead-a1-src issue #1 for the entry trace and probe inputs.
+  pinned ARM core's JIT dispatch. The function-type sanitizer reads eight
+  bytes before a JIT entry, which faults when that address is unmapped. The
+  local probe lowers the same code with the pinned core, links an ELF module
+  with Clang 19, checks that every bound entry has a readable prefix in its
+  executable segment, and uses the core's native binding interface. The
+  strict-build run repeats with this binding and retains the sanitizer checks.
+  See private lead-a1-src issue #1 for the trace and inputs.
 
 Early startup after entry
-  Both images read PLLC0 RSTYPE at 0x01c110e4 (SPRUH93D §7.4.2). If POR is
-  clear they check the complementary marker at 0x8001fff4. They check the
-  independent marker at 0x8001fff6 in either case. Both save the decoded
-  values and validity flags in runtime state and clear the two SRAM halfwords
-  in their published OS and test program configurations. Further startup
+  After clearing BSS, both original images write initialized data within the
+  loaded CODE extent. That data needs writable SDRAM at the first runtime
+  initializer. The code and data share the same update section.
+
+  The independent ARM926 trace then installs the high vectors, builds the
+  page tables and enables the MMU. Earlier reads from SDRAM and shared SRAM
+  use decoded sections or bytes written by startup. The trace stops at the
+  first unavailable device read, a 32-bit PLLC0 RSTYPE access at 0x01c110e4
+  (SPRUH93D §7.4.2). The fixture leaves the register value unspecified.
+  A separate native probe starts with the registers and memory captured
+  immediately before the original TTBR write. The pinned armv5::core executes
+  the original MMU enable sequence and reaches the same read with the original
+  page tables intact. Both native slices stop on refusal of the device read.
+
+  If POR is clear, both images check the complementary marker at 0x8001fff4.
+  They check the independent marker at 0x8001fff6 in either case, save the
+  decoded values and validity flags, and clear the two SRAM halfwords in
+  their published OS and test program configurations. Further startup
   reads include 0x8001fff2. Software producers for the first two markers
   are established below. Actual RSTYPE, retained content and installed loader
   writes remain missing at those reads. Record the full 32-byte line at

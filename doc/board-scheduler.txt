@@ -121,12 +121,15 @@ implements RSTYPE. The uploader must be reached by the
 original ARM0 startup, with the same first-block trace oracle as before.
 
 Part 1 stops at tick 152391 at the CP15 c1 write, guest PC c002e16c. The actual
-L1 walk reads c0000c0e at PA c00a3000 for VA c002e170. The documented ARM926
-policy requires descriptor bit 4 to be one. An explicit
+L1 walk reads c0000c0e at PA c00a3000 for VA c002e170. The historical strict
+probe rejects descriptor bit 4 clear. ARM DDI 0198E Table 3-4 specifies a
+write-one value for backwards compatibility. An explicit
 `--uploader-arm0-ignore-l1-bit4` comparison profile performs the walk with
 identical guest descriptor bytes. Unicorn 2.1.0 ARM926 accepts both values in
 independently authored section, coarse and fine table examples. Its original
 ARM0 run with the same mapped sections reaches PLLC RSTYPE in both parts. The
+pinned armv5::core also reaches RSTYPE with the original tables in separate
+native slices starting immediately before the original TTBR write. The
 comparison does not identify which behavior the physical Nord MCU uses.
 
 The native comparison progresses through RSTYPE in both parts. Both reach the

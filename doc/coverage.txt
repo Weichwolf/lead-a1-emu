@@ -19,7 +19,8 @@ ID  State    Current evidence / remaining work
              Replacement-board U29 identifies 16 MiB SDR SDRAM, matching the
              mapping in both images. CODE fetch and literal read precede the
              firmware MMU setup. Actual loader EMIFB setup remains open at
-             the first external-memory store or fetch.
+             the first external-memory store or fetch. Both images also write
+             initialized data within the CODE extent during runtime setup.
              Isolated original OS 1.36 probes corroborate direct CODE handoff
              and the software-reset vector's branch to internal ROM. Both CODE
              entries require privilege before assigning their stacks. The
@@ -68,9 +69,11 @@ ID  State    Current evidence / remaining work
              composition and the processor bindings.
 3   pending  Original A1R cold boot and reset remain open in Lead A1 #3.
              Prepare the ARM and SHARC images required by that boot path.
-             A local armv5::core probe reaches the first original CODE stack
-             write in each image. The strict-build native dispatcher can fail
-             before a JIT entry. See a1r-hardware.txt for the entry context.
+             A local armv5::core probe repeats original ARM0 through the BSS
+             clear of both images using a checked ELF binding. Separate native
+             slices reach the first RSTYPE read after enabling the MMU. The
+             strict-build JIT dispatcher still has a host fault. See
+             a1r-hardware.txt.
              Earlier software-entry, handoff, SPI bootstrap and application
              traces used explicit inputs and the former local cores. Reconnect
              those regression oracles to the external core bindings.
