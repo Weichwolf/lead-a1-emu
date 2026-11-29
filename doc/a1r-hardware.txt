@@ -49,7 +49,11 @@ Board reset / ARM release
   TRST high while RESET pulses low. Internal memory is retained through that
   warm reset. POR provides no retained internal memory guarantee. Use the
   actual reset class when interpreting early SRAM contents and the first ARM
-  vector. The replacement-board photo locates Y1, the unpopulated TP2 and
+  vector. SPRUH93D §7.2.2 distinguishes PLL power from its output: POR powers
+  down the PLL; external warm reset leaves it powered but selects bypass
+  and resets the SYSCLK divider registers. Capture PLLCTL and applied
+  dividers before interpreting bus timing across reset. The replacement-board
+  photo locates Y1, the unpopulated TP2 and
   TP5 pads, and the U27 pin-1 mark. Their end-to-end nets and the source,
   levels and timing at RESET/TRST/OSCIN remain open at board reset.
 
@@ -66,9 +70,11 @@ Board reset / ARM release
   vector table containing an idle loop. Only ARM and PRU0 can access the
   ARM-local RAM (also SPRS657F Table 3-2). The documented failure can stop
   the DSP waiting for the PRU acknowledgement before boot-medium activity
-  begins, even after RESETOUT toggles. SPRABA4C attributes the 2.1 fix to the
-  PRU code. Exact on-chip DSP and PRU contents, initial vector bytes and the
-  3.0 release sequence still require evidence at this boundary.
+  begins. The advisory mentions RESETOUT, while SPRS657F Figure 3-1 and
+  Table 3-3 assign no such pin in the AM1705 PTP package. Locate an actual
+  board reset signal before combining MCU and SHARC release timing. SPRABA4C
+  attributes the 2.1 fix to the PRU code. Exact on-chip DSP and PRU contents,
+  initial vector bytes and the 3.0 release sequence still require evidence.
 
 First ARM fetch / ROM execution
   Documented for AM1705: high reset vector 0xffff0000 in ARM-local RAM, internal
@@ -93,8 +99,11 @@ Boot selection / first medium access
   AM17xx selects a boot mode from latched pins. The five decoded inputs are
   BOOT[7,2,1,0,3] on PTP pins 16, 11, 18, 17 and 12. The first four have
   internal pulldowns and pin 12 has a pullup (SPRS657F Table 3-11). SPRS657F
-  Table 6-1 gives 20 ns minimum setup and hold around reset release, subject
-  to its reset-class footnote. The memory boot modes below use
+  Table 6-1 and Figures 6-4/5 give 20 ns minimum setup and hold around the
+  external POR and warm-reset boundaries. Section 4.1 describes latching at
+  reset release; §4.2 explicitly names POR. Verify the BOOTCFG sample for the
+  actual reset class. Software PLL reset has a separate observation boundary.
+  The memory boot modes below use
   BOOTCFG at 0x01c14020 (SPRABA4C Table 6 and SPRUH93D §10.5.3).
 
   Mode                        BOOT[7,2,1,0,3]    BOOTCFG mask/value
@@ -318,7 +327,13 @@ quiesce routine, writes a second marker and branches to the supplied entry.
 An alternate method quiesces the runtime, writes two markers and installs a
 branch from 0xffff0000 to 0xfffd0000 before issuing the PLLC0 software-reset
 request. The branch target confirms the ROM address expected by the firmware.
-SPRUH82C §7.3.4 corroborates the reset-register sequence for the TI family.
+The request unlocks the register at 0x01c110e8, reads it, then clears bit 16
+in its next write. SPRUH82C §7.3.4 documents that sequence for AM1808/AM1810.
+The AM1705 register lists omit 0x01c110e8, although SPRUH93D Table 7-4 defines
+a separate PLL software-reset cause. The request is verified in original
+code and its silicon delivery and retention behavior remain open on an A1R.
+Measure BOOTCFG, the vectors and retained SRAM after the actual reset before
+interpreting its ROM entry as a restart into the same boot medium.
 
 Both original placements execute the common quiesce path in ARM926 fixtures
 with supplied board/controller objects, identity mappings and absent optional
@@ -343,6 +358,24 @@ off. On software reset both markers and the ROM branch vector are installed
 before the PLLC0 request. Hardware delivery of that reset, the vector/SRAM at
 ARM release and the first cold-boot inputs still need A1R evidence. See ARM
 DDI 0198E, SPRUH93D §8 and private lead-a1-src issue #1.
+
+Watchdog reset
+
+Both original images provide an optional Timer64P1 watchdog at 0x01c21000.
+Original instructions configure 64-bit watchdog mode and compute the period
+using a nominal 24 MHz. The activation checkpoint reads an optional object
+pointer. In the probe, a null pointer produces no access. With the original
+factory's object installed, the activation path enables WDEN and writes
+the two documented keys. A separate original helper writes an invalid key
+at 0x01c21028. This produces a timeout in the documented timer-state fixture.
+The installed watchdog policy and real reset delivery remain open at the
+first activation or timeout. See private lead-a1-src issue #1.
+
+For the AM1705 candidate, SPRS657F §6.4.1 classifies watchdog reset as POR.
+SPRUH93D §26.1.6 and Figures 26-9/10 describe the timer's device-level reset
+on expiry or an invalid key in the active sequence. The candidate watchdog
+restart therefore uses the POR memory-retention boundary. The updater's
+observed reboot goes through the separate PLLC0 request above.
 
 Startup input routing
 

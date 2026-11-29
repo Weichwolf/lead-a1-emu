@@ -38,6 +38,9 @@ ID  State    Current evidence / remaining work
              control Version reply. Physical revision mapping remains open.
              The original updater's reboot requests reach the firmware's
              software-reset method with the requested retained mode.
+             Separate original watchdog code uses Timer64P1. The candidate
+             watchdog timeout is a POR. Watchdog activation on the A1R and
+             delivery/retention under the PLL software reset remain open.
              The original CAB updater takes the destination base and erase
              geometry from the Update-mode memory reply. The A1R reply and
              its mapping to the boot medium remain open.
