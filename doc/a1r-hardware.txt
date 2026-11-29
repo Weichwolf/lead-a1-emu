@@ -864,13 +864,37 @@ and DS20006197C §§1–2, 6.1.
 The selected boot controller, these pin connections and any preceding
 mode change on an A1R remain open.
 
-Nord publishes a Factory Restore archive for sounds and settings and ten
-partial sound bank archives. The official update and restore instructions and
-factory artifacts are pinned in reference/nord-support.json. Factory archives
-serve program/performance/settings restore. Their on-device offsets, raw
-storage state and any board-specific calibration inputs are unverified. A
-stock storage/read trace must identify the first consumer of those values.
-Earlier reset and handoff requirements remain as listed above.
+The pinned Nord Factory Restore ZIP contains 350 programs in banks 1–7,
+150 performances in banks A–C and one settings record. The ten partial-bank
+ZIPs carry the same 500 sound payloads. Across both sets, 98 records differ
+in file header fields and the checksum. The original OS CRC routine verifies
+all 1,001 CBIN records. These archives contain no boot image, complete flash
+image or raw EEPROM snapshot. See reference/nord-support.json.
+
+The original OS initializes matching transfer types and these I2C1 EEPROM
+stores. Offsets and lengths are bytes. Counts give the available slots.
+
+Type          Base       Slots   Stride   Payload offset/length
+Settings      0x000040       1       58    0 / 58
+Performance   0x000100     200      420   17 / 401
+Program       0x014a20     400      116   17 / 97
+
+In a direct-read fixture the original OS read selected first and last
+archived payloads at the expected addresses and split reads at EEPROM page
+boundaries. Valid per-slot CRCs enabled the program and performance payload
+reads. A bad CRC stopped the read before it wrote the destination buffer.
+The file CRC covers the CBIN record. The EEPROM slot CRC covers its own
+header and payload. The probes used supplied EEPROM bytes, including owned
+slot headers. The actual Sound Manager import, eighth program bank, fourth
+performance bank, installed settings and calibration state remain open.
+
+Before creating these stores, the OS application initializer reads a
+separate six-byte record at I2C1 EEPROM [0x00000c, 0x000012). The original
+code accepts the supplied value with a valid CRC. With a bad CRC it reads
+again and prepares a replacement of value 1 plus a fresh CRC. The probe
+stops at the request to write that replacement. The installed six bytes
+remain open at that first application storage initialization. See private
+lead-a1-src issue #1 for the original code and storage traces.
 
 Original stored-image installation
 

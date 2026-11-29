@@ -6,7 +6,11 @@ ID  State    Current evidence / remaining work
              corroborate a shared TP image and stable pre-entry input gaps.
              Optional checks verify all six decoded sections and four DSP
              kernel identities. The manual, update and restore instructions,
-             factory restore and ten partial banks are hash-pinned. Nord Service
+             factory restore and ten partial banks are hash-pinned. The
+             original OS CRC checks all 1,001 archived records. Original
+             I2C reads verify the settings, performance and program payload
+             offsets and a separate startup record. Installed EEPROM bytes
+             and Sound Manager import remain open. Nord Service
              lists shared replacement mainboard 60261 and distinct A1R panel
              60266. Both photographed CLA29B DSPs are ADSP-21489. TI
              AM1705DPTP4 is the MCU candidate, corroborated by a Nord Piano 4
