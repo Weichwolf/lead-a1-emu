@@ -131,15 +131,28 @@ comparison does not identify which behavior the physical Nord MCU uses.
 
 The native comparison progresses through RSTYPE in both parts. Both reach the
 same halfword read of 8001fff6: part 0 at tick 2539290 (PC c0172a8c) and part 1
-at tick 152408 (PC c002e580). The data-cache refill reports the first aligned
-word at 8001fff4; both addresses lie beyond the supplied SRAM section. An
-independent original trace with POR observes the same halfword read before
-either runtime store to 8001fff4/8001fff6. The original validates
-complementary bytes in the halfword and later uses values from 8001fff2,
-8001fff4 and 8001fff6. SPRABA4C section 9 places the candidate boot ROM's
-16 KiB shared-RAM workspace at 80000000..80003fff, outside this handoff line.
+at tick 152408 (PC c002e580). The required halfword lies beyond the supplied
+SRAM section. On this path the data cache retains unknown neighboring bytes
+in the filled line and diagnoses missing bytes of the actual operand.
+
+An independent Unicorn 2.1.0 trace running the original bytes observes a
+read of 8001fff6 in both placements for either owned reset sample. The
+external warm reset sample also makes the firmware read 8001fff4. It checks
+that the marker bytes are complementary. Both markers are cleared on the
+exercised path, before the read of 8001fff2. SPRABA4C section 9 places the
+candidate boot ROM's 16 KiB shared-RAM workspace at 80000000..80003fff,
+outside this handoff line.
 Stock loader/retained SRAM contents, the earlier physical reset sequence,
 and the path from this read to the uploader remain open.
+
+In part 1, two owned 32-byte lines exercise an invalid and a complementary
+marker under the same POR comparison profile. Both pass the byte load at
+PC c002e5f0. Its operand at c00a9fc5 is known while other bytes in the same
+D-cache line are unknown. Both continue to tick 152762, the first PSC0
+PTSTAT read at 01c10128 (PC c0042e3c). That read opens the original PRU
+enable routine. The ARM0 probe has no PSC mapping, and the reset probe's
+PSC model covers SPI only. SPRUH93D Table 8-1 identifies PRU as PSC0
+module 13 in PD0, with a documented reset state of SwRstDisable.
 
 After verifying the pinned local inputs with `ctest --preset strict -R
 '^(original_reference|original_images)$'`, extract the same local bundle into

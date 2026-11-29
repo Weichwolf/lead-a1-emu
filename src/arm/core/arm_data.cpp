@@ -7,8 +7,10 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <ios>
 #include <limits>
 #include <optional>
+#include <sstream>
 #include <stdexcept>
 
 namespace lead_a1::detail {
@@ -18,6 +20,7 @@ constexpr unsigned int word_bytes = 4;
 constexpr unsigned int byte_bits = 8;
 constexpr auto byte_mask = std::numeric_limits<std::uint8_t>::max();
 constexpr std::uint32_t line_mask = 31;
+constexpr auto word_known_mask = (std::uint32_t{1} << word_bytes) - 1;
 
 bool overlaps(MemoryAccess first, MemoryAccess second) {
   return first.address < static_cast<std::uint64_t>(second.address) + second.size &&
@@ -206,9 +209,9 @@ void ArmDataPath::drain(bool explicit_request) {
       for (unsigned int byte = 0; byte < word_bytes; ++byte) {
         word |= static_cast<std::uint32_t>(value.bytes[offset + byte]) << (byte * byte_bits);
       }
-      memory_.write(
+      memory_.write_ram(
           {.address = value.physical + static_cast<std::uint32_t>(offset), .size = word_bytes},
-          word);
+          {.value = word, .known = (value.known >> offset) & word_known_mask});
     }
   }
   mutable_buffer() = {};
@@ -247,19 +250,24 @@ void ArmDataPath::enqueue_writeback(const Line &value) {
 }
 
 ArmDataPath::Line ArmDataPath::fill(const MmuTranslation &translation) {
+  require_buffers();
   Line value{.modified = translation.modified & ~line_mask,
              .physical = translation.physical.address & ~line_mask,
              .bytes = {},
+             .known = 0,
              .dirty = 0,
              .valid = true};
   const auto critical = (translation.physical.address & line_mask) & ~(word_bytes - 1U);
   for (std::size_t progress = 0; progress < line_bytes; progress += word_bytes) {
     const auto offset = (critical + progress) & line_mask;
-    const auto word = physical_read(
-        {.address = value.physical + static_cast<std::uint32_t>(offset), .size = word_bytes});
+    const MemoryAccess access{.address = value.physical + static_cast<std::uint32_t>(offset),
+                              .size = word_bytes};
+    if (conflicts(access)) { drain(false); }
+    const auto word = memory_.read_ram(access);
+    value.known |= word.known << offset;
     for (unsigned int byte = 0; byte < word_bytes; ++byte) {
       value.bytes[offset + byte] =
-          static_cast<std::uint8_t>((word >> (byte * byte_bits)) & byte_mask);
+          static_cast<std::uint8_t>((word.value >> (byte * byte_bits)) & byte_mask);
     }
   }
   return value;
@@ -282,6 +290,13 @@ std::uint64_t ArmDataPath::read(const MmuTranslation &translation, const DataPol
   }
   const auto &value = line(*slot);
   const auto offset = translation.modified & line_mask;
+  const auto requested = ((std::uint32_t{1} << translation.physical.size) - 1) << offset;
+  if ((value.known & requested) != requested) {
+    std::ostringstream message;
+    message << "uninitialized ARM data-cache operand address=0x" << std::hex
+            << translation.physical.address << std::dec << " width=" << translation.physical.size;
+    throw std::runtime_error(message.str());
+  }
   std::uint64_t result{};
   for (unsigned int byte = 0; byte < translation.physical.size; ++byte) {
     result |= static_cast<std::uint64_t>(value.bytes[offset + byte]) << (byte * byte_bits);
@@ -302,6 +317,7 @@ void ArmDataPath::write(const MmuTranslation &translation,
     for (unsigned int byte = 0; byte < translation.physical.size; ++byte) {
       updated.bytes[offset + byte] =
           static_cast<std::uint8_t>((value >> (byte * byte_bits)) & byte_mask);
+      updated.known |= std::uint32_t{1} << (offset + byte);
       if (translation.bufferable) { updated.dirty |= 1U << ((offset + byte) / half_bytes); }
     }
     change(*slot, updated);

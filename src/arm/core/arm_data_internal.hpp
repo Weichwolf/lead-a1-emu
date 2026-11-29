@@ -57,6 +57,7 @@ private:
     std::uint32_t modified{};
     std::uint32_t physical{};
     std::array<std::uint8_t, line_bytes> bytes{};
+    std::uint32_t known{};
     unsigned int dirty{};
     bool valid{};
   };

@@ -18,6 +18,12 @@ struct MemoryAccess {
   unsigned int size{1};
 };
 
+struct RamValue {
+  std::uint64_t value{};
+  // Bit i marks byte i, in increasing address order.
+  std::uint32_t known{};
+};
+
 struct MemoryMapping {
   std::uint32_t address{};
   std::size_t size{};
@@ -66,6 +72,10 @@ public:
 
   [[nodiscard]] std::uint64_t read(MemoryAccess access, AccessKind kind = AccessKind::read) const;
   void write(MemoryAccess access, std::uint64_t value);
+  // Physical cache transfers preserve byte knowledge through the instruction
+  // transaction. These operations require RAM and never access devices.
+  [[nodiscard]] RamValue read_ram(MemoryAccess access) const;
+  void write_ram(MemoryAccess access, RamValue value);
   [[nodiscard]] std::optional<std::byte> peek(std::uint32_t address) const;
   void begin_instruction();
   void commit_instruction();
@@ -80,7 +90,7 @@ private:
 
   struct PendingWrite {
     MemoryAccess access;
-    std::uint64_t value{};
+    RamValue data;
   };
 
   struct DeviceRegion {
@@ -94,9 +104,10 @@ private:
   [[nodiscard]] const DeviceRegion *device_region(MemoryAccess access) const;
   void join(const DeviceRegion &entry) const;
   [[nodiscard]] const Region &region(MemoryAccess access, AccessKind kind) const;
-  [[nodiscard]] std::uint8_t
-  read_byte(const Region &entry, std::uint32_t address, MemoryAccess access, AccessKind kind) const;
-  void apply_write(MemoryAccess access, std::uint64_t value);
+  [[nodiscard]] std::optional<std::uint8_t> read_byte(const Region &entry,
+                                                      std::uint32_t address) const;
+  void stage_write(PendingWrite write);
+  void apply_write(const PendingWrite &write);
   std::vector<Region> regions_;
   std::vector<DeviceRegion> devices_;
   std::vector<PendingWrite> writes_;
