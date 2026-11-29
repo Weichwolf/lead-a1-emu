@@ -48,6 +48,9 @@ ID  State    Current evidence / remaining work
              The versions advertised for Update mode use separate SRAM input.
              The original startup's Update-mode branch seeds the retained
              identity halfword and version pair from its configuration.
+             That branch clears both restart markers only on a non-POR
+             start with a valid first marker of 4. Its installed mode
+             selector remains open before the startup routines run.
              Both original images publish the identity through EP0 and the
              control Version reply. Physical revision mapping remains open.
              The original updater's reboot requests reach the firmware's
