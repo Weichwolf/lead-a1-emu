@@ -554,10 +554,22 @@ by the pinned macOS updater. Its original USB capability query stores this
 value in the model field and leaves the separate hardware revision field
 untouched. Original code probes carry all four input combinations through
 the panel/GPIO sampling, firmware reply buffer and host capability getter.
-The independent EMIFA CS2 bit does not contribute to this property. The first
-missing device evidence is the GP4[6] level at startup and the corresponding
-model reply from an identified A1R. Board assembly revision still requires
-direct identification. See private lead-a1-src issue #1.
+The independent EMIFA CS2 bit does not contribute to this property.
+
+With the saved CS2 bit clear, the board's second setup stage in both images
+also selects whether to allocate a type-8 keyboard contact decoder. Bounded
+ARM926 probes executed the original allocation and constructor with the
+sampled GP4[6] bit. With GP4[6] low, they observed 49 distinct key states
+for notes 36 through 84. With GP4[6] high, the setup skipped the constructor.
+With the CS2 bit set, it branched to the alternate setup before this check.
+The pinned Nord manual identifies the 49-key keybed as specific to the
+keyboard A1 and identifies Note Trig as specific to the A1R. Together these
+support an inferred model mapping for the CS2-clear setup path: GP4[6] low
+and USB model 0 for the keyboard A1, GP4[6] high and USB model 1 for the
+keyless A1R. The first missing device evidence is the CS2 and GP4[6] state
+at the original startup samples on an identified board. The P6 continuity,
+device model reply and assembly revision remain open. See private
+lead-a1-src issue #1.
 
 The original EP0 vendor input request 1 returns the published value from
 0x8001fff2 as a little-endian halfword. The control Version reply independently
