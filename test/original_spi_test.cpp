@@ -316,7 +316,7 @@ struct Fixture {
     return *serial_link;
   }
 
-  void connect_peer() {
+  void connect_peer(bool held_in_reset = false) {
     if (!runtime || shared_bus || other_receiver || dsp_channel > 1) {
       throw std::logic_error("Invalid shared original SPI receiver setup");
     }
@@ -324,11 +324,14 @@ struct Fixture {
     const auto primary = connection().wiring();
     auto secondary = primary;
     secondary.select_pin = 11 + (1 - dsp_channel);
-    const std::array endpoints{
-        lead_a1::SpiSharcEndpoint{
-            .receiver = &runtime->device, .memory = &dsp_memory, .wiring = primary},
-        lead_a1::SpiSharcEndpoint{
-            .receiver = &*other_receiver, .memory = &other_memory, .wiring = secondary}};
+    const std::array endpoints{lead_a1::SpiSharcEndpoint{.receiver = &runtime->device,
+                                                         .memory = &dsp_memory,
+                                                         .wiring = primary,
+                                                         .held_in_reset = held_in_reset},
+                               lead_a1::SpiSharcEndpoint{.receiver = &*other_receiver,
+                                                         .memory = &other_memory,
+                                                         .wiring = secondary,
+                                                         .held_in_reset = held_in_reset}};
     auto *primary_flash = flash && flash->uses(spi0.device) ? &*flash : nullptr;
     shared_bus.emplace(spi0.device, gpio.device, endpoints, primary_flash);
   }
@@ -2216,6 +2219,7 @@ struct PairedKernel {
 };
 
 enum class UploadEventKind : std::uint8_t {
+  dsp_reset_release,
   boot_idle,
   arm_reset,
   arm0_entry,
@@ -2261,6 +2265,7 @@ constexpr std::size_t handoff_bytes = 32;
 constexpr std::uint32_t ptcmd_offset = 0x120;
 
 using PscSamples = std::array<std::optional<std::uint32_t>, 2>;
+using DspReleaseTicks = std::array<std::uint64_t, 2>;
 
 struct ArmSections {
   std::span<const std::byte> shared;
@@ -2274,6 +2279,7 @@ struct ResetImages {
   unsigned int flash_controller{};
   std::optional<std::uint16_t> boot_pins;
   PscSamples idle_ptcmd{};
+  DspReleaseTicks dsp_release{};
 };
 
 void check_loaded_section(const lead_a1::Memory &memory,
@@ -2297,8 +2303,11 @@ struct PairedUploaderRun {
   PairedKernel &first;
   PairedKernel &second;
   lead_a1::ProcessorLinks &links;
-  lead_a1::BoardScheduler scheduler{
-      {.sources = {{.next = 0}, {.next = 0}, {.next = 0, .priority = 1}}}};
+  std::optional<DspReleaseTicks> dsp_release;
+  lead_a1::BoardScheduler scheduler{{.sources = {{.next = dsp_release ? (*dsp_release)[0] : 0},
+                                                 {.next = dsp_release ? (*dsp_release)[1] : 0},
+                                                 {.next = 0, .priority = 1}}}};
+  std::array<bool, 2> released{!dsp_release, !dsp_release};
 
   std::vector<UploadEvent> trace;
   std::optional<ArmSections> reset_reference;
@@ -2408,9 +2417,18 @@ struct PairedUploaderRun {
   void guest(lead_a1::BoardEvent event) {
     if (event.source == mcu_source) {
       advance_arm(event);
-    } else {
+    } else if (released.at(event.source)) {
       advance_kernel(event, event.source == 0 ? first : second);
     }
+  }
+
+  void publish_dsp_release(lead_a1::BoardEvent event) {
+    if (released.at(event.source)) { return; }
+    if (!fixture.shared_bus) { throw std::logic_error("Missing SPI bus for DSP reset release"); }
+    auto &kernel = event.source == 0 ? first : second;
+    fixture.shared_bus->release_receiver(kernel.spi);
+    released[event.source] = true;
+    record(event, UploadEventKind::dsp_reset_release, kernel.cpu.state().pc, 0);
   }
 
   void publish_mcu(lead_a1::BoardEvent event) {
@@ -2428,7 +2446,11 @@ struct PairedUploaderRun {
   void publish(lead_a1::BoardEvent event) {
     const auto sent = fixture.transmitted.size();
     const auto flash_words = fixture.flash_transfers.size();
-    if (event.source == mcu_source) { publish_mcu(event); }
+    if (event.source == mcu_source) {
+      publish_mcu(event);
+    } else {
+      publish_dsp_release(event);
+    }
     for (std::size_t i = sent; i < fixture.transmitted.size(); ++i) {
       record(event, UploadEventKind::serial, static_cast<std::uint32_t>(i), fixture.transmitted[i]);
     }
@@ -2535,6 +2557,29 @@ void check_record_payload(const PairedUploaderRun &run, unsigned int part) {
   }
 }
 
+void check_dsp_boot_start(const PairedUploaderRun &run) {
+  std::array<bool, 2> releases{};
+  std::array<bool, 2> idle{};
+  const auto times = run.dsp_release.value_or(DspReleaseTicks{});
+  for (const auto &event : run.trace) {
+    if (event.kind == UploadEventKind::dsp_reset_release) {
+      require(run.dsp_release && event.source < releases.size());
+      require(!releases[event.source] && !idle[event.source] &&
+              event.clock == times[event.source] && event.address == dsp_boot_idle &&
+              event.value == 0);
+      releases[event.source] = true;
+    } else if (event.kind == UploadEventKind::boot_idle) {
+      require(event.source < idle.size());
+      require(releases[event.source] == run.dsp_release.has_value() && !idle[event.source]);
+      require(event.clock == (run.dsp_release ? times[event.source] + 1 : 0) &&
+              event.address == dsp_boot_idle && event.value == dsp_boot_start);
+      idle[event.source] = true;
+    }
+  }
+  require(idle[0] && idle[1]);
+  require(run.first.clocks + times[0] == run.second.clocks + times[1]);
+}
+
 void check_first_block(const PairedUploaderRun &run, unsigned int part) {
   constexpr std::array<std::uint32_t, 2> poll{0xc0134948, 0xc000525c};
   constexpr std::uint32_t boot_vector = 0x8c030;
@@ -2543,7 +2588,7 @@ void check_first_block(const PairedUploaderRun &run, unsigned int part) {
   constexpr std::size_t boot_halfwords = std::size_t{boot_dma_words} * 2;
   std::size_t sent{};
   std::size_t written{};
-  std::size_t boot_owners{};
+  bool receiver_idle{};
   bool boot_irq{};
   bool boot_returned{};
   bool ready{};
@@ -2552,12 +2597,12 @@ void check_first_block(const PairedUploaderRun &run, unsigned int part) {
   bool reset_retired{};
   bool arm0_entered{};
   std::array<bool, 2> selected{};
+  const UploadEvent *last_grant = nullptr;
   for (const auto &event : run.trace) {
     switch (event.kind) {
+      case UploadEventKind::dsp_reset_release: break;
       case UploadEventKind::boot_idle:
-        require(boot_owners < 2 && event.source == boot_owners && event.clock == 0 &&
-                event.address == dsp_boot_idle && event.value == dsp_boot_start);
-        ++boot_owners;
+        receiver_idle = receiver_idle || event.source == receiver;
         break;
       case UploadEventKind::arm_reset:
         require(run.reset_reference && !reset_retired && event.clock == 0 &&
@@ -2593,11 +2638,10 @@ void check_first_block(const PairedUploaderRun &run, unsigned int part) {
         break;
       }
       case UploadEventKind::serial:
-        require(boot_owners == 2 && (!run.reset_reference || arm0_entered) &&
-                event.source == mcu_source && selected[receiver] && !selected[0] &&
-                event.address == sent &&
-                event.value ==
-                    reference_word(run.fixture, boot_source[part] + (event.address * 2), 2));
+        require(
+            receiver_idle && (!run.reset_reference || arm0_entered) && event.source == mcu_source &&
+            selected[receiver] && !selected[0] && event.address == sent &&
+            event.value == reference_word(run.fixture, boot_source[part] + (event.address * 2), 2));
         require(sent < boot_halfwords || saw_high);
         ++sent;
         break;
@@ -2608,12 +2652,13 @@ void check_first_block(const PairedUploaderRun &run, unsigned int part) {
                 event.value == reference_word(run.fixture, boot_source[part] + (index * 4), 4));
         require(boot || saw_high);
         ++written;
+        last_grant = &event;
         break;
       }
       case UploadEventKind::dma_hold:
-        require(saw_high);
-        require(event.source == receiver);
-        require(event.value == first_block_address);
+        require(saw_high && event.source == receiver);
+        require(last_grant != nullptr && event.clock == last_grant->clock &&
+                event.value == last_grant->address);
         break;
       case UploadEventKind::boot_irq:
         require(!boot_irq && written == boot_dma_words && event.source == receiver &&
@@ -2629,15 +2674,13 @@ void check_first_block(const PairedUploaderRun &run, unsigned int part) {
         require(boot_returned && saw_low && !ready && event.source == receiver);
         ready = true;
         break;
-      case UploadEventKind::poll:
+      case UploadEventKind::poll: {
         require(event.source == mcu_source && event.address == poll[part] && !saw_high);
-        if ((event.value & first_ready_pin) != 0) {
-          require(ready);
-          saw_high = true;
-        } else {
-          saw_low = true;
-        }
+        saw_high = (event.value & first_ready_pin) != 0;
+        require(!saw_high || ready);
+        saw_low = saw_low || !saw_high;
         break;
+      }
       default: throw std::logic_error("Unknown original uploader trace event");
     }
   }
@@ -2647,9 +2690,9 @@ void check_first_block(const PairedUploaderRun &run, unsigned int part) {
   const auto &received = run.second.spi.state();
   require(received.serial.remaining == 0 && !received.overflow);
   require(run.first.dma_words == 0 && run.first.instructions == 0 &&
-          run.first.cpu.state().spi_boot == lead_a1::SharcSpiBootPhase::idle &&
-          run.first.clocks == run.second.clocks);
+          run.first.cpu.state().spi_boot == lead_a1::SharcSpiBootPhase::idle);
   require(run.second.ram_holds > 0);
+  check_dsp_boot_start(run);
   check_record_payload(run, part);
 }
 
@@ -2813,7 +2856,8 @@ std::vector<UploadEvent> with_paired_board(Fixture &fixture,
                                            lead_a1::Arm &arm,
                                            bool early_start,
                                            std::optional<ArmSections> reset_reference,
-                                           Check check) {
+                                           Check check,
+                                           std::optional<DspReleaseTicks> dsp_release = {}) {
   fixture.runtime.emplace(lead_a1::SharcSpiSlaveBootReference{}, fixture.dsp_steps);
   fixture.dsp_channel = 1;
   fixture.external_serial_dma = true;
@@ -2824,7 +2868,7 @@ std::vector<UploadEvent> with_paired_board(Fixture &fixture,
     wiring.select_pull = true;
   }
   fixture.serial_link.emplace(fixture.spi0.device, fixture.gpio.device, fixture.dsp_memory, wiring);
-  fixture.connect_peer();
+  fixture.connect_peer(dsp_release.has_value());
   if (!fixture.other_receiver) { throw std::logic_error("Missing actual paired boot receiver"); }
   // Explicit LOW latch/pull reference inputs, not measured Nord reset values.
   PairedKernel first(fixture.other_memory, *fixture.other_receiver, false);
@@ -2845,6 +2889,7 @@ std::vector<UploadEvent> with_paired_board(Fixture &fixture,
                         .first = first,
                         .second = second,
                         .links = links,
+                        .dsp_release = dsp_release,
                         .trace = {},
                         .reset_reference = reset_reference};
   check(run);
@@ -2860,10 +2905,18 @@ std::vector<UploadEvent> original_paired_uploader(std::span<const std::byte> ima
   const auto initial = initialize_paired_arm(fixture, spec, part, arm0);
   const auto system = arm0 ? arm0_system(arm0->ignore_first_level_bit4) : profile();
   lead_a1::Arm arm(fixture.memory, spec, initial, system);
-  return with_paired_board(fixture, arm, arm0.has_value(), {}, [&](PairedUploaderRun &run) {
-    run.run(first_block, part);
-    if (first_block) { check_first_block(run, part); }
-  });
+  constexpr DspReleaseTicks test_releases{5, 2};
+  const auto releases = first_block && !arm0 ? std::optional{test_releases} : std::nullopt;
+  return with_paired_board(
+      fixture,
+      arm,
+      arm0.has_value(),
+      {},
+      [&](PairedUploaderRun &run) {
+        run.run(first_block, part);
+        if (first_block) { check_first_block(run, part); }
+      },
+      releases);
 }
 
 std::vector<UploadEvent> original_paired_reset(std::span<const std::byte> image,
@@ -2874,10 +2927,16 @@ std::vector<UploadEvent> original_paired_reset(std::span<const std::byte> image,
   Fixture fixture(image);
   map_reset(fixture, inputs);
   lead_a1::Arm arm(fixture.memory, spec, reset_state(), reset_system());
-  return with_paired_board(fixture, arm, true, sections, [&](PairedUploaderRun &run) {
-    run.run(true, part);
-    check_first_block(run, part);
-  });
+  return with_paired_board(
+      fixture,
+      arm,
+      true,
+      sections,
+      [&](PairedUploaderRun &run) {
+        run.run(true, part);
+        check_first_block(run, part);
+      },
+      inputs.dsp_release);
 }
 
 void put_fixture_word(std::span<std::byte> output, std::uint32_t word) {
@@ -2940,32 +2999,45 @@ void check_paired_reset(const std::filesystem::path &spec) {
     require(!fixture.memory.peek(arm0_entry) && !fixture.memory.peek(shared_base) &&
             !fixture.memory.peek(handoff_line) && !fixture.memory.peek(code));
     lead_a1::Arm arm(fixture.memory, spec, reset_state(), reset_system());
-    return with_paired_board(fixture,
-                             arm,
-                             true,
-                             ArmSections{.shared = shared, .local = local},
-                             [&](PairedUploaderRun &board) {
-                               constexpr unsigned int events = 8 * 3;
-                               for (unsigned int i = 0; i < events; ++i) { board.dispatch(); }
-                               require(arm.state().registers[2] == expected_r2 &&
-                                       board.first.clocks == 8 && board.second.clocks == 8);
-                             });
+    return with_paired_board(
+        fixture,
+        arm,
+        true,
+        ArmSections{.shared = shared, .local = local},
+        [&](PairedUploaderRun &board) {
+          constexpr unsigned int events = 17;
+          for (unsigned int i = 0; i < events; ++i) { board.dispatch(); }
+          require(board.entered_arm0 && arm.state().registers[2] == expected_r2 &&
+                  board.first.clocks == 2 && board.second.clocks == 5);
+          check_dsp_boot_start(board);
+        },
+        DspReleaseTicks{5, 2});
   };
   const std::vector<UploadEvent> expected{{.clock = 0,
-                                           .source = 0,
-                                           .kind = UploadEventKind::boot_idle,
-                                           .address = 0x8c004,
-                                           .value = 0x8c005},
-                                          {.clock = 0,
-                                           .source = 1,
-                                           .kind = UploadEventKind::boot_idle,
-                                           .address = 0x8c004,
-                                           .value = 0x8c005},
-                                          {.clock = 0,
                                            .source = 2,
                                            .kind = UploadEventKind::arm_reset,
                                            .address = 0xffff0000,
                                            .value = 0xfffd0000},
+                                          {.clock = 2,
+                                           .source = 1,
+                                           .kind = UploadEventKind::dsp_reset_release,
+                                           .address = 0x8c004,
+                                           .value = 0},
+                                          {.clock = 3,
+                                           .source = 1,
+                                           .kind = UploadEventKind::boot_idle,
+                                           .address = 0x8c004,
+                                           .value = 0x8c005},
+                                          {.clock = 5,
+                                           .source = 0,
+                                           .kind = UploadEventKind::dsp_reset_release,
+                                           .address = 0x8c004,
+                                           .value = 0},
+                                          {.clock = 6,
+                                           .source = 0,
+                                           .kind = UploadEventKind::boot_idle,
+                                           .address = 0x8c004,
+                                           .value = 0x8c005},
                                           {.clock = 7,
                                            .source = 2,
                                            .kind = UploadEventKind::arm0_entry,
@@ -3229,7 +3301,8 @@ SpiCheck check_mode(int argc, char **argv) {
       "--boot-entry part channel | --uploader-paired part | --uploader-first-block part | "
       "--uploader-arm0 part [handoff] | --uploader-arm0-ignore-l1-bit4 part [handoff] | "
       "--uploader-reset part vectors rom [spi-controller flash | "
-      "--bootcfg hex [--boot-flash flash]] [--ptcmd psc0-hex-or-unknown psc1-hex-or-unknown]]\n"
+      "--bootcfg hex [--boot-flash flash]] [--ptcmd psc0-hex-or-unknown psc1-hex-or-unknown] "
+      "[--sharc-release dsp0-tick dsp1-tick]]\n"
       "Synthetic fixture: original-spi-test spec --paired-reset-fixture");
 }
 
@@ -3320,6 +3393,7 @@ struct ResetOptions {
   std::vector<std::byte> flash;
   unsigned int controller{};
   PscSamples idle_ptcmd{};
+  DspReleaseTicks dsp_release{};
 };
 
 std::optional<std::uint32_t> parse_ptcmd(std::string_view raw) {
@@ -3328,11 +3402,27 @@ std::optional<std::uint32_t> parse_ptcmd(std::string_view raw) {
                                        "PTCMD sample must be a 32-bit hexadecimal word or unknown");
 }
 
+std::uint64_t parse_release_tick(std::string_view raw) {
+  std::uint64_t tick{};
+  const auto [end, error] = std::from_chars(raw.data(), raw.data() + raw.size(), tick);
+  if (error != std::errc{} || end != raw.data() + raw.size()) {
+    throw std::invalid_argument("SHARC release tick must be an unsigned decimal integer");
+  }
+  return tick;
+}
+
 ResetOptions read_reset_options(std::span<char *const> arguments) {
   ResetOptions options;
-  constexpr std::size_t ptcmd_argument_count = 3;
-  if (arguments.size() >= ptcmd_argument_count) {
-    const auto tail = arguments.last<ptcmd_argument_count>();
+  constexpr std::size_t samples_argument_count = 3;
+  if (arguments.size() >= samples_argument_count) {
+    const auto tail = arguments.last<samples_argument_count>();
+    if (std::string_view(tail.front()) == "--sharc-release") {
+      options.dsp_release = {parse_release_tick(tail[1]), parse_release_tick(tail[2])};
+      arguments = arguments.first(arguments.size() - tail.size());
+    }
+  }
+  if (arguments.size() >= samples_argument_count) {
+    const auto tail = arguments.last<samples_argument_count>();
     if (std::string_view(tail.front()) == "--ptcmd") {
       options.idle_ptcmd = {parse_ptcmd(tail[1]), parse_ptcmd(tail[2])};
       arguments = arguments.first(arguments.size() - tail.size());
@@ -3354,7 +3444,8 @@ ResetOptions read_reset_options(std::span<char *const> arguments) {
     return options;
   }
   if (arguments.size() != 2 || std::string_view(arguments.front()).starts_with("--")) {
-    throw std::invalid_argument("Invalid reset options; --ptcmd requires two trailing samples");
+    throw std::invalid_argument(
+        "Invalid reset options; check --ptcmd and --sharc-release arguments");
   }
   options.controller = check_index(arguments.front());
   options.flash = read_boot_input(arguments[1], lead_a1::SpiNorLink::capacity);
@@ -3382,7 +3473,8 @@ void check_early_arm(const SpiCheck &check,
                              .flash = options.flash,
                              .flash_controller = options.controller,
                              .boot_pins = options.pins,
-                             .idle_ptcmd = options.idle_ptcmd};
+                             .idle_ptcmd = options.idle_ptcmd,
+                             .dsp_release = options.dsp_release};
     const auto first = original_paired_reset(code_image, spec, part, sections, inputs);
     require(first == original_paired_reset(code_image, spec, part, sections, inputs));
     std::cout << "Part " << part << ": identical paired traces from MCU reset (" << first.size()

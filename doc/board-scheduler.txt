@@ -73,7 +73,8 @@ software entry with an endpoint built by the original factory. The board
 calendar clocks both initially SPI-boot-held SHARCs and the MCU at the same
 logical cadence, with both DSP clocks before the MCU operation at each time.
 The owners are instantiated from explicit 214xx SPI-slave reset references,
-with both real IDLE inputs retired by scheduled events. One shared SPI bus
+with explicit release ticks 5 and 2 and both real IDLE inputs retired by
+scheduled events. These ticks are owned test inputs. One shared SPI bus
 selects the receiver and its same programmable port later receives the
 first runtime transfer. The peer and MCU stay scheduled through the selected
 DSP's boot interrupt, original RTI and RAM initialization.
@@ -93,7 +94,8 @@ The fixture previews actual F1/native48 and Address-stage RAM requests. When
 an IOD0 grant wins a same-block conflict, the actual SPI RAM write commits
 before the CPU waits. A denied F1 holds F1/F2/Decode while an independent
 older Address word can advance. A denied Address operand holds the frontend.
-The trace records the original DMA writes and the CPU waits. The limited
+Each recorded CPU wait must name the address of its same-tick SPI DMA write.
+The write's address and data are compared with the original record. The limited
 pipeline wait profile follows the documented I/O priority and retains the
 explicit logical cadence (sharc-fetch-memory.txt).
 
@@ -134,8 +136,10 @@ word at 8001fff4; both addresses lie beyond the supplied SRAM section. An
 independent original trace with POR observes the same halfword read before
 either runtime store to 8001fff4/8001fff6. The original validates
 complementary bytes in the halfword and later uses values from 8001fff2,
-8001fff4 and 8001fff6. Stock loader/retained SRAM contents, the earlier physical
-reset sequence, and the path from this read to the uploader remain open.
+8001fff4 and 8001fff6. SPRABA4C section 9 places the candidate boot ROM's
+16 KiB shared-RAM workspace at 80000000..80003fff, outside this handoff line.
+Stock loader/retained SRAM contents, the earlier physical reset sequence,
+and the path from this read to the uploader remain open.
 
 After verifying the pinned local inputs with `ctest --preset strict -R
 '^(original_reference|original_images)$'`, extract the same local bundle into
@@ -166,18 +170,32 @@ ARM Supervisor with IRQ/FIQ masked, MMU and
 caches disabled, 16 KiB invalid I/D caches and FCSE PID zero (ARM DDI 0198E
 sections 2.3.2, 2.3.13, and 4.3). The CPU model supplies zero initial CPSR
 condition flags in this probe and leaves general-purpose registers unknown.
-The DSP reset, timing, FLAG and pull inputs are the ARM0 reference values
-above. Physical board reset relationships, ROM revision, boot straps and
-boot-medium behavior still need evidence.
+The FLAG, pull and logical clock inputs are the ARM0 reference values above.
+The optional trailing `--sharc-release <dsp0-tick> <dsp1-tick>` supplies
+separate unsigned decimal RESETOUT deassertion times on the same calendar as
+MCU reset at tick 0. DSPs 0 and 1 are the logical receivers on bank 2 selects
+11 and 12 respectively. If both `--ptcmd` and `--sharc-release` are present, place
+the release option last. Omission uses the candidate input of release at
+tick 0 for both SHARCs. The first core tick follows by one logical tick.
+The ADSP-2148x data sheet, Table 19 and Figure 4, describes 4096 CLKIN
+cycles plus two CCLK cycles between external RESET and core reset release.
+The setup condition in Table 21 may add one CLKIN cycle. The probe takes
+the resulting release timestamp as an input.
+Held DSPs execute no core or DMA work and their SPI receivers ignore the
+bus. Each release samples the actual SPI lines, requires inactive select
+and is recorded before the corresponding boot IDLE. Release during an
+active SPI selection remains unqualified. Physical reset times and clock
+ratios, ROM revision, boot straps and boot-medium behavior still need evidence.
 
 The MCU fetches ffff0000 on the shared calendar. Beyond the vector area, ARM
 local, shared and external RAM start unknown. ROM is read-only. The decoded
 sections are reference inputs for the comparison at first ARM0 entry, where
 all three must match physical RAM before the MCU executes that instruction.
 The trace then applies the same SPI and first-block expectations. The owned
-`board_paired_mcu_reset` case verifies a reset branch to ROM, instruction-
-driven section loading, matching traces across fresh runs, rejection of a
-mismatched section, and the separate ARM0 SRAM capture's address boundaries.
+`board_paired_mcu_reset` case verifies a reset branch to ROM, different
+SHARC release/first-core ticks and clock counts, instruction-driven section
+loading, matching traces across fresh runs, rejection of a mismatched
+section, and the separate ARM0 SRAM capture's address boundaries.
 Original reset-to-block execution requires the board-specific inputs.
 
 An optional trailing `<spi-controller> <flash>` attaches an exact 4 MiB image

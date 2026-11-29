@@ -663,6 +663,10 @@ ID  State    Evidence / remaining work
              at 8001fff4. The missing upper-SRAM handoff and physical reset
              provenance remain explicit. A separate reset profile executes a
              supplied high vector and read-only ROM on the same paired calendar.
+             The test schedules both initial SHARC reset releases independently.
+             Until release each held receiver ignores SPI, and its core and DMA
+             stay idle. Owned cases check the separate release ticks and bytes
+             received only after release. Physical release inputs remain open.
              An owned loader proves that RAM starts unknown and all three
              sections must match at ARM0 entry. The ARM0-only probe accepts a
              supplied upper-SRAM line without initializing neighboring bytes.
