@@ -128,9 +128,8 @@ write-one value for backwards compatibility. An explicit
 identical guest descriptor bytes. Unicorn 2.1.0 ARM926 accepts both values in
 independently authored section, coarse and fine table examples. Its original
 ARM0 run with the same mapped sections reaches PLLC RSTYPE in both parts. The
-pinned armv5::core also reaches RSTYPE with the original tables in separate
-native slices starting immediately before the original TTBR write. The
-comparison does not identify which behavior the physical Nord MCU uses.
+pinned armv5::core also reaches RSTYPE from ARM0 with the original tables and
+a checked native ELF binding. The fitted Nord MCU's behavior remains open.
 
 The native comparison progresses through RSTYPE in both parts. Both reach the
 same halfword read of 8001fff6: part 0 at tick 2539290 (PC c0172a8c) and part 1

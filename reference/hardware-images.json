@@ -145,6 +145,16 @@
     "sha256": "ad3e705aef834214404d6e1e38cb00f95fdb6f0d9807a784a6f58c4d060f13a3",
     "sections": "Section 5 leaded pinout and pin functions. Section 9.4 Table 1 enable and direction truth table. Package option addendum lists LC245A device markings."
   },
+  "eeprom_geometry_reference": {
+    "title": "Microchip AT24CM02 2-Mbit Serial EEPROM, DS20006197C",
+    "url": "https://ww1.microchip.com/downloads/en/DeviceDoc/AT24CM02-I2C-Compatible-Two-Wire-Serial-EEPROM-2-Mbit-262%2C144x8-20006197C.pdf",
+    "local": "doc/local/references/at24cm02.pdf",
+    "retrieved": "2026-11-29",
+    "bytes": 1329193,
+    "sha256": "bbd34554e3f5a34f253bb4fcf4c244c740c695e79b87b8c337649126b3531adf",
+    "sections": "Section 6 and Tables 6-1 through 6-3 memory organization and address format; sections 7.2 and 8.2 page writes and random reads.",
+    "scope": "Example matching the original I2C1 driver's observed organization and address format. The fitted A1R part and connections remain unresolved."
+  },
   "flash_references": [
     {
       "title": "Micron TN-12-24 Serial Flash Product Marks, Tables 9 and 10, in the Alliance Memory package marking notice",

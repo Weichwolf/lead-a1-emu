@@ -238,15 +238,16 @@ Early startup after entry
   loaded CODE extent. That data needs writable SDRAM at the first runtime
   initializer. The code and data share the same update section.
 
-  The independent ARM926 trace then installs the high vectors, builds the
-  page tables and enables the MMU. Earlier reads from SDRAM and shared SRAM
-  use decoded sections or bytes written by startup. The trace stops at the
-  first unavailable device read, a 32-bit PLLC0 RSTYPE access at 0x01c110e4
-  (SPRUH93D §7.4.2). The fixture leaves the register value unspecified.
-  A separate native probe starts with the registers and memory captured
-  immediately before the original TTBR write. The pinned armv5::core executes
-  the original MMU enable sequence and reaches the same read with the original
-  page tables intact. Both native slices stop on refusal of the device read.
+  Both original images install the high vectors, build the page tables and
+  enable the MMU. A continuous native run from ARM0 reaches the first device
+  access, a 32-bit PLLC0 RSTYPE read at 0x01c110e4 (SPRUH93D §7.4.2).
+  The callback refuses that access and the instruction does not retire. The
+  OS retires 2,539,283 instructions before refusal; the test program retires
+  152,401. An independent ARM926 trace matches the access, counts and all
+  final bytes in the 16 MiB SDRAM, 128 KiB shared SRAM and 8 KiB ARM-local RAM
+  fixtures. Earlier RAM reads use decoded data or bytes written by startup.
+  The supplied handoff uses the original update sections. The actual cold
+  loader's state and the RSTYPE value on the A1R remain open.
 
   If POR is clear, both images check the complementary marker at 0x8001fff4.
   They check the independent marker at 0x8001fff6 in either case, save the
@@ -398,6 +399,28 @@ entry state. Details and first failing access are in private lead-a1-src
 issue #1. The installed directory bytes, physical slot offsets and cold
 loader's selection still require A1R evidence.
 
+Both original images also construct paged serial storage on I2C1 at
+0x01e28000. The verified configuration selects one 256 KiB unit with 256-byte
+hardware pages. The OS selects cached access and the test program selects
+direct access. The constructor first samples SCL/SDA with a 32-bit read from
+I2C1.PDIN at 0x01e28050 during bus recovery. Actual line levels and initial
+controller state are open at the recovery read and preceding setup.
+Original direct-read probes encode the high two address bits as I2C addresses
+0x50 through 0x53, send the low 16 bits high byte first, then switch to receive.
+The probes verify separate transfers across a page and bank boundary using
+owned readiness and data inputs. The organization fits a 2-Mbit EEPROM such
+as the AT24CM02 (Microchip DS20006197C §§6, 7.2, 8.2). The fitted device and
+its ACK timing are open at completion of the first address phase. The
+installed bytes are needed at the first I2C1 receive-data read.
+See reference/hardware-images.json and private lead-a1-src issue #1.
+
+For the AM1705 candidate, I2C1 is PSC1 module 11, and SCL/SDA are PTP pins
+13/14 with PINMUX8[7:0] = 0x22 (SPRS657F Table 3-13, SPRUH93D Tables 8-2
+and 10-30). These pins also carry SPI1 SOMI/SIMO. A SPI1 boot path would
+need the pad outputs switched to I2C before the paged storage operation.
+The selected boot controller, these pin connections and the mode change on
+an A1R remain open.
+
 Nord publishes a Factory Restore archive for sounds and settings and ten
 partial sound bank archives. The official update and restore instructions and
 factory artifacts are pinned in reference/nord-support.json. Factory archives
@@ -516,10 +539,19 @@ Processors, addresses, signals and clocks
   half that value for SPI. Original factory probes check programmed divisors
   of 5 for flash and 6 for SHARC, corresponding to 45.6 and 38 MHz with the
   nominal SPI source. Timer setup uses a 24 MHz nominal source. These
-  values corroborate the candidate clock tree in SPRUH93D Table 7-1. A1R source
-  frequencies, strap divisors, reset phases, serial bit/frame timing and codec
-  sample rate need measurements. The reference SHARC kernel clock setup gives
-  PCLK=9*CLKIN. Under the documented reset defaults, that gives 64 and 384
+  values corroborate the candidate clock tree in SPRUH93D Tables 6-2 and 7-1.
+  The verified I2C constructors use prescalers 2 and 10 and low/high divider
+  pairs 5/5 and 8/8 for I2C0 and I2C1 respectively. With the candidate AUXCLK
+  at 24 MHz and SYSCLK4 at 114 MHz, these produce 400.0 and 398.6 kHz before
+  clock stretching (SPRUH93D §22.2.2). Their electrical timing and device
+  connections remain open. Both images select UART1 for DIN MIDI output and
+  program divisor 456 and 8N1. A 228 MHz SYSCLK2 and 16x oversampling give
+  31,250 bit/s (SPRUH93D §27.2.1, Table 27-25). UART1 is PSC1 module 12.
+  Its effective enable, MDR mode, UART1 pinmux at PTP pins 122/123 and
+  connector routing need evidence at the first UART access or transmission.
+  A1R source frequencies, strap divisors, reset phases, serial bit/frame
+  timing and codec sample rate need measurements. The reference SHARC setup
+  gives PCLK=9*CLKIN. Under the documented reset defaults, that gives 64 and 384
   bit clocks per frame on PCG A and B respectively, once the firmware enables
   them after the FLAG0 wait. See dsp-roles.txt for the inputs to this calculation.
 
