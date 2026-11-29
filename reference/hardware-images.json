@@ -35,7 +35,7 @@
       "url": "https://cdn.hackaday.io/files/1953518357897184/NORD%20Spare%20Parts%20240122.pdf",
       "bytes": 1647779,
       "sha256": "192039e9ec0161dc6bbf75c9ce9512b56f61673cfb4595f63ab21d6dfaf0aa96",
-      "observation": "Separately lists A1 and A1R panel boards and lists mainboard 60261 under NL A1."
+      "observation": "Separately lists A1 and A1R panel boards and lists mainboard 60261 under NL A1. The DSP/HOST section lists TI/ARM host service part 25655 for NLA1 and other models without the silicon part number."
     }
   ],
   "observations": {
@@ -52,6 +52,7 @@
     "scope": "Retailer sample of the shared replacement mainboard. Its installation and variant configuration on a serial-linked A1R are unresolved.",
     "U25": "Analog Devices ADSP-21489, read from the angled photograph. Logical DSP channel unresolved.",
     "U26": "Analog Devices ADSP-21489, read from the top photograph. Logical DSP channel unresolved.",
+    "U27": "The top photo redelivery shows 44 leads on each side, consistent with a 176-pin package. The label obstructs the exact TI part marking.",
     "P6": "Header beside U38 silk-marked NordRack Jumper. Electrical routing, variant population and function are unresolved.",
     "U38": "The 25Q03213 and E40 marks match Micron N25Q032 32-Mbit serial NOR variants. Exact variant, wiring and contents are unresolved."
   },

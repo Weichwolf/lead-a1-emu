@@ -8,10 +8,12 @@ ID  State    Current evidence / remaining work
              lists shared replacement mainboard 60261 and distinct A1R panel
              60266. Both photographed CLA29B DSPs are ADSP-21489. TI AM1705 is
              a candidate MCU. See a1r-hardware.txt for the source, board scope,
-             reset-to-entry evidence and first use of each missing input. A
-             serial-linked revision, exact MCU and ROM, straps, boot medium,
-             inherited state, installed image selection, wiring and clocks
-             remain open in #1.
+             reset-to-entry evidence and first use of each missing input.
+             Isolated original OS 1.36 probes corroborate direct CODE handoff
+             and the software-reset vector's branch to internal ROM. A serial-
+             linked revision, exact MCU and ROM, straps, boot medium, inherited
+             state, installed image selection, wiring and clocks remain open
+             in #1.
 2   partial  The executable prepares and runs owned programs using armv5::core
              and two independent sharc::core instances. Board calendar, panel,
              SPI links, DMA, memory and peripheral models have component checks.
