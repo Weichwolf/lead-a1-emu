@@ -1,0 +1,97 @@
+{
+  "source_page": "https://www.nordkeyboards.com/products/nord-lead-a1/downloads/",
+  "retrieved": "2026-11-29",
+  "files": [
+    {
+      "title": "Nord OS Update Instructions",
+      "url": "https://www.nordkeyboards.com/wt/documents/14/Nord%20OS%20Update%20Instructions.pdf",
+      "local": "doc/local/references/os-update.pdf",
+      "bytes": 680149,
+      "sha256": "5232285697843842cc3b7ca06afd6a1d1aa936cd81efd6e43c1aeff03c875643"
+    },
+    {
+      "title": "Nord Factory Restore Instructions Edition C",
+      "url": "https://www.nordkeyboards.com/wt/documents/13/Nord%20Factory%20Restore%20Instructions%20Edition%20C.pdf",
+      "local": "doc/local/references/factory-restore.pdf",
+      "bytes": 642372,
+      "sha256": "c6e45efc7bae6a6192e4ddc9e3ba3fa50c9319af3a41ffb4fe9f52c3fde29f99"
+    },
+    {
+      "title": "Nord Lead A1 Factory Restore v1.32 revB",
+      "url": "https://www.nordkeyboards.com/wt/documents/89/Nord%20Lead%20A1%20Factory%20Restore%20v1.32%20revB.nlab",
+      "local": "doc/local/references/factory-restore.nlab",
+      "bytes": 182083,
+      "sha256": "b8b3687d742dc0bc3551324cf14880e26ae2434db6e9ab1e922562a6adf4da22"
+    },
+    {
+      "title": "Nord Lead A1 Performance Bank A v1.12 revA",
+      "url": "https://www.nordkeyboards.com/wt/documents/626/Nord%20Lead%20A1%20Performance%20Bank%20A%20v1.12%20revA.zip",
+      "local": "doc/local/references/Nord Lead A1 Performance Bank A v1.12 revA.zip",
+      "bytes": 22125,
+      "sha256": "7f4060970af3d5a566a144a953c54e3ba36df1729168d20cdff69fdc82082653"
+    },
+    {
+      "title": "Nord Lead A1 Performance Bank B v1.12 revA",
+      "url": "https://www.nordkeyboards.com/wt/documents/627/Nord%20Lead%20A1%20Performance%20Bank%20B%20v1.12%20revA.zip",
+      "local": "doc/local/references/Nord Lead A1 Performance Bank B v1.12 revA.zip",
+      "bytes": 22387,
+      "sha256": "d850c7904790efc54bebe97a4c4b6aaf21e4f4394f28d537d910649d516e33be"
+    },
+    {
+      "title": "Nord Lead A1 Performance Bank C v1.12 revA",
+      "url": "https://www.nordkeyboards.com/wt/documents/628/Nord%20Lead%20A1%20Performance%20Bank%20C%20v1.12%20revA.zip",
+      "local": "doc/local/references/Nord Lead A1 Performance Bank C v1.12 revA.zip",
+      "bytes": 22588,
+      "sha256": "b1abac2213b044042f86eb6f84413e0f4079acb4543a1250248736c346446c9a"
+    },
+    {
+      "title": "Nord Lead A1 Program Bank 1 v1.12 revA",
+      "url": "https://www.nordkeyboards.com/wt/documents/629/Nord%20Lead%20A1%20Program%20Bank%201%20v1.12%20revA.zip",
+      "local": "doc/local/references/Nord Lead A1 Program Bank 1 v1.12 revA.zip",
+      "bytes": 16122,
+      "sha256": "69f328a47a93604579fefb35ae30ec700f29f60d89d2dc276a99041fe6ff5667"
+    },
+    {
+      "title": "Nord Lead A1 Program Bank 2 v1.12 revA",
+      "url": "https://www.nordkeyboards.com/wt/documents/630/Nord%20Lead%20A1%20Program%20Bank%202%20v1.12%20revA.zip",
+      "local": "doc/local/references/Nord Lead A1 Program Bank 2 v1.12 revA.zip",
+      "bytes": 16159,
+      "sha256": "2a555ebf29870b13b025e1624a3ac8bd3eb882025e04f72e92d27900ff2097e5"
+    },
+    {
+      "title": "Nord Lead A1 Program Bank 3 v1.12 revA",
+      "url": "https://www.nordkeyboards.com/wt/documents/631/Nord%20Lead%20A1%20Program%20Bank%203%20v1.12%20revA.zip",
+      "local": "doc/local/references/Nord Lead A1 Program Bank 3 v1.12 revA.zip",
+      "bytes": 16227,
+      "sha256": "73f3045ec84c529b7d1bf29bf896c19c955f77a568bfcb7373b40746a1644bc3"
+    },
+    {
+      "title": "Nord Lead A1 Program Bank 4 v1.12 revA",
+      "url": "https://www.nordkeyboards.com/wt/documents/632/Nord%20Lead%20A1%20Program%20Bank%204%20v1.12%20revA.zip",
+      "local": "doc/local/references/Nord Lead A1 Program Bank 4 v1.12 revA.zip",
+      "bytes": 16340,
+      "sha256": "ca25e5084107b67791c8121888ab3c920f89cacc23be399ff237e453fb3c5035"
+    },
+    {
+      "title": "Nord Lead A1 Program Bank 5 v1.12 revA",
+      "url": "https://www.nordkeyboards.com/wt/documents/633/Nord%20Lead%20A1%20Program%20Bank%205%20v1.12%20revA.zip",
+      "local": "doc/local/references/Nord Lead A1 Program Bank 5 v1.12 revA.zip",
+      "bytes": 16117,
+      "sha256": "ccf1801ca8f34069af7ba6effa64128f3ae3f2bb1bb9f063b46a48dae08bf80c"
+    },
+    {
+      "title": "Nord Lead A1 Program Bank 6 v1.12 revA",
+      "url": "https://www.nordkeyboards.com/wt/documents/634/Nord%20Lead%20A1%20Program%20Bank%206%20v1.12%20revA.zip",
+      "local": "doc/local/references/Nord Lead A1 Program Bank 6 v1.12 revA.zip",
+      "bytes": 16982,
+      "sha256": "caa9ff6b9ec9f55b4030b32323aa3e107360ed765baf53b2f1f3a216b77f2194"
+    },
+    {
+      "title": "Nord Lead A1 Program Bank 7 v1.12 revA",
+      "url": "https://www.nordkeyboards.com/wt/documents/635/Nord%20Lead%20A1%20Program%20Bank%207%20v1.12%20revA.zip",
+      "local": "doc/local/references/Nord Lead A1 Program Bank 7 v1.12 revA.zip",
+      "bytes": 16195,
+      "sha256": "6928ad1f285db55e8b0cc049e07d0b1de62e7bdb9b789d3cd3495b4fff1c5dbc"
+    }
+  ]
+}

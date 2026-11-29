@@ -5,6 +5,7 @@ unmodified OS 1.36 on an evidence-based board model, original MIDI and audio,
 and reproducible firmware-development tests. The native GTK4 UI presents
 current parameter values in a table for slots A-D. See doc/objective.txt for
 the acceptance scope and doc/coverage.txt for current evidence and gaps.
+See doc/a1r-hardware.txt for the board profile and reset-to-entry inputs.
 
 The application links armv5::core from Weichwolf/armv5 and sharc::core from
 Weichwolf/sharc. The integration check executes owned test programs on one ARMv5
@@ -55,6 +56,8 @@ Alternatively extract the pinned official updater ZIP statically (requires 7z):
 --fetch explicitly downloads the pinned official archive. The installer is never
 executed. reference/1.36.json records URL, sizes and SHA-256 of the ZIP, updater,
 complete instrument bundle and both parts. No private repo is needed to build.
+The manual, update instructions and factory downloads are indexed by identity
+in reference/manual.json and reference/nord-support.json.
 
   build/strict/lead-a1-emu --inspect doc/local/reference/firmware.bin
 

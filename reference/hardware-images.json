@@ -23,10 +23,36 @@
       "sha256": "dbecec76b3ea4d59c833b11fa7b3b33a970c32230e47fda0dfcff6240bc569ae"
     }
   ],
+  "service_documents": [
+    {
+      "title": "Nord service board compatibility tables, model-to-board table",
+      "url": "https://manuals.plus/m/3b8e8d6ca85354d918ac71d108e32e892d5cb612a2f0492cdf3740b5b7431155.pdf",
+      "observation": "The NL A1 and NL A1R rows both list mainboard 60261 and power board 60231. Panel boards are 60259 and 60266 respectively.",
+      "access": "Public mirror rendering reviewed. The PDF download is unavailable locally."
+    },
+    {
+      "title": "Nord Service Spare Parts List, 240122, Panel boards and Mainboards",
+      "url": "https://cdn.hackaday.io/files/1953518357897184/NORD%20Spare%20Parts%20240122.pdf",
+      "bytes": 1647779,
+      "sha256": "192039e9ec0161dc6bbf75c9ce9512b56f61673cfb4595f63ab21d6dfaf0aa96",
+      "observation": "Separately lists A1 and A1R panel boards and lists mainboard 60261 under NL A1."
+    }
+  ],
   "observations": {
     "photo_sha256": "dbecec76b3ea4d59c833b11fa7b3b33a970c32230e47fda0dfcff6240bc569ae",
-    "board": "CLA29B, Nord Lead A1 Main Vers 1.0",
-    "U26": "The Analog Devices ADSP-21489 base part marking is legible. The full U25 marking and the assignments to logical DSP channels are unresolved.",
+    "angled_photo_sha256": "a941e7103d17130b4db0a65f09a7baf872ba656aed344cce9d666381e721add5",
+    "top_photo_redelivery": {
+      "retrieved": "2026-11-29",
+      "url": "https://cdn11.bigcommerce.com/s-pdowf1mync/images/stencil/original/products/389627/116177/AMS-60261_2__02030.1642792846.jpg?c=2",
+      "bytes": 2845144,
+      "sha256": "0bf2c29db755bc761ea19059e39a835710f814647204a06df361e84eb20649e9"
+    },
+    "board": "CLA29B, Nord Lead 1 Main Vers 1.0",
+    "assembly_label": "Moderkort NLA1 1.02",
+    "scope": "Retailer sample of the shared replacement mainboard. Its installation and variant configuration on a serial-linked A1R are unresolved.",
+    "U25": "Analog Devices ADSP-21489, read from the angled photograph. Logical DSP channel unresolved.",
+    "U26": "Analog Devices ADSP-21489, read from the top photograph. Logical DSP channel unresolved.",
+    "P6": "Header beside U38 silk-marked NordRack Jumper. Electrical routing, variant population and function are unresolved.",
     "U38": "The 25Q03213 and E40 marks match Micron N25Q032 32-Mbit serial NOR variants. Exact variant, wiring and contents are unresolved."
   },
   "flash_references": [

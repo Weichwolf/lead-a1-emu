@@ -10,9 +10,10 @@ from v1.24. Device-side image selection and installed byte identity for the
 A1 and A1R are open. See the source links in reference/1.36.json.
 
 Outer container: eight big-endian words, two contiguous offset/length pairs and
-four reserved zero words. Both contained images remain in scope. The roles of
-the two images and their relationships to processors or model variants are
-unresolved.
+four reserved zero words. Both contained images have ARM startup and two SHARC
+streams. Their contents support normal-instrument and diagnostic-use roles for
+parts 0 and 1 respectively. Installed selection and recovery behavior remain
+unresolved. See a1r-hardware.txt for the evidence and input boundaries.
 
 Each image has a 20-byte header followed by sixteen 44-byte descriptor slots.
 The first header word contains uint16 version/type; three subsequent uint32
@@ -56,11 +57,14 @@ apparent 48LC8M16A2 and observed firmware addresses. AM1808 also matches several
 addresses and lists BGA packages and DDR2/mDDR at that base. The MCU sticker
 still obscures the exact part number. The primary documents and photo identities
 are pinned in reference/ti-family.json and reference/hardware-images.json.
-Applicability to the A1R requires model and board revision evidence.
-The photographed CLA29B has a legible ADSP-21489 at U26. U38 has Micron
+Nord Service identifies 60261 as the replacement mainboard for both models.
+The revision and configuration fitted in an identified A1R need device evidence.
+The photographed CLA29B has ADSP-21489 markings at U25 and U26. U38 has Micron
 N25Q032 32-Mbit serial NOR markings, matched against TN-12-24 Tables 9 and 10.
-U25's full part number, the logical DSP channel assignments, the NOR wiring,
-and U38's use during cold boot remain unresolved. The N25Q032 supports the
+Logical DSP channel assignments, NOR wiring and U38's use during cold boot
+remain unresolved. Both parts link a runtime flash backend to stored-image
+reading, with a path that constructs a controller for SPI0. Evidence is in
+private lead-a1-src issue #1. The N25Q032 supports the
 24-bit 03h read documented for the AM17xx SPI flash boot modes. Those modes
 use CS0 of the strap-selected controller and look for AIS at flash offset zero
 (SPRABA4C section 9 and Table 6).
