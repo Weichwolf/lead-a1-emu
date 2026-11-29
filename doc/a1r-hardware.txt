@@ -523,10 +523,17 @@ whole 2,076,968-byte CAB, verified against its pinned SHA-256. With supplied
 reported base changes Transfer Begin's destination field while all relative
 erase indices and CAB bytes remain the same. The original USB frame parser
 receives the supplied memory reply and acknowledgements in this probe.
-The A1R's actual area description is missing at the first memory reply.
-The mapping to media and physical offsets and any protection of startup
-storage are missing at the first device-side erase. See private lead-a1-src
-issue #1 for scope and reproduction details.
+
+The original application USB port setup ran in both images with supplied
+board objects and storage responses. The OS advertises protocols 6, 7 and
+12. The test program advertises protocol 7. The original macOS reply decoder
+reports image transfer (protocol 2) unsupported for both. Valid image-transfer
+memory queries at versions 2 and 3 reach the default handler and produce no
+reply through either application port. The first unresolved Update-mode step
+is the setup that installs and advertises the image-transfer handler. The
+actual memory reply, the mapping of logical blocks to the boot medium and any
+protection of startup storage remain open. See private lead-a1-src issue #1
+for scope and reproduction details.
 
 Both parts pass their runtime SPI flash backend to stored-image readers. Both
 original factories assert the SPI0 hardware CS0 output for the flash identity

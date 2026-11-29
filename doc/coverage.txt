@@ -44,8 +44,10 @@ ID  State    Current evidence / remaining work
              watchdog timeout is a POR. Watchdog activation on the A1R and
              delivery/retention under the PLL software reset remain open.
              The original CAB updater takes the destination base and erase
-             geometry from the Update-mode memory reply. The A1R reply and
-             its mapping to the boot medium remain open.
+             geometry from the Update-mode memory reply. Original application
+             USB ports do not advertise image transfer or reply to its memory
+             queries. The Update-mode registration, reply and boot medium
+             mapping remain open.
              Original instruction probes verify reset-marker consumption and
              two independent board inputs, EMIFA CS2 selector 1 and GP4[6].
              Continuous ARM0 traces reach CS2 with inherited EMIFA power,
@@ -124,7 +126,9 @@ ID  State    Current evidence / remaining work
              original same-image probes cover quiesce and the reset request
              with explicit controller inputs. With an owned memory reply and
              acknowledgements, the original host transfers the exact bundle
-             through Transfer End. The original OS loader installs the test
+             through Transfer End. The original macOS reply decoder verifies
+             capability replies from both application USB ports. The original
+             OS loader installs the test
              program and rejects a corrupt CODE payload after the SRAM copy in
              an owned SPI fixture. End-to-end USB delivery, device-side update,
              reset selection, recovery and power-loss cases remain open.
