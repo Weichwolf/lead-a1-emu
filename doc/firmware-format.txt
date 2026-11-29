@@ -66,10 +66,14 @@ Nord Service identifies 60261 as the replacement mainboard for both models.
 The revision and configuration fitted in an identified A1R need device evidence.
 The photographed CLA29B has ADSP-21489 markings at U25 and U26. U38 has Micron
 N25Q032 32-Mbit serial NOR markings, matched against TN-12-24 Tables 9 and 10.
-Logical DSP channel assignments, NOR wiring and U38's use during cold boot
-remain unresolved. Both parts link a runtime flash backend to stored-image
-reading, with a path that constructs a controller for SPI0. Evidence is in
-private lead-a1-src issue #1. The N25Q032 supports the
+Logical DSP channel-to-package assignment, NOR wiring and U38's use during cold
+boot remain unresolved. Both parts link runtime SPI0 to stored-image reading.
+Independent execution of the original factories observes the first flash
+identity command on hardware CS0 and confirms that the flash and SHARC
+endpoints share the same SPI0 controller object. The DSP endpoints select
+format 1 and a GPIO while keeping hardware CS0 high. The flash selects
+format 0 and asserts hardware CS0. Evidence is in private lead-a1-src issue #1.
+The N25Q032 supports the
 24-bit 03h read documented for the AM17xx SPI flash boot modes. Those modes
 use CS0 of the strap-selected controller and look for AIS at flash offset zero
 (SPRABA4C section 9 and Table 6).

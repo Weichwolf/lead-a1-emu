@@ -18,6 +18,9 @@ ID  State    Current evidence / remaining work
              Original instruction probes verify reset-marker consumption and
              two independent board inputs, EMIFA CS2 selector 1 and GP4[6].
              The test program uses a saved marker to select a startup branch.
+             Both original flash factories target SPI0 CS0 and share the
+             controller with the GPIO-selected SHARC paths. Package routing
+             and inherited output pinmux remain open at first transfer.
              A serial-linked revision, exact MCU and ROM, straps, boot medium,
              inherited state, installed selection, wiring and clocks remain
              open in #1.

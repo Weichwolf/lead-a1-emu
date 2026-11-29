@@ -170,11 +170,13 @@ unresolved. Detailed provenance is kept in private lead-a1-src issue #1.
 Public identities are pinned in reference/1.36.json, reference/sections.json
 and reference/sharc-source-equivalence.json.
 
-Both parts contain a runtime flash backend with an SPI0 controller construction
-path, and both pass the backend to stored-image readers. That static evidence
-supports U38 as a candidate storage device on the photographed board. It leaves
-the physical chip select, installed partitions and reset-time controller open.
-See firmware-format.txt.
+Both parts pass their runtime SPI flash backend to stored-image readers. Both
+original factories assert the SPI0 hardware CS0 output for the flash identity
+request and use the same controller object as the SHARC transfers when it is
+already present. A SHARC transfer holds hardware CS0 high and asserts a separate
+GPIO select. These are verified runtime register operations. U38 on the
+photographed CLA29B is the flash candidate. The wiring from SPI0 CS0 to U38
+and the choice of ROM boot controller remain open. See firmware-format.txt.
 Nord publishes a Factory Restore archive for sounds and settings and ten
 partial sound bank archives. The official update and restore instructions and
 factory artifacts are pinned in reference/nord-support.json. Factory archives
@@ -217,8 +219,13 @@ Processors, addresses, signals and clocks
   population, complete decode/aliases and package pinmux require board evidence.
 - Verified from OS 1.36 and exercised in historical fixtures: the MCU drives
   the two logical DSP selects and exchanges readiness/release via GPIO. The
-  fixtures use bank 2 pins 11/12 for the logical selects and bank 3 GPIOs for
-  the FLAG handshake. ADSP SPI slave boot provides the hardware DMA/interrupt
+  original code uses GP2[11]/GP2[12] for logical selects 0/1 and bank 3 GPIOs
+  for the FLAG handshake. On the candidate AM1705, the logical selects are
+  PTP pins 125/126 in GPIO mode. SPI0 uses pins 9/11/18/17 for CS0, CLK,
+  SIMO and SOMI (SPRS657F and SPRUH93D Tables 10-29 and 10-31). The exercised
+  SPI0 setup programs SPIPC0 inside the controller. The package-level
+  PINMUX7/9 state and its producer remain open at the first outgoing serial
+  transfer. ADSP SPI slave boot supplies the hardware DMA/interrupt
   candidate for the first 384 words. A1R boot and CLK_CFG straps, package reset
   timing, select-to-package binding, FLAG nets and their idle bias remain
   missing at DSP reset or the first respective transfer/read. See
@@ -232,7 +239,9 @@ Processors, addresses, signals and clocks
   candidate MCU PLL/peripheral/AUXCLK domains and DSP CLKIN/CCLK/PCLK/PCG
   domains (reference/ti-family.json, sharc-clock.txt, sharc-pcg.txt). Both OS
   images use nominal 456 MHz in the MCU peripheral calculations, including
-  half that value for SPI. Timer setup uses a 24 MHz nominal source. These
+  half that value for SPI. Original factory probes check programmed divisors
+  of 5 for flash and 6 for SHARC, corresponding to 45.6 and 38 MHz with the
+  nominal SPI source. Timer setup uses a 24 MHz nominal source. These
   values corroborate the candidate clock tree in SPRUH93D Table 7-1. A1R source
   frequencies, strap divisors, reset phases, serial bit/frame timing and codec
   sample rate need measurements. The relative SHARC kernel ratios in
