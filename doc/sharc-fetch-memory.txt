@@ -1,5 +1,25 @@
 Explicit uncached instruction-memory response
 
+instruction_ram_request(cpu,bus) previews the native48 RAM read represented by
+the actual F1 latch and the supplied Address-stage bus input. It shares the
+clock's DAG/control/MODE1/loop/cache hold classification and its bound cache
+source selection. Held clocks, cache hits and input-bus forwarding request no
+RAM. A fresh uncached request reports its actual address even if RAM is unknown
+or unmapped; only the later response reads instruction data. The query changes
+no core, cache, frontend, controller or memory state. Boot-channel/IDLE holds
+request no program RAM. Occupied Execute, foreign/active RAM, invalid bus/cache
+metadata, absent pending responses and unqualified VISA requests diagnose.
+This is an instruction request, distinct from address_pm_request's PM data
+request. It supplies neither a grant nor a CPU-data request, arbitration clock,
+partial denial stall, branch cancellation or physical memory phase.
+
+The matching data_ram_request(cpu) previews the current Address word before
+Execute. Qualified scalar absolute and captured DAG accesses report the actual
+DM/PM direction, address, operation and effective RAM width without reading
+source data or committing address effects. Register-only operations and
+qualified direct IOP forms report no internal data RAM request. Unknown or
+unsupported forms fail with the guest PC and captured operand context.
+
 The default bound fetch clock retains its existing immediate F2 RAM read.
 SharcFetchRead::deferred instead records the previous F1 address as
 pending_fetch2, with no opcode and no ready F2 word. This is an explicit
@@ -48,6 +68,22 @@ returns literal R7=42 or7 respectively, despite later RAM replacement with99.
 They also check independent-block grant retention, stale/foreign/mismatching
 responses, active owners, failed executable reads and independent RAM/core/
 controller/fetch/bus continuation after repair without another bus clock.
+
+An owner that commits an actual higher-priority I/O access can clock the
+denied CPU access with wait_ram. The frontend independently verifies an actual
+same-block F1 or Address-stage data request. A denied F1 retains F1/F2/Decode
+while any older Address word can advance to Execute. If the Address operand
+is denied, the entire transport stays held. A clock with empty Execute
+matures qualified quiet effects. No fetch data, cached copy, extra bus grant
+or guest instruction is supplied. Arithmetic/single-counter and deferred F2
+combinations remain guarded. The owner must first commit the I/O access using
+its actual bus grant. PGRrev2.4 4-110 and 7-20/21 establish the I/O priority.
+The exact partial-stall phase remains an explicit scheduling interpretation.
+
+sharc_instruction_ram_requests uses an actual IOD0 RAM write to check an
+independent older register instruction retiring during F1 denial, an older
+DM load staying held until its retry, and rejection of a different-block
+wait with the complete machine state preserved.
 
 The optional original_sharc_deferred_f2 fixture freshly verifies the entire
 OS1.36 bundle, all six decoded sections and four kernels, then runs all four

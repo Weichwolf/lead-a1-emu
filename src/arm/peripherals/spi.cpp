@@ -228,7 +228,7 @@ void write_word(SpiState &state, Write operation) {
 
 }
 
-Spi::Spi(SpiResetReference initial) : current_(detail::spi_reset(initial)) {}
+Spi::Spi(SpiResetReference initial) : current_(detail::spi_reset(initial)), reset_(initial) {}
 
 SpiState Spi::state() const {
   return working();
@@ -237,7 +237,9 @@ SpiState Spi::state() const {
 SpiPins Spi::pins() const {
   const auto &state = working();
   const auto gpio = static_cast<std::uint16_t>(state.pin_direction & ~state.pin_function);
-  SpiPins result{.enabled = gpio, .high = static_cast<std::uint16_t>(state.pin_output & gpio)};
+  const auto gpio_outputs = static_cast<std::uint16_t>(gpio & output_pad_mask_);
+  SpiPins result{.enabled = gpio_outputs,
+                 .high = static_cast<std::uint16_t>(state.pin_output & gpio_outputs)};
   if (!state.released || (state.control & detail::spi_enable) == 0 || (state.control & 3) != 3) {
     return result;
   }
@@ -256,7 +258,7 @@ SpiPins Spi::pins() const {
     result.enabled |= detail::spi_output_pin;
     if (state.data) { result.high |= detail::spi_output_pin; }
   }
-  result.enabled &= state.pin_function | gpio;
+  result.enabled &= (state.pin_function | gpio) & output_pad_mask_;
   result.high &= result.enabled;
   return result;
 }
@@ -266,19 +268,35 @@ bool Spi::interrupt() const {
 }
 
 std::optional<unsigned int> Spi::next_event() const {
-  return working().active ? std::optional<unsigned int>{working().event_delay} : std::nullopt;
+  if (!power_.clock_enabled || power_.reset_asserted || !working().active) { return {}; }
+  return working().event_delay;
 }
 
 void Spi::check_external_event() const {
   if (pending_) { throw std::logic_error("SPI external event during active instruction"); }
 }
 
+void Spi::set_output_pad_mask(std::uint16_t mask) {
+  check_external_event();
+  output_pad_mask_ = mask;
+}
+
+void Spi::set_module_power(SpiModulePower power) {
+  check_external_event();
+  if (power.reset_asserted && !power_.reset_asserted) { current_ = detail::spi_reset(reset_); }
+  power_ = power;
+}
+
 bool Spi::samples_external_input() const {
+  if (!power_.clock_enabled || power_.reset_asserted) { return false; }
   return detail::spi_samples_input(working()) && (working().control & detail::spi_loopback) == 0;
 }
 
 void Spi::advance(SpiInput input) {
   check_external_event();
+  if (!power_.clock_enabled || power_.reset_asserted) {
+    throw std::runtime_error("SPI clock event while PSC clock or reset blocks the module");
+  }
   auto next = current_;
   detail::spi_advance(next, input);
   current_ = next;
@@ -295,11 +313,17 @@ void Spi::sample_pins(SpiPins sample) {
 }
 
 std::uint64_t Spi::read(MemoryAccess access) {
+  if (!power_.clock_enabled || power_.reset_asserted) {
+    throw std::runtime_error("SPI read while PSC clock or reset blocks the module");
+  }
   const auto reg = decode(access);
   return (read_word(working(), reg) >> reg.shift) & reg.mask;
 }
 
 void Spi::write(MemoryAccess access, std::uint64_t value) {
+  if (!power_.clock_enabled || power_.reset_asserted) {
+    throw std::runtime_error("SPI write while PSC clock or reset blocks the module");
+  }
   const auto reg = decode(access);
   if (value > reg.mask) { throw std::runtime_error("Oversized SPI write value"); }
   auto next = working();

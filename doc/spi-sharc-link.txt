@@ -4,11 +4,11 @@ SpiSharcLink binds one SPI master, one GPIO select driver and one DSP memory
 owner through caller-supplied bank/select/SCLK/MOSI pin numbers and polarity.
 There is no default Nord routing, processor count, pull or source frequency.
 Only committed pin drivers are sampled. Open master/GPIO/DSP transactions
-reject before a receiving device changes. Undriven select diagnoses. Undriven
-SCLK requires the explicit optional clock_pull; absent pull diagnoses and an
-actual master drive takes precedence. Undriven MOSI stays unknown and is required
-only on an actual receive edge. No default pull or clock edge is supplied.
-This driven-clock contract does not qualify floating pins during board reset.
+reject before a receiving device changes. An undriven select or SCLK requires
+its own explicit `select_pull` or `clock_pull`. Strong GPIO and master drives
+win over the corresponding weak levels. Undriven MOSI stays unknown and is
+required only on an actual receive edge. Owned active-low and active-high
+cases test the weak deselected level, GPIO takeover and release.
 
 observe() supplies the actual levels to the existing bootstrap or runtime SPI
 receiver. It neither replaces the firmware block writer nor grants DMA, latches
@@ -36,7 +36,7 @@ sampling event. Output monitoring comes from the actual MOSI driver.
 The link stores references and immutable wire configuration, not duplicate
 device or event state. Its devices must outlive it and all calls use one owning
 emulation thread. Success paths have no callbacks or allocations. General
-device snapshot restoration, weak select sources, pinmux, synchronizers and
+device snapshot restoration, pinmux, synchronizers and
 complete board timing remain open. Shared MISO contention and explicit clock
 pulls have the separate spi-sharc-bus.txt contract.
 

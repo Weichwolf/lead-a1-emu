@@ -11,6 +11,17 @@
     "bytes": 5520913,
     "sha256": "820f863eb35d24faa7b0b5f006444e553c459b428de65cddc1dd69bb601b5a82"
   },
+  "macos_archive": {
+    "file": "Update Nord Lead A1 OS v1.36.dmg",
+    "url": "https://www.nordkeyboards.com/wt/documents/762/Update%20Nord%20Lead%20A1%20OS%20v1.36.dmg",
+    "bytes": 11443655,
+    "sha256": "7712277c5664ee34e79bf50de80dd7c215c9ce2bc9305cc24e3bfb73093e5c16",
+    "host_executable_bytes": 21693824,
+    "host_executable_sha256": "fe6257b42efe2a2cff2dbc1ee196cda7672474a501216de71868cef4a9b4a2da",
+    "bundle_member": "Update Nord Lead A1 OS v1.36/Update Nord Lead A1 OS v1.36.app/Contents/Resources/os.cab",
+    "bundle_bytes": 2076968,
+    "bundle_sha256": "16909837b32768833ceca047a2207f9bf8d9e303037cebc9c95a2cdaed99c9ec"
+  },
   "updater": {
     "member": "Update Nord Lead A1 OS v1.36.exe",
     "bytes": 10825824,

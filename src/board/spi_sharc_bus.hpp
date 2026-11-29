@@ -13,6 +13,8 @@
 
 namespace lead_a1 {
 
+class SpiNorLink;
+
 struct SpiSharcEndpoint {
   SharcSpi *receiver{};
   SharcMemory *memory{};
@@ -24,7 +26,10 @@ struct SpiSharcEndpoint {
 // IRQ, clock progression, boot activation or Nord topology is supplied here.
 class SpiSharcBus final {
 public:
-  SpiSharcBus(Spi &master, Gpio &gpio, std::span<const SpiSharcEndpoint> endpoints);
+  SpiSharcBus(Spi &master,
+              Gpio &gpio,
+              std::span<const SpiSharcEndpoint> endpoints,
+              SpiNorLink *flash = nullptr);
   // Validate every receiver before publishing any serial/FIFO transition.
   void observe() const;
   // Combine actual MISO drivers only on a consuming master event. Equal drives
@@ -39,6 +44,7 @@ private:
   };
 
   Spi &master_;
+  SpiNorLink *flash_;
   std::vector<Endpoint> endpoints_;
 };
 

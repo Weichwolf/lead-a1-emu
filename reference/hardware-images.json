@@ -22,5 +22,25 @@
       "bytes": 3232551,
       "sha256": "dbecec76b3ea4d59c833b11fa7b3b33a970c32230e47fda0dfcff6240bc569ae"
     }
+  ],
+  "observations": {
+    "photo_sha256": "dbecec76b3ea4d59c833b11fa7b3b33a970c32230e47fda0dfcff6240bc569ae",
+    "board": "CLA29B, Nord Lead A1 Main Vers 1.0",
+    "U26": "The Analog Devices ADSP-21489 base part marking is legible. The full U25 marking and the assignments to logical DSP channels are unresolved.",
+    "U38": "The 25Q03213 and E40 marks match Micron N25Q032 32-Mbit serial NOR variants. Exact variant, wiring and contents are unresolved."
+  },
+  "flash_references": [
+    {
+      "title": "Micron TN-12-24 Serial Flash Product Marks, Tables 9 and 10, in the Alliance Memory package marking notice",
+      "url": "https://www.alliancememory.com/wp-content/uploads/AllianceCoC-including_tn1224_Micron-spi_Flash-marking_27July2020_v1.pdf",
+      "bytes": 630274,
+      "sha256": "03fec95f07d3b4dcd01ec28c9bf1fc4cba0f34eb53fb2b668491a8d65dabcac8"
+    },
+    {
+      "title": "Micron N25Q032A 32Mb, 3V, Multiple I/O Serial Flash Memory, Revision J, Read Operations and Figure 14",
+      "url": "https://www.alliancememory.com/wp-content/uploads/Micron_Datasheet_N25Q032A_RevJ.pdf",
+      "bytes": 826806,
+      "sha256": "a90fe0ecfc46d272de60fa197c5a4c9fb5b25cab0e9f84b1008399f3d0956d0d"
+    }
   ]
 }

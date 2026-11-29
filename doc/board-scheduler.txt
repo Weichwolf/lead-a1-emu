@@ -65,3 +65,184 @@ continuous upload, both executing DSPs, final FLAG-clear/release, cold boot,
 application operation and original audio remain mandatory open work.
 
   ctest --preset strict -R '^(board_causal_event_scheduler|original_arm_spi_uploader_scheduled_[01])$' --output-on-failure
+
+Paired original first-block reference
+
+original_arm_spi_uploader_first_block_0/1 start at the original MCU uploader
+software entry with an endpoint built by the original factory. The board
+calendar clocks both initially SPI-boot-held SHARCs and the MCU at the same
+logical cadence, with both DSP clocks before the MCU operation at each time.
+The owners are instantiated from explicit 214xx SPI-slave reset references,
+with both real IDLE inputs retired by scheduled events. One shared SPI bus
+selects the receiver and its same programmable port later receives the
+first runtime transfer. The peer and MCU stay scheduled through the selected
+DSP's boot interrupt, original RTI and RAM initialization.
+
+Each run records both IDLE transitions, the resolved SHARC chip selects, all
+768 boot halfwords, all 384 boot DMA writes, the actual P1I frame and RTI, GPIO
+readiness and actual MCU polls, then the three-word runtime header and all
+137/134 payload words of the first tag-3 code record. The values and DMA
+addresses match independent expectations and verified original CODE. The
+selected SHARC's receive loop stores all 274/268 short words at SW1c0300,
+preserves both adjacent cells and exits at PC8c053. The unselected peer stays
+in boot IDLE on the same calendar and receives no DMA grant. Every SPI upload
+halfword completes with only its receiver selected. Two fresh runs compare
+every recorded time, owner, operation and value.
+
+The fixture previews actual F1/native48 and Address-stage RAM requests. When
+an IOD0 grant wins a same-block conflict, the actual SPI RAM write commits
+before the CPU waits. A denied F1 holds F1/F2/Decode while an independent
+older Address word can advance. A denied Address operand holds the frontend.
+The trace records the original DMA writes and the CPU waits. The limited
+pipeline wait profile follows the documented I/O priority and retains the
+explicit logical cadence (sharc-fetch-memory.txt).
+
+The weak pulls, initial FLAG1 levels, select/FLAG wiring, I/O phases and
+clock ratios are explicit logical reference inputs. The MCU starts with
+owned zero BSS/heap, patterned stack memory, caller registers and a CP15
+reference profile. MCU reset-to-uploader execution, physical clock/reset
+qualification and reception of subsequent blocks remain open. The local images
+are checked by hash before running either placement.
+
+  ctest --preset strict -R '^original_arm_spi_uploader_first_block_[01]$' --output-on-failure
+
+Paired ARM0 software-entry probe
+
+The optional `--uploader-arm0` probe supplies the three verified decoded
+sections, a masked ARM Supervisor entry, caller-register markers, a one-way
+I-cache allocation profile and an explicitly empty TLB. RAM beyond the
+sections starts unknown. Both SHARCs execute boot IDLE and stay on the same
+calendar. Select and SCLK candidate pull-ups cover undriven startup pads.
+The candidate PLLC latches POR at entry (AM1705 SPRUH93D, Table 7-4), and the
+existing AINTC model supplies sampled IRQ/FIQ outputs. Only the PLLC RSTYPE
+register is implemented in this window. The uploader must be reached by the
+original ARM0 startup, with the same first-block trace oracle as before.
+
+Part 1 stops at tick 152391 at the CP15 c1 write, guest PC c002e16c. The actual
+L1 walk reads c0000c0e at PA c00a3000 for VA c002e170. The documented ARM926
+policy requires descriptor bit 4 to be one. An explicit
+`--uploader-arm0-ignore-l1-bit4` comparison profile performs the walk with
+identical guest descriptor bytes. Unicorn 2.1.0 ARM926 accepts both values in
+independently authored section, coarse and fine table examples. Its original
+ARM0 run with the same mapped sections reaches PLLC RSTYPE in both parts. The
+comparison does not identify which behavior the physical Nord MCU uses.
+
+The native comparison progresses through RSTYPE in both parts. Both reach the
+same halfword read of 8001fff6: part 0 at tick 2539290 (PC c0172a8c) and part 1
+at tick 152408 (PC c002e580). The data-cache refill reports the first aligned
+word at 8001fff4; both addresses lie beyond the supplied SRAM section. An
+independent original trace with POR observes the same halfword read before
+either runtime store to 8001fff4/8001fff6. The original validates
+complementary bytes in the halfword and later uses values from 8001fff2,
+8001fff4 and 8001fff6. Stock loader/retained SRAM contents, the earlier physical
+reset sequence, and the path from this read to the uploader remain open.
+
+After verifying the pinned local inputs with `ctest --preset strict -R
+'^(original_reference|original_images)$'`, extract the same local bundle into
+a directory under `doc/local/` using the emulator's `--extract` option. Run
+`build/strict/lead-a1-original-spi-test build/strict/share/ARM5_le.sla
+<extracted-directory> --uploader-arm0-ignore-l1-bit4 1`. The current missing
+input is reported as a nonzero diagnostic. A successful run requires the
+complete first-block trace and an identical repeat.
+
+Both ARM0 options accept one optional final path to an exact 32-byte SRAM
+capture for 8001ffe0..8001ffff. Supply values established for the selected
+part at the handoff, before the original code reads them. The rest of SRAM
+keeps its previous initialization state. Record the capture's provenance,
+address, size and hash locally.
+
+Paired MCU reset probe
+
+After the same verified extraction, run
+`build/strict/lead-a1-original-spi-test build/strict/share/ARM5_le.sla
+<extracted-directory> --uploader-reset <part> <vectors> <rom>` with local
+captures of the 32 bytes at ffff0000 and the 64 KiB at fffd0000. The vector
+bytes represent what the ARM can fetch on reset release. The AM1705 candidate
+map and high vector selection follow SPRS657F and SPRUH93D section 2.4.
+SPRZ311E advisory 2.0.20 describes on-chip DSP/PRU0 preparation of ARM local
+vectors on affected revisions. The probe begins at ARM reset release with an
+external capture of the resulting bytes. The reference uses little-endian
+ARM Supervisor with IRQ/FIQ masked, MMU and
+caches disabled, 16 KiB invalid I/D caches and FCSE PID zero (ARM DDI 0198E
+sections 2.3.2, 2.3.13, and 4.3). The CPU model supplies zero initial CPSR
+condition flags in this probe and leaves general-purpose registers unknown.
+The DSP reset, timing, FLAG and pull inputs are the ARM0 reference values
+above. Physical board reset relationships, ROM revision, boot straps and
+boot-medium behavior still need evidence.
+
+The MCU fetches ffff0000 on the shared calendar. Beyond the vector area, ARM
+local, shared and external RAM start unknown. ROM is read-only. The decoded
+sections are reference inputs for the comparison at first ARM0 entry, where
+all three must match physical RAM before the MCU executes that instruction.
+The trace then applies the same SPI and first-block expectations. The owned
+`board_paired_mcu_reset` case verifies a reset branch to ROM, instruction-
+driven section loading, matching traces across fresh runs, rejection of a
+mismatched section, and the separate ARM0 SRAM capture's address boundaries.
+Original reset-to-block execution requires the board-specific inputs.
+
+An optional trailing `<spi-controller> <flash>` attaches an exact 4 MiB image
+at CS0 of SPI0 or SPI1. The controller is an explicit board input. On SPI0,
+the flash and both SHARCs share the physical serial pads and MISO resolution.
+The N25Q032 reference accepts the documented extended-SPI command 03h, a
+24-bit address and sequential output from the captured bytes on clock edges.
+CS0 uses the probe's explicit weak pull-up. Unsupported commands and reads
+beyond the capture diagnose at the current board event. Device writes, other
+command modes and physical clock timing remain open.
+Record the image's provenance, size and hash locally with the other inputs.
+
+Alternatively supply `--bootcfg <hex>` with the captured register value.
+The MCU can read it as a word at 01c14020 and the trace records the actual
+read. AM1705 SPRUH93D section 10.5.3 defines the low 16 latched pin bits and
+zero upper bits. Reads without a capture diagnose an unknown sample.
+When `--boot-flash <image>` follows the
+capture, SPRABA4C Table 6 determines which controller receives the boot
+medium. BOOT[7,2:0] values 5 and 6 select SPI0 and SPI1 flash respectively.
+The other modes reject this optional SPI flash attachment.
+
+The privileged SYSCFG power-on profile starts with KICK protection locked
+and PINMUX7/8/9 zero. The documented KICK0-then-KICK1 sequence permits
+PINMUX writes. Either invalid key locks further writes. The board applies
+committed SPI0/1 CS0, SCLK and SIMO selections before observing serial pads.
+SOMI input sampling remains independent of PINMUX, as specified in SPRUH93D
+section 10.5.10. The same SPI controller can therefore prepare local outputs
+while those outputs remain unavailable to the flash or SHARC links.
+Other pin functions, remaining SYSCFG registers, user-mode protection,
+and the hardware fault IRQ remain open. The probe uses the documented
+power-on register values at ARM release as candidate inputs.
+
+The reset probe also maps the PD0 SPI modules in PSC0/1. SPI0 is PSC0
+module 4 and SPI1 is PSC1 module 10 in SPRUH93D Tables 8-1/2. Both start
+reset and clock-gated. An MDCTL request becomes active after a committed
+PTCMD.GO[0] and an explicit completion on the board calendar. Firmware
+can observe PTSTAT busy before the new MDSTAT state. The test uses a
+three-tick completion delay as a reference input. SPI MMIO and serial
+clocks are gated while the module is unavailable. A clock-only disable
+retains its SPI state and pending serial deadline. An applied module
+reset clears it. Other PSC modules and transition-state MDSTAT
+encodings remain open.
+
+SPRUH93D section 8.6.9 labels PTCMD write-only. Both original CODE
+placements read PTCMD in the module-state helper before OR-ing the domain
+command bit. The original_arm_spi_controls_0/1 cases call that firmware helper
+for each SPI module with an explicitly supplied zero readback. They check
+the NEXT write, PTCMD read and command write, busy poll and enabled status.
+The reset probe accepts optional
+trailing `--ptcmd <psc0> <psc1>` inputs. Each input is a 32-bit hexadecimal word
+or `unknown`. Omission leaves both unknown. The trace records committed PTCMD
+reads with address, value and scheduler time. Unknown reads diagnose at the
+original guest instruction. Real idle readback on the instrument remains an
+input gap. Record sample provenance alongside the other local reset inputs.
+
+The owned `board_paired_spi_flash_boot` case starts at the MCU reset vector
+and executes a synthetic ARM ROM loader through both controller attachments.
+The loader reads BOOTCFG, chooses the SPI controller, configures its
+protected pin multiplexing, and enables its PSC module in guest code.
+The test supplies distinct PTCMD values to check the address and readback
+before SPI traffic, and checks rejection when that controller's sample alone
+is absent. The loader reads all three sections via real SPIBUF polls and
+installs the bytes in RAM before branching to ARM0. Both SHARCs stay clocked
+during the read. The test checks the actual BOOTCFG read and every
+transmitted/received word, repeats the trace from fresh state, and rejects
+an unsupported command. The flash family is compatible with the documented
+AM17xx SPI boot protocol. The actual board attachment and original contents
+still require an instrument capture.

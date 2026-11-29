@@ -394,6 +394,42 @@ void fcse_and_registers() {
   rejected([&] { static_cast<void>(translate(unknown, access(0x80000000))); }, "Unknown ARM MMU");
 }
 
+void first_level_bit4_policy() {
+  lead_a1::Memory memory;
+  map_tables(memory);
+  constexpr std::uint32_t section_without_bit4 = 0x20000c02;
+  constexpr std::uint32_t coarse_without_bit4 = 0x18001;
+  constexpr std::uint32_t fine_without_bit4 = 0x19003;
+  constexpr std::uint32_t coarse_small = 0x30004ff2;
+  constexpr std::uint32_t fine_tiny = 0x40002033;
+  memory.write({.address = section_entry, .size = 4}, section_without_bit4);
+  memory.write({.address = coarse_descriptor_address, .size = 4}, coarse_without_bit4);
+  memory.write({.address = fine_descriptor_address, .size = 4}, fine_without_bit4);
+  memory.write({.address = coarse_small_address, .size = 4}, coarse_small);
+  memory.write({.address = fine_tiny_address, .size = 4}, fine_tiny);
+
+  constexpr std::array<std::uint32_t, 3> virtual_addresses{section_virtual, 0x81004234, 0x82000934};
+  constexpr std::array<std::uint32_t, 3> physical_addresses{
+      section_physical, 0x30004234, 0x40002134};
+  ArmMmu strict(memory, initial());
+  auto configuration = initial();
+  configuration.ignore_first_level_bit4 = true;
+  ArmMmu comparison(memory, configuration);
+  const auto before = strict.state();
+  for (std::size_t i = 0; i < virtual_addresses.size(); ++i) {
+    const auto request = access(virtual_addresses[i]);
+    rejected([&] { static_cast<void>(translate(strict, request)); }, "descriptor SBO on walk read");
+    require(strict.state() == before);
+    require(translate(comparison, request).physical.address == physical_addresses[i]);
+  }
+  constexpr std::uint32_t reserved_section_bit = 0x200;
+  memory.write({.address = section_entry, .size = 4}, section_without_bit4 | reserved_section_bit);
+  ArmMmu invalid(memory, configuration);
+  rejected([&] { static_cast<void>(translate(invalid, access(section_virtual))); },
+           "section reserved bits");
+  fault(invalid, access(invalid_section), 5, {});
+}
+
 void bounded_tlb() {
   lead_a1::Memory memory;
   map_tables(memory);
@@ -432,6 +468,7 @@ int main() {
     tlb_retention();
     large_subpages_and_unknown_tlb();
     fcse_and_registers();
+    first_level_bit4_policy();
     bounded_tlb();
   } catch (const std::exception &error) {
     std::cerr << error.what() << '\n';

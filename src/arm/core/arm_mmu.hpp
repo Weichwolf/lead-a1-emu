@@ -15,6 +15,8 @@ struct ArmMmuInitial {
   std::optional<std::uint32_t> tlb_lockdown;
   bool tlb_invalid{};
   bool locked_tlb_invalid{};
+  // Explicit comparison policy for cores that ignore this pre-v6 L1 bit.
+  bool ignore_first_level_bit4{};
 };
 
 struct ArmMmuState {
@@ -25,6 +27,7 @@ struct ArmMmuState {
   std::optional<std::uint32_t> tlb_lockdown;
   bool tlb_known{};
   bool locked_tlb_known{};
+  bool ignore_first_level_bit4{};
   std::size_t entries{};
   std::size_t locked_entries{};
   std::uint64_t hits{};

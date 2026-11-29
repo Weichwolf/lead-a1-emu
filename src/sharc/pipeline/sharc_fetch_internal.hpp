@@ -31,6 +31,8 @@ void sharc_fetch_mode(const SharcFetchState &state, SharcKnown32 mode);
 [[nodiscard]] SharcFetchLookup
 sharc_fetch_lookup(SharcCacheState &cache, SharcKnown32 mode, std::uint32_t address);
 void sharc_fetch_reserve(SharcCacheState &cache, SharcFetchState &state);
+[[nodiscard]] std::optional<unsigned int> sharc_fetch_cache_source(const SharcCacheState &cache,
+                                                                   const SharcFetchState &state);
 [[nodiscard]] SharcFetchWord sharc_fetch_read(const SharcMemory &memory,
                                               const SharcCacheState &cache,
                                               const SharcFetchState &state,
@@ -40,6 +42,19 @@ void sharc_fetch_flow_guard(const SharcState &cpu, const SharcFetchState &transp
 [[nodiscard]] bool sharc_fetch_branch_encoding(std::uint64_t opcode);
 [[nodiscard]] std::uint32_t sharc_fetch_condition_mask(unsigned int code);
 enum class SharcFetchInterlock : std::uint8_t { none, condition, multiplier, fixed_compute };
+
+struct SharcFetchHolds {
+  bool dag{};
+  SharcFetchInterlock interlock{SharcFetchInterlock::none};
+  bool interrupt_mode{};
+  bool cache{};
+  bool loop{};
+};
+
+[[nodiscard]] SharcFetchHolds sharc_fetch_holds(const SharcState &cpu,
+                                                const SharcFetchState &state,
+                                                SharcFetchBus bus,
+                                                bool sequenced);
 [[nodiscard]] bool sharc_fetch_fixed_interlock(const SharcState &cpu, const SharcFetchState &state);
 [[nodiscard]] SharcFetchInterlock sharc_fetch_interlock(const SharcState &cpu,
                                                         const SharcFetchState &previous);

@@ -5,20 +5,31 @@ ID  State    Evidence / remaining work
              all hashes; C++ decodes all six sections/checksums with native LZO.
              Six decoded SHA-256 identities match independent reference metadata.
              English manual pinned in reference/manual.json. ARM-state startup
-             evidence received; exact SoC/DSP, roles, board/clock identity and
+             evidence received; exact MCU, DSP roles, board/clock identity and
              required factory/storage inputs remain unresolved (firmware-format.txt).
              Static DSP dataflow supports synthesis/filter/effects in both main
              transport programs, with replace/add and final-conversion differences
-             (dsp-roles.txt). Physical package and slot A-D bindings remain open.
-             Candidate TI AM18xx primary documentation is pinned and corroborates
-             observed RAM/peripheral bases; exact SoC/loader state is unproven.
+             (dsp-roles.txt). DSP channel-to-package and slot A-D bindings remain open.
+             TI AM1705 primary documents now corroborate the photographed leaded
+             MCU package, apparent SDR SDRAM and observed RAM/MMIO bases.
+             AM1808 remains comparative register evidence. The MCU marking is
+             obscured. The same CLA29B photo identifies U26 as ADSP-21489 and U38
+             as Micron N25Q032 serial NOR. U25's full marking, U38's wiring and
+             whether it supplies the cold boot remain unresolved.
+             Candidate reset ffff0000 and ROM fffd0000 precede the
+             supplied ARM0 entry ffff0020; straps, ROM, boot storage and the
+             loader handoff remain open. TI's AM1705 errata documents on-chip
+             DSP/PRU0 preparation of ARM vectors on affected silicon.
+             Nord updater and TI boot-report
+             collateral inventories contain an update bundle and host tools
+             respectively (firmware-format.txt).
              Actual original PP_CTL setup now establishes800ff000 after DAI
              clock/hold routing to pins11/12 and input enables13..20. This is a
              logical byte-wide PDAP configuration; physical producer/wiring,
              clock frequency and incoming words remain unresolved (sharc-pdap.txt).
              reference/sharc.json pins the shared kernel identities and analysis
              manuals; explicit 5-Mbit SHARC geometry and initial SPI-slave boot
-             are documented references, not physical package/pin qualification.
+             are documented references. Physical boot straps remain unqualified.
              Original MCU uploader fields and executed accesses establish logical
              bank3 inputs3/1 and outputs2/0. The first readiness handshake works
              with an explicit software-wiring candidate; physical FLAG mapping,
@@ -403,6 +414,11 @@ ID  State    Evidence / remaining work
              cases pass; continuous2/3-grant serial edges are explicit inputs.
              Neither this prefix nor the separate functional streams qualifies
              a complete cold boot or physical bus/clock timing.
+             Bound native fetch and data request previews share the transport's
+             clock classification and report actual internal RAM operands
+             without consuming a grant. Owned tests cover hold phases,
+             cached responses, scalar PM/DM widths, captured DAG addressing
+             and unsupported or foreign contexts (sharc-fetch-memory.txt).
              Fetched four-instruction count>=2 startup now retains the raw
              aborted Decode word, inserts the real bubble and captures DAG
              inputs on release. CALL(DB), both actual slots and RTS/end refetch
@@ -638,6 +654,35 @@ ID  State    Evidence / remaining work
              original high vectors and every MMU table/pool word match
              independent expectations. Descriptor bit-4 and inherited TLB/V
              constraints remain explicit (arm-reference.txt).
+             A joint ARM0 probe clocks both SPI boot IDLE cores during original
+             startup. With an explicit empty TLB, part 1's documented walk stops
+             on clear L1 bit 4. A separately selected comparison walk follows
+             unchanged table bytes, reaches the modeled PLLC reset cause in both
+             parts and stops at their original 8001fff6 halfword read. A cache
+             refill names the containing word
+             at 8001fff4. The missing upper-SRAM handoff and physical reset
+             provenance remain explicit. A separate reset profile executes a
+             supplied high vector and read-only ROM on the same paired calendar.
+             An owned loader proves that RAM starts unknown and all three
+             sections must match at ARM0 entry. The ARM0-only probe accepts a
+             supplied upper-SRAM line without initializing neighboring bytes.
+             A read-only N25Q032 reference can attach a local capture to CS0
+             of either controller. An owned ARM ROM loader reads it through
+             actual SPI and loads all three section addresses before ARM0 on
+             the paired calendar. It reads the supplied BOOTCFG capture at
+             01c14020, selects its controller and configures protected
+             PINMUX7/8/9 in guest code. Those committed writes gate the real
+             SPI0/1 outputs. Both traces repeat exactly. Stock strap and
+             pre-ARM PINMUX values remain unverified.
+             Both boot SPI controllers now use the corresponding PSC PD0
+             module, actual GO/busy/status handshakes and a scheduled
+             completion before accessing SPI. The original PSC helper
+             reads the documented write-only PTCMD. The reset probe accepts
+             independent optional samples and traces actual guest reads.
+             Owned tests check both addresses and reject missing samples.
+             Stock readback remains unverified.
+             Original ROM, vectors and boot-medium evidence remain outstanding
+             (board-scheduler.txt).
              Separately, both original indexed cache sweeps issue all 512 expected
              operands in 2578 instructions and drain two dirty half-lines through
              original helpers with owned MMU/caller inputs (arm-data.txt).
@@ -808,6 +853,15 @@ ID  State    Evidence / remaining work
              Unknown global boot-unmask readback survives; actual guest IMASK
              initialization establishes known3. Neither physical straps/FLAG/reset
              timing nor whole cold boot is established (sharc-boot-input.txt).
+             A paired software-entry reference now schedules both reset-derived
+             SHARC owners and the actual MCU uploader through the first
+             runtime code record, including all 274/268 short-word stores.
+             It checks both resolved chip selects, boot/header/payload words,
+             P1I/RTI, GPIO readiness, real poll reads and CPU waits at actual
+             same-block DMA grants.
+             Fresh runs of each placement match exactly. The peer stays in
+             SPI boot IDLE. MCU reset-to-uploader, physical inputs and later
+             transfers remain open (board-scheduler.txt).
 4   pending  No host MIDI, USB device, firmware descriptors or Sound Manager test.
 5   partial  Native SPORT word-buffer/DMA reference now transfers owned32-bit
              words through actual RAM grants, with chaining and distinct internal/

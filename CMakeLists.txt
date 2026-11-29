@@ -43,8 +43,11 @@ add_library(lead_a1_arm STATIC
   src/arm/core/arm_system.cpp
   src/arm/peripherals/aintc.cpp
   src/arm/peripherals/gpio.cpp
+  src/arm/peripherals/pll_reset_status.cpp
+  src/arm/peripherals/psc.cpp
   src/arm/peripherals/spi.cpp
   src/arm/peripherals/spi_shift.cpp
+  src/arm/peripherals/syscfg.cpp
   src/common/memory.cpp
 )
 target_include_directories(lead_a1_arm PUBLIC src)
@@ -114,6 +117,7 @@ add_library(lead_a1_sharc STATIC
   src/sharc/pipeline/sharc_fetch_cache.cpp
   src/sharc/pipeline/sharc_fetch_clock.cpp
   src/sharc/pipeline/sharc_fetch_dag.cpp
+  src/sharc/pipeline/sharc_fetch_data_request.cpp
   src/sharc/pipeline/sharc_fetch_effect.cpp
   src/sharc/pipeline/sharc_fetch_fixed.cpp
   src/sharc/pipeline/sharc_fetch_flow.cpp
@@ -129,6 +133,7 @@ add_library(lead_a1_sharc STATIC
   src/sharc/pipeline/sharc_fetch_memory.cpp
   src/sharc/pipeline/sharc_fetch_multiplier.cpp
   src/sharc/pipeline/sharc_fetch_operand.cpp
+  src/sharc/pipeline/sharc_fetch_request.cpp
   src/sharc/pipeline/sharc_fetch_visa.cpp
   src/sharc/pipeline/sharc_fetch_visa_loop.cpp
   src/sharc/visa/sharc_visa.cpp
@@ -140,7 +145,7 @@ target_include_directories(lead_a1_sharc PUBLIC src)
 target_link_libraries(lead_a1_sharc PUBLIC lead_a1_quality)
 
 add_library(lead_a1_board STATIC src/board/processor_links.cpp src/board/scheduler.cpp
-  src/board/spi_sharc_link.cpp src/board/spi_sharc_bus.cpp)
+  src/board/spi_sharc_link.cpp src/board/spi_sharc_bus.cpp src/board/spi_nor_link.cpp)
 target_include_directories(lead_a1_board PUBLIC src)
 target_link_libraries(lead_a1_board PUBLIC lead_a1_arm lead_a1_sharc)
 
@@ -280,6 +285,9 @@ if(BUILD_TESTING)
   add_executable(lead-a1-sharc-fetch-bus-test test/sharc_fetch_bus_test.cpp)
   target_link_libraries(lead-a1-sharc-fetch-bus-test PRIVATE lead_a1_sharc)
   add_test(NAME sharc_fetch_ram_grants COMMAND lead-a1-sharc-fetch-bus-test)
+  add_executable(lead-a1-sharc-fetch-request-test test/sharc_fetch_request_test.cpp)
+  target_link_libraries(lead-a1-sharc-fetch-request-test PRIVATE lead_a1_sharc)
+  add_test(NAME sharc_instruction_ram_requests COMMAND lead-a1-sharc-fetch-request-test)
   add_executable(lead-a1-sharc-immediate-indexed-test test/sharc_immediate_indexed_test.cpp)
   target_link_libraries(lead-a1-sharc-immediate-indexed-test PRIVATE lead_a1_sharc)
   add_test(NAME sharc_immediate_indexed_moves COMMAND lead-a1-sharc-immediate-indexed-test)
@@ -438,6 +446,22 @@ if(BUILD_TESTING)
   target_link_libraries(lead-a1-spi-test PRIVATE lead_a1_arm)
   add_executable(lead-a1-original-spi-test test/original_spi_test.cpp)
   target_link_libraries(lead-a1-original-spi-test PRIVATE lead_a1_board)
+  add_test(NAME board_paired_mcu_reset COMMAND lead-a1-original-spi-test
+    "${CMAKE_CURRENT_BINARY_DIR}/share/ARM5_le.sla" --paired-reset-fixture)
+  add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/paired-flash-loader.bin"
+    COMMAND "${LEAD_A1_LLVM_MC}" --triple=armv5-none-eabi --mcpu=arm926ej-s
+      --filetype=obj "${CMAKE_CURRENT_SOURCE_DIR}/test/paired_flash_loader.S"
+      -o "${CMAKE_CURRENT_BINARY_DIR}/generated/paired-flash-loader.o"
+    COMMAND "${LEAD_A1_LLVM_OBJCOPY}" -O binary -j .text
+      "${CMAKE_CURRENT_BINARY_DIR}/generated/paired-flash-loader.o"
+      "${CMAKE_CURRENT_BINARY_DIR}/generated/paired-flash-loader.bin"
+    DEPENDS test/paired_flash_loader.S VERBATIM)
+  add_custom_target(lead-a1-paired-flash-loader
+    DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/generated/paired-flash-loader.bin")
+  add_dependencies(lead-a1-original-spi-test lead-a1-paired-flash-loader)
+  add_test(NAME board_paired_spi_flash_boot COMMAND lead-a1-original-spi-test
+    "${CMAKE_CURRENT_BINARY_DIR}/share/ARM5_le.sla" --paired-flash-fixture
+    "${CMAKE_CURRENT_BINARY_DIR}/generated/paired-flash-loader.bin")
   add_executable(lead-a1-original-sharc-test test/original_sharc_test.cpp)
   target_link_libraries(lead-a1-original-sharc-test PRIVATE lead_a1_sharc)
   add_test(NAME spi_serial COMMAND lead-a1-spi-test)
@@ -567,6 +591,15 @@ if(BUILD_TESTING)
   add_test(NAME arm_mmu_cpu COMMAND lead-a1-mmu-cpu-test
     "${CMAKE_CURRENT_BINARY_DIR}/share/ARM5_le.sla"
     "${CMAKE_CURRENT_BINARY_DIR}/generated/arm-mmu-cases.bin")
+  add_executable(lead-a1-pll-reset-status-test test/pll_reset_status_test.cpp)
+  target_link_libraries(lead-a1-pll-reset-status-test PRIVATE lead_a1_arm)
+  add_test(NAME arm_pll_reset_status COMMAND lead-a1-pll-reset-status-test)
+  add_executable(lead-a1-psc-test test/psc_test.cpp)
+  target_link_libraries(lead-a1-psc-test PRIVATE lead_a1_arm)
+  add_test(NAME arm_psc COMMAND lead-a1-psc-test)
+  add_executable(lead-a1-syscfg-test test/syscfg_test.cpp)
+  target_link_libraries(lead-a1-syscfg-test PRIVATE lead_a1_arm)
+  add_test(NAME arm_boot_config COMMAND lead-a1-syscfg-test)
   add_executable(lead-a1-mmu-walk-test test/arm_mmu_walk_test.cpp)
   target_include_directories(lead-a1-mmu-walk-test PRIVATE src)
   target_link_libraries(lead-a1-mmu-walk-test PRIVATE lead_a1_arm)
@@ -659,6 +692,8 @@ if(BUILD_TESTING)
     lead_a1_add_original_check("original_arm_spi_uploader_${part}" "spi-uploader-${part}")
     lead_a1_add_original_check("original_arm_spi_uploader_pulls_${part}" "spi-uploader-pulls-${part}")
     lead_a1_add_original_check("original_arm_spi_uploader_scheduled_${part}" "spi-uploader-scheduled-${part}")
+    lead_a1_add_original_check("original_arm_spi_uploader_first_block_${part}"
+      "spi-uploader-first-block-${part}")
     foreach(channel RANGE 0 1)
       lead_a1_add_original_check("original_arm_spi_reset_kernel_${part}_${channel}"
         "spi-reset-kernel-${part}-${channel}")
@@ -719,6 +754,8 @@ if(BUILD_TESTING)
       lead-a1-spi-sharc-link-test
       lead-a1-spi-sharc-bus-test
       lead-a1-board-scheduler-test
+      lead-a1-syscfg-test
+      lead-a1-psc-test
       lead-a1-spi-slave-boot-test
       lead-a1-sharc-boot-input-test
       lead-a1-sharc-visa-interrupt-test
@@ -733,6 +770,7 @@ if(BUILD_TESTING)
       lead-a1-sharc-dai-pin-test
       lead-a1-sharc-dai-pin-bus-test
       lead-a1-sharc-fetch-test
+      lead-a1-sharc-fetch-request-test
       lead-a1-sharc-fetch-iop-test
       lead-a1-sharc-spi-port-bus-test
       lead-a1-sharc-spi-port-test
@@ -766,7 +804,7 @@ if(BUILD_TESTING)
       lead-a1-sharc-loop-idle-test
       lead-a1-sharc-operand-test lead-a1-sharc-memory-bus-test lead-a1-sharc-spi-bus-test lead-a1-sharc-float-test lead-a1-sharc-float-multiply-test lead-a1-sharc-compare-test lead-a1-sharc-multiplier-branch-test lead-a1-sharc-float-fixed-stall-test lead-a1-sharc-idle-branch-test
       lead-a1-arm-test lead-a1-arm-status-test lead-a1-arm-system-test
-      lead-a1-memory-test lead-a1-original-arm-test lead-a1-mmu-walk-test
+      lead-a1-memory-test lead-a1-original-arm-test lead-a1-mmu-walk-test lead-a1-pll-reset-status-test
       lead-a1-mmu-cpu-test lead-a1-arm-data-test lead-a1-original-cache-test
       lead-a1-arm-exception-test lead-a1-original-exception-test lead-a1-aintc-test
       lead-a1-aintc-cpu-test lead-a1-original-interrupt-test lead-a1-aintc-nesting-test

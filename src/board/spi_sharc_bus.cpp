@@ -3,6 +3,7 @@
 
 #include "arm/peripherals/gpio.hpp"
 #include "arm/peripherals/spi.hpp"
+#include "board/spi_nor_link.hpp"
 #include "board/spi_sharc_link.hpp"
 
 #include <algorithm>
@@ -15,10 +16,22 @@
 
 namespace lead_a1 {
 
-SpiSharcBus::SpiSharcBus(Spi &master, Gpio &gpio, std::span<const SpiSharcEndpoint> endpoints)
-    : master_(master) {
-  if (endpoints.empty()) { throw std::invalid_argument("Empty SPI/SHARC bus"); }
+SpiSharcBus::SpiSharcBus(Spi &master,
+                         Gpio &gpio,
+                         std::span<const SpiSharcEndpoint> endpoints,
+                         SpiNorLink *flash)
+    : master_(master), flash_(flash) {
+  if (flash_ != nullptr && !flash_->uses(master_)) {
+    throw std::invalid_argument("SPI NOR attachment uses a different SPI master");
+  }
+  if (endpoints.empty()) {
+    if (flash_ == nullptr) { throw std::invalid_argument("Empty SPI/SHARC bus"); }
+    return;
+  }
   const auto common = endpoints.front().wiring;
+  if (flash_ != nullptr && (common.clock_pin != 9 || common.mosi_pin != 10)) {
+    throw std::invalid_argument("SPI NOR and SHARCs need common SCLK and MOSI pads");
+  }
   endpoints_.reserve(endpoints.size());
   for (const auto &endpoint : endpoints) {
     if (endpoint.receiver == nullptr || endpoint.memory == nullptr ||
@@ -41,11 +54,13 @@ void SpiSharcBus::observe() const {
   // Each runtime observation is serial/FIFO-only. No RAM write, external event
   // or shared owner can run between these validations and publications.
   for (const auto &endpoint : endpoints_) { endpoint.link.check_observe(*endpoint.receiver); }
+  if (flash_ != nullptr) { flash_->check_observe(); }
   for (const auto &endpoint : endpoints_) { endpoint.link.observe(*endpoint.receiver); }
+  if (flash_ != nullptr) { flash_->observe(); }
 }
 
 SpiInput SpiSharcBus::input(std::optional<bool> miso_pull) const {
-  SpiInput result;
+  auto result = flash_ != nullptr ? flash_->input() : SpiInput{};
   for (const auto &endpoint : endpoints_) {
     try {
       const auto input = endpoint.link.input(*endpoint.receiver, {});

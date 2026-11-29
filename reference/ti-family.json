@@ -3,6 +3,46 @@
   "documents": [
     {
       "author": "Texas Instruments",
+      "title": "AM1705 ARM Microprocessor Data Sheet, SPRS657F",
+      "url": "https://www.ti.com/lit/ds/symlink/am1705.pdf",
+      "bytes": 1990387,
+      "sha256": "f2c16110300e04aaf3271a17616f3881dc70ee4cfb88a5a89c0601fd6ba4fe6b",
+      "sections": "3.1 and 8.2 176-pin PTP quad flat pack; Table 3-2 shared/local RAM, ROM, EMIFB, SPI, GPIO, EDMA3CC, McASP and AINTC bases; 4.1 ROM boot and strap sampling; Figure 6-18 2M x 16 x 4-bank SDRAM interface"
+    },
+    {
+      "author": "Texas Instruments",
+      "title": "AM1705 Sitara ARM Microprocessor Technical Reference Manual, SPRUH93D",
+      "url": "https://www.ti.com/lit/pdf/SPRUH93",
+      "bytes": 7403096,
+      "sha256": "b8f1e0db77f04fa9574df97f6d7a68707d6068bf7589cd4edcf4a7da50422034",
+      "sections": "2.4 high vectors at ffff0000; 8.2 Tables 8-1 to 8-3 PSC/SPI defaults and module states; 8.3.2 and 8.6.9/10/17/18/19 PSC transitions and registers; 10.2.1.2 and 10.5.5 KICK; 10.5.3 BOOTCFG at 01c14020; 10.5.10 Tables 10-29 to 10-31 SPI output pinmux; 12.1 ROM boot modes and strap sampling; EMIFB SDRAM controller"
+    },
+    {
+      "author": "Texas Instruments",
+      "title": "Using the AM17xx Bootloader, SPRABA4C",
+      "url": "https://www.ti.com/lit/pdf/SPRABA4",
+      "bytes": 2500752,
+      "sha256": "7b45e4404a70f47df367e86e5f7d1062d02dbd6380097a434cab7555e6c4a143",
+      "sections": "1 local ROM and revision identifier; 4 AIS loaders; 9 boot constraints, SPI CS0 and flash image start; Appendix A strap table; Appendix E ROM revisions"
+    },
+    {
+      "author": "Texas Instruments",
+      "title": "AM1705 Silicon Revisions 3.0, 2.1, and 2.0 Errata, SPRZ311E",
+      "url": "https://www.ti.com/lit/er/sprz311e/sprz311e.pdf",
+      "bytes": 204420,
+      "sha256": "68b1a8f3ec0128c58405ebb25cf6a496a56f081fd6e5ea18e406a10507d175c2",
+      "sections": "1 package revision marking; advisory 2.0.20 internal boot DSP and PRU0 writing the ARM local reset vectors on affected silicon"
+    },
+    {
+      "author": "Texas Instruments",
+      "title": "Using the AM17xx Bootloader application report collateral",
+      "url": "https://www.ti.com/lit/zip/SPRABA4",
+      "bytes": 171578,
+      "sha256": "514c3e77af1ee2a47ac2ad1f21522c8630fd13249506ad7227753a5a792d05a0",
+      "sections": "Archive and AISgenD800K005-0.8.2.0 installer contents listed statically for the ROM/input inventory"
+    },
+    {
+      "author": "Texas Instruments",
       "title": "AM1808/AM1810 ARM Microprocessor Technical Reference Manual, SPRUH82C",
       "url": "https://www.ti.com/lit/ug/spruh82c/spruh82c.pdf",
       "bytes": 10393534,
@@ -58,6 +98,10 @@
     "arm_internal_rom_base": "0xfffd0000",
     "reset_vector": "SPRUH82C section 2.4 documents VINITHI=1 and high vectors; this is a candidate-device reset fact, not proof of the Nord software-entry state",
     "tcm": "SPRUH82C section 2.1 specifies no TCM memory/interface"
+  },
+  "am1705_candidate": {
+    "evidence": "A leaded TI-logo MCU package and adjacent 48LC8M16A2 SDRAM marking on the CLA29B photo in reference/hardware-images.json; the sticker obscures the full part ID. The 176-pin AM1705 offers the observed addresses and EMIFB SDR SDRAM at c0000000. AM1808 shares addresses but lists PBGA packages and DDR2/mDDR at c0000000.",
+    "reset_boundary": "Candidate high reset vector ffff0000 and ROM fffd0000 differ from the first supplied ARM0 byte at ffff0020. Actual chip lettering, reset aliases and contents, BOOTCFG straps, ROM revision, secondary boot image and launch state still require evidence."
   },
   "unresolved": [
     "Exact Nord SoC/package and silicon revision",

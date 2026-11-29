@@ -19,6 +19,8 @@ struct SpiSharcWiring {
   bool active_low{};
   // Explicit weak board input, used only when the master's SCLK pad is HiZ.
   std::optional<bool> clock_pull{std::nullopt};
+  // Explicit weak board input, used only when the GPIO select pad is HiZ.
+  std::optional<bool> select_pull{std::nullopt};
   bool operator==(const SpiSharcWiring &) const = default;
 };
 
