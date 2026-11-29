@@ -50,18 +50,24 @@ Board reset / ARM release
   value and applicability still open.
 
   For the candidate package, SPRS657F Tables 3-3/4 place RESET at pin 146,
-  TRST at 150 and OSCIN at 143. Section 6.4 specifies RESET and TRST low for
-  POR, with only RESET released for normal boot. External warm reset holds
+  TRST at 150 and OSCIN at 143. Sections 5.3 and 6.3 specify the core supplies
+  first, followed by the 1.8 V and 3.3 V supplies in either order. For the
+  456 MHz grade, CVDD, PLL0_VDDA and RVDD are specified at 1.25–1.35 V.
+  TI's SLVA479A shows the sequencing on a reference circuit with a nominal
+  1.2 V core rail. Hold RESET active until the rails are nominal. Figure
+  6-4 also shows OSCIN stable before release. Section 6.4 specifies RESET and
+  TRST low for POR, with only RESET released for normal boot. Warm reset holds
   TRST high while RESET pulses low. Internal memory is retained through that
-  warm reset. POR provides no retained internal memory guarantee. Use the
-  actual reset class when interpreting early SRAM contents and the first ARM
-  vector. SPRUH93D §7.2.2 distinguishes PLL power from its output: POR powers
-  down the PLL; external warm reset leaves it powered but selects bypass
-  and resets the SYSCLK divider registers. Capture PLLCTL and applied
+  warm reset. POR provides no retained internal memory guarantee. Table 6-1
+  specifies at least 100 ns of low reset pulse width. A debugger holding TRST
+  high produces the warm-reset case when it pulses RESET. Interpret the first
+  ARM vector and SRAM contents with the sampled reset class. SPRUH93D §7.2.2
+  says POR powers down the PLL. External warm reset leaves it powered, selects
+  bypass and resets the SYSCLK divider registers. Capture PLLCTL and applied
   dividers before interpreting bus timing across reset. The replacement-board
-  photo locates Y1, the unpopulated TP2 and
-  TP5 pads, and the U27 pin-1 mark. Their end-to-end nets and the source,
-  levels and timing at RESET/TRST/OSCIN remain open at board reset.
+  photo locates Y1, the unpopulated TP2 and TP5 pads, and the U27 pin-1 mark.
+  Fitted supplies, regulator sequencing and RESET/TRST/OSCIN nets, levels and
+  timing remain open at power-up and release.
 
   Both AM1705 manuals give PSC0 module 14 (ARM) a default of SwRstDisable.
   ARM RAM/ROM is an independently enabled module (PSC0 module 7). The
@@ -99,13 +105,17 @@ First ARM fetch / ROM execution
   Capture the 32 vector bytes and all ARM-local RAM reached by the initial
   vector code. A full 8 KiB local RAM capture at ARM release preserves that
   context. Also capture the exact ROM bytes and identifier at 0xfffd0008.
-  SPRABA4C Appendix E maps
-  D800K001, D800K003 and D800K005 to revisions 1.0/1.1, 2.0 and 2.1 respectively.
-  The identifier for revision 3.0 remains open. Section 1 limits the report's
-  ROM behavior to the identifiers it lists. Both regions are separate inputs
-  from the sections carried in the decoded update. The historical
-  reset probe in board-scheduler.txt starts at ARM release with explicit
-  vector/ROM inputs.
+  SPRABA4C Appendix E maps D800K001, D800K003 and D800K005 to revisions
+  1.0/1.1, 2.0 and 2.1 respectively.
+  TI PCN 20121114000 Table 3 names AM1705DPTP4 as the direct pin-compatible
+  functional replacement for both AM1705BPTP4 and AM1705CPTP4. SPRZ311E
+  maps package codes B/C/D to silicon 2.0/2.1/3.0. This supports using the
+  older AM17xx boot interfaces as functional references for the D candidate.
+  Section 1 limits the report's ROM behavior to its listed identifiers. The
+  revision 3.0 identifier, ROM bytes and reset state still require a sample.
+  Both regions are separate inputs from the sections carried in the decoded
+  update. The historical reset probe in board-scheduler.txt starts at ARM
+  release with explicit vector/ROM inputs.
 
 Boot selection / first medium access
   AM17xx selects a boot mode from latched pins. The five decoded inputs are
