@@ -78,6 +78,11 @@ ID  State    Current evidence / remaining work
              I2C1 with inherited PSC, clock and package mux requirements.
              TI's AIS generator corroborates the PSC and pinmux command
              encodings. The handoff state and its producer remain open.
+             Both parts' SRAM and ARM0 destinations fall wholly inside the
+             documented AM17xx non-NAND ROM workspaces. The raw Nord CAB
+             differs from the required AIS magic at the first serial read.
+             The code that makes the RAM contents available for handoff
+             remains open.
              CLA29B U38 markings and package geometry identify a reset-capable
              N25Q032 variant. Its manufacturer ID matches a record in each
              original image. Flash reset wiring and NVCR state remain open
