@@ -180,7 +180,10 @@ Boot selection / first medium access
   startup ACK and initial bytes on the selected bus remain open.
 
   The AIS magic is 54 49 50 41 in storage order on both serial media. The
-  Sequential Read Enable command can change later transaction framing
+  pinned Nord CAB starts with 00 00 00 20, so an unchanged CAB at offset zero
+  fails the documented AIS identification. HexAIS 1.27 can put Sequential
+  Read Enable immediately after the magic. For that layout, the initial
+  eight bytes are still random reads before the ROM can switch framing
   (SPRABA4C §§4, 4.8, 9 and Figure 27). At 24/25 MHz input, the documented
   default master clocks are 923/962 kHz on SPI, 47.6/49.6 kHz on I2C0 and
   93.8/97.7 kHz on I2C1 (Table 4). Use these as candidate timing signatures
@@ -208,15 +211,19 @@ Loader / image selection and installation
   at the same offset in the 4 MiB SPI fixture described below. Capture the
   complete fitted device to check the installed directory and preceding
   bytes. The first-stage loader, selected slot and reset path into image
-  selection remain open. Candidate TI
-  non-NAND ROM workspace is 16 KiB at 0x80000000 and 2 KiB at 0xffff0000,
-  overlapping the decoded SRAM and ARM0 destinations (SPRABA4C §9).
-  The AIS Jump & Close command carries an
-  explicit entry address. The ROM closes the peripheral and restores selected
-  configuration before transferring control (SPRABA4C §4.6). Establish that
-  target, the post-ROM pinmux and clock state, and which stage writes each
-  Nord section. The historical owned SPI flash boot case verifies a synthetic
-  loader through each candidate attachment.
+  selection remain open. SPRABA4C §9 reserves [0x80000000, 0x80004000) and
+  [0xffff0000, 0xffff0800) for the candidate non-NAND ROM. The entire SRAM
+  and ARM0 destinations of both parts lie within those windows. A boot path
+  following the documented restrictions must establish the required contents
+  after ROM workspace use ends. HexAIS 1.27 serializes owned sections at
+  the conflicting addresses without reporting an overlap, so a successful
+  tool run establishes the record encoding only. The transfer target and
+  the first code to reuse those RAM windows remain open on the A1R.
+  AIS Jump & Close specifies an entry address. The ROM closes the peripheral
+  and restores selected configuration before transferring control (SPRABA4C
+  §4.6). The post-ROM pinmux and clock state and the writer of each Nord
+  section remain open. The historical owned SPI flash boot case verifies a
+  synthetic loader through each candidate attachment.
   TI's AISgen D800K005 package generates PSC and pinmux commands for the
   inherited settings identified below. With an owned ARM executable and
   explicit PSC0 module 4, PSC1 module 11 and PINMUX7/8 settings, HexAIS 1.27
