@@ -638,8 +638,8 @@ ID  State    Evidence / remaining work
              Hardware buffer packing/bus retirement timing, cache test-and-clean,
              external/debug/undefined exception delivery, nonidentity MMU
              transitions, hardware TLB replacement, TCM, Thumb/Jazelle,
-             autonomous AINTC update/retrigger timing, source wiring, board and
-             scheduler remain pending.
+             autonomous AINTC update/retrigger timing, remaining source wiring,
+             board and scheduler remain pending.
              No Blofeld behavior imported; reference inputs do not establish
              physical entry state.
 3   partial  Both original ARM0 software entries reach CODE in two instructions;
@@ -672,6 +672,14 @@ ID  State    Evidence / remaining work
              unknown inherited GER. PRUSS event routing, execution and hardware
              handoff state remain open. A separate reset profile executes a
              supplied high vector and read-only ROM on the same paired calendar.
+             Explicit AUXCLK period and phase drive Timer64P0/1 from their
+             documented reset state. The original constructors and Timer0
+             start routine check dual 32-bit channel setup and the exact
+             first AINTC match and ARM IRQ entry. With the same owned timer
+             inputs, part 1 ARM0 now reaches its first byte write to the
+             external EMIFA CS2 aperture. The attached device, other timer
+             modes, DMA routes and the stock clock and timer handoff state
+             remain open.
              The test schedules both initial SHARC reset releases independently.
              Until release each held receiver ignores SPI, and its core and DMA
              stay idle. Owned cases check the separate release ticks and bytes
