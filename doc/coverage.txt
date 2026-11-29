@@ -681,9 +681,11 @@ ID  State    Evidence / remaining work
              byte read and bit-six decision with explicit samples. Output
              row/data latches are transactional. The paired ARM0 comparison
              exercises paths to CS3, I2C0 and the IRQ vector selected by the
-             inherited c1.V. Physical startup samples, panel wiring, bus timing,
-             CS3/I2C0, other timer modes, DMA routes and the clock/vector/timer
-             handoff state remain open.
+             inherited c1.V. With explicit c1.V=1, part 1 takes and returns
+             from the original Timer0 IRQ before stopping at an unresolved
+             D-cache replacement. Physical startup samples, panel wiring,
+             bus timing, CS3/I2C0, other timer modes, DMA routes and the
+             clock/vector/timer handoff state remain open.
              The test schedules both initial SHARC reset releases independently.
              Until release each held receiver ignores SPI, and its core and DMA
              stay idle. Owned cases check the separate release ticks and bytes
