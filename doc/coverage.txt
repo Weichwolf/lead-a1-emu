@@ -28,6 +28,10 @@ ID  State    Current evidence / remaining work
              Both original flash factories target SPI0 CS0 and share the
              controller with the GPIO-selected SHARC paths. Package routing
              and inherited output pinmux remain open at first transfer.
+             CLA29B U38 markings and package geometry identify a reset-capable
+             N25Q032 variant. Its manufacturer ID matches a record in each
+             original image. Flash reset wiring and NVCR state remain open
+             at the first medium read.
              Both original runtime readers access a directory at 0x080000
              and follow relative image offsets in an owned SPI fixture.
              The OS's original runtime loader installs the exact test program

@@ -45,10 +45,17 @@ Board reset / ARM release
   TRST high while RESET pulses low. Internal memory is retained through that
   warm reset. POR provides no retained internal memory guarantee. Use the
   actual reset class when interpreting early SRAM contents and the first ARM
-  vector. Board reset and clock sources, their levels and timing, and the
-  pre-ARM release sequence remain missing at board reset. SPRZ311E advisory
-  2.0.20 documents the SoC's internal DSP/PRU0 vector initialization for silicon
-  revisions 2.0 and earlier. The release path for 3.0 still needs evidence.
+  vector. The replacement-board photo locates Y1, the unpopulated TP2 and
+  TP5 pads, and the U27 pin-1 mark. Their end-to-end nets and the source,
+  levels and timing at RESET/TRST/OSCIN remain open at board reset.
+
+  SPRUH93D §10.5.6 documents HOST0CFG at 0x01c14040. BOOTRDY bit 0 at zero
+  holds the ARM subsystem in reset. One releases it, also the documented
+  register default. This defines the gate. The actual reset sequence and
+  pre-release writer on the A1R are missing. SPRZ311E advisory 2.0.20
+  documents internal DSP/PRU0 vector initialization in silicon 2.0 and
+  earlier. SPRABA4C attributes the 2.1 fix to PRU code. Neither identifies
+  the release sequence on revision 3.0.
 
 First ARM fetch / ROM execution
   Documented for AM1705: high reset vector 0xffff0000 in ARM-local RAM, internal
@@ -70,12 +77,29 @@ Boot selection / first medium access
   6-1 gives 20 ns minimum setup and hold around reset release (see its reset
   class footnote). Both SPI flash modes use CS0 and a 24-bit 03h read of AIS
   at offset zero (SPRABA4C §9, Table 6 and SPRUH93D §10.5.3). Missing at
-  selection are A1R strap levels and the corresponding BOOTCFG sample.
-  The photographed CLA29B U38 marking matches a compatible 4 MiB Micron
-  N25Q032 family device. Its connection to
-  the boot controller and its selection during reset are unverified. The first
-  physical medium read requires the selected device, board wiring and its
-  contents. Record offset zero and the full image identity if SPI is observed.
+  selection are A1R strap levels and the corresponding BOOTCFG sample at
+  0x01c14020. For those two modes, BOOTCFG masked by 0x0087 is 0x0005 or 0x0006.
+
+  U38 on the photographed CLA29B is consistent with Micron N25Q032A13ESE40,
+  a wide SOIC-8 4 MiB part with RESET# on pin 7. The package estimate and
+  marking cross-check are in reference/hardware-images.json. In extended SPI,
+  the continuity candidates are as follows, using TI SPRS657F Table 3-7 and
+  Micron Rev J Figure 2 and Table 39.
+
+  Signal             Flash U38    U27 with SPI0    U27 with SPI1
+  Chip select        1 (S#)                  9                 8
+  Clock              6 (C)                  11                16
+  From controller    5 (DQ0)                18                14
+  To controller      2 (DQ1)                17                13
+
+  At the first physical read, the connection to the selected controller,
+  the actual U38 supply and RESET# state, and the stored bytes remain open.
+  Micron Rev J Table 29 allows up to 150 us from VCC,min to array read.
+  Table 30 specifies RESET# pulse and recovery timing separately. Capture
+  S#, RESET# and the supply during power-up and reset. NVCR controls the
+  startup protocol, XIP and RESET# enable (Table 10). Record the configuration
+  or establish the effective state from the first transaction, together with
+  offset zero and the full image identity when SPI is observed.
   SPRABA4C Table 4 gives a default SPI master rate of about 923 kHz at a
   24 MHz input or 962 kHz at 25 MHz. This is a candidate ROM timing signature
   to compare with the first transaction on the board.
@@ -238,8 +262,14 @@ original factories assert the SPI0 hardware CS0 output for the flash identity
 request and use the same controller object as the SHARC transfers when it is
 already present. A SHARC transfer holds hardware CS0 high and asserts a separate
 GPIO select. These are verified runtime register operations. U38 on the
-photographed CLA29B is the flash candidate. The wiring from SPI0 CS0 to U38
-and the choice of ROM boot controller remain open. See firmware-format.txt.
+photographed CLA29B is the flash candidate. Both original images contain the
+Micron geometry record for JEDEC ID 20 ba 16, independently matched to the
+hash-pinned CODE and the Micron Rev J device identification table. The
+original code compares only the first three response bytes and supports
+other IDs. On a measured Micron part, the first extended identification byte
+distinguishes RESET# from HOLD# (Rev J Table 20, bit 3). The wiring from SPI0
+CS0 to U38, the fitted A1R device and the choice of ROM boot controller remain
+open. See firmware-format.txt.
 
 Bounded execution of both original CODE images through the board flash
 factory, board getter and version query observes a zero backend base and
