@@ -216,11 +216,40 @@ Both firmware placements use a nominal 24 MHz for timer setup. Actual
 MCU/SHARC clock ratios, timer phase, and timer state at software handoff
 remain open.
 
-The part 1 ARM0 comparison with the same owned SRAM and PSC0 inputs and
-`--timer-reset 3 2` reaches the byte write to 60000007 at PC c0001ad0,
-tick 154042, twice with identical diagnostics. SPRS657F Table 3-2 associates
-the address with EMIFA async CS2. The external device and its behavior
-remain to be established.
+With `--timer-reset 3 2`, both placements reach the byte write at 60000007.
+Part 0 reaches PC c0006800 at tick 2540849, and part 1 reaches PC c0001ad0
+at tick 154042. SPRS657F Table 3-2 associates the address with EMIFA async
+CS2. In both placements the original probe writes selector 01,
+waits 92 instructions, and reads bit 6 of the byte at 60000000. The later
+scan uses offset 7 for input selection and offset 0 for reads. It writes
+output data at offsets 1, 2 and 4 and selects an output row at offset 0.
+
+Both paired probes accept final `--panel-inputs <select1-byte> <bank4-halfword>`
+after any timer option. The inputs are hexadecimal values or `unknown` for
+each sample. The first is the resolved byte at CS2 offset 0 with selector
+01. The second is the raw GPIO bank 4 input word for the subsequent
+halfword reads. ARM0 and reset probes attach the same panel register device.
+An omitted register sample remains unknown, and a read of it diagnoses at
+the guest instruction. Output and selection latches commit with the guest
+instruction. The model preserves the observed byte-register interface.
+EMIFA timing and bus configuration, the physical input/output wiring, reset
+levels and other selector samples remain open. The original probe checks
+each state of bit 6 with owned input samples and verifies both bus accesses.
+
+The part 1 comparison retains the owned SRAM, PSC0 and timer inputs above.
+These additional owned samples exercise distinct firmware paths:
+
+  CS2      GPIO #4    First unresolved operation
+  unknown  unknown    CS2 byte read 60000000, PC c0001c44, tick 154135
+  3f       unknown    GPIO halfword read 01e26070, PC c0001a14, tick 154146
+  3f       0000       CS3 byte write 62004000, PC c0001a9c, tick 154197
+  3f       0040       IRQ fetch at low vector 00000018, tick 156525
+  7f       0000/0040  I2C0 ICMDR word write 01c22024, PC c00424c0, tick 154568
+
+Actual CS2 and GPIO levels at startup remain inputs to establish. The ARM0
+comparison inherits c1.V=0. Candidate hardware reset starts with c1.V=1,
+and the original startup installs the high vectors. The real bootloader
+handoff and interrupt timing still require evidence.
 
 Paired MCU reset probe
 

@@ -676,10 +676,14 @@ ID  State    Evidence / remaining work
              documented reset state. The original constructors and Timer0
              start routine check dual 32-bit channel setup and the exact
              first AINTC match and ARM IRQ entry. With the same owned timer
-             inputs, part 1 ARM0 now reaches its first byte write to the
-             external EMIFA CS2 aperture. The attached device, other timer
-             modes, DMA routes and the stock clock and timer handoff state
-             remain open.
+             inputs, part 1 ARM0 reaches the external EMIFA CS2 panel scan port.
+             Both original panel probe routines exercise the selector write,
+             byte read and bit-six decision with explicit samples. Output
+             row/data latches are transactional. The paired ARM0 comparison
+             exercises paths to CS3, I2C0 and the IRQ vector selected by the
+             inherited c1.V. Physical startup samples, panel wiring, bus timing,
+             CS3/I2C0, other timer modes, DMA routes and the clock/vector/timer
+             handoff state remain open.
              The test schedules both initial SHARC reset releases independently.
              Until release each held receiver ignores SPI, and its core and DMA
              stay idle. Owned cases check the separate release ticks and bytes
