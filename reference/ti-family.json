@@ -51,6 +51,14 @@
     },
     {
       "author": "Texas Instruments",
+      "title": "Using SimpleLink MSP432E4 microcontrollers over the JTAG interface, SLAA777A",
+      "url": "https://www.ti.com/lit/an/slaa777a/slaa777a.pdf",
+      "bytes": 1073046,
+      "sha256": "5c1768f66dfd6afd190461e230c9830b433232db470b09911778e6357b936d7a",
+      "sections": "Table 1 specifies 100 mil for legacy Arm 20-pin and 50 mil for cTI 20-pin. Connector geometry reference only, independent of TP5 signals."
+    },
+    {
+      "author": "Texas Instruments",
       "title": "AM1705 PTP BSDL model, SPRM490",
       "url": "https://www.ti.com/lit/zip/sprm490",
       "bytes": 5507,

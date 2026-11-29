@@ -36,7 +36,17 @@
       "title": "ADSP-21483/21486/21487/21488/21489 Data Sheet, Revision I, February 2024",
       "official_url": "https://www.analog.com/media/en/technical-documentation/data-sheets/ADSP-21483_21486_21487_21488_21489.pdf",
       "provenance": "Official document consulted directly; local byte identity not yet pinned.",
-      "sections": "Table5 5-Mbit RAM geometry for ADSP-21486/21487/21489; Tables19/21 and Figure4 external RESET to RESETOUT and setup-dependent CLKIN cycle; Table36/Figure21 page39 external late-FS/MCE MFD0 first data and enable timed from FS, subsequent serial drive/sample timing; Table63/Figure51 ADSP-21489 176-lead DAI package endpoints and orientation; logical ordering and package numbering, no board wiring or nanosecond/pad qualification"
+      "sections": "Table5 5-Mbit RAM geometry for ADSP-21486/21487/21489; Table10 176-lead boot straps; Figure3 and Tables19–21 PLL relations, clock-input limits and reset timing; Table36/Figure21 page39 external late-FS/MCE MFD0 first data and enable timed from FS, subsequent serial drive/sample timing; Table63/Figure51 ADSP-21489 176-lead package endpoints and orientation; p71 ordering guide for KSWZ-4B, 400 MHz and SW-176-2. No fitted board timing or continuity."
+    },
+    {
+      "author": "Analog Devices",
+      "title": "ADSP-21489 176-lead LQFP_EP BSDL, PrA, August 2010",
+      "official_url": "https://www.analog.com/media/en/simulation-models/bsdl-model-files/ADSP21489_LQFP_EP_176ld_bsdl.txt",
+      "local_copy_url": "https://docs.ampnuts.ru/analog.com.datasheet/adsp-21489/related_data/ADSP21489_LQFP_EP_176ld_bsdl.txt",
+      "local_copy_bytes": 26184,
+      "local_copy_sha256": "f6fdf3d84f33442262fc03a03e01a97aa0626599bfbaf7eb5defabfda204620c",
+      "provenance": "Pinned local mirror and official rendered file. Preliminary revision 0.2 model. Official download byte identity and fitted instrument IDCODE remain open.",
+      "sections": "IDCODE 0x200c00cb, 418 cells. BOOT_CFG[2:0] cells 284/38/20, CLK_CFG[1:0] cells 11/53, RESET cell 410. Checked package leads against Data Sheet Rev I Table 63."
     },
     {
       "author": "Analog Devices",
@@ -52,8 +62,8 @@
       "author": "Analog Devices",
       "title": "ADSP-21483/21486/21487/21488/21489 SHARC Silicon Anomaly List, NR004008L, Revision L, January 2018",
       "official_url": "https://www.analog.com/media/en/dsp-documentation/integrated-circuit-anomalies/adsp-21483_21486_21487_21488_21489_sharc-anomaly.pdf",
-      "provenance": "Official PDF consulted online; local byte identity not established. No implementation reused. Physical Nord silicon revision remains unknown.",
-      "sections": "Pages3-4:15000002 delayed IRQx/timer return status-stack anomaly,15000004 external-data system-register effect latency and15000005 DMA-conflicted loop-register loads. Pages11-13:15000021 debugger/core-timer IDLE case and15000023/24 VISA delayed access/internal-write FIFO visibility. These revision-specific cases do not establish a target FINAL_INIT IDLE/wake exception or physical chip profile."
+      "provenance": "Official PDF consulted online; local byte identity not established. No implementation reused. The replacement samples' marks are recorded in hardware-images.json. Fitted A1R silicon remains unknown.",
+      "sections": "Page1 revision mark and REVPID/ROMID fields. Pages3-4:15000002 delayed IRQx/timer return status-stack anomaly,15000004 external-data system-register effect latency and15000005 DMA-conflicted loop-register loads. Pages8-11:15000020 two-step PLL bypass workaround. Pages11-13:15000021 debugger/core-timer IDLE case and15000023/24 VISA delayed access/internal-write FIFO visibility. These cases do not establish a target FINAL_INIT IDLE/wake exception or measured timing."
     },
     {
       "author": "KRZ (signed Klaus), Analog Devices EngineerZone contributor",

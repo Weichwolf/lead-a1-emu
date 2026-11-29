@@ -15,7 +15,11 @@ ID  State    Current evidence / remaining work
              a new CRC. Installed EEPROM bytes and Sound Manager import
              remain open. Nord Service
              lists shared replacement mainboard 60261 and distinct A1R panel
-             60266. Both photographed CLA29B DSPs are ADSP-21489. TI
+             60266. Both photographed CLA29B DSPs are marked ADSP-21489KSWZ-4B
+             revision 0.2. The original PLL sequence matches the ADI
+             workaround's two bypass transitions. The 400 MHz speed grade
+             and VCO limits constrain candidate CLKIN and CLK_CFG values.
+             Fitted straps, frequency and part readback remain open. TI
              AM1705DPTP4 is the MCU candidate, corroborated by a Nord Piano 4
              photo and the shared Nord host part. See a1r-hardware.txt for
              source, board scope, reset-to-entry evidence and first use of
@@ -32,6 +36,8 @@ ID  State    Current evidence / remaining work
              released for sampling. A later pad sample needs to be checked
              against the actual reset-edge state. The candidate SPI and I2C AIS
              traces have documented straps, framing and a ROM-close boundary.
+             The pictured TP5 has approximately 2.0 mm pitch in both axes.
+             Pinout and electrical access remain open.
              Both SPI flash modes require external high levels on two pads.
              The 16-bit SPI EEPROM framing cannot read the first byte from
              the candidate NOR in extended SPI mode. An owned edge test
@@ -173,6 +179,8 @@ ID  State    Current evidence / remaining work
              Earlier software-entry, handoff, SPI bootstrap and application
              traces used explicit inputs and the former local cores. Reconnect
              those regression oracles to the external core bindings.
+             Pinned sharc::core preparation stops at the first original
+             PMCTL read at word PC 0x8c091 (Type 14a lowering).
              Bounded original-code Note Trig probes cover logical press,
              release and note selection through the internal voice queue.
              Physical scan, continuous dispatch and sound remain open.

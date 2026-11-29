@@ -90,13 +90,23 @@
     "board": "CLA29B, Nord Lead 1 Main Vers 1.0",
     "assembly_label": "Moderkort NLA1 1.02",
     "scope": "Retailer sample of the shared replacement mainboard. Its installation and variant configuration on a serial-linked A1R are unresolved.",
-    "U25": "Analog Devices ADSP-21489, read from the angled photograph. Logical DSP channel unresolved.",
-    "U26": "Analog Devices ADSP-21489, read from the top photograph. Logical DSP channel unresolved.",
+    "U25": "Analog Devices ADSP-21489KSWZ-4B with revision mark 0.2, read from the angled photograph. Logical DSP channel unresolved.",
+    "U26": "Analog Devices ADSP-21489KSWZ-4B with revision mark 0.2, read from the top and angled photographs. Logical DSP channel unresolved.",
+    "sharc_marking_area": {
+      "source": "Angled original rotated 180 degrees, crop 650x625+1240+1460, then rotated 165 degrees. Top photo redelivery rotated 180 degrees, crop 540x850+1090+1260, corroborates U26.",
+      "scope": "Package markings on the pictured replacement sample. See the Analog Devices ordering guide and NR004008L for the speed and revision interpretation."
+    },
     "U27": "The top photo redelivery shows 44 leads on each side, consistent with a 176-pin package. The label obstructs the exact TI part marking.",
     "U27_reset_area": {
       "source": "Top photo redelivery, crop 715x536+1420+1130, rotated 180 degrees.",
       "observation": "U27 has a pin-1 mark. Y1 and the unpopulated two-pad TP2 and 2x10 TP5 footprints are next to the U27 edge containing candidate AM1705 RESET, TRST and oscillator leads.",
       "scope": "Visually located features on the replacement board. Component identity, continuity and TP2/TP5 functions are unresolved."
+    },
+    "TP5_pitch": {
+      "source": "Top photo redelivery rotated 180 degrees, then crop 730x410+1490+1040.",
+      "observation": "Two rows of ten plated pads with a square pad at one end. Center-to-center spans are about 203 and 204 pixels over nine intervals and about 23 pixels between rows. U27's first-to-last leads on the adjacent edge span about 244 pixels over 43 intervals. U38's first-to-last leads span about 43 pixels over three intervals.",
+      "inference": "Scaling against the candidate 0.50 mm U27 lead pitch and independently against the candidate 1.27 mm U38 lead pitch gives about 2.0 mm in each axis.",
+      "scope": "Photographic estimate for the shared CLA29B replacement sample. Pinout and correspondence to any debugger connector remain unverified."
     },
     "U27_boot_area": {
       "source": "Top photo redelivery rotated 180 degrees, then crop 160x143+1785+1368.",
