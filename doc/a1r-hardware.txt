@@ -156,15 +156,29 @@ branch from 0xffff0000 to 0xfffd0000 before issuing the PLLC0 software-reset
 request. The branch target confirms the ROM address expected by the firmware.
 SPRUH82C §7.3.4 corroborates the reset-register sequence for the TI family.
 
-Independent ARM926 instruction probes on both original placements verify the
-dispatch up to quiesce, then execute each tail with explicit fixture inputs.
-They verify the direct target, both SRAM writes, the reset request and the
-installed vector's branch to the unmapped ROM. Quiesce and hardware reset
-delivery remain outside these probes. For a real software reset, the first
-open step after the request is its effect on the reset domains and the vector
-and SRAM bytes present at ARM release. For cold boot, the first open steps
-remain the board-specific reset inputs. Full byte-level evidence and the trace
-contract are in private lead-a1-src issue #1.
+Both original placements execute the common quiesce path in ARM926 fixtures
+with supplied board/controller objects, identity mappings and absent optional
+services. The original board callback writes 0xff to EMIFA CS2 offsets
+0, 1, 2 and 4, then sets GP4[12] and clears GP3[8] through halfword GPIO
+writes. On candidate AM1705 PTP, these are pins 165 and 121 in GPIO mode
+(SPRS657F). Electrical routing and effects on a stock A1R remain open.
+
+The runtime masks FIQ and IRQ and sets the ARM interrupt controller's nesting
+override, disables it globally and clears its source enables and status.
+In OS and test-program configurations it also disables PRUSS interrupts and
+requests and waits for PSC0 module 13 SyncReset. The mode-4 fixture bypasses
+those two operations. These are observed bus accesses with supplied device
+responses. Optional live-device callbacks still require their own state.
+
+Both paths issue 512 D-cache clean/invalidate-by-set-and-way operations,
+invalidate caches, drain the write buffer, clear c1 mask 0x100f and invalidate
+the unified TLB. The existing high-vector control bit is preserved. At direct
+CODE entry the checked fixtures have IRQ/FIQ masked and MMU and caches
+disabled. The first CODE instructions enable I-cache and leave MMU and D-cache
+off. On software reset both markers and the ROM branch vector are installed
+before the PLLC0 request. Hardware delivery of that reset, the vector/SRAM at
+ARM release and the first cold-boot inputs still need A1R evidence. See ARM
+DDI 0198E, SPRUH93D §8 and private lead-a1-src issue #1.
 
 Startup input routing
 
@@ -247,8 +261,10 @@ stage and decompress CODE, then install ARM0. All three output ranges match the
 pinned decoded sections byte for byte. The first 32 high-vector bytes and the
 retained SRAM line stay intact during installation. The runtime then dispatches
 the selected CODE address and context, writes the first restart marker, and
-reaches the quiesce routine. Quiesce completion and first execution of the
-installed image remain open in this trace.
+enters quiesce. Its board callback resolution still targets 0xc0005300, an
+address already occupied by test-program bytes in this fixture. The probe
+stops at that fetch boundary. The same-image quiesce results above leave the
+cross-image loader isolation and transition open.
 
 The original loader stages compressed CODE in these writable half-open ranges:
 
@@ -279,8 +295,8 @@ the requested mode in the first retained marker and zero in the second, then
 requests a PLLC0 reset with the vector pointing to internal ROM.
 
 The receive event and board objects are explicit test inputs. USB endpoint
-delivery and completion of board shutdown remain unverified. After the PLLC0
-request, the first missing hardware input is the resulting reset-domain state
+delivery and the shutdown of populated optional services remain unverified.
+After the PLLC0 request, the first missing hardware input is the reset-domain state
 at ARM release. The installed ROM and loader must then establish which storage
 bytes select and start the requested image. The identity of the installed
 Update image remains open. See private lead-a1-src issue #1 for the
