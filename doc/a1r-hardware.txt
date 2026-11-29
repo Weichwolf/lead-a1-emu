@@ -90,12 +90,15 @@ First original instruction and inherited state
   explicit reference states (arm-reference.txt, board-scheduler.txt).
 
 Early startup after entry
-  Both images read the SRAM handoff halfword at 0x8001fff6. On the exercised
-  non-POR branch, the reset-dependent halfword at 0x8001fff4 is read first.
-  Further startup reads from the retained area include 0x8001fff2. Software
-  producers for the first two markers are established below. Actual content
-  across device reset and the installed loader's writes remain missing at
-  those reads. Record the full 32-byte line at 0x8001ffe0 before first use.
+  Both images read PLLC0 RSTYPE at 0x01c110e4 (SPRUH93D §7.4.2). If POR is
+  clear they check the complementary marker at 0x8001fff4. They check the
+  independent marker at 0x8001fff6 in either case. Both save the decoded
+  values and validity flags in runtime state and clear the two SRAM halfwords
+  in their published OS and test program configurations. Further startup
+  reads include 0x8001fff2. Software producers for the first two markers
+  are established below. Actual RSTYPE, retained content and installed loader
+  writes remain missing at those reads. Record the full 32-byte line at
+  0x8001ffe0 before first use.
   Both images read the separate Update-mode version/build pair at 0x8001fff8
   and 0x8001fffa while populating the control version table. The OS and test
   program configurations preserve these words. Their cold-start writer and
@@ -123,6 +126,30 @@ open step after the request is its effect on the reset domains and the vector
 and SRAM bytes present at ARM release. For cold boot, the first open steps
 remain the board-specific reset inputs. Full byte-level evidence and the trace
 contract are in private lead-a1-src issue #1.
+
+Startup input routing
+
+Both original bundle images read independent input bits after entering CODE.
+They write selector 1 at EMIFA CS2 +7 and sample bit 6 at CS2 +0, then
+sample GP4[6] at 0x01e26070. They store each result separately. With the
+CS2 bit clear, GPIO low selects startup of the external contact scan in
+EMIFA CS3 space and GPIO high skips that branch. With the CS2 bit set,
+both images take the other board-initialization path. The OS also passes
+the saved GPIO bit into its application, where it selects between two
+initialization routines. The AM1705 candidate places GP4[6] on package
+pin 170 in GPIO mode (SPRS657F and SPRUH93D Table 10-35). Whether this is
+the photographed CLA29B's NordRack Jumper signal and which levels a stock
+A1R presents are unverified at the first samples. See board-scheduler.txt.
+
+The test program checks the saved 0x8001fff6 marker independently of its
+earlier CS2 branch. A valid value of 1 selects its alternate application
+path, including in a fixture with POR set. The decision uses the saved
+marker. The source of the cold Shift + Store request, its loader decision
+and the actual A1R input values remain open. Bounded original-instruction
+probes check the marker reads and clears in both images, the separate
+panel/GPIO samples and branches, and both test program decision paths.
+Inputs in these checks are owned fixtures and do not establish physical
+variant mapping. Detailed evidence is in private lead-a1-src issue #1.
 
 Image roles and storage
 

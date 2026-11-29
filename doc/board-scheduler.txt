@@ -224,6 +224,12 @@ waits 92 instructions, and reads bit 6 of the byte at 60000000. The later
 scan uses offset 7 for input selection and offset 0 for reads. It writes
 output data at offsets 1, 2 and 4 and selects an output row at offset 0.
 
+Isolated runs of both original images establish that the first selector
+sample is followed by a separate GP4[6] read even when the CS2 sample has
+bit 6 set. Each image saves two independent bits. With CS2 bit 6 clear,
+GP4[6] selects whether the CS3 contact-scan startup runs. The physical
+signal identity and A1R input levels remain open. See a1r-hardware.txt.
+
 Both paired probes accept final `--panel-inputs <select1-byte> <bank4-halfword>`
 after any timer option. The inputs are hexadecimal values or `unknown` for
 each sample. The first is the resolved byte at CS2 offset 0 with selector
