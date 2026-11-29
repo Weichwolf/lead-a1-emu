@@ -243,11 +243,15 @@ Early startup after entry
   use decoded sections or bytes written by startup. The trace stops at the
   first unavailable device read, a 32-bit PLLC0 RSTYPE access at 0x01c110e4
   (SPRUH93D §7.4.2). The fixture leaves the register value unspecified.
+  A separate native probe starts with the registers and memory captured
+  immediately before the original TTBR write. The pinned armv5::core executes
+  the original MMU enable sequence and reaches the same read with the original
+  page tables intact. Both native slices stop on refusal of the device read.
 
   If POR is clear, both images check the complementary marker at 0x8001fff4.
-  They check the independent marker at 0x8001fff6 in either case and save the decoded
-  values and validity flags in runtime state and clear the two SRAM halfwords
-  in their published OS and test program configurations. Further startup
+  They check the independent marker at 0x8001fff6 in either case, save the
+  decoded values and validity flags, and clear the two SRAM halfwords in
+  their published OS and test program configurations. Further startup
   reads include 0x8001fff2. Software producers for the first two markers
   are established below. Actual RSTYPE, retained content and installed loader
   writes remain missing at those reads. Record the full 32-byte line at

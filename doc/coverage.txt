@@ -70,8 +70,10 @@ ID  State    Current evidence / remaining work
 3   pending  Original A1R cold boot and reset remain open in Lead A1 #3.
              Prepare the ARM and SHARC images required by that boot path.
              A local armv5::core probe repeats original ARM0 through the BSS
-             clear of both images using a checked ELF binding. The strict-build
-             JIT dispatcher still has a host fault. See a1r-hardware.txt.
+             clear of both images using a checked ELF binding. Separate native
+             slices reach the first RSTYPE read after enabling the MMU. The
+             strict-build JIT dispatcher still has a host fault. See
+             a1r-hardware.txt.
              Earlier software-entry, handoff, SPI bootstrap and application
              traces used explicit inputs and the former local cores. Reconnect
              those regression oracles to the external core bindings.
