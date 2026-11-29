@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "common/memory.hpp"
-#include "sharc/core/sharc.hpp"
-#include "sharc/memory/sharc_memory.hpp"
-#include "sharc/peripherals/sharc_dai_enable.hpp"
-#include "sharc/peripherals/sharc_power.hpp"
+#include "vi/dsp/peripherals/sharc_dai_enable.hpp"
+#include "vi/dsp/peripherals/sharc_power.hpp"
 
 #include <array>
 #include <cstdint>
@@ -240,55 +237,6 @@ void malformed_and_gated_inputs() {
   require(dai.snapshot() == before);
 }
 
-struct FaultingDai final : lead_a1::MemoryDevice {
-  SharcDaiEnable &dai;
-  bool fail{true};
-
-  explicit FaultingDai(SharcDaiEnable &bound) : dai(bound) {}
-
-  std::uint64_t read(lead_a1::MemoryAccess access) override { return dai.read(access); }
-
-  void write(lead_a1::MemoryAccess access, std::uint64_t value) override {
-    dai.write(access, value);
-    if (fail) { throw std::runtime_error("owned late routing delivery fault"); }
-  }
-
-  void begin_instruction() override { dai.begin_instruction(); }
-
-  void commit_instruction() noexcept override { dai.commit_instruction(); }
-
-  void abort_instruction() noexcept override { dai.abort_instruction(); }
-};
-
-void actual_cpu_store_rollback() {
-  SharcPower power;
-  SharcDaiEnable dai(power);
-  FaultingDai delivery(dai);
-  lead_a1::SharcMemory memory;
-  constexpr unsigned int cells = 256;
-  constexpr std::uint32_t base = 0x80000;
-  constexpr std::uint32_t first_register = 0x2478;
-  constexpr std::uint64_t full40 = 0xffffffffff;
-  constexpr std::uint64_t direct_store = 0x11060000247a;
-  memory.map({.bank = 0, .halfwords = cells, .name = "owned native routing program"});
-  memory.map_io({.first_word = first_register, .words = 4}, delivery);
-  memory.write({.address = base, .width = lead_a1::SharcWidth::wide48}, direct_store);
-  auto state = lead_a1::Sharc::reset_reference_214xx(base);
-  state.data[0][6] = {.value = std::uint64_t{all_high} << 8, .known = full40};
-  lead_a1::Sharc cpu(memory, state);
-  const auto before = dai.snapshot();
-  rejected([&] { static_cast<void>(cpu.step()); }, "owned late routing delivery fault");
-  require(cpu.state() == state && dai.snapshot() == before && !memory.active());
-  delivery.fail = false;
-  require(cpu.step().next_pc == base + 1);
-  rejected([&] { static_cast<void>(read(dai, 2)); }, "unsettled readback");
-  dai.advance_pclk(2);
-  for (const auto output : dai.outputs()) { require(!output.has_value()); }
-  dai.advance_pclk(1);
-  for (unsigned int pin = 10; pin < 15; ++pin) { require(dai.outputs()[pin] == true); }
-  require(read(dai, 2) == all_high);
-}
-
 }
 
 int main() try {
@@ -298,7 +246,6 @@ int main() try {
   all_source_selections();
   independent_words_and_ownership();
   malformed_and_gated_inputs();
-  actual_cpu_store_rollback();
   std::cout << "DAI enable selectors, live unknown signals, latency bounds and rollback pass\n";
   return 0;
 } catch (const std::exception &error) {

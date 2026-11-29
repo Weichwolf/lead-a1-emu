@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "sharc/core/sharc.hpp"
-#include "sharc/memory/sharc_memory.hpp"
-#include "sharc/peripherals/sharc_clock.hpp"
+#include "vi/dsp/peripherals/sharc_clock.hpp"
 
 #include <array>
 #include <cstdint>
@@ -159,7 +157,7 @@ void normal_vco_change_and_reset_delay() {
   require((reset.rates().core == lead_a1::SharcClockRatio{.numerator = 8}));
 }
 
-void masks_transactions_and_cpu_failure() {
+void masks_and_transactions() {
   lead_a1::SharcClock clock({.configuration = 0, .input_stable = true, .reset_settled = true});
   constexpr std::uint32_t other_straps = 0x30000;
   write(clock, cfg0_multiplier | other_straps);
@@ -182,20 +180,6 @@ void masks_transactions_and_cpu_failure() {
   rejected([&] { clean.write({.size = 2}, 0); }, "32-bit");
   rejected([&] { clean.write({.size = 4}, std::numeric_limits<std::uint64_t>::max()); },
            "Oversized");
-  // A native register-read failure does not qualify unknown external strap pins.
-  lead_a1::SharcClock unknown({.configuration = {}, .input_stable = true, .reset_settled = true});
-  lead_a1::SharcMemory memory;
-  memory.map_2148x_5mbit_ram();
-  constexpr std::uint32_t pc = 0xc0000;
-  constexpr std::uint64_t read_clock = 0x107100002000;
-  memory.write({.address = pc, .width = lead_a1::SharcWidth::wide48}, read_clock);
-  constexpr std::uint32_t pmctl = 0x2000;
-  memory.map_io({.first_word = pmctl, .words = 1}, unknown);
-  lead_a1::Sharc cpu(memory, lead_a1::Sharc::reset_reference_214xx(pc));
-  const auto cpu_before = cpu.state();
-  const auto device_before = unknown.state();
-  rejected([&] { static_cast<void>(cpu.step()); }, "Unknown SHARC CLK_CFG");
-  require(cpu.state() == cpu_before && unknown.state() == device_before && !memory.active());
 }
 
 }
@@ -206,7 +190,7 @@ int main() {
     divider_shadow_and_latency();
     pll_waits_and_ratios();
     normal_vco_change_and_reset_delay();
-    masks_transactions_and_cpu_failure();
+    masks_and_transactions();
   } catch (const std::exception &error) {
     std::cerr << error.what() << '\n';
     return 1;

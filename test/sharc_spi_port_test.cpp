@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "sharc/memory/sharc_memory.hpp"
-#include "sharc/peripherals/sharc_spi.hpp"
-#include "sharc/peripherals/sharc_spi_port.hpp"
+#include "vi/dsp/memory/sharc_memory.hpp"
+#include "vi/dsp/peripherals/sharc_spi.hpp"
+#include "vi/dsp/peripherals/sharc_spi_port.hpp"
 
 #include <cstdint>
 #include <exception>

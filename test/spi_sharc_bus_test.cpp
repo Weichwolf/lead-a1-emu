@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "arm/peripherals/gpio.hpp"
-#include "arm/peripherals/spi.hpp"
-#include "board/spi_sharc_bus.hpp"
-#include "sharc/memory/sharc_memory.hpp"
-#include "sharc/peripherals/sharc_spi.hpp"
-#include "sharc/peripherals/sharc_spi_port.hpp"
+#include "vi/board/spi_sharc_bus.hpp"
+#include "vi/dsp/memory/sharc_memory.hpp"
+#include "vi/dsp/peripherals/sharc_spi.hpp"
+#include "vi/dsp/peripherals/sharc_spi_port.hpp"
+#include "vi/mcu/gpio.hpp"
+#include "vi/mcu/spi.hpp"
 
 #include <array>
 #include <cstdint>

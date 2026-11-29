@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "common/memory.hpp"
-#include "sharc/core/sharc.hpp"
-#include "sharc/memory/sharc_iop_bridge.hpp"
-#include "sharc/memory/sharc_memory.hpp"
-#include "sharc/peripherals/sharc_dai_timing.hpp"
-#include "sharc/peripherals/sharc_power.hpp"
+#include "vi/dsp/peripherals/sharc_dai_timing.hpp"
+#include "vi/dsp/peripherals/sharc_power.hpp"
 
 #include <array>
 #include <cstdint>
@@ -30,9 +26,6 @@ constexpr unsigned int dynamic_sources = 30;
 constexpr unsigned int reserved_frame = 27;
 constexpr unsigned int words = 6;
 constexpr unsigned int fields = 6;
-constexpr std::uint32_t base = 0x80000;
-constexpr std::uint32_t clock_address = 0x2432;
-constexpr std::uint32_t frame_address = 0x2452;
 constexpr std::uint32_t idp0_clock_pin11 = 0x3de57bde;
 constexpr std::uint32_t idp0_frame_pin12 = 0x3de5fbde;
 
@@ -353,59 +346,6 @@ void ownership_and_stopped_clock() {
   require(router.snapshot() == gated);
 }
 
-void actual_core_bridge_composition() {
-  lead_a1::SharcPower power;
-  SharcDaiTiming clocks(power, SharcDaiTimingGroup::clock);
-  SharcDaiTiming frames(power, SharcDaiTimingGroup::frame);
-  lead_a1::SharcMemory peripheral;
-  std::optional<lead_a1::SharcIopBridge> bridge;
-  lead_a1::SharcMemory memory;
-  auto state = lead_a1::Sharc::reset_reference_214xx(base);
-  constexpr std::uint64_t full40 = 0xffffffffff;
-  state.data[0][0] = {.value = std::uint64_t{idp0_clock_pin11} << 8, .known = full40};
-  state.data[0][1] = {.value = std::uint64_t{idp0_frame_pin12} << 8, .known = full40};
-  lead_a1::Sharc cpu(memory, state);
-  peripheral.map_io({.first_word = clock_address - 2, .words = 6}, clocks);
-  peripheral.map_io({.first_word = frame_address - 2, .words = 5}, frames);
-  constexpr lead_a1::SharcIoMapping window{.first_word = 0x2400, .words = 0x100};
-  auto &bus = bridge.emplace(memory, peripheral, window);
-  memory.map_io(window, bus);
-  memory.map({.bank = 0, .first_halfword = 0, .halfwords = 128, .name = "owned timing code"});
-  constexpr std::array<std::uint64_t, 4> program{
-      0x110000002432, 0x110100002452, 0x100200002432, 0x100300002452};
-  for (unsigned int index = 0; index < program.size(); ++index) {
-    memory.write({.address = base + index, .width = lead_a1::SharcWidth::wide48}, program[index]);
-  }
-  const auto tick = [&] {
-    power.advance_half_pclk(1);
-    clocks.advance_half_pclk(1);
-    frames.advance_half_pclk(1);
-    bus.tick();
-  };
-  for (unsigned int index = 0; index < program.size(); ++index) {
-    const bool store = index < 2;
-    bus.issue({.pc = cpu.state().pc,
-               .address = index % 2 == 0 ? clock_address : frame_address,
-               .operation = store ? lead_a1::AccessKind::write : lead_a1::AccessKind::read,
-               .delivery_cycles = store ? 5U : 8U});
-    while (!bus.ready()) { tick(); }
-    require(cpu.step().next_pc == base + index + 1);
-    if (store) { tick(); }
-  }
-  require((cpu.state().data[0][2].value >> 8) == idp0_clock_pin11);
-  require((cpu.state().data[0][3].value >> 8) == idp0_frame_pin12);
-  require(!clocks.output({.word = 2, .field = 3}).has_value());
-  require(!frames.output({.word = 2, .field = 3}).has_value());
-  clocks.source(10, true);  // DAI_PB11_O, not PBEN11 or an assumed pad voltage.
-  frames.source(11, false); // DAI_PB12_O.
-  require(clocks.output({.word = 2, .field = 3}) == true);
-  require(frames.output({.word = 2, .field = 3}) == false);
-  clocks.source(10, false);
-  frames.source(11, true);
-  require(clocks.output({.word = 2, .field = 3}) == false);
-  require(frames.output({.word = 2, .field = 3}) == true);
-}
-
 }
 
 int main() try {
@@ -417,9 +357,7 @@ int main() try {
   live_inputs_during_uncertain_switch();
   malformed_and_unqualified_inputs();
   ownership_and_stopped_clock();
-  actual_core_bridge_composition();
-  std::cout
-      << "DAI clock/frame routes, sources, intervals, snapshots and real IOP transfers pass\n";
+  std::cout << "DAI clock/frame routes, sources, intervals, snapshots pass\n";
   return 0;
 } catch (const std::exception &error) {
 

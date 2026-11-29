@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "arm/peripherals/pll_reset_status.hpp"
-#include "common/memory.hpp"
+#include "vi/mcu/pll_reset_status.hpp"
+#include "vi/memory.hpp"
 
 #include <array>
 #include <cstdint>

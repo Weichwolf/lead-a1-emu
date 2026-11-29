@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "arm/peripherals/spi.hpp"
-#include "common/memory.hpp"
-#include "sharc/memory/sharc_memory.hpp"
-#include "sharc/peripherals/sharc_boot.hpp"
+#include "vi/dsp/memory/sharc_memory.hpp"
+#include "vi/dsp/peripherals/sharc_boot.hpp"
+#include "vi/mcu/spi.hpp"
+#include "vi/memory.hpp"
 
 #include <algorithm>
 #include <array>

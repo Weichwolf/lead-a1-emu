@@ -1,86 +1,66 @@
-Development baseline
+Development and component ownership
 
-Build policies originate from public blofeld-emu revision
-057d3411b88b746c8bbf97c69958054e8a77d509 and are listed in THIRD_PARTY.txt.
-Processor and board behavior require independent Lead A1 evidence.
+The project follows the app, virtual instrument and host organization used by
+blofeld-emu. Processor roles, memory maps, wiring and clocks are determined from
+Lead A1 evidence. Owned C++ headers sit beside implementations under src/ and
+include other components by paths relative to src/.
 
-Owned C++ headers live beside their implementations under src/. Includes use
-module paths relative to src/; internal ARM helpers have distinct names.
+src/app/          CLI, image inspection and native-core integration check.
+src/vi/           Lead A1 memory, firmware images, board and processor binding.
+src/vi/board/     Event calendar, panel and SPI wiring.
+src/vi/mcu/       MCU peripherals including AINTC, GPIO, timers and SPI.
+src/vi/dsp/       SHARC memory, IOP, DMA and peripheral models.
+src/host/         Reserved for host audio/MIDI and host runtime services.
+gui/              Independent GTK4 snapshot consumer.
+tools/            Reference preparation and UI launcher.
+test/             Owned fixtures and optional original reference checks.
+reference/        Public identities and documented parameter facts.
+doc/local/        Ignored originals, raw analysis and run artifacts.
 
-src/app/                Command-line application entry.
-src/common/             Shared memory/device interfaces.
-src/firmware/           Container and image decoding.
-src/arm/core/           ARM execution, data/cache/MMU/system state.
-src/arm/peripherals/    AINTC, GPIO and SPI.
-src/board/              Event calendar, GPIO/FLAG and single/shared SPI connections.
-src/sharc/board/        Bound peripheral DMA scheduling.
-src/sharc/core/         SHARC instruction execution and architectural state.
-src/sharc/memory/       Memory views, arbitration and IOP bridge.
-src/sharc/peripherals/  Boot SPI, clocks, PCG, control, DAI, PDAP/IDP DMA, SPORT.
-src/sharc/pipeline/     Captured fetch, sequencer and pipeline holds.
-src/sharc/visa/         VISA alignment, decoding and execution reference.
-gui/                    Native GTK4 snapshot consumer, independent of cores/audio.
-tools/                  Explicit reference preparation and UI launcher.
-test/                   Synthetic owned fixtures and optional original checks.
-reference/              URLs, sizes, identities, manual-derived parameter facts.
-doc/local/              Ignored originals, raw analysis and run artifacts.
-doc/objective.txt       Full acceptance scope; coverage.txt records current gaps.
+Weichwolf/armv5 provides armv5::core. Weichwolf/sharc provides sharc::core for
+each of the two DSP instances. Those repositories own instruction execution,
+architectural state, and the generic processor/silicon behavior exposed to
+consumers. Lead A1 owns board memory and I/O bindings, signal routing, clocks,
+scheduling and original-firmware regressions. Generic core changes needed by
+Lead A1 are part of its development and go through issues and pull requests in
+their respective repositories. Use the shared issue/branch workflow for each
+repository. Commit and push verified increments. Update cmake/native-cores.json
+after the required core revision has been merged and verify the consumer build.
 
-First integration sequence
-1. Obtain the reconstruction project's evidenced format/architecture inventory
-   for both parts; track unresolved regions and exact input identities.
-2. Select appropriate CPU/DSP backends, pin source revisions/licenses and native
-   instrumentation before integration. Require independent instruction vectors.
-3. Build a fail-visible board map and deterministic scheduler from actual guest
-   accesses, implementing one observed startup frontier at a time.
-4. Extract observable parameters from original firmware state and publish the
-   documented snapshot contract outside the time-critical path. Establish table
-   names/ranges/scaling only where supported; retain raw values when unresolved.
-5. Advance original boot, MIDI/USB/audio, storage and update/recovery tests, then
-   qualify complete functions, ordinary host playback and hardware comparisons.
+Lead A1 #2 covers board composition, #4 the ARMv5 binding and #5 both SHARC
+bindings. Cold boot and reset are tracked in #3. Record original-firmware
+findings and reconstruction interface questions in private lead-a1-src issues.
+Public core issues use owned fixtures and generic behavior.
 
-Quality commands
-  python3 tools/dependencies.py --fetch --ghidra
-  cmake --preset strict
-  cmake --build --preset strict
-  cmake --build build/strict --target quality
+Quality and reference checks
+
+  python3 tools/dependencies.py --fetch
+  cmake --preset strict -DLEAD_A1_ARMV5_ROOT=/path/to/armv5 \
+    -DLEAD_A1_SHARC_ROOT=/path/to/sharc
+  cmake --build --preset strict --target quality
   xvfb-run -a dbus-run-session -- /usr/bin/python3 test/gui_smoke.py
 
-Builds are offline and do not need originals or private GitHub access.
-Original checks verify bundle/section/kernel identities for every selected
-native group. CTest registers each native program independently; SPI has two
-controller cases, two first-uploader-handshake cases, two paired-input weak-pull
-references, two interleaved first-wait groups (unknown/HIGH/LOW initial latch and
-two LOW instruction cadences; board-scheduler.txt) and all four part/transport
-kernel cases, plus four initial-profile kernel transfers with actual per-word
-RAM grants, a checked unselected peer on the shared bus and no DSP activation.
-Four separate boot-entry cases retain those assertions, then execute the
-selected boot-channel IDLE/initial P1I/original RTI and complete kernel clock/
-FLAG/RAM initialization through one continuously bound fetch frontend. The
-existing PMCTL lower-bound input remains separate from frontend clock grants;
-complete IOP/board timing is not implied. Unknown automatic-unmask readback and
-physical reset/straps/FLAG timing remain explicit (sharc-boot-input.txt).
-Each retains its complete assertions, guest instruction bounds and normal
-per-test time bound.
-The original script's aggregate native interface remains available for manual
-runs. A separate original_sharc_visa_interrupts case qualifies isolated native
-P6I vectors and VISA ISR entries with explicit controls; it does not boot an
-application (sharc-visa-interrupts.txt). Synthetic checks require no manufacturer
-inputs.
+CMake links the two pinned source targets. The strict build applies hardening
+and ASan/UBSan to miniLZO and both core libraries. The local quality target checks
+formatting, clang-tidy, CTest and Python behavior. The native execution check
+prepares and runs an owned ARM MMIO program and two owned SHARC programs with
+independent register expectations. The optional image checks verify the original
+bundle, six decoded sections and four kernel identities. Builds need neither
+originals nor private GitHub access.
 
-The quality target runs format, CTest and Python bootstrap regressions. Optional
-reference identity checks skip explicitly if local originals are absent.
-GTK integration runs separately and requires GTK4 plus an isolated display.
-release retains strict checks; thread is for future separate concurrency testing.
-Optional VisualDSP++5.1.2 target references and the isolated Wine installation
-are described in visualdsp.txt; they are not normal build dependencies. The
-current missing vendor license prevents assembler/simulator qualification.
-miniLZO is built from pinned upstream source for safe container decoding, with
-native sanitizers/hardening. Native SLEIGH executes an ARM-state reference
-fixture with an owned status/bank adapter; system/interrupt/board qualification
-remains pending. No Blofeld
-CPU model is imported. Future fuzz harnesses run only
-on explicit user request.
+The former internal processor models and tests coupled to them are recorded at
+ac7085e. See that revision for the original execution oracles, fixture inputs
+and coverage details. Reconnect those oracles through the external cores and
+board bindings before claiming the corresponding firmware behavior. The next
+integration work includes ARM memory and interrupt binding, SHARC reset/boot
+event and FLAG wiring for both instances, and deterministic peripheral delivery.
+See doc/coverage.txt for the acceptance status.
+
+GTK integration runs separately with GTK4 and an isolated display. The release
+preset retains strict diagnostics and analysis. The thread preset provides
+separate TSan builds once concurrent runtime code is integrated. Run fuzz
+harnesses only on explicit request. Optional VisualDSP++ target references and
+the local Wine setup are described in visualdsp.txt.
 
 Performance choices
 SSE4/AVX2/AVX-512 mapping and execution across multiple host cores are options delegated

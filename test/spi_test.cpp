@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "arm/peripherals/spi.hpp"
+#include "vi/mcu/spi.hpp"
 
 #include <array>
 #include <cstdint>

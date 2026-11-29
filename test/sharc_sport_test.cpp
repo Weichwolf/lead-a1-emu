@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "common/memory.hpp"
-#include "sharc/memory/sharc_memory.hpp"
-#include "sharc/memory/sharc_memory_bus.hpp"
-#include "sharc/peripherals/sharc_power.hpp"
-#include "sharc/peripherals/sharc_sport.hpp"
-#include "sharc/peripherals/sharc_sport_dma.hpp"
+#include "vi/dsp/memory/sharc_memory.hpp"
+#include "vi/dsp/memory/sharc_memory_bus.hpp"
+#include "vi/dsp/peripherals/sharc_power.hpp"
+#include "vi/dsp/peripherals/sharc_sport.hpp"
+#include "vi/dsp/peripherals/sharc_sport_dma.hpp"
+#include "vi/memory.hpp"
 
 #include <array>
 #include <cstdint>

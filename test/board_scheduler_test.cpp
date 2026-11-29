@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "board/scheduler.hpp"
+#include "vi/board/scheduler.hpp"
 
 #include <array>
 #include <cstdint>

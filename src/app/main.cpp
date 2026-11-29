@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "firmware/firmware.hpp"
-#include "firmware/image.hpp"
+#include "app/native_core_check.hpp"
+#include "vi/firmware/firmware.hpp"
+#include "vi/firmware/image.hpp"
 
 #include <array>
 #include <cstddef>
@@ -80,9 +81,20 @@ int main(int argc, char **argv) {
   if (arguments.size() == 2 && std::string_view(arguments[1]) == "--help") {
     std::cout << "Usage: lead-a1-emu --inspect FIRMWARE_BUNDLE\n"
                  "       lead-a1-emu --extract FIRMWARE_BUNDLE LOCAL_DIRECTORY\n"
+                 "       lead-a1-emu --check-cores\n"
                  "Native parameter viewer: lead-a1-ui\n"
                  "Development bootstrap; no original firmware execution yet.\n";
     return 0;
+  }
+  if (arguments.size() == 2 && std::string_view(arguments[1]) == "--check-cores") {
+    try {
+      lead_a1::check_native_cores();
+      std::cout << "armv5::core and both sharc::core instances passed the owned execution check.\n";
+      return 0;
+    } catch (const std::exception &error) {
+      std::cerr << "Native core check failed: " << error.what() << '\n';
+      return 1;
+    }
   }
   const bool inspection = arguments.size() == 3 && std::string_view(arguments[1]) == "--inspect";
   const bool extraction = arguments.size() == 4 && std::string_view(arguments[1]) == "--extract";

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "common/memory.hpp"
-#include "sharc/memory/sharc_memory.hpp"
+#include "vi/dsp/memory/sharc_memory.hpp"
+#include "vi/memory.hpp"
 
 #include <array>
 #include <cstddef>

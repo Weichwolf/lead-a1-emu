@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "sharc/peripherals/sharc_picr.hpp"
+#include "vi/dsp/peripherals/sharc_picr.hpp"
 
 #include <array>
 #include <cstdint>

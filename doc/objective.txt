@@ -21,10 +21,12 @@ remain mandatory; this clarification does not narrow the objective.
    ROM/storage/calibration inputs explicitly; never fill them with guessed data.
 2. Implement faithful instruction execution, flags, addressing, interrupts,
    timers, storage, panel scanning, processor links and deterministic scheduling.
-   Separate cores, board model, transport and time-critical audio. Unsupported
-   operations fail with address, operation, PC and context. Preserve original
-   behavior, including defects. Qualify Lead A1 keyboard behavior first; derive
-   any A1R profile only from evidence of actual variant differences.
+   Use armv5::core and sharc::core for processor execution. Put generic core
+   changes in their own repositories. Keep the Lead A1 board model, host
+   transport and time-critical audio separate. Unsupported operations fail with
+   address, operation, PC and context. Preserve original behavior, including
+   defects. Qualify Lead A1 keyboard behavior first and derive any A1R profile
+   only from evidence of actual variant differences.
 3. Reach complete cold boot and reset through original firmware, then exercise
    every manual-documented function: four-slot layering/split/routing, voices,
    oscillators/configurations, filter, envelopes/LFO, Morph, arpeggiator/master

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "arm/peripherals/aintc.hpp"
+#include "vi/mcu/aintc.hpp"
 
 #include <array>
 #include <cstdint>

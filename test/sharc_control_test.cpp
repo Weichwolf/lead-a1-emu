@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "common/memory.hpp"
-#include "sharc/core/sharc.hpp"
-#include "sharc/memory/sharc_memory.hpp"
-#include "sharc/peripherals/sharc_control.hpp"
+#include "vi/dsp/memory/sharc_memory.hpp"
+#include "vi/dsp/peripherals/sharc_control.hpp"
+#include "vi/memory.hpp"
 
 #include <array>
 #include <cstdint>
@@ -15,8 +14,6 @@
 
 namespace {
 
-constexpr std::uint32_t base = 0xc0000;
-constexpr std::uint32_t sysctl = 0x30024;
 constexpr lead_a1::MemoryAccess word{.size = 4};
 
 void require(bool condition, const std::source_location &where = std::source_location::current()) {
@@ -108,29 +105,6 @@ void invalid_fields() {
   rejected([&] { static_cast<void>(control.read({.size = 2})); }, "offset0/read-write32");
   rejected([&] { control.write({.address = 4, .size = 4}, 0); }, "offset0/read-write32");
   require(control.state() == before);
-}
-
-void cpu_effects_and_failed_store() {
-  lead_a1::SharcControl control(true);
-  lead_a1::SharcMemory memory;
-  constexpr std::uint32_t cells = 64;
-  memory.map({.bank = 2, .halfwords = cells, .name = "owned SYSCTL program"});
-  memory.map_io({.first_word = sysctl, .words = 1}, control);
-  constexpr std::array<std::uint64_t, 4> program{0x0f7100000204, 0x117100030024, 0x60fe02800000, 0};
-  for (unsigned int index = 0; index < program.size(); ++index) {
-    memory.write({.address = base + index, .width = lead_a1::SharcWidth::wide48}, program[index]);
-  }
-  lead_a1::Sharc cpu(memory, lead_a1::Sharc::reset_reference_214xx(base), &control);
-  static_cast<void>(cpu.step());
-  static_cast<void>(cpu.step());
-  const auto before = cpu.state();
-  const auto pending = control.state();
-  rejected([&] { static_cast<void>(cpu.step()); }, "Unknown SHARC register operand");
-  require(cpu.state() == before && control.state() == pending && !memory.active());
-  memory.write({.address = base + 2, .width = lead_a1::SharcWidth::wide48}, 0);
-  static_cast<void>(cpu.step());
-  constexpr std::uint32_t expected = 0x204;
-  require(control.state().effective == expected && !control.state().delayed);
 }
 
 void quiet_internal_clock_effects() {
@@ -263,7 +237,6 @@ int main() {
     boot_inputs_and_widths();
     transaction_ownership();
     invalid_fields();
-    cpu_effects_and_failed_store();
     quiet_internal_clock_effects();
     snapshots_and_corruption();
     dma_mode_has_separate_peripheral_latency();
