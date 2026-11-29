@@ -42,6 +42,12 @@ Board reset / ARM release
   the fitted part. For this candidate, DEVIDR0 at 0x01c14018 reads 0x9b7df02f
   on revisions 2.0 through 3.0, and CHIPREVID at 0x01c14024 has low nibble 4
   for 3.0. See reference/hardware-images.json and reference/ti-family.json.
+  Retain the full CHIPREVID word. The TI AM1707 UBL's device-type helper
+  reads the same address and decodes bits [5:4]. Its paired source names
+  values 0 through 3 DSP-only, ARM-only, DSP boot and ARM boot respectively.
+  SPRUH93D Table 10-8 lists those bits as reserved for AM1705. The tool
+  mapping is corroboration to check against a raw sample, with the A1R
+  value and applicability still open.
 
   For the candidate package, SPRS657F Tables 3-3/4 place RESET at pin 146,
   TRST at 150 and OSCIN at 143. Section 6.4 specifies RESET and TRST low for
@@ -75,6 +81,12 @@ Board reset / ARM release
   board reset signal before combining MCU and SHARC release timing. SPRABA4C
   attributes the 2.1 fix to the PRU code. Exact on-chip DSP and PRU contents,
   initial vector bytes and the 3.0 release sequence still require evidence.
+  TI's OMAP-L1x boot overview p. 3 places an ARM ROM boot-medium read after
+  the on-chip DSP's PRU-assisted vector setup and ARM release. TI's AM17x
+  EVM example uses an ARM-entry AIS and the OMAP-L137 example uses a DSP
+  user loader. Together with the AM1705 erratum this supports the ARM ROM
+  as the candidate reader after ARM release. The fitted A1R's ROM and
+  transaction ordering remain open. See reference/ti-family.json.
 
 First ARM fetch / ROM execution
   Documented for AM1705: high reset vector 0xffff0000 in ARM-local RAM, internal
@@ -212,13 +224,17 @@ Loader / image selection and installation
   complete fitted device to check the installed directory and preceding
   bytes. The first-stage loader, selected slot and reset path into image
   selection remain open. SPRABA4C §9 reserves [0x80000000, 0x80004000) and
-  [0xffff0000, 0xffff0800) for the candidate non-NAND ROM. The entire SRAM
-  and ARM0 destinations of both parts lie within those windows. A boot path
-  following the documented restrictions must establish the required contents
-  after ROM workspace use ends. HexAIS 1.27 serializes owned sections at
-  the conflicting addresses without reporting an overlap, so a successful
-  tool run establishes the record encoding only. The transfer target and
-  the first code to reuse those RAM windows remain open on the A1R.
+  [0xffff0000, 0xffff0800) as non-NAND ROM workspaces and directs initialized
+  application sections outside them. The entire SRAM and ARM0 destinations
+  of both Nord parts lie within those windows. HexAIS 1.27 serializes owned
+  loads to both windows without an overlap diagnostic. The TI v2.40 AM1707
+  SPI UBL is also shipped with two AIS loads in [0x80000000, 0x80001de0)
+  and Jump & Close to 0x80000000. The loads match the packaged ARM ELF.
+  With the loaded bytes supplied at that entry, original UBL instructions
+  reach stack stores at 0x800023e8 and the first SYSCFG KICK writes before
+  PSC setup. This is related-family example evidence. Which ROM revisions
+  tolerate the overlapping shared-RAM loads, when the A1R's RAM windows
+  become available, and the actual transfer target remain open.
   AIS Jump & Close specifies an entry address. The ROM closes the peripheral
   and restores selected configuration before transferring control (SPRABA4C
   §4.6). The post-ROM pinmux and clock state and the writer of each Nord

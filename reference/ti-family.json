@@ -59,6 +59,30 @@
     },
     {
       "author": "Texas Instruments",
+      "title": "OMAP-L1x Boot Overview",
+      "url": "https://e2e.ti.com/cfs-file/__key/communityserver-discussions-components-files/42/4643.OMAPL1x_5F00_BootOverview.pdf",
+      "bytes": 84379,
+      "sha256": "751d89f482fc82267498d99fd47aad652dced4ff8efccd41d4410f08364cf87a",
+      "sections": "Page 3 shows the ARM-ROM read after the DSP ROM prepares the vectors via the PRU and releases the ARM. Page 4 separately lists the OMAP-L137/DA830 DSP-master Linux path. Family-level ordering evidence."
+    },
+    {
+      "author": "Texas Instruments",
+      "title": "Boot Images for OMAP-L137, archived TI wiki article",
+      "url": "https://e2e.ti.com/cfs-file/__key/communityserver-discussions-components-files/791/Boot-Images-for-OMAP_2D00_L137_5F00_Wiki_5F00_PDF.pdf",
+      "bytes": 306593,
+      "sha256": "7553e794e9d9f270aeb270b04e6272ca154c56cc7bf142d7fb1b2963af463f80",
+      "sections": "Booting ARM Binaries lists the DSP user loader for OMAP-L137 and the native ARM executable AIS for the AM17x EVM."
+    },
+    {
+      "author": "Texas Instruments",
+      "title": "OMAP-L137 Flash and Boot Utilities v2.40",
+      "url": "https://downloads.sourceforge.net/project/dvflashutils/OMAP-L137/v2.40/OMAP-L137_FlashAndBootUtils_2_40.tar.gz",
+      "bytes": 1501378,
+      "sha256": "ee913d14589bd12fda5dc29fdebe7b6d13f1e736c300f8ea35c09c2cd044e800",
+      "sections": "OMAP-L137/GNU/ubl/ubl_AM1707_SPI_MEM.bin (7684 bytes, SHA-256 e856ccc5753eff5a764faf1a2497d587b5fddd59b28ba9598e9524313ce774fa) loads the contents of the matching ELF at 0x80000000 and 0x80001bfc, then enters at 0x80000000. Common/include/device.h names CHIPREVID[5:4] types, and the matching binary helper decodes the field. Related-device example only; original material stays local."
+    },
+    {
+      "author": "Texas Instruments",
       "title": "Using the AM17xx Bootloader application report collateral",
       "url": "https://www.ti.com/lit/zip/SPRABA4",
       "bytes": 171578,
