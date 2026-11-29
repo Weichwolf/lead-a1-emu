@@ -58,6 +58,26 @@
     "observation": "First-hand disassembly photo shows the TI logo and AM1705DPTP4 marking on the mounted host beside the NP4 assembly label.",
     "scope": "Direct evidence for the pictured NP4 only. Nord's shared host service part corroborates the CLA29B U27 candidate. The fitted marking and revision on an A1R remain open."
   },
+  "installed_keyboard_observation": {
+    "model": "Nord Lead A1",
+    "source_page": "https://fr.audiofanzine.com/synthe-modelisation/clavia/nord-lead-a1/forums/t.732764,a-l-aide-au-secours-probleme-de-modwheel.html",
+    "source_note": "Owner's disassembly photo in post 3, 2021-03-21.",
+    "image_url": "https://medias.audiofanzine.com/images/normal/clavia-nord-lead-a1-3377225.jpg",
+    "retrieved": "2026-11-29",
+    "bytes": 431720,
+    "sha256": "5b323a4c8dd90a3041f6a3865f200e83f2a8644d64e1d026eafc831a44ad7d57",
+    "observation": "The installed board in the keyboard chassis matches the outline, connector order and processor placement of the replacement-board photo. For the board area, use crop 860x560+640+880.",
+    "scope": "The photo corroborates the installed layout in the pictured keyboard A1. Its revision markings, P6 population and continuity are unresolved."
+  },
+  "rack_panel_observation": {
+    "model": "Nord Lead A1R",
+    "image_url": "https://medias.audiofanzine.com/images/normal/clavia-nord-lead-a1r-4023942.jpeg",
+    "retrieved": "2026-11-29",
+    "bytes": 1892982,
+    "sha256": "5b3d1091a8e0ecd456bc8e5fd3c199ae1d62d83e5c3cbc7fc259d393edc397db",
+    "observation": "The powered instrument's panel shows NOTE TRIG below the upper reverb button and above the separate On/Like button.",
+    "scope": "External controls of the pictured A1R. The firmware version, panel scan coordinates and internal board revision are unresolved."
+  },
   "observations": {
     "photo_sha256": "dbecec76b3ea4d59c833b11fa7b3b33a970c32230e47fda0dfcff6240bc569ae",
     "angled_photo_sha256": "a941e7103d17130b4db0a65f09a7baf872ba656aed344cce9d666381e721add5",
@@ -84,7 +104,17 @@
       "inference": "Consistent with Micron MT48LC8M16A2P-6A:L, a 16 MiB x16 SDRAM. Apparent paths across RN8 match candidate AM1705 U27 pin 86 to U29 pin 38 (CLK) and pin 88 to pin 37 (CKE), from SPRS657F Table 3-6 and Micron Rev V Figure 4.",
       "scope": "Photographed CLA29B replacement board. Actual continuity, bus timing, selected operating mode and fitted A1R components remain open."
     },
-    "P6": "Header beside U38 silk-marked NordRack Jumper. Electrical routing, variant population and function are unresolved.",
+    "P6": {
+      "source": "Top photo redelivery, crop 430x245+1910+1525, rotated 180 degrees.",
+      "observation": "Two exposed header pins beside U38, silk-marked NordRack Jumper, with no shunt fitted on the replacement sample.",
+      "scope": "Replacement-board photo. Fitted variant state, electrical routing and connection to GP4[6] are unresolved."
+    },
+    "connector_area_transceivers": {
+      "source": "Top photo redelivery, crop 740x790+1010+820, rotated 180 degrees.",
+      "observation": "U24, U30, U35 and U37 have 20 leads and TI LC245A markings. Parallel trace groups are visible in the connector area.",
+      "inference": "Markings and pin counts agree with TI SN74LVC245A. The leaded package pinout specifies DIR at pin 1 and active-low output enable at pin 19.",
+      "scope": "Replacement-board photo. Package suffixes, individual signal continuity, chip-select association and A1R population are unresolved."
+    },
     "U38": {
       "source": "Top photo redelivery, crop 300x240+2000+1540, rotated 90 degrees clockwise.",
       "observation": "The top reads 25Q03213 and E40. The four leads on each side and the molded dot agree with TN-12-24 Figure 10. The body width across the lead rows is about 60 pixels and three lead pitches span about 44 pixels in this crop.",
@@ -105,6 +135,15 @@
     "bytes": 1018913,
     "sha256": "7595a363b60ec5a7770e900f8665dc00f8339fa49e08daad84b859d8d8333a64",
     "sections": "Pages 1/8/25 and Tables 1-3 x16 organization, refresh and ordering; Figure 4 TSOP pins; pages 42/43 and Figure 17 initialization and mode register load"
+  },
+  "transceiver_reference": {
+    "title": "Texas Instruments SN74LVC245A Octal Bus Transceiver With 3-State Outputs, SCAS218X",
+    "url": "https://www.ti.com/lit/ds/symlink/sn74lvc245a.pdf",
+    "local": "doc/local/references/sn74lvc245a.pdf",
+    "retrieved": "2026-11-29",
+    "bytes": 1687941,
+    "sha256": "ad3e705aef834214404d6e1e38cb00f95fdb6f0d9807a784a6f58c4d060f13a3",
+    "sections": "Section 5 leaded pinout and pin functions. Section 9.4 Table 1 enable and direction truth table. Package option addendum lists LC245A device markings."
   },
   "flash_references": [
     {

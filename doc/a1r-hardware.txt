@@ -8,17 +8,21 @@ keyboard panel is 60259. The separate parts list corroborates the panel numbers.
 See reference/hardware-images.json for the service documents and retailer
 photos. The photographed AMS-60261 is silk-marked CLA29B, Main Vers 1.0, with
 an NLA1 1.02 assembly sticker. The service table establishes its applicability as
-a replacement part. A serial-linked A1R inspection is still needed to establish
-the fitted PCB and assembly revisions, population and variant setup. The photo
-shows a header marked NordRack Jumper. Its as-shipped position, electrical net,
-sampling point and function on an A1R are missing.
+a replacement part. A Nord Lead A1 owner's interior photo shows the same board
+outline, connector arrangement and processor placement in an installed keyboard
+unit. The installed revision markings and jumper state are unreadable. The
+replacement sample shows two exposed P6 pins beside U38 with no shunt fitted
+and the silk label NordRack Jumper. The P6 nets and its fitted state on a
+serial-linked A1R remain open, along with that instrument's board revisions.
 
-Nord's OS history introduces A1R Note Trig in v1.24. The manual (pp. 5, 26)
-documents the keyboard model's local playing controls and the A1R's Shift +
-Note Trig behavior. Turning the Program Dial while holding the combination
-selects the note. These are model-level documented behaviors. A1R panel scan
-coordinates and the physical level of the runtime model input remain open.
-See reference/1.36.json and reference/manual.json.
+Nord's OS history introduces A1R Note Trig in v1.24. The manual (pp. 5–6,
+26) documents the keyboard model's keys, Pitch Stick and Mod Wheel, and
+the A1R's Shift + Note Trig behavior. The manual and a finished A1R panel
+photo place the Note Trig label below the upper reverb button, above the
+separate On/Like button. Turning the Program Dial while holding Shift +
+Note Trig selects the note. The A1R panel scan coordinates and physical
+model input level remain open. See reference/1.36.json, reference/manual.json
+and reference/hardware-images.json.
 
 Reset to original image entry
 
@@ -209,6 +213,21 @@ First original instruction and inherited state
   OS             0x8001e790           0xc0300550 .. 0xc0774ac8
   Test program   0x8001f780           0xc008a438 .. 0xc00a9690
 
+  A local handoff probe executes the first 45 original instructions of both
+  images with the pinned armv5::core. It supplies the decoded CODE and writable
+  shared SRAM, enters at 0xc0000000 in masked Supervisor mode with the MMU
+  and caches disabled, and checks the first stack frame against an independent
+  ARM926 trace. The prepared image revalidates at 0xc0000014 after the combined
+  cache invalidation and uses the I-cache-enabled variant at 0xc0000024.
+  Both images reach 0xc000015c with the expected stack write. The probe starts
+  after the loader's handoff and uses an owned entry context.
+
+  Repeated strict-build runs also expose an intermittent host failure in the
+  pinned ARM core's native dispatch. The function-type sanitizer reads eight
+  bytes before a JIT entry, which faults when that address is unmapped. This
+  prevents treating the successful traces as a repeatable native regression.
+  See private lead-a1-src issue #1 for the entry trace and probe inputs.
+
 Early startup after entry
   Both images read PLLC0 RSTYPE at 0x01c110e4 (SPRUH93D §7.4.2). If POR is
   clear they check the complementary marker at 0x8001fff4. They check the
@@ -266,16 +285,33 @@ DDI 0198E, SPRUH93D §8 and private lead-a1-src issue #1.
 Startup input routing
 
 Both original bundle images read independent input bits after entering CODE.
-They write selector 1 at EMIFA CS2 +7 and sample bit 6 at CS2 +0, then
-sample GP4[6] at 0x01e26070. They store each result separately. With the
-CS2 bit clear, GPIO low selects startup of the external contact scan in
+Bounded original instruction probes enter the initial board setup call and
+verify that each image sets bit 6 of the low half of GPIO DIR45 (0x01e26060)
+to select input before sampling. They then write selector 1 at EMIFA CS2 +7,
+read bit 6 at CS2 +0 and sample GP4[6] at IN_DATA45 (0x01e26070).
+They store each result separately. With the CS2 bit clear, GPIO low selects
+startup of the external contact scan in
 EMIFA CS3 space and GPIO high skips that branch. With the CS2 bit set,
 both images take the other board-initialization path. The OS also passes
 the saved GPIO bit into its application, where it selects between two
-initialization routines. The AM1705 candidate places GP4[6] on package
-pin 170 in GPIO mode (SPRS657F and SPRUH93D Table 10-35). Whether this is
-the photographed CLA29B's NordRack Jumper signal and which levels a stock
-A1R presents are unverified at the first samples. See board-scheduler.txt.
+initialization routines. See board-scheduler.txt.
+
+On the AM1705 candidate, GP4[6] reads PTP pin 170, which has an internal
+pulldown. PINMUX13[11:8] (0x01c14154) selects the pad's output source and
+enable. It leaves the input routed to all pin consumers (SPRS657F Table 3-15,
+SPRUH93D §10.5.10 and Table 10-35). GPIO is PSC1 module 3, documented to
+reset to SwRstDisable (SPRUH93D Table 8-2). Its inherited enable state matters
+at the first GPIO write in board setup. At sampling, the actual pad level,
+any other enabled output driver and P6 continuity remain open. The P6 silk
+and the firmware's use of GP4[6] make the jumper a candidate for the model
+input.
+
+The replacement-board photo shows TI LC245A-marked 20-lead bus transceivers
+at U24, U30, U35 and U37 near parallel traces in the connector area. The TI
+data sheet places DIR at pin 1 and active-low output enable at pin 19.
+These are observable direction and enable points during EMIFA accesses.
+The fitted A1R population, the bus bits and the exact CS2/CS3 connections
+remain open at the first access. See reference/hardware-images.json.
 
 Both images publish the saved GP4[6] bit as the 16-bit model property read
 by the pinned macOS updater. Its original USB capability query stores this

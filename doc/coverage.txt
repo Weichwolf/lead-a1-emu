@@ -31,8 +31,12 @@ ID  State    Current evidence / remaining work
              software-reset method with the requested retained mode.
              Original instruction probes verify reset-marker consumption and
              two independent board inputs, EMIFA CS2 selector 1 and GP4[6].
-             Both images publish GP4[6] as the macOS updater's USB model
-             property. The measured A1R level and board revision remain open.
+             Both images set GP4[6] to input before sampling and publish it
+             as the macOS updater's USB model property. Replacement-board
+             P6 is labelled NordRack Jumper, with open pins in the photo.
+             A keyboard A1 photo corroborates the installed board layout.
+             An A1R panel photo corroborates the Note Trig label and location.
+             A1R P6 routing, startup level and board revision remain open.
              The test program uses a saved marker to select a startup branch.
              Both original flash factories target SPI0 CS0 and share the
              controller with the GPIO-selected SHARC paths. Package routing
@@ -64,6 +68,9 @@ ID  State    Current evidence / remaining work
              composition and the processor bindings.
 3   pending  Original A1R cold boot and reset remain open in Lead A1 #3.
              Prepare the ARM and SHARC images required by that boot path.
+             A local armv5::core probe reaches the first original CODE stack
+             write in each image. The strict-build native dispatcher can fail
+             before a JIT entry. See a1r-hardware.txt for the entry context.
              Earlier software-entry, handoff, SPI bootstrap and application
              traces used explicit inputs and the former local cores. Reconnect
              those regression oracles to the external core bindings.
