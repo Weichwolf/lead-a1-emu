@@ -422,11 +422,18 @@ Early startup after entry
   program configurations preserve these words. Their cold-start writer and
   actual values remain missing at the version-table initialization.
   Both original startup routines also support an Update-mode configuration.
-  With that branch selected in a fixture, they write the configuration's
-  halfword at offset 0x12 to 0x8001fff2 before reading it and write the
-  configuration's version/build to 0x8001fff8/0x8001fffa. These writes make
-  Update mode a verified software producer for all three words. The actual
-  installed configuration and its selection remain open.
+  With that configuration supplied, both routines clear the two restart
+  markers only when POR is clear and the first marker decodes validly to 4.
+  They preserve both markers on POR and on any tested invalid or non-4 first
+  marker. The second marker's validity or value does not affect clearing.
+  Both routines then write the configuration's halfword at offset 0x12 to
+  0x8001fff2 before reading it and write the version/build to
+  0x8001fff8/0x8001fffa. Original instruction probes verify this behavior
+  and access order with explicit SRAM and RSTYPE inputs. A first marker of
+  4 is also the request from the original host updater's software restart
+  into Update mode. The installed selector that must choose the Update-mode
+  configuration before this marker-consumption path remains missing. See
+  private lead-a1-src issue #1.
   Memory/peripheral and cache fixture choices later in the historical traces
   remain explicit. A matched software-entry trace cannot supply reset inputs.
 
