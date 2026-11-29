@@ -104,6 +104,42 @@ void explicit_idle_readback() {
   require(controller.read(ptcmd) == 0);
 }
 
+void shared_pru_and_spi_transition() {
+  constexpr lead_a1::MemoryAccess command{.address = 0x120, .size = 4};
+  constexpr lead_a1::MemoryAccess busy{.address = 0x128, .size = 4};
+  constexpr lead_a1::MemoryAccess spi_status{.address = 0x810, .size = 4};
+  constexpr lead_a1::MemoryAccess spi_control{.address = 0xa10, .size = 4};
+  constexpr lead_a1::MemoryAccess pru_status{.address = 0x834, .size = 4};
+  constexpr lead_a1::MemoryAccess pru_control{.address = 0xa34, .size = 4};
+  constexpr std::uint32_t enabled = 3;
+  constexpr std::uint64_t enabled_status = 0x1f03;
+  constexpr std::uint64_t reset_status = 0xb00;
+  constexpr std::uint64_t sync_reset_status = 0x1b01;
+  lead_a1::Psc psc(lead_a1::PscInstance::psc0, {}, {.spi = ModuleState::enabled});
+  require(psc.read(spi_status) == enabled_status && psc.read(pru_status) == reset_status);
+  psc.write(pru_control, enabled);
+  psc.write(command, 1);
+  require(psc.transitioning() && psc.read(busy) == 1 && psc.read(spi_status) == enabled_status &&
+          psc.pru_state() == ModuleState::reset_disabled);
+  rejected([&] { static_cast<void>(psc.read(pru_status)); }, "transition MDSTAT code");
+  psc.complete_transition();
+  require(psc.pru_state() == ModuleState::enabled && psc.read(pru_status) == enabled_status);
+
+  psc.begin_instruction();
+  psc.write(spi_control, 0);
+  psc.write(pru_control, 1);
+  psc.write(command, 1);
+  require(!psc.transitioning() && psc.read(busy) == 1);
+  psc.commit_instruction();
+  require(psc.pru_state() == ModuleState::enabled && psc.spi_state() == ModuleState::enabled);
+  psc.complete_transition();
+  require(psc.read(busy) == 0 && psc.read(spi_status) == reset_status &&
+          psc.read(pru_status) == sync_reset_status && psc.pru_state() == ModuleState::sync_reset);
+  lead_a1::Psc psc1(lead_a1::PscInstance::psc1);
+  require(!psc1.pru_state());
+  rejected([&] { static_cast<void>(psc1.read(pru_status)); }, "Unsupported PSC register read");
+}
+
 void spi_power_transitions() {
   lead_a1::Spi spi({.chip_selects = 3, .previous_hold = false});
   constexpr lead_a1::MemoryAccess gcr0{.address = 0, .size = 4};
@@ -135,6 +171,7 @@ int main() try {
                                              .status = 0x01e27828,
                                              .control = 0x01e27a28}};
   for (const auto &controller : controllers) { module_transitions(controller); }
+  shared_pru_and_spi_transition();
   spi_power_transitions();
   explicit_idle_readback();
   return 0;

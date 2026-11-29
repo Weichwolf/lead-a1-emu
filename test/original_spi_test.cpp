@@ -130,8 +130,8 @@ struct Event {
   std::uint32_t offset;
   unsigned int width;
   std::uint64_t value;
-  bool write;
-  std::uint64_t instruction;
+  bool write{};
+  std::uint64_t instruction{};
 };
 
 template <typename Device> class Recorded final : public lead_a1::MemoryDevice {
@@ -184,8 +184,9 @@ struct ClockedPsc {
 
   ClockedPsc(lead_a1::PscInstance instance,
              const std::uint64_t &ticks,
-             std::optional<std::uint32_t> idle_ptcmd_sample)
-      : registers(instance, ticks, idle_ptcmd_sample) {}
+             std::optional<std::uint32_t> idle_ptcmd_sample,
+             lead_a1::PscModuleStates initial = {})
+      : registers(instance, ticks, idle_ptcmd_sample, initial) {}
 
   void clock(std::uint64_t tick, lead_a1::Spi &spi) {
     auto &psc = registers.device;
@@ -2696,10 +2697,16 @@ void check_first_block(const PairedUploaderRun &run, unsigned int part) {
   check_record_payload(run, part);
 }
 
+struct Psc0Handoff {
+  lead_a1::PscModuleStates modules;
+  std::optional<std::uint32_t> idle_ptcmd;
+};
+
 struct Arm0Image {
   ArmSections sections;
   std::span<const std::byte> handoff;
   bool ignore_first_level_bit4{};
+  std::optional<Psc0Handoff> psc0;
 };
 
 constexpr std::array<std::uint32_t, 2> uploader_entries{0xc01348b8, 0xc00051cc};
@@ -2733,6 +2740,15 @@ void map_early_arm_ram(Fixture &fixture,
       local_offset);
 }
 
+void map_psc0(Fixture &fixture, const Psc0Handoff &initial) {
+  fixture.psc0.emplace(
+      lead_a1::PscInstance::psc0, fixture.ticks, initial.idle_ptcmd, initial.modules);
+  fixture.psc0->clock(fixture.ticks, fixture.spi0.device);
+  fixture.memory.map_device(
+      {.address = psc0_base, .size = 0x1000, .name = "PSC0", .executable = false},
+      fixture.psc0->registers);
+}
+
 void map_arm0(Fixture &fixture, Arm0Image image) {
   constexpr auto handoff_offset = handoff_line - shared_base;
   if (!image.handoff.empty() &&
@@ -2740,6 +2756,7 @@ void map_arm0(Fixture &fixture, Arm0Image image) {
     throw std::invalid_argument("ARM0 handoff must cover exactly 32 bytes at 0x8001ffe0");
   }
   map_early_arm_devices(fixture);
+  if (image.psc0) { map_psc0(fixture, *image.psc0); }
   map_early_arm_ram(fixture, fixture.reference_image, image.sections, arm0_entry - reset_vector);
   for (std::size_t i = 0; i < image.handoff.size(); ++i) {
     fixture.memory.write({.address = handoff_line + static_cast<std::uint32_t>(i)},
@@ -2748,13 +2765,9 @@ void map_arm0(Fixture &fixture, Arm0Image image) {
 }
 
 void map_spi_psc(Fixture &fixture, PscSamples readbacks) {
-  fixture.psc0.emplace(lead_a1::PscInstance::psc0, fixture.ticks, readbacks[0]);
+  map_psc0(fixture, {.modules = {}, .idle_ptcmd = readbacks[0]});
   fixture.psc1.emplace(lead_a1::PscInstance::psc1, fixture.ticks, readbacks[1]);
-  fixture.psc0->clock(fixture.ticks, fixture.spi0.device);
   fixture.psc1->clock(fixture.ticks, fixture.spi1.device);
-  fixture.memory.map_device(
-      {.address = psc0_base, .size = 0x1000, .name = "PSC0", .executable = false},
-      fixture.psc0->registers);
   fixture.memory.map_device(
       {.address = psc1_base, .size = 0x1000, .name = "PSC1", .executable = false},
       fixture.psc1->registers);
@@ -2951,7 +2964,8 @@ void check_arm0_handoff_mapping() {
   std::array<std::byte, handoff_bytes> handoff{};
   for (std::size_t i = 0; i < handoff.size(); ++i) { handoff[i] = static_cast<std::byte>(i); }
   Fixture fixture({});
-  map_arm0(fixture, {.sections = {.shared = prefix, .local = {}}, .handoff = handoff});
+  map_arm0(fixture,
+           {.sections = {.shared = prefix, .local = {}}, .handoff = handoff, .psc0 = std::nullopt});
   require(fixture.memory.peek(shared_base) == prefix.front());
   require(!fixture.memory.peek(shared_base + 1) && !fixture.memory.peek(handoff_line - 1));
   for (std::size_t i = 0; i < handoff.size(); ++i) {
@@ -3119,6 +3133,69 @@ void original_spi_power(std::span<const std::byte> image,
   }
 }
 
+struct PruTransition {
+  std::uint32_t original_entry;
+  std::uint64_t before;
+  std::uint64_t after;
+  lead_a1::ModuleState requested;
+};
+
+void check_pru_transition(Fixture &fixture,
+                          const std::filesystem::path &spec,
+                          PruTransition transition) {
+  constexpr std::uint32_t ptstat = 0x128;
+  constexpr std::uint32_t pru_mdstat = 0x834;
+  constexpr std::uint32_t pru_mdctl = 0xa34;
+  constexpr std::uint64_t state_mask = 0x3f;
+  if (!fixture.psc0) { throw std::logic_error("Missing original PRU PSC"); }
+  const auto &psc = *fixture.psc0;
+  const auto checkpoint = psc.registers.events.size();
+  static_cast<void>(call(fixture, spec, transition.original_entry, {object, 0, 0, 0}));
+  const auto next_state = static_cast<std::uint64_t>(transition.requested);
+  const std::array expected{
+      Event{.offset = ptstat, .width = 4, .value = 0},
+      Event{.offset = pru_mdstat, .width = 4, .value = transition.before},
+      Event{.offset = pru_mdctl, .width = 4, .value = transition.before & state_mask},
+      Event{.offset = pru_mdctl, .width = 4, .value = next_state, .write = true},
+      Event{.offset = ptcmd_offset, .width = 4, .value = 0},
+      Event{.offset = ptcmd_offset, .width = 4, .value = 1, .write = true},
+      Event{.offset = ptstat, .width = 4, .value = 1},
+      Event{.offset = ptstat, .width = 4, .value = 0},
+      Event{.offset = pru_mdstat, .width = 4, .value = transition.after}};
+  const auto actual = std::span(psc.registers.events).subspan(checkpoint);
+  require(std::ranges::equal(actual, expected, [](const Event &first, const Event &second) {
+    return first.offset == second.offset && first.width == second.width &&
+           first.value == second.value && first.write == second.write;
+  }));
+  require(psc.registers.device.pru_state() == transition.requested &&
+          psc.registers.device.spi_state() == lead_a1::ModuleState::reset_disabled);
+}
+
+void original_pru_power(std::span<const std::byte> image,
+                        const std::filesystem::path &spec,
+                        unsigned int part) {
+  constexpr std::array<std::uint32_t, 2> enable{0xc018cce4, 0xc0042e38};
+  constexpr std::array<std::uint32_t, 2> sync_reset{0xc018cd40, 0xc0042e94};
+  constexpr std::uint64_t reset_status = 0xb00;
+  constexpr std::uint64_t enabled_status = 0x1f03;
+  constexpr std::uint64_t sync_reset_status = 0x1b01;
+  Fixture fixture(image, placements[part]);
+  map_psc0(fixture, {.modules = {}, .idle_ptcmd = 0});
+  fixture.memory.write({.address = object, .size = 4}, psc0_base);
+  check_pru_transition(fixture,
+                       spec,
+                       {.original_entry = enable[part],
+                        .before = reset_status,
+                        .after = enabled_status,
+                        .requested = lead_a1::ModuleState::enabled});
+  check_pru_transition(fixture,
+                       spec,
+                       {.original_entry = sync_reset[part],
+                        .before = enabled_status,
+                        .after = sync_reset_status,
+                        .requested = lead_a1::ModuleState::sync_reset});
+}
+
 void check_flash_trace(std::span<const UploadEvent> trace, FlashBootSample sample) {
   constexpr std::array words{
       0x0300ffffU, 0x0125ffffU, 0x2a20U, 0xa0e3U, 0x5aa5U, 0x5aa5U, 0x4433U, 0x2211U};
@@ -3251,7 +3328,7 @@ unsigned int check_index(std::string_view text) {
 
 std::optional<SpiCheckMode> early_arm_mode(int argc, std::string_view flag) {
   if (argc >= 7 && flag == "--uploader-reset") { return SpiCheckMode::uploader_reset; }
-  if (argc != 5 && argc != 6) { return {}; }
+  if (argc < 5) { return {}; }
   if (flag == "--uploader-arm0") { return SpiCheckMode::uploader_arm0; }
   if (flag == "--uploader-arm0-ignore-l1-bit4") {
     return SpiCheckMode::uploader_arm0_ignore_l1_bit4;
@@ -3299,7 +3376,8 @@ SpiCheck check_mode(int argc, char **argv) {
       "[--controllers part | --kernel part channel | --uploader part | "
       "--uploader-pulls part | --uploader-scheduled part | --reset-kernel part channel | "
       "--boot-entry part channel | --uploader-paired part | --uploader-first-block part | "
-      "--uploader-arm0 part [handoff] | --uploader-arm0-ignore-l1-bit4 part [handoff] | "
+      "--uploader-arm0 part [handoff] [--psc0-handoff spi0-state pru-state ptcmd] | "
+      "--uploader-arm0-ignore-l1-bit4 part [handoff] [--psc0-handoff spi0-state pru-state ptcmd] | "
       "--uploader-reset part vectors rom [spi-controller flash | "
       "--bootcfg hex [--boot-flash flash]] [--ptcmd psc0-hex-or-unknown psc1-hex-or-unknown] "
       "[--sharc-release dsp0-tick dsp1-tick]]\n"
@@ -3348,6 +3426,7 @@ void check_part(const SpiCheck &check,
   }
   if (check.mode != SpiCheckMode::kernel) {
     original_spi_power(image, spec, part);
+    original_pru_power(image, spec, part);
     Fixture fixture(image, placement);
     controllers(fixture, spec, placement);
     static_cast<void>(factory(fixture, spec, placement, false));
@@ -3400,6 +3479,36 @@ std::optional<std::uint32_t> parse_ptcmd(std::string_view raw) {
   if (raw == "unknown") { return {}; }
   return parse_boot_hex<std::uint32_t>(raw,
                                        "PTCMD sample must be a 32-bit hexadecimal word or unknown");
+}
+
+lead_a1::ModuleState parse_module_state(std::string_view raw) {
+  constexpr auto message = "PSC module state must be a value from 0 to 3";
+  const auto value = parse_boot_hex<unsigned int>(raw, message);
+  if (value > static_cast<unsigned int>(lead_a1::ModuleState::enabled)) {
+    throw std::invalid_argument(message);
+  }
+  return static_cast<lead_a1::ModuleState>(value);
+}
+
+struct Arm0Options {
+  std::vector<std::byte> handoff;
+  std::optional<Psc0Handoff> psc0;
+};
+
+Arm0Options read_arm0_options(std::span<char *const> arguments) {
+  Arm0Options options;
+  if (!arguments.empty() && !std::string_view(arguments.front()).starts_with("--")) {
+    options.handoff = read_boot_input(arguments.front(), handoff_bytes);
+    arguments = arguments.subspan(1);
+  }
+  if (arguments.empty()) { return options; }
+  if (arguments.size() != 4 || std::string_view(arguments.front()) != "--psc0-handoff") {
+    throw std::invalid_argument("Expected --psc0-handoff <spi0-state> <pru-state> <ptcmd>");
+  }
+  options.psc0 = Psc0Handoff{
+      .modules = {.spi = parse_module_state(arguments[1]), .pru = parse_module_state(arguments[2])},
+      .idle_ptcmd = parse_ptcmd(arguments[3])};
+  return options;
 }
 
 std::uint64_t parse_release_tick(std::string_view raw) {
@@ -3481,12 +3590,14 @@ void check_early_arm(const SpiCheck &check,
               << " events) through the first original runtime SPI block\n";
     return;
   }
-  const auto handoff =
-      argc == 6 ? read_boot_input(argv[5], handoff_bytes) : std::vector<std::byte>{};
+  constexpr std::size_t first_arm0_option = 5;
+  const auto options =
+      read_arm0_options(std::span(argv, static_cast<std::size_t>(argc)).subspan(first_arm0_option));
   const Arm0Image entry{.sections = sections,
-                        .handoff = handoff,
+                        .handoff = options.handoff,
                         .ignore_first_level_bit4 =
-                            check.mode == SpiCheckMode::uploader_arm0_ignore_l1_bit4};
+                            check.mode == SpiCheckMode::uploader_arm0_ignore_l1_bit4,
+                        .psc0 = options.psc0};
   const auto first = original_paired_uploader(code_image, spec, part, true, entry);
   require(first == original_paired_uploader(code_image, spec, part, true, entry));
 }
