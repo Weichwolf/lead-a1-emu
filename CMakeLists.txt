@@ -146,7 +146,7 @@ add_library(lead_a1_sharc STATIC
 target_include_directories(lead_a1_sharc PUBLIC src)
 target_link_libraries(lead_a1_sharc PUBLIC lead_a1_quality)
 
-add_library(lead_a1_board STATIC src/board/processor_links.cpp src/board/scheduler.cpp
+add_library(lead_a1_board STATIC src/board/panel_scan_port.cpp src/board/processor_links.cpp src/board/scheduler.cpp
   src/board/spi_sharc_link.cpp src/board/spi_sharc_bus.cpp src/board/spi_nor_link.cpp)
 target_include_directories(lead_a1_board PUBLIC src)
 target_link_libraries(lead_a1_board PUBLIC lead_a1_arm lead_a1_sharc)
@@ -161,6 +161,9 @@ if(BUILD_TESTING)
   add_executable(lead-a1-board-scheduler-test test/board_scheduler_test.cpp)
   target_link_libraries(lead-a1-board-scheduler-test PRIVATE lead_a1_board)
   add_test(NAME board_causal_event_scheduler COMMAND lead-a1-board-scheduler-test)
+  add_executable(lead-a1-panel-scan-test test/panel_scan_port_test.cpp)
+  target_link_libraries(lead-a1-panel-scan-test PRIVATE lead_a1_board)
+  add_test(NAME board_panel_scan_port COMMAND lead-a1-panel-scan-test)
   add_executable(lead-a1-spi-sharc-bus-test test/spi_sharc_bus_test.cpp)
   target_link_libraries(lead-a1-spi-sharc-bus-test PRIVATE lead_a1_board)
   add_test(NAME processor_shared_spi_sharc_bus COMMAND lead-a1-spi-sharc-bus-test)
@@ -759,6 +762,7 @@ if(BUILD_TESTING)
       lead-a1-spi-sharc-link-test
       lead-a1-spi-sharc-bus-test
       lead-a1-board-scheduler-test
+      lead-a1-panel-scan-test
       lead-a1-syscfg-test
       lead-a1-psc-test
       lead-a1-timer64p-test

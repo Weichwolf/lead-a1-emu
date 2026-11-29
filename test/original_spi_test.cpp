@@ -10,6 +10,7 @@
 #include "arm/peripherals/spi.hpp"
 #include "arm/peripherals/syscfg.hpp"
 #include "arm/peripherals/timer64p.hpp"
+#include "board/panel_scan_port.hpp"
 #include "board/processor_links.hpp"
 #include "board/scheduler.hpp"
 #include "board/spi_nor_link.hpp"
@@ -214,6 +215,11 @@ struct TimerClock {
   std::uint64_t first_edge;
 };
 
+struct PanelInputs {
+  std::optional<std::uint8_t> select_one;
+  std::optional<std::uint16_t> gpio_bank4;
+};
+
 constexpr std::array timer_bases{0x01c20000U, 0x01c21000U};
 constexpr std::array timer_irqs{std::array{21U, 22U}, std::array{23U, 24U}};
 
@@ -266,6 +272,7 @@ struct Fixture {
   std::optional<Recorded<lead_a1::PrussIntc>> pruss_intc;
   std::optional<lead_a1::Aintc> aintc;
   std::optional<ClockedTimers> timers;
+  std::optional<Recorded<lead_a1::PanelScanPort>> panel;
   std::optional<std::uint64_t> due;
   std::optional<std::uint64_t> spi1_due;
   std::vector<std::uint16_t> transmitted;
@@ -2329,6 +2336,7 @@ struct ResetImages {
   PscSamples idle_ptcmd{};
   DspReleaseTicks dsp_release{};
   std::optional<TimerClock> timer_clock;
+  std::optional<PanelInputs> panel_inputs;
 };
 
 void check_loaded_section(const lead_a1::Memory &memory,
@@ -2766,6 +2774,7 @@ struct Arm0Image {
   bool ignore_first_level_bit4{};
   std::optional<Psc0Handoff> psc0;
   std::optional<TimerClock> timer_clock;
+  std::optional<PanelInputs> panel_inputs;
 };
 
 constexpr std::array<std::uint32_t, 2> uploader_entries{0xc01348b8, 0xc00051cc};
@@ -2793,6 +2802,21 @@ void map_timers(Fixture &fixture, const std::optional<TimerClock> &clock) {
     fixture.memory.map_device(
         {.address = timer_bases[i], .size = 0x1000, .name = "Timer64P", .executable = false},
         fixture.timers->registers[i]);
+  }
+}
+
+void map_panel(Fixture &fixture, const std::optional<PanelInputs> &inputs) {
+  if (!inputs) { return; }
+  constexpr std::uint32_t cs2_base = 0x60000000;
+  constexpr unsigned int startup_selector = 1;
+  constexpr unsigned int gpio_bank = 4;
+  fixture.panel.emplace(fixture.ticks);
+  fixture.panel->device.sample(startup_selector, inputs->select_one);
+  fixture.memory.map_device(
+      {.address = cs2_base, .size = 8, .name = "EMIFA CS2 panel", .executable = false},
+      *fixture.panel);
+  if (inputs->gpio_bank4) {
+    fixture.gpio.device.sample(gpio_bank, {.value = *inputs->gpio_bank4, .known = all_gpio_bits});
   }
 }
 
@@ -2835,6 +2859,7 @@ void map_arm0(Fixture &fixture, Arm0Image image) {
   }
   map_early_arm_devices(fixture);
   map_timers(fixture, image.timer_clock);
+  map_panel(fixture, image.panel_inputs);
   if (image.psc0) { map_psc0(fixture, *image.psc0); }
   map_early_arm_ram(fixture, fixture.reference_image, image.sections, arm0_entry - reset_vector);
   for (std::size_t i = 0; i < image.handoff.size(); ++i) {
@@ -2858,6 +2883,7 @@ void map_reset(Fixture &fixture, ResetImages images) {
   }
   map_early_arm_devices(fixture);
   map_timers(fixture, images.timer_clock);
+  map_panel(fixture, images.panel_inputs);
   map_spi_psc(fixture, images.idle_ptcmd);
   fixture.syscfg.emplace(images.boot_pins, fixture.ticks);
   fixture.memory.map_device(
@@ -3048,7 +3074,8 @@ void check_arm0_handoff_mapping() {
            {.sections = {.shared = prefix, .local = {}},
             .handoff = handoff,
             .psc0 = std::nullopt,
-            .timer_clock = std::nullopt});
+            .timer_clock = std::nullopt,
+            .panel_inputs = std::nullopt});
   require(fixture.memory.peek(shared_base) == prefix.front());
   require(!fixture.memory.peek(shared_base + 1) && !fixture.memory.peek(handoff_line - 1));
   for (std::size_t i = 0; i < handoff.size(); ++i) {
@@ -3097,7 +3124,8 @@ void check_paired_reset(const std::filesystem::path &spec) {
                .rom = rom,
                .flash = {},
                .boot_pins = {},
-               .timer_clock = std::nullopt});
+               .timer_clock = std::nullopt,
+               .panel_inputs = std::nullopt});
     require(!fixture.memory.peek(arm0_entry) && !fixture.memory.peek(shared_base) &&
             !fixture.memory.peek(handoff_line) && !fixture.memory.peek(code));
     lead_a1::Arm arm(fixture.memory, spec, reset_state(), reset_system());
@@ -3405,6 +3433,30 @@ void original_timers(std::span<const std::byte> image,
   check_timer_irq(fixture, aintc, spec);
 }
 
+void original_panel_probe(std::span<const std::byte> image,
+                          const std::filesystem::path &spec,
+                          unsigned int part) {
+  constexpr std::array entries{0xc00067f8U, 0xc0001ac8U};
+  constexpr std::array<std::uint8_t, 2> samples{0x3f, 0x7f};
+  constexpr std::uint64_t slots_between_accesses = 93;
+  constexpr std::uint32_t selector = 7;
+  Fixture fixture(image, placements[part]);
+  map_panel(fixture, PanelInputs{.select_one = {}, .gpio_bank4 = {}});
+  if (!fixture.panel) { throw std::logic_error("Missing panel scan port"); }
+  auto &panel = *fixture.panel;
+  for (std::size_t i = 0; i < samples.size(); ++i) {
+    panel.device.sample(1, samples[i]);
+    panel.events.clear();
+    const auto result = call(fixture, spec, entries[part], {object, 0, 0, 0});
+    require(result.registers[0] == i && panel.events.size() == 2);
+    const auto &write = panel.events.front();
+    const auto &read = panel.events.back();
+    require(write.offset == selector && write.width == 1 && write.value == 1 && write.write);
+    require(read.offset == 0 && read.width == 1 && read.value == samples[i] && !read.write &&
+            read.instruction - write.instruction == slots_between_accesses);
+  }
+}
+
 void check_flash_trace(std::span<const UploadEvent> trace, FlashBootSample sample) {
   constexpr std::array words{
       0x0300ffffU, 0x0125ffffU, 0x2a20U, 0xa0e3U, 0x5aa5U, 0x5aa5U, 0x4433U, 0x2211U};
@@ -3466,7 +3518,8 @@ void check_paired_flash(const std::filesystem::path &spec, std::span<const std::
                .flash_controller = controller,
                .boot_pins = samples[controller].pins,
                .idle_ptcmd = idle_ptcmd,
-               .timer_clock = std::nullopt});
+               .timer_clock = std::nullopt,
+               .panel_inputs = std::nullopt});
     require(!fixture.memory.peek(arm0_entry) && !fixture.memory.peek(shared_base) &&
             !fixture.memory.peek(code));
     lead_a1::Arm arm(fixture.memory, spec, reset_state(), reset_system());
@@ -3587,12 +3640,13 @@ SpiCheck check_mode(int argc, char **argv) {
       "--uploader-pulls part | --uploader-scheduled part | --reset-kernel part channel | "
       "--boot-entry part channel | --uploader-paired part | --uploader-first-block part | "
       "--uploader-arm0 part [handoff] [--psc0-handoff spi0-state pru-state ptcmd] "
-      "[--timer-reset period first-edge] | "
+      "[--timer-reset period first-edge] [--panel-inputs select1-byte bank4-halfword] | "
       "--uploader-arm0-ignore-l1-bit4 part [handoff] [--psc0-handoff spi0-state pru-state ptcmd] "
-      "[--timer-reset period first-edge] | "
+      "[--timer-reset period first-edge] [--panel-inputs select1-byte bank4-halfword] | "
       "--uploader-reset part vectors rom [spi-controller flash | "
       "--bootcfg hex [--boot-flash flash]] [--ptcmd psc0-hex-or-unknown psc1-hex-or-unknown] "
-      "[--sharc-release dsp0-tick dsp1-tick] [--timer-reset period first-edge]]\n"
+      "[--sharc-release dsp0-tick dsp1-tick] [--timer-reset period first-edge] "
+      "[--panel-inputs select1-byte bank4-halfword]]\n"
       "Synthetic fixture: original-spi-test spec --paired-reset-fixture");
 }
 
@@ -3640,6 +3694,7 @@ void check_part(const SpiCheck &check,
     original_spi_power(image, spec, part);
     original_pru_power(image, spec, part);
     original_timers(image, spec, part);
+    original_panel_probe(image, spec, part);
     Fixture fixture(image, placement);
     controllers(fixture, spec, placement);
     static_cast<void>(factory(fixture, spec, placement, false));
@@ -3687,6 +3742,7 @@ struct ResetOptions {
   PscSamples idle_ptcmd{};
   DspReleaseTicks dsp_release{};
   std::optional<TimerClock> timer_clock;
+  std::optional<PanelInputs> panel_inputs;
 };
 
 std::optional<std::uint32_t> parse_ptcmd(std::string_view raw) {
@@ -3708,7 +3764,28 @@ struct Arm0Options {
   std::vector<std::byte> handoff;
   std::optional<Psc0Handoff> psc0;
   std::optional<TimerClock> timer_clock;
+  std::optional<PanelInputs> panel_inputs;
 };
+
+template <typename UInt>
+std::optional<UInt> parse_panel_sample(std::string_view raw, const char *diagnostic) {
+  if (raw == "unknown") { return {}; }
+  return parse_boot_hex<UInt>(raw, diagnostic);
+}
+
+std::optional<PanelInputs> read_panel_option(std::span<char *const> &arguments) {
+  constexpr std::size_t panel_arguments = 3;
+  if (arguments.size() < panel_arguments) { return {}; }
+  const auto tail = arguments.last<panel_arguments>();
+  if (std::string_view(tail.front()) != "--panel-inputs") { return {}; }
+  const PanelInputs inputs{
+      .select_one = parse_panel_sample<std::uint8_t>(
+          tail[1], "CS2 selector 01 sample must be a hexadecimal byte or unknown"),
+      .gpio_bank4 = parse_panel_sample<std::uint16_t>(
+          tail[2], "GPIO bank 4 sample must be a hexadecimal halfword or unknown")};
+  arguments = arguments.first(arguments.size() - tail.size());
+  return inputs;
+}
 
 std::uint64_t parse_board_tick(std::string_view raw) {
   std::uint64_t tick{};
@@ -3732,6 +3809,7 @@ std::optional<TimerClock> read_timer_option(std::span<char *const> &arguments) {
 
 Arm0Options read_arm0_options(std::span<char *const> arguments) {
   Arm0Options options;
+  options.panel_inputs = read_panel_option(arguments);
   options.timer_clock = read_timer_option(arguments);
   if (!arguments.empty() && !std::string_view(arguments.front()).starts_with("--")) {
     options.handoff = read_boot_input(arguments.front(), handoff_bytes);
@@ -3749,6 +3827,7 @@ Arm0Options read_arm0_options(std::span<char *const> arguments) {
 
 ResetOptions read_reset_options(std::span<char *const> arguments) {
   ResetOptions options;
+  options.panel_inputs = read_panel_option(arguments);
   options.timer_clock = read_timer_option(arguments);
   constexpr std::size_t samples_argument_count = 3;
   if (arguments.size() >= samples_argument_count) {
@@ -3782,7 +3861,7 @@ ResetOptions read_reset_options(std::span<char *const> arguments) {
   }
   if (arguments.size() != 2 || std::string_view(arguments.front()).starts_with("--")) {
     throw std::invalid_argument(
-        "Invalid reset options; check --ptcmd, --sharc-release and --timer-reset arguments");
+        "Invalid reset options; check --ptcmd, --sharc-release, --timer-reset and --panel-inputs");
   }
   options.controller = check_index(arguments.front());
   options.flash = read_boot_input(arguments[1], lead_a1::SpiNorLink::capacity);
@@ -3812,7 +3891,8 @@ void check_early_arm(const SpiCheck &check,
                              .boot_pins = options.pins,
                              .idle_ptcmd = options.idle_ptcmd,
                              .dsp_release = options.dsp_release,
-                             .timer_clock = options.timer_clock};
+                             .timer_clock = options.timer_clock,
+                             .panel_inputs = options.panel_inputs};
     const auto first = original_paired_reset(code_image, spec, part, sections, inputs);
     require(first == original_paired_reset(code_image, spec, part, sections, inputs));
     std::cout << "Part " << part << ": identical paired traces from MCU reset (" << first.size()
@@ -3827,7 +3907,8 @@ void check_early_arm(const SpiCheck &check,
                         .ignore_first_level_bit4 =
                             check.mode == SpiCheckMode::uploader_arm0_ignore_l1_bit4,
                         .psc0 = options.psc0,
-                        .timer_clock = options.timer_clock};
+                        .timer_clock = options.timer_clock,
+                        .panel_inputs = options.panel_inputs};
   const auto first = original_paired_uploader(code_image, spec, part, true, entry);
   require(first == original_paired_uploader(code_image, spec, part, true, entry));
 }
