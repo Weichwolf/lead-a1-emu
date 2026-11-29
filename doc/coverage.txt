@@ -62,6 +62,10 @@ ID  State    Current evidence / remaining work
              shutdown, with explicit controller and MMU inputs. The OS
              and test program roles are established for the pinned bundle.
              The versions advertised for Update mode use separate SRAM input.
+             Both original runtime endpoints report the separately queried
+             Boot version as unavailable. The original updater records that
+             result and continues with its Update query. The first-stage
+             loader or recovery endpoint's own reply remains open.
              The original startup's Update-mode branch seeds the retained
              identity halfword and version pair from its configuration.
              That branch clears both restart markers only on a non-POR
