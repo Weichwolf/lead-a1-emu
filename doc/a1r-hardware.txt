@@ -186,6 +186,14 @@ Loader / image selection and installation
   target, the post-ROM pinmux and clock state, and which stage writes each
   Nord section. The historical owned SPI flash boot case verifies a synthetic
   loader through each candidate attachment.
+  TI's AISgen D800K005 package generates PSC and pinmux commands for the
+  inherited settings identified below. With an owned ARM executable and
+  explicit PSC0 module 4, PSC1 module 11 and PINMUX7/8 settings, HexAIS 1.27
+  emits Function Execute descriptors 0x00010006 for PSC and 0x00030007 for
+  pinmux. These agree with SPRABA4C Table 9. The headings of §§D.7–8 instead
+  list indices 7 and 8. This is generator evidence for a candidate setup
+  mechanism. ROM dispatch and state after close on the A1R remain open.
+  See reference/ti-family.json.
   The original runtime installation and its writable memory requirements are
   verified separately below.
   Nord's shared OS Update Instructions describe entering Update mode with
@@ -518,6 +526,24 @@ distinguishes RESET# from HOLD# (Rev J Table 20, bit 3). The wiring from SPI0
 CS0 to U38, the fitted A1R device and the choice of ROM boot controller remain
 open. See firmware-format.txt.
 
+With supplied panel byte 0x3f and GPIO bank 4 halfword 0x0040, continuous
+execution from both original ARM0 entries reads SPI0.GCR0, configures SPI0
+and sends 0x9f to CS0 first. With a supplied JEDEC reply 20 ba 16, it then
+reaches I2C1.MDR at 0x01e28024 and the first I2C1.PDIN line sample. The
+trace contains no SYSCFG, PSC1, PSC0 SPI0-module or PLL clock configuration
+accesses before those checkpoints. The supplied RSTYPE values 1, 2 and 4
+all reach the same checkpoints with zero retained startup markers. See
+private lead-a1-src issue #1 for PCs, alternate paths and fixture inputs.
+
+On the AM1705 candidate, SPI0 and I2C1 default to SwRstDisable at POR
+(SPRUH93D Tables 8-1/2). This firmware path needs effective SPI0 enable
+by its first GCR0 access and effective I2C1 enable by its first MDR write.
+The respective handoff-state checks are PSC0.MDSTAT4 at 0x01c10810 and
+PSC1.MDSTAT11 at 0x01e2782c. The first flash transfer also requires SCS0,
+SCLK and SIMO at PINMUX7 (0x01c1413c), mask 0xf0ff0000, value 0x10110000.
+The stage applying those settings, actual register state and selected A1R
+startup path remain open.
+
 Bounded execution of both original CODE images through the board flash
 factory, board getter and version query observes a zero backend base and
 an initial 128-byte read at flash offset 0x080000 using SPI0 CS0. The packed
@@ -579,9 +605,10 @@ instruction and register traces.
 For the AM1705 candidate, I2C1 is PSC1 module 11, and SCL/SDA are PTP pins
 13/14 with PINMUX8[7:0] = 0x22 (SPRS657F Table 3-13, SPRUH93D Tables 8-2
 and 10-30). These pins also carry SPI1 SOMI/SIMO. A SPI1 boot path would
-need the pad outputs switched to I2C before the paged storage operation.
-The selected boot controller, these pin connections and the mode change on
-an A1R remain open.
+need the pad outputs switched to I2C before the first I2C drive on the pads.
+The continuous trace through the first I2C1.PDIN read has no such write.
+The selected boot controller, these pin connections and any preceding
+mode change on an A1R remain open.
 
 Nord publishes a Factory Restore archive for sounds and settings and ten
 partial sound bank archives. The official update and restore instructions and
@@ -667,12 +694,12 @@ Processors, addresses, signals and clocks
   the two logical DSP selects and exchanges readiness/release via GPIO. The
   original code uses GP2[11]/GP2[12] for logical selects 0/1 and bank 3 GPIOs
   for the FLAG handshake. On the candidate AM1705, the logical selects are
-  PTP pins 125/126 in GPIO mode. SPI0 uses pins 9/11/18/17 for CS0, CLK,
-  SIMO and SOMI (SPRS657F and SPRUH93D Tables 10-29 and 10-31). The exercised
-  SPI0 setup programs SPIPC0 inside the controller. The package-level
-  PINMUX7/9 state and its producer remain open at the first outgoing serial
-  transfer. Both firmware images write the SYSCFG KICK0R/KICK1R key pair and
-  later write zero to those registers in scoped configuration code. These
+  PTP pins 125/126 in GPIO mode (PINMUX9). SPI0 uses pins 9/11/18/17 for CS0,
+  CLK, SIMO and SOMI (PINMUX7 and SPRS657F). The exercised SPI0 setup programs
+  SPIPC0 inside the controller. The package-level PINMUX7 state is needed for
+  the first flash transfer and PINMUX9 for the first driven DSP select.
+  Their actual values remain open. Both firmware images write the SYSCFG
+  KICK0R/KICK1R key pair and later clear it in scoped configuration code. These
   stores establish the software's sequence. SPRUH93D documents KICK
   protection. SPRABA4C Appendix E describes hardware disabling of the keys
   at the 2.0 ROM change and dropping ROM relock. The fitted A1R's protection
