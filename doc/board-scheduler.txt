@@ -157,8 +157,11 @@ After the same verified extraction, run
 `build/strict/lead-a1-original-spi-test build/strict/share/ARM5_le.sla
 <extracted-directory> --uploader-reset <part> <vectors> <rom>` with local
 captures of the 32 bytes at ffff0000 and the 64 KiB at fffd0000. The vector
-bytes represent what the MCU can fetch on reset release. The AM1705 candidate
-map and high vector selection follow SPRS657F and SPRUH93D section 2.4. The
+bytes represent what the ARM can fetch on reset release. The AM1705 candidate
+map and high vector selection follow SPRS657F and SPRUH93D section 2.4.
+SPRZ311E advisory 2.0.20 describes on-chip DSP/PRU0 preparation of ARM local
+vectors on affected revisions. The probe begins at ARM reset release with an
+external capture of the resulting bytes. The
 reference uses little-endian ARM Supervisor with IRQ/FIQ masked, MMU and
 caches disabled, 16 KiB invalid I/D caches and FCSE PID zero (ARM DDI 0198E
 sections 2.3.2, 2.3.13, and 4.3). The CPU model supplies zero initial CPSR
@@ -184,17 +187,25 @@ The N25Q032 reference accepts the documented extended-SPI command 03h, a
 24-bit address and sequential output from the captured bytes on clock edges.
 CS0 uses the probe's explicit weak pull-up. Unsupported commands and reads
 beyond the capture diagnose at the current board event. Device writes, other
-command modes, boot-strap sampling and physical clock timing remain open.
+command modes and physical clock timing remain open.
 Record the image's provenance, size and hash locally with the other inputs.
-AM1705 SPRUH93D section 10.5.3 identifies BOOTCFG at 01c14020 as the latched
-boot-mode pin value. A hardware value from that register would constrain
-the controller choice independently of the flash contents.
+
+Alternatively supply `--bootcfg <hex>` with the captured register value.
+The MCU can read it as a word at 01c14020 and the trace records the actual
+read. AM1705 SPRUH93D section 10.5.3 defines the low 16 latched pin bits and
+zero upper bits. Reads without a capture diagnose an unknown sample. The
+privileged reset profile covers BOOTCFG only. Other SYSCFG registers and
+user-mode protection remain open. When `--boot-flash <image>` follows the
+capture, SPRABA4C Table 6 determines which controller receives the boot
+medium. BOOT[7,2:0] values 5 and 6 select SPI0 and SPI1 flash respectively.
+The other modes reject this optional SPI flash attachment.
 
 The owned `board_paired_spi_flash_boot` case starts at the MCU reset vector
 and executes a synthetic ARM ROM loader through both controller attachments.
-The loader reads all three sections via real SPIBUF polls and installs the
-bytes in RAM before branching to ARM0. Both SHARCs stay clocked during the
-read. The test checks all transmitted/received words, repeats the trace from
-fresh state, and rejects an unsupported command. The confirmed flash family
+The loader reads BOOTCFG and chooses the SPI controller in guest code. It
+reads all three sections via real SPIBUF polls and installs the bytes in RAM
+before branching to ARM0. Both SHARCs stay clocked during the read. The test
+checks the actual BOOTCFG read and every transmitted/received word, repeats
+the trace from fresh state, and rejects an unsupported command. The flash family
 is compatible with the documented AM17xx SPI boot protocol. The actual board
 attachment and original contents still require an instrument capture.

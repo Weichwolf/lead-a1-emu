@@ -42,6 +42,7 @@ add_library(lead_a1_arm STATIC
   src/arm/core/arm_status.cpp
   src/arm/core/arm_system.cpp
   src/arm/peripherals/aintc.cpp
+  src/arm/peripherals/boot_config.cpp
   src/arm/peripherals/gpio.cpp
   src/arm/peripherals/pll_reset_status.cpp
   src/arm/peripherals/spi.cpp
@@ -592,6 +593,9 @@ if(BUILD_TESTING)
   add_executable(lead-a1-pll-reset-status-test test/pll_reset_status_test.cpp)
   target_link_libraries(lead-a1-pll-reset-status-test PRIVATE lead_a1_arm)
   add_test(NAME arm_pll_reset_status COMMAND lead-a1-pll-reset-status-test)
+  add_executable(lead-a1-boot-config-test test/boot_config_test.cpp)
+  target_link_libraries(lead-a1-boot-config-test PRIVATE lead_a1_arm)
+  add_test(NAME arm_boot_config COMMAND lead-a1-boot-config-test)
   add_executable(lead-a1-mmu-walk-test test/arm_mmu_walk_test.cpp)
   target_include_directories(lead-a1-mmu-walk-test PRIVATE src)
   target_link_libraries(lead-a1-mmu-walk-test PRIVATE lead_a1_arm)
@@ -746,6 +750,7 @@ if(BUILD_TESTING)
       lead-a1-spi-sharc-link-test
       lead-a1-spi-sharc-bus-test
       lead-a1-board-scheduler-test
+      lead-a1-boot-config-test
       lead-a1-spi-slave-boot-test
       lead-a1-sharc-boot-input-test
       lead-a1-sharc-visa-interrupt-test

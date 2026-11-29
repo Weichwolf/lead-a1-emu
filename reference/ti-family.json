@@ -15,7 +15,7 @@
       "url": "https://www.ti.com/lit/pdf/SPRUH93",
       "bytes": 7403096,
       "sha256": "b8f1e0db77f04fa9574df97f6d7a68707d6068bf7589cd4edcf4a7da50422034",
-      "sections": "2.4 high vectors at ffff0000; 12.1 ROM boot modes and BOOTCFG strap sampling; EMIFB SDRAM controller"
+      "sections": "2.4 high vectors at ffff0000; 10.5.3 and Table 10-7 BOOTCFG at 01c14020; 12.1 ROM boot modes and BOOTCFG strap sampling; EMIFB SDRAM controller"
     },
     {
       "author": "Texas Instruments",
@@ -24,6 +24,14 @@
       "bytes": 2500752,
       "sha256": "7b45e4404a70f47df367e86e5f7d1062d02dbd6380097a434cab7555e6c4a143",
       "sections": "1 local ROM and revision identifier; 4 AIS loaders; 9 boot constraints, SPI CS0 and flash image start; Appendix A strap table; Appendix E ROM revisions"
+    },
+    {
+      "author": "Texas Instruments",
+      "title": "AM1705 Silicon Revisions 3.0, 2.1, and 2.0 Errata, SPRZ311E",
+      "url": "https://www.ti.com/lit/er/sprz311e/sprz311e.pdf",
+      "bytes": 204420,
+      "sha256": "68b1a8f3ec0128c58405ebb25cf6a496a56f081fd6e5ea18e406a10507d175c2",
+      "sections": "1 package revision marking; advisory 2.0.20 internal boot DSP and PRU0 writing the ARM local reset vectors on affected silicon"
     },
     {
       "author": "Texas Instruments",

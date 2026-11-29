@@ -64,6 +64,11 @@ fffd0000 with strap-selected boot. The decoded update first supplies ARM local
 RAM at ffff0020; the preceding reset vector and the internal ROM contents are
 missing from these sections. Exact device/ROM version, straps, boot medium and
 its loader bytes and the inherited CPU state remain explicit input gaps.
+AM1705 errata SPRZ311E advisory 2.0.20 describes an on-chip boot DSP
+instructing PRU0 to prepare the ARM-local vector table on affected silicon
+revisions 2.0 and earlier. The Lead A1's MCU revision and pre-ARM sequence
+remain unidentified. A reset capture must establish the contents at ARM
+release, before OS instructions replace the vectors.
 The AM17xx boot report's collateral archive lists AIS generation/inspection
 and serial boot-host tools. The Windows updater has an instrument bundle and
 a host installer resource. The macOS disk image's `os.cab` is byte-identical

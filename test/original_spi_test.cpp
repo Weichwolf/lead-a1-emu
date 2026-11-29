@@ -3,6 +3,7 @@
 #include "arm/core/arm_mmu.hpp"
 #include "arm/core/arm_system.hpp"
 #include "arm/peripherals/aintc.hpp"
+#include "arm/peripherals/boot_config.hpp"
 #include "arm/peripherals/gpio.hpp"
 #include "arm/peripherals/pll_reset_status.hpp"
 #include "arm/peripherals/spi.hpp"
@@ -52,6 +53,8 @@ constexpr std::uint32_t code = 0xc0000000;
 constexpr std::uint32_t spi0_base = 0x01c41000;
 constexpr std::uint32_t spi1_base = 0x01e12000;
 constexpr std::uint32_t gpio_base = 0x01e26000;
+constexpr std::uint32_t syscfg_base = 0x01c14000;
+constexpr std::uint32_t bootcfg_address = syscfg_base + 0x20;
 constexpr std::uint32_t object = 0x6000;
 constexpr std::uint32_t buffer = 0x6800;
 constexpr std::uint32_t stack = 0x8000;
@@ -196,6 +199,7 @@ struct Fixture {
   Recorded<lead_a1::Gpio> gpio{lead_a1::Gpio::reset_reference(gpio_pins), ticks};
   lead_a1::Memory memory;
   lead_a1::PllResetStatus pll_reset;
+  std::optional<Recorded<lead_a1::BootConfig>> bootcfg;
   std::optional<lead_a1::Aintc> aintc;
   std::optional<std::uint64_t> due;
   std::optional<std::uint64_t> spi1_due;
@@ -2168,6 +2172,7 @@ enum class UploadEventKind : std::uint8_t {
   boot_idle,
   arm_reset,
   arm0_entry,
+  bootcfg_read,
   flash_word,
   serial,
   dma,
@@ -2215,6 +2220,7 @@ struct ResetImages {
   std::span<const std::byte> rom;
   std::span<const std::byte> flash;
   unsigned int flash_controller{};
+  std::optional<std::uint16_t> boot_pins;
 };
 
 void check_loaded_section(const lead_a1::Memory &memory,
@@ -2283,8 +2289,20 @@ struct PairedUploaderRun {
     }
   }
 
+  void record_bootcfg_reads(lead_a1::BoardEvent event, std::size_t first_access) {
+    if (!fixture.bootcfg) { return; }
+    const auto &accesses = fixture.bootcfg->events;
+    for (std::size_t index = first_access; index < accesses.size(); ++index) {
+      const auto &access = accesses[index];
+      if (!access.write) {
+        record(event, UploadEventKind::bootcfg_read, syscfg_base + access.offset, access.value);
+      }
+    }
+  }
+
   void advance_arm(lead_a1::BoardEvent event) {
     const auto count = fixture.gpio.events.size();
+    const auto bootcfg_count = fixture.bootcfg ? fixture.bootcfg->events.size() : 0;
     if (fixture.aintc) {
       const auto lines = fixture.aintc->outputs();
       arm.set_interrupts({.irq = lines[1], .fiq = lines[0]});
@@ -2302,6 +2320,7 @@ struct PairedUploaderRun {
       require(step.before == reset_vector);
       record(event, UploadEventKind::arm_reset, step.before, step.after);
     }
+    record_bootcfg_reads(event, bootcfg_count);
     if (entering_arm0) {
       record(event, UploadEventKind::arm0_entry, step.before, step.after);
       entered_arm0 = true;
@@ -2466,6 +2485,11 @@ void check_first_block(const PairedUploaderRun &run, unsigned int part) {
                 event.address == arm0_entry);
         arm0_entered = true;
         break;
+      case UploadEventKind::bootcfg_read:
+        require(reset_retired);
+        require(event.source == mcu_source);
+        require(event.address == bootcfg_address);
+        break;
       case UploadEventKind::flash_word:
         require(reset_retired);
         require(event.source == mcu_source);
@@ -2586,6 +2610,11 @@ void map_reset(Fixture &fixture, ResetImages images) {
     throw std::invalid_argument("MCU reset needs the 32-byte high vector area and 64 KiB ROM");
   }
   map_early_arm_devices(fixture);
+  fixture.bootcfg.emplace(std::nullopt, fixture.ticks);
+  fixture.bootcfg->device.latch(images.boot_pins);
+  fixture.memory.map_device(
+      {.address = syscfg_base, .size = 0x1000, .name = "SYSCFG", .executable = false},
+      *fixture.bootcfg);
   map_early_arm_ram(fixture, {}, {.shared = {}, .local = images.vectors}, 0);
   fixture.memory.map(
       {.address = rom_base, .size = rom_bytes, .name = "reference ARM ROM", .writable = false},
@@ -2795,7 +2824,7 @@ void check_paired_reset(const std::filesystem::path &spec) {
   put_fixture_word(expected_code, code_word);
   const auto run = [&] {
     Fixture fixture(expected_code);
-    map_reset(fixture, {.vectors = vectors, .rom = rom, .flash = {}});
+    map_reset(fixture, {.vectors = vectors, .rom = rom, .flash = {}, .boot_pins = {}});
     require(!fixture.memory.peek(arm0_entry) && !fixture.memory.peek(shared_base) &&
             !fixture.memory.peek(handoff_line) && !fixture.memory.peek(code));
     lead_a1::Arm arm(fixture.memory, spec, reset_state(), reset_system());
@@ -2843,19 +2872,26 @@ void check_paired_reset(const std::filesystem::path &spec) {
   throw std::logic_error("Accepted a mismatched CODE section at ARM0 entry");
 }
 
-void check_flash_trace(std::span<const UploadEvent> trace, std::uint32_t controller) {
+struct FlashBootSample {
+  std::uint16_t pins;
+  std::uint32_t controller_address;
+};
+
+void check_flash_trace(std::span<const UploadEvent> trace, FlashBootSample sample) {
   constexpr std::array words{
       0x0300ffffU, 0x0125ffffU, 0x2a20U, 0xa0e3U, 0x5aa5U, 0x5aa5U, 0x4433U, 0x2211U};
-  require(trace.size() == words.size() + 4);
+  require(trace.size() == words.size() + 5);
   require(trace[0].kind == UploadEventKind::boot_idle && trace[0].source == 0 &&
           trace[1].kind == UploadEventKind::boot_idle && trace[1].source == 1 &&
           trace[2].kind == UploadEventKind::arm_reset && trace[2].value == rom_base &&
           trace.back().kind == UploadEventKind::arm0_entry);
+  require(trace[3].kind == UploadEventKind::bootcfg_read && trace[3].source == mcu_source &&
+          trace[3].address == bootcfg_address && trace[3].value == sample.pins);
   for (std::size_t i = 0; i < words.size(); ++i) {
-    const auto &entry = trace[i + 3];
+    const auto &entry = trace[i + 4];
     require(entry.kind == UploadEventKind::flash_word && entry.source == mcu_source &&
-            entry.address == controller && entry.value == words[i]);
-    require(entry.clock > trace[i + 2].clock);
+            entry.address == sample.controller_address && entry.value == words[i]);
+    require(entry.clock > trace[i + 3].clock);
   }
 }
 
@@ -2876,17 +2912,22 @@ void check_paired_flash(const std::filesystem::path &spec, std::span<const std::
   const auto code_image = payload.last(word_size);
   const ArmSections expected{.shared = payload.subspan(word_size, word_size),
                              .local = payload.first(word_size)};
+  constexpr std::array<FlashBootSample, 2> samples{
+      {{.pins = 0xa50d, .controller_address = spi0_base},
+       {.pins = 0x5a4e, .controller_address = spi1_base}}};
   const auto run = [&](unsigned int controller, std::uint32_t command) {
     std::array<std::byte, arm0_entry - reset_vector> vectors{};
     constexpr std::uint32_t vector_branch = 0xeaff7ffe;
     put_fixture_word(vectors, vector_branch);
-    put_fixture_word(std::span(vectors).subspan(word_size),
-                     controller == 0 ? spi0_base : spi1_base);
     put_fixture_word(std::span(vectors).subspan(2 * word_size), start);
     put_fixture_word(std::span(vectors).subspan(3 * word_size), command);
     Fixture fixture(code_image);
     map_reset(fixture,
-              {.vectors = vectors, .rom = rom, .flash = flash, .flash_controller = controller});
+              {.vectors = vectors,
+               .rom = rom,
+               .flash = flash,
+               .flash_controller = controller,
+               .boot_pins = samples[controller].pins});
     require(!fixture.memory.peek(arm0_entry) && !fixture.memory.peek(shared_base) &&
             !fixture.memory.peek(code));
     lead_a1::Arm arm(fixture.memory, spec, reset_state(), reset_system());
@@ -2902,7 +2943,7 @@ void check_paired_flash(const std::filesystem::path &spec, std::span<const std::
   constexpr std::uint32_t read_command = 0x0300;
   for (unsigned int controller = 0; controller < 2; ++controller) {
     const auto first = run(controller, read_command);
-    check_flash_trace(first, controller == 0 ? spi0_base : spi1_base);
+    check_flash_trace(first, samples[controller]);
     require(first == run(controller, read_command));
   }
   try {
@@ -2946,8 +2987,9 @@ unsigned int check_index(std::string_view text) {
 }
 
 std::optional<SpiCheckMode> early_arm_mode(int argc, std::string_view flag) {
-  constexpr int reset_with_flash_args = 9;
-  if ((argc == 7 || argc == reset_with_flash_args) && flag == "--uploader-reset") {
+  constexpr int reset_with_bootcfg_and_flash = 11;
+  if ((argc == 7 || argc == 9 || argc == reset_with_bootcfg_and_flash) &&
+      flag == "--uploader-reset") {
     return SpiCheckMode::uploader_reset;
   }
   if (argc != 5 && argc != 6) { return {}; }
@@ -2999,7 +3041,8 @@ SpiCheck check_mode(int argc, char **argv) {
       "--uploader-pulls part | --uploader-scheduled part | --reset-kernel part channel | "
       "--boot-entry part channel | --uploader-paired part | --uploader-first-block part | "
       "--uploader-arm0 part [handoff] | --uploader-arm0-ignore-l1-bit4 part [handoff] | "
-      "--uploader-reset part vectors rom [spi-controller flash]]\n"
+      "--uploader-reset part vectors rom [spi-controller flash | "
+      "--bootcfg hex [--boot-flash flash]]]\n"
       "Synthetic fixture: original-spi-test spec --paired-reset-fixture");
 }
 
@@ -3072,6 +3115,44 @@ std::vector<std::byte> read_boot_input(const std::filesystem::path &path, std::s
   return read_image(path);
 }
 
+std::uint16_t parse_bootcfg(std::string_view raw) {
+  if (raw.starts_with("0x") || raw.starts_with("0X")) { raw.remove_prefix(2); }
+  std::uint16_t pins{};
+  constexpr int hexadecimal = 16;
+  const auto [end, error] = std::from_chars(raw.data(), raw.data() + raw.size(), pins, hexadecimal);
+  if (error != std::errc{} || end != raw.data() + raw.size()) {
+    throw std::invalid_argument("BOOTCFG must be hexadecimal with bits 31:16 zero");
+  }
+  return pins;
+}
+
+struct ResetOptions {
+  std::optional<std::uint16_t> pins;
+  std::vector<std::byte> flash;
+  unsigned int controller{};
+};
+
+ResetOptions read_reset_options(int argc, char **argv) {
+  if (argc == 7) { return {}; }
+  if (std::string_view(argv[7]) == "--bootcfg") {
+    const auto pins = parse_bootcfg(argv[8]);
+    if (argc == 9) { return {.pins = pins, .flash = {}}; }
+    if (std::string_view(argv[9]) != "--boot-flash") {
+      throw std::invalid_argument("Expected --boot-flash after the BOOTCFG value");
+    }
+    const auto controller = lead_a1::spi_flash_boot_controller(pins);
+    if (!controller) { throw std::invalid_argument("BOOTCFG does not select SPI flash boot"); }
+    return {.pins = pins,
+            .flash = read_boot_input(argv[10], lead_a1::SpiNorLink::capacity),
+            .controller = *controller};
+  }
+  if (argc != 9) { throw std::invalid_argument("Expected --bootcfg before --boot-flash"); }
+  const auto controller = check_index(argv[7]);
+  return {.pins = {},
+          .flash = read_boot_input(argv[8], lead_a1::SpiNorLink::capacity),
+          .controller = controller};
+}
+
 void check_early_arm(const SpiCheck &check,
                      int argc,
                      char **argv,
@@ -3085,12 +3166,12 @@ void check_early_arm(const SpiCheck &check,
   if (check.mode == SpiCheckMode::uploader_reset) {
     const auto vectors = read_boot_input(argv[5], arm0_entry - reset_vector);
     const auto rom = read_boot_input(argv[6], rom_bytes);
-    const auto flash = argc > 7 ? read_boot_input(argv[8], lead_a1::SpiNorLink::capacity)
-                                : std::vector<std::byte>{};
+    const auto options = read_reset_options(argc, argv);
     const ResetImages inputs{.vectors = vectors,
                              .rom = rom,
-                             .flash = flash,
-                             .flash_controller = argc > 7 ? check_index(argv[7]) : 0};
+                             .flash = options.flash,
+                             .flash_controller = options.controller,
+                             .boot_pins = options.pins};
     const auto first = original_paired_reset(code_image, spec, part, sections, inputs);
     require(first == original_paired_reset(code_image, spec, part, sections, inputs));
     std::cout << "Part " << part << ": identical paired traces from MCU reset (" << first.size()

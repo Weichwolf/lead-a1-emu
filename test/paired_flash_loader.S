@@ -9,8 +9,18 @@
 .Lreturn\@:
 .endm
 
-    ldr r0, =0xffff0004       @ Owned vector fixture provides the SPI MMIO base.
-    ldr r0, [r0]
+    ldr r1, =0x01c14020       @ AM1705 SYSCFG BOOTCFG.
+    ldr r1, [r1]
+    and r1, r1, #0x87        @ SPRABA4C Table 6 uses BOOT[7] and BOOT[2:0].
+    cmp r1, #5
+    beq spi0
+    cmp r1, #6
+    bne unsupported_mode
+    ldr r0, =0x01e12000
+    b configure
+spi0:
+    ldr r0, =0x01c41000
+configure:
     mov r1, #1
     str r1, [r0]             @ SPIGCR0 release
     ldr r1, =0xe01
@@ -58,6 +68,9 @@ wait_word:
     tst r3, #0x80000000
     bne wait_word
     bx lr
+
+unsupported_mode:
+    b unsupported_mode
 
 destinations:
     .word 0xffff0020, 0x80000000, 0xc0000000
