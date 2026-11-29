@@ -204,9 +204,11 @@ Loader / image selection and installation
   runtime image directory at flash offset 0x080000. The unchanged updater
   CAB supplies that directory and both runtime slots when placed at this
   offset in the fixture below. The candidate CAB extent is
-  [0x080000, 0x27b128). Capture the complete fitted device to check the
-  installed directory and preceding bytes. The first-stage loader, selected
-  slot and reset path into image selection remain open. Candidate TI
+  [0x080000, 0x27b128). The original test program's erase diagnostic starts
+  at the same offset in the 4 MiB SPI fixture described below. Capture the
+  complete fitted device to check the installed directory and preceding
+  bytes. The first-stage loader, selected slot and reset path into image
+  selection remain open. Candidate TI
   non-NAND ROM workspace is 16 KiB at 0x80000000 and 2 KiB at 0xffff0000,
   overlapping the decoded SRAM and ARM0 destinations (SPRABA4C §9).
   The AIS Jump & Close command carries an
@@ -609,6 +611,17 @@ queries stop after the directory read. This pins the placement required
 for direct storage of the unchanged CAB in the tested runtime path. The
 fixture maps the host address to the identical physical offset. How the
 installed Update-mode handler maps and writes the transfer remains open.
+
+The original TP 1.14 build 82 flash erase diagnostic independently selects
+the same lower boundary. With its original SPI0 flash factory and a supplied
+JEDEC identity of 20 ba 16, it erases 56 successive 64 KiB sectors in the
+offline fixture. The first and last erase addresses are 0x080000 and
+0x3f0000. No erase occurs with one required confirmation input absent. The
+original driver checks status after each erase, and the diagnostic stops
+at the first supplied protection failure. The first 512 KiB is outside the
+diagnostic range. Its contents, protection on an installed A1R and use by
+the Update-mode handler remain open. The probe establishes original firmware
+behavior under the supplied geometry, pending board-correlated evidence.
 
 The original application USB port setup ran in both images with supplied
 board objects and storage responses. The OS advertises protocols 6, 7 and
