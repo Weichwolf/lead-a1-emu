@@ -94,7 +94,7 @@ Boot selection / first medium access
   BOOT[7,2,1,0,3] on PTP pins 16, 11, 18, 17 and 12. The first four have
   internal pulldowns and pin 12 has a pullup (SPRS657F Table 3-11). SPRS657F
   Table 6-1 gives 20 ns minimum setup and hold around reset release, subject
-  to its reset-class footnote. The local serial-memory modes below use
+  to its reset-class footnote. The memory boot modes below use
   BOOTCFG at 0x01c14020 (SPRABA4C Table 6 and SPRUH93D §10.5.3).
 
   Mode                        BOOT[7,2,1,0,3]    BOOTCFG mask/value
@@ -102,6 +102,7 @@ Boot selection / first medium access
   SPI1 flash                  0 1 1 0 X         0x0087 / 0x0006
   I2C0 master (EEPROM)         0 0 0 0 0         0x008f / 0x0000
   I2C1 master (EEPROM)         0 0 1 1 0         0x008f / 0x0003
+  Parallel NOR                0 0 0 1 X         0x0087 / 0x0001
 
   The documented internal pulls alone would select I2C0 slave (0x0008).
   Each listed mode requires external levels on at least one pad. The A1R
@@ -140,13 +141,21 @@ Boot selection / first medium access
   below to read the same address and offset on I2C1 at runtime. The fitted
   device, startup ACK and initial bytes on the selected bus remain open.
 
-  The AIS magic is 54 49 50 41 in storage order on either medium. The
+  The AIS magic is 54 49 50 41 in storage order on both serial media. The
   Sequential Read Enable command can change later transaction framing
   (SPRABA4C §§4, 4.8, 9 and Figure 27). At 24/25 MHz input, the documented
   default master clocks are 923/962 kHz on SPI, 47.6/49.6 kHz on I2C0 and
   93.8/97.7 kHz on I2C1 (Table 4). Use these as candidate timing signatures
   along with command/address framing and returned bytes. Full image identity
   requires the image contents.
+
+  In parallel NOR mode the documented ROM first reads a configuration word
+  through 8-bit EMIFA CS2 at 0x60000000 (SPRABA4C §3.1). It selects a copied,
+  direct or AIS loader. In the AIS case, the magic starts at 0x60000004.
+  The original OS and test program use this same CS2 aperture for the panel
+  below. Any NOR boot hypothesis needs a reset-time NOR mapping that also
+  accounts for those panel accesses. The A1R reset-time CS2 target and first
+  word remain open.
 
 Loader / image selection and installation
   Verified for the public update: both parts carry SRAM, CODE and ARM0 sections
@@ -336,6 +345,35 @@ ARM release and the first cold-boot inputs still need A1R evidence. See ARM
 DDI 0198E, SPRUH93D §8 and private lead-a1-src issue #1.
 
 Startup input routing
+
+Continuous ARM926 runs from the supplied original ARM0 entry reach the
+first EMIFA access in both images. The two first operations are a byte write
+of 1 at 0x60000007, then a byte read at 0x60000000. Both firmware images
+extract bit 6 of the returned byte. The earlier bus trace configures PRU,
+interrupt, timer and GPIO state. It has no EMIFA control, SYSCFG, PLL clock
+or PSC0 module 3 accesses before the first CS2 transaction. The test supplies
+RSTYPE, retained SRAM and peripheral register responses. It also checks the
+first unresolved write when CS2 is unattached. See private lead-a1-src
+issue #1 for the original execution trace.
+
+For the AM1705 candidate, EMIFA is PSC0 module 3, which defaults to
+SwRstDisable on power-on reset (SPRUH93D Table 8-1). The first CS2 write
+therefore requires an already-enabled clock and module, plus active pad
+mux and asynchronous bus timing. Capture the applied module state at
+0x01c1080c, CFGCHIP3 and PLLDIV3, and CE2CFG/AWCC at 0x68000010/0x68000004
+before that write. CFGCHIP3.EMA_CLKSRC selects SYSCLK3 or DIV4P5. CE2CFG
+supplies the mode, width, setup, strobe and hold lengths in EMIFA cycles.
+The original startup trace leaves the actual early writer open.
+See SPRUH93D §§6.3.3, 10.5.17, 19.2.5 and 19.4.
+
+For the candidate 8-bit interface, byte offset 7 has EMA_BA[1:0] = 3 and
+EMA_A[0] = 1, while offset 0 has all three low (SPRUH93D Figure 19-8).
+These are PTP package pins 26, 25 and 29. CS2, write enable and output enable
+are pins 23, 55 and 22. EMA_D[0] is pin 44 and carries the selector's set
+bit on the write. EMA_D[6] is pin 52 and carries the tested input bit on
+the read. These functions select mode 1 in their PINMUX13–18 fields.
+The fitted A1R pad functions, bus timing and continuity to the panel remain
+open. See SPRS657F Table 3-5 and SPRUH93D §10.5.10.
 
 Both original bundle images read independent input bits after entering CODE.
 Bounded original instruction probes enter the initial board setup call and
