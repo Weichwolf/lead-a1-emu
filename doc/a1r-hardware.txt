@@ -109,6 +109,8 @@ Boot selection / first medium access
   Mode                        BOOT[7,2,1,0,3]    BOOTCFG mask/value
   SPI0 flash                  0 1 0 1 X         0x0087 / 0x0005
   SPI1 flash                  0 1 1 0 X         0x0087 / 0x0006
+  SPI0 EEPROM                 0 1 0 0 0         0x008f / 0x0004
+  SPI1 EEPROM                 0 1 0 0 1         0x008f / 0x000c
   I2C0 master (EEPROM)         0 0 0 0 0         0x008f / 0x0000
   I2C1 master (EEPROM)         0 0 1 1 0         0x008f / 0x0003
   Parallel NOR                0 0 0 1 X         0x0087 / 0x0001
@@ -117,7 +119,28 @@ Boot selection / first medium access
   Each listed mode requires external levels on at least one pad. The A1R
   strap levels and corresponding latched BOOTCFG remain open at selection.
 
-  Both SPI flash modes start with a 24-bit 03h read at offset zero on CS0.
+  SPI0 flash requires high levels on PTP pins 11 (BOOT[2]/SPI0_CLK) and
+  17 (BOOT[0]/SPI0_SOMI) at the reset latch. A deselected U38 in extended
+  SPI leaves DQ1 high-impedance (Micron Rev J Table 1), so it cannot supply
+  the high on pin 17. SPI1 flash instead requires highs on pins 11 and 18
+  (BOOT[1]/SPI0_SIMO). For both candidates, find the external source for
+  the two highs and retain the measured levels through reset. SPRS657F
+  §4.3 describes external bias to override the internal pulls. The separate
+  OMAP-L137 EVM uses switched pull-ups on these shared boot/SPI signals
+  and a bus switch to its flash (drawing 511342-0001 sheets 4, 14 and 16).
+  The pictured CLA29B shows a trace leaving U27 pin 11 between C134 and
+  C135. Its destination, external bias and the A1R strap levels are open.
+
+  Both SPI flash modes start with command 03h and a 24-bit address at
+  offset zero on CS0. The SPI EEPROM modes use a 16-bit address. In the
+  N25Q032's extended SPI READ, the first eight clocks the EEPROM host
+  would use to sample data still clock the NOR's third address byte
+  (SPRABA4C §9 and Micron Rev J Figure 14). DQ1 supplies no data during
+  those clocks. The owned edge test checks both supported clock modes
+  with an explicit high idle input and a separate 24-bit positive case.
+  This rules out a 16-bit SPI EEPROM boot directly from U38 in the
+  documented extended SPI mode. The installed ROM's controller, mode
+  and transaction length are open.
 
   U38 on the photographed CLA29B is consistent with Micron N25Q032A13ESE40,
   a wide SOIC-8 4 MiB part with RESET# on pin 7. The package estimate and

@@ -98,6 +98,12 @@
       "observation": "U27 has a pin-1 mark. Y1 and the unpopulated two-pad TP2 and 2x10 TP5 footprints are next to the U27 edge containing candidate AM1705 RESET, TRST and oscillator leads.",
       "scope": "Visually located features on the replacement board. Component identity, continuity and TP2/TP5 functions are unresolved."
     },
+    "U27_boot_area": {
+      "source": "Top photo redelivery rotated 180 degrees, then crop 160x143+1785+1368.",
+      "observation": "Counting from the pin-1 mark, a top-layer trace leaves lead 11 toward the area between C134 and C135.",
+      "inference": "PTP lead 11 is BOOT[2] at reset and may be SPI0_CLK after pin multiplexing (SPRS657F Figure 3-1 and Tables 3-7 and 3-11).",
+      "scope": "Photographed CLA29B replacement board. No trace endpoint, pull network, fitted A1R pin level or boot mode established."
+    },
     "U27_usb_area": {
       "source": "Top photo redelivery, crop 890x610+1350+1140 rotated 180 degrees. The angled original identifies the J8 connector as USB Type B.",
       "observation": "On the top photo, Y1 lies above the U27 package edge. Closely spaced traces from the area of U27 leads 137/138 run toward the passives below J8. The lead positions are counted from the pin-1 mark on the 44-lead edges.",

@@ -16,6 +16,10 @@ ID  State    Current evidence / remaining work
              TI sources distinguish the ARM PSC reset gate from BOOTRDY and
              give conflicting BOOTRDY defaults. The candidate SPI and I2C AIS
              traces have documented straps, framing and a ROM-close boundary.
+             Both SPI flash modes require external high levels on two pads.
+             The 16-bit SPI EEPROM framing cannot read the first byte from
+             the candidate NOR in extended SPI mode. An owned edge test
+             checks this distinction. Actual A1R bias and mode remain open.
              The I2C1 candidate starts at the address used by the original
              OS cache fill. The internal pulls alone select I2C0 slave.
              The documented NOR boot mode first reads the same CS2 aperture
