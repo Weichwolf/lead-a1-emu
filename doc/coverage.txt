@@ -5,15 +5,18 @@ ID  State    Evidence / remaining work
              all hashes; C++ decodes all six sections/checksums with native LZO.
              Six decoded SHA-256 identities match independent reference metadata.
              English manual pinned in reference/manual.json. ARM-state startup
-             evidence received; exact SoC/DSP, roles, board/clock identity and
+             evidence received; exact MCU, DSP roles, board/clock identity and
              required factory/storage inputs remain unresolved (firmware-format.txt).
              Static DSP dataflow supports synthesis/filter/effects in both main
              transport programs, with replace/add and final-conversion differences
-             (dsp-roles.txt). Physical package and slot A-D bindings remain open.
+             (dsp-roles.txt). DSP channel-to-package and slot A-D bindings remain open.
              TI AM1705 primary documents now corroborate the photographed leaded
              MCU package, apparent SDR SDRAM and observed RAM/MMIO bases.
              AM1808 remains comparative register evidence. The MCU marking is
-             obscured. Candidate reset ffff0000 and ROM fffd0000 precede the
+             obscured. The same CLA29B photo identifies U26 as ADSP-21489 and U38
+             as Micron N25Q032 serial NOR. U25's full marking, U38's wiring and
+             whether it supplies the cold boot remain unresolved.
+             Candidate reset ffff0000 and ROM fffd0000 precede the
              supplied ARM0 entry ffff0020; straps, ROM, boot storage and the
              loader handoff remain open. Nord updater and TI boot-report
              collateral inventories contain an update bundle and host tools
@@ -24,7 +27,7 @@ ID  State    Evidence / remaining work
              clock frequency and incoming words remain unresolved (sharc-pdap.txt).
              reference/sharc.json pins the shared kernel identities and analysis
              manuals; explicit 5-Mbit SHARC geometry and initial SPI-slave boot
-             are documented references, not physical package/pin qualification.
+             are documented references. Physical boot straps remain unqualified.
              Original MCU uploader fields and executed accesses establish logical
              bank3 inputs3/1 and outputs2/0. The first readiness handshake works
              with an explicit software-wiring candidate; physical FLAG mapping,
@@ -656,7 +659,13 @@ ID  State    Evidence / remaining work
              parts and stops at their original 8001fff6 halfword read. A cache
              refill names the containing word
              at 8001fff4. The missing upper-SRAM handoff and physical reset
-             provenance remain explicit (board-scheduler.txt).
+             provenance remain explicit. A separate reset profile executes a
+             supplied high vector and read-only ROM on the same paired calendar.
+             An owned loader proves that RAM starts unknown and all three
+             sections must match at ARM0 entry. The ARM0-only probe accepts a
+             supplied upper-SRAM line without initializing neighboring bytes.
+             Original ROM, vectors and boot-medium evidence remain outstanding
+             (board-scheduler.txt).
              Separately, both original indexed cache sweeps issue all 512 expected
              operands in 2578 instructions and drain two dirty half-lines through
              original helpers with owned MMU/caller inputs (arm-data.txt).

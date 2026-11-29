@@ -377,9 +377,10 @@ struct Fixture {
   }
 };
 
+constexpr std::uint32_t base_control = 0x50078;
+
 lead_a1::ArmSystemInitial profile() {
-  constexpr std::uint32_t control = 0x50078;
-  return {.control = control,
+  return {.control = base_control,
           .instruction_cache_bytes = {},
           .data_cache_bytes = {},
           .instruction_cache_invalid = true,
@@ -2112,6 +2113,8 @@ struct PairedKernel {
 
 enum class UploadEventKind : std::uint8_t {
   boot_idle,
+  arm_reset,
+  arm0_entry,
   serial,
   dma,
   boot_irq,
@@ -2134,6 +2137,40 @@ constexpr std::uint64_t first_block_words = 3;
 constexpr std::uint32_t uploader_poll_input = 0x4a;
 constexpr std::uint32_t first_block_address = 0x92003;
 constexpr std::uint32_t first_ready_pin = 8;
+constexpr unsigned int mcu_source = 2;
+constexpr std::uint32_t reset_vector = 0xffff0000;
+constexpr std::uint32_t arm0_entry = 0xffff0020;
+constexpr std::uint32_t shared_base = 0x80000000;
+constexpr std::size_t shared_bytes = std::size_t{128} * 1024;
+constexpr std::uint32_t rom_base = 0xfffd0000;
+constexpr std::size_t rom_bytes = std::size_t{64} * 1024;
+constexpr std::uint32_t handoff_line = 0x8001ffe0;
+constexpr std::size_t handoff_bytes = 32;
+
+struct ArmSections {
+  std::span<const std::byte> shared;
+  std::span<const std::byte> local;
+};
+
+struct ResetImages {
+  std::span<const std::byte> vectors;
+  std::span<const std::byte> rom;
+};
+
+void check_loaded_section(const lead_a1::Memory &memory,
+                          std::uint32_t base,
+                          std::span<const std::byte> expected) {
+  for (std::size_t i = 0; i < expected.size(); ++i) {
+    const auto address = base + static_cast<std::uint32_t>(i);
+    const auto actual = memory.peek(address);
+    if (actual != expected[i]) {
+      std::ostringstream out;
+      out << "ARM0 handoff " << (actual ? "differs" : "missing byte") << " at 0x" << std::hex
+          << address << " before execution at PC 0x" << arm0_entry;
+      throw std::runtime_error(out.str());
+    }
+  }
+}
 
 struct PairedUploaderRun {
   Fixture &fixture;
@@ -2145,6 +2182,8 @@ struct PairedUploaderRun {
       {.sources = {{.next = 0}, {.next = 0}, {.next = 0, .priority = 1}}}};
 
   std::vector<UploadEvent> trace;
+  std::optional<ArmSections> reset_reference;
+  bool entered_arm0{};
 
   void record(lead_a1::BoardEvent event,
               UploadEventKind kind,
@@ -2182,23 +2221,41 @@ struct PairedUploaderRun {
     }
   }
 
+  void advance_arm(lead_a1::BoardEvent event) {
+    const auto count = fixture.gpio.events.size();
+    if (fixture.aintc) {
+      const auto lines = fixture.aintc->outputs();
+      arm.set_interrupts({.irq = lines[1], .fiq = lines[0]});
+    }
+    const bool entering_arm0 =
+        reset_reference && !entered_arm0 && arm.state().registers[15] == arm0_entry;
+    if (entering_arm0) {
+      check_loaded_section(fixture.memory, arm0_entry, reset_reference->local);
+      check_loaded_section(fixture.memory, shared_base, reset_reference->shared);
+      check_loaded_section(fixture.memory, code, fixture.reference_image);
+    }
+    const auto step = arm.step();
+    if (step.exception) { throw std::runtime_error("Unexpected MCU exception: " + step.assembly); }
+    if (reset_reference && event.timestamp == 0) {
+      require(step.before == reset_vector);
+      record(event, UploadEventKind::arm_reset, step.before, step.after);
+    }
+    if (entering_arm0) {
+      record(event, UploadEventKind::arm0_entry, step.before, step.after);
+      entered_arm0 = true;
+    }
+    for (std::size_t index = count; index < fixture.gpio.events.size(); ++index) {
+      const auto &access = fixture.gpio.events[index];
+      if (!access.write && access.offset == uploader_poll_input) {
+        require(access.width == 2);
+        record(event, UploadEventKind::poll, step.before, access.value);
+      }
+    }
+  }
+
   void guest(lead_a1::BoardEvent event) {
-    if (event.source == 2) {
-      const auto pc = arm.state().registers[15];
-      const auto count = fixture.gpio.events.size();
-      if (fixture.aintc) {
-        const auto lines = fixture.aintc->outputs();
-        arm.set_interrupts({.irq = lines[1], .fiq = lines[0]});
-      }
-      require(!arm.step().exception);
-      for (std::size_t index = count; index < fixture.gpio.events.size(); ++index) {
-        const auto &access = fixture.gpio.events[index];
-        if (!access.write && access.offset == uploader_poll_input) {
-          if (!pc) { throw std::logic_error("Original uploader poll PC missing"); }
-          require(access.width == 2);
-          record(event, UploadEventKind::poll, *pc, access.value);
-        }
-      }
+    if (event.source == mcu_source) {
+      advance_arm(event);
     } else {
       advance_kernel(event, event.source == 0 ? first : second);
     }
@@ -2206,7 +2263,7 @@ struct PairedUploaderRun {
 
   void publish(lead_a1::BoardEvent event) {
     const auto sent = fixture.transmitted.size();
-    if (event.source == 2) { fixture.progress(); }
+    if (event.source == mcu_source) { fixture.progress(); }
     for (std::size_t i = sent; i < fixture.transmitted.size(); ++i) {
       record(event, UploadEventKind::serial, static_cast<std::uint32_t>(i), fixture.transmitted[i]);
     }
@@ -2257,7 +2314,7 @@ struct PairedUploaderRun {
   void run(bool first_block) {
     constexpr unsigned int event_limit = 10000000;
     unsigned int events{};
-    while (arm.state().registers[15] != sentinel && events < event_limit &&
+    while ((reset_reference || arm.state().registers[15] != sentinel) && events < event_limit &&
            (!first_block || !reached_first_block())) {
       dispatch();
       ++events;
@@ -2279,7 +2336,6 @@ void check_first_block(const PairedUploaderRun &run, unsigned int part) {
   constexpr std::uint32_t boot_vector = 0x8c030;
   constexpr std::uint32_t boot_frame = 0x0208c005;
   constexpr unsigned int receiver = 1;
-  constexpr unsigned int mcu = 2;
   constexpr std::size_t boot_halfwords = boot_dma_words * 2;
   std::size_t sent{};
   std::size_t written{};
@@ -2289,6 +2345,8 @@ void check_first_block(const PairedUploaderRun &run, unsigned int part) {
   bool ready{};
   bool saw_low{};
   bool saw_high{};
+  bool reset_retired{};
+  bool arm0_entered{};
   for (const auto &event : run.trace) {
     switch (event.kind) {
       case UploadEventKind::boot_idle:
@@ -2296,8 +2354,19 @@ void check_first_block(const PairedUploaderRun &run, unsigned int part) {
                 event.address == dsp_boot_idle && event.value == dsp_boot_start);
         ++boot_owners;
         break;
+      case UploadEventKind::arm_reset:
+        require(run.reset_reference && !reset_retired && event.clock == 0 &&
+                event.source == mcu_source && event.address == reset_vector);
+        reset_retired = true;
+        break;
+      case UploadEventKind::arm0_entry:
+        require(reset_retired && !arm0_entered && event.source == mcu_source &&
+                event.address == arm0_entry);
+        arm0_entered = true;
+        break;
       case UploadEventKind::serial:
-        require(boot_owners == 2 && event.source == mcu && event.address == sent &&
+        require(boot_owners == 2 && (!run.reset_reference || arm0_entered) &&
+                event.source == mcu_source && event.address == sent &&
                 event.value == reference_word(run.fixture, source[part] + (event.address * 2), 2));
         require(sent < boot_halfwords || saw_high);
         ++sent;
@@ -2328,7 +2397,7 @@ void check_first_block(const PairedUploaderRun &run, unsigned int part) {
         ready = true;
         break;
       case UploadEventKind::poll:
-        require(event.source == mcu && event.address == poll[part] && !saw_high);
+        require(event.source == mcu_source && event.address == poll[part] && !saw_high);
         if ((event.value & first_ready_pin) != 0) {
           require(ready);
           saw_high = true;
@@ -2341,6 +2410,7 @@ void check_first_block(const PairedUploaderRun &run, unsigned int part) {
   }
   require(saw_high && written == boot_dma_words + first_block_words &&
           sent == (boot_dma_words + first_block_words) * 2);
+  require(arm0_entered == run.reset_reference.has_value());
   const auto &received = run.second.spi.state();
   require(received.serial.remaining == 0 && received.occupied == 0 && !received.overflow);
   require(run.first.dma_words == 0 && run.first.instructions == 0 &&
@@ -2349,19 +2419,14 @@ void check_first_block(const PairedUploaderRun &run, unsigned int part) {
 }
 
 struct Arm0Image {
-  std::span<const std::byte> shared;
-  std::span<const std::byte> local;
+  ArmSections sections;
+  std::span<const std::byte> handoff;
   bool ignore_first_level_bit4{};
 };
 
-constexpr std::uint32_t arm0_entry = 0xffff0020;
 constexpr std::array<std::uint32_t, 2> uploader_entries{0xc01348b8, 0xc00051cc};
 
-void map_arm0(Fixture &fixture, Arm0Image image) {
-  constexpr std::size_t external_bytes = std::size_t{16} * 1024 * 1024;
-  constexpr std::size_t shared_bytes = std::size_t{128} * 1024;
-  constexpr std::size_t local_bytes = std::size_t{8} * 1024;
-  constexpr std::uint32_t local_base = 0xffff0000;
+void map_early_arm_devices(Fixture &fixture) {
   constexpr std::uint32_t pll_base = 0x01c11000;
   constexpr std::uint32_t aintc_base = 0xfffee000;
   fixture.aintc.emplace(lead_a1::Aintc::reset_reference());
@@ -2372,21 +2437,56 @@ void map_arm0(Fixture &fixture, Arm0Image image) {
   fixture.memory.map_device(
       {.address = pll_base, .size = 0x1000, .name = "PLLC", .executable = false},
       fixture.pll_reset);
-  fixture.memory.map({.address = code, .size = external_bytes, .name = "reference external RAM"},
-                     fixture.reference_image);
-  fixture.memory.map({.address = 0x80000000, .size = shared_bytes, .name = "reference shared RAM"},
-                     image.shared);
-  fixture.memory.map(
-      {.address = local_base, .size = local_bytes, .name = "reference ARM local RAM"},
-      image.local,
-      arm0_entry - local_base);
 }
+
+void map_early_arm_ram(Fixture &fixture,
+                       std::span<const std::byte> external,
+                       ArmSections sections,
+                       std::size_t local_offset) {
+  constexpr std::size_t external_bytes = std::size_t{16} * 1024 * 1024;
+  constexpr std::size_t local_bytes = std::size_t{8} * 1024;
+  fixture.memory.map({.address = code, .size = external_bytes, .name = "reference external RAM"},
+                     external);
+  fixture.memory.map({.address = shared_base, .size = shared_bytes, .name = "reference shared RAM"},
+                     sections.shared);
+  fixture.memory.map(
+      {.address = reset_vector, .size = local_bytes, .name = "reference ARM local RAM"},
+      sections.local,
+      local_offset);
+}
+
+void map_arm0(Fixture &fixture, Arm0Image image) {
+  constexpr auto handoff_offset = handoff_line - shared_base;
+  if (!image.handoff.empty() &&
+      (image.handoff.size() != handoff_bytes || image.sections.shared.size() > handoff_offset)) {
+    throw std::invalid_argument("ARM0 handoff must cover exactly 32 bytes at 0x8001ffe0");
+  }
+  map_early_arm_devices(fixture);
+  map_early_arm_ram(fixture, fixture.reference_image, image.sections, arm0_entry - reset_vector);
+  for (std::size_t i = 0; i < image.handoff.size(); ++i) {
+    fixture.memory.write({.address = handoff_line + static_cast<std::uint32_t>(i)},
+                         std::to_integer<std::uint8_t>(image.handoff[i]));
+  }
+}
+
+void map_reset(Fixture &fixture, ResetImages images) {
+  if (images.vectors.size() != arm0_entry - reset_vector || images.rom.size() != rom_bytes) {
+    throw std::invalid_argument("MCU reset needs the 32-byte high vector area and 64 KiB ROM");
+  }
+  map_early_arm_devices(fixture);
+  map_early_arm_ram(fixture, {}, {.shared = {}, .local = images.vectors}, 0);
+  fixture.memory.map(
+      {.address = rom_base, .size = rom_bytes, .name = "reference ARM ROM", .writable = false},
+      images.rom);
+}
+
+constexpr std::size_t arm_cache_bytes = std::size_t{16} * 1024;
+constexpr std::uint32_t masked_supervisor = 0xd3;
 
 lead_a1::ArmSystemInitial arm0_system(bool ignore_first_level_bit4) {
   auto system = profile();
-  constexpr std::size_t cache_bytes = std::size_t{16} * 1024;
-  system.instruction_cache_bytes = cache_bytes;
-  system.data_cache_bytes = cache_bytes;
+  system.instruction_cache_bytes = arm_cache_bytes;
+  system.data_cache_bytes = arm_cache_bytes;
   // Explicit candidate loader inputs, including one I-cache way and empty TLB.
   constexpr std::uint32_t only_way_zero = 0xfffe;
   constexpr std::uint32_t all_ways = 0xfff0;
@@ -2403,6 +2503,24 @@ lead_a1::ArmSystemInitial arm0_system(bool ignore_first_level_bit4) {
   return system;
 }
 
+lead_a1::ArmSystemInitial reset_system() {
+  auto system = profile();
+  constexpr std::uint32_t high_vectors = 0x2000;
+  system.control = base_control | high_vectors;
+  system.instruction_cache_bytes = arm_cache_bytes;
+  system.data_cache_bytes = arm_cache_bytes;
+  system.mmu.emplace();
+  system.mmu->fcse_pid = 0;
+  return system;
+}
+
+lead_a1::ArmState reset_state() {
+  lead_a1::ArmState initial;
+  initial.cpsr = masked_supervisor;
+  initial.registers[15] = reset_vector;
+  return initial;
+}
+
 lead_a1::ArmState initialize_paired_arm(Fixture &fixture,
                                         const std::filesystem::path &spec,
                                         unsigned int part,
@@ -2410,7 +2528,6 @@ lead_a1::ArmState initialize_paired_arm(Fixture &fixture,
   lead_a1::ArmState initial;
   if (arm0) {
     map_arm0(fixture, *arm0);
-    constexpr std::uint32_t masked_supervisor = 0xd3;
     constexpr std::uint32_t saved_r3 = 0x33445566;
     constexpr std::uint32_t saved_r7 = 0x778899aa;
     constexpr std::uint32_t saved_r9 = 0x99aabbcc;
@@ -2437,19 +2554,18 @@ lead_a1::ArmState initialize_paired_arm(Fixture &fixture,
   return initial;
 }
 
-std::vector<UploadEvent> original_paired_uploader(std::span<const std::byte> image,
-                                                  const std::filesystem::path &spec,
-                                                  unsigned int part,
-                                                  bool first_block,
-                                                  std::optional<Arm0Image> arm0 = {}) {
-  Fixture fixture(image);
-  const auto initial = initialize_paired_arm(fixture, spec, part, arm0);
+template <typename Check>
+std::vector<UploadEvent> with_paired_board(Fixture &fixture,
+                                           lead_a1::Arm &arm,
+                                           bool early_start,
+                                           std::optional<ArmSections> reset_reference,
+                                           Check check) {
   fixture.runtime.emplace(lead_a1::SharcSpiSlaveBootReference{}, fixture.dsp_steps);
   fixture.dsp_channel = 1;
   fixture.external_serial_dma = true;
   auto wiring = lead_a1::SpiSharcWiring{
       .bank = 2, .select_pin = 12, .clock_pin = 9, .mosi_pin = 10, .active_low = true};
-  if (arm0) {
+  if (early_start) {
     wiring.clock_pull = true;
     wiring.select_pull = true;
   }
@@ -2470,17 +2586,148 @@ std::vector<UploadEvent> original_paired_uploader(std::span<const std::byte> ima
   fixture.gpio.device.sample(3, {.known = unconnected});
   links.sample();
   fixture.transmitted.clear();
-  const auto system = arm0 ? arm0_system(arm0->ignore_first_level_bit4) : profile();
-  lead_a1::Arm arm(fixture.memory, spec, initial, system);
   PairedUploaderRun run{.fixture = fixture,
                         .arm = arm,
                         .first = first,
                         .second = second,
                         .links = links,
-                        .trace = {}};
-  run.run(first_block);
-  if (first_block) { check_first_block(run, part); }
+                        .trace = {},
+                        .reset_reference = reset_reference};
+  check(run);
   return std::move(run.trace);
+}
+
+std::vector<UploadEvent> original_paired_uploader(std::span<const std::byte> image,
+                                                  const std::filesystem::path &spec,
+                                                  unsigned int part,
+                                                  bool first_block,
+                                                  std::optional<Arm0Image> arm0 = {}) {
+  Fixture fixture(image);
+  const auto initial = initialize_paired_arm(fixture, spec, part, arm0);
+  const auto system = arm0 ? arm0_system(arm0->ignore_first_level_bit4) : profile();
+  lead_a1::Arm arm(fixture.memory, spec, initial, system);
+  return with_paired_board(fixture, arm, arm0.has_value(), {}, [&](PairedUploaderRun &run) {
+    run.run(first_block);
+    if (first_block) { check_first_block(run, part); }
+  });
+}
+
+std::vector<UploadEvent> original_paired_reset(std::span<const std::byte> image,
+                                               const std::filesystem::path &spec,
+                                               unsigned int part,
+                                               ArmSections sections,
+                                               ResetImages inputs) {
+  Fixture fixture(image);
+  map_reset(fixture, inputs);
+  lead_a1::Arm arm(fixture.memory, spec, reset_state(), reset_system());
+  return with_paired_board(fixture, arm, true, sections, [&](PairedUploaderRun &run) {
+    run.run(true);
+    check_first_block(run, part);
+  });
+}
+
+void put_fixture_word(std::span<std::byte> output, std::uint32_t word) {
+  constexpr std::uint32_t byte_mask = 0xff;
+  for (unsigned int i = 0; i < sizeof(word); ++i) {
+    output[i] = static_cast<std::byte>((word >> (i * 8)) & byte_mask);
+  }
+}
+
+void check_arm0_handoff_mapping() {
+  constexpr std::array prefix{std::byte{0xa3}};
+  std::array<std::byte, handoff_bytes> handoff{};
+  for (std::size_t i = 0; i < handoff.size(); ++i) { handoff[i] = static_cast<std::byte>(i); }
+  Fixture fixture({});
+  map_arm0(fixture, {.sections = {.shared = prefix, .local = {}}, .handoff = handoff});
+  require(fixture.memory.peek(shared_base) == prefix.front());
+  require(!fixture.memory.peek(shared_base + 1) && !fixture.memory.peek(handoff_line - 1));
+  for (std::size_t i = 0; i < handoff.size(); ++i) {
+    require(fixture.memory.peek(handoff_line + static_cast<std::uint32_t>(i)) == handoff[i]);
+  }
+  constexpr std::uint32_t mailbox_halfword = 0x8001fff6;
+  constexpr unsigned int expected_mailbox = 0x1716;
+  require(fixture.memory.read({.address = mailbox_halfword, .size = 2}) == expected_mailbox);
+}
+
+void check_paired_reset(const std::filesystem::path &spec) {
+  constexpr std::uint32_t local_word = 0xe3a0202a; // MOV r2, #42
+  constexpr unsigned int expected_r2 = 42;
+  constexpr std::uint32_t shared_word = 0xa55aa55a;
+  constexpr std::uint32_t code_word = 0x11223344;
+  // ADR and LDM load three address/value pairs. STR installs each word before BX to ARM0.
+  constexpr std::array loader{0xe28f6010U,
+                              0xe896003fU,
+                              0xe5801000U,
+                              0xe5823000U,
+                              0xe5845000U,
+                              0xe12fff10U,
+                              arm0_entry,
+                              local_word,
+                              shared_base,
+                              shared_word,
+                              code,
+                              code_word};
+  std::array<std::byte, arm0_entry - reset_vector> vectors{};
+  constexpr std::uint32_t vector_branch = 0xeaff7ffe; // B from the high vector to the ROM base.
+  put_fixture_word(vectors, vector_branch);
+  std::vector<std::byte> rom(rom_bytes);
+  for (std::size_t i = 0; i < loader.size(); ++i) {
+    put_fixture_word(std::span(rom).subspan(i * sizeof(loader[0])), loader[i]);
+  }
+  std::array<std::byte, 4> local{};
+  std::array<std::byte, 4> shared{};
+  std::array<std::byte, 4> expected_code{};
+  put_fixture_word(local, local_word);
+  put_fixture_word(shared, shared_word);
+  put_fixture_word(expected_code, code_word);
+  const auto run = [&] {
+    Fixture fixture(expected_code);
+    map_reset(fixture, {.vectors = vectors, .rom = rom});
+    require(!fixture.memory.peek(arm0_entry) && !fixture.memory.peek(shared_base) &&
+            !fixture.memory.peek(handoff_line) && !fixture.memory.peek(code));
+    lead_a1::Arm arm(fixture.memory, spec, reset_state(), reset_system());
+    return with_paired_board(fixture,
+                             arm,
+                             true,
+                             ArmSections{.shared = shared, .local = local},
+                             [&](PairedUploaderRun &board) {
+                               constexpr unsigned int events = 8 * 3;
+                               for (unsigned int i = 0; i < events; ++i) { board.dispatch(); }
+                               require(arm.state().registers[2] == expected_r2 &&
+                                       board.first.clocks == 8 && board.second.clocks == 8);
+                             });
+  };
+  const std::vector<UploadEvent> expected{{.clock = 0,
+                                           .source = 0,
+                                           .kind = UploadEventKind::boot_idle,
+                                           .address = 0x8c004,
+                                           .value = 0x8c005},
+                                          {.clock = 0,
+                                           .source = 1,
+                                           .kind = UploadEventKind::boot_idle,
+                                           .address = 0x8c004,
+                                           .value = 0x8c005},
+                                          {.clock = 0,
+                                           .source = 2,
+                                           .kind = UploadEventKind::arm_reset,
+                                           .address = 0xffff0000,
+                                           .value = 0xfffd0000},
+                                          {.clock = 7,
+                                           .source = 2,
+                                           .kind = UploadEventKind::arm0_entry,
+                                           .address = 0xffff0020,
+                                           .value = 0xffff0024}};
+  require(run() == expected && run() == expected);
+  expected_code[0] = std::byte{0};
+  try {
+    static_cast<void>(run());
+  } catch (const std::runtime_error &error) {
+    require(std::string_view(error.what()) ==
+            "ARM0 handoff differs at 0xc0000000 before execution at PC 0xffff0020");
+    check_arm0_handoff_mapping();
+    return;
+  }
+  throw std::logic_error("Accepted a mismatched CODE section at ARM0 entry");
 }
 
 enum class SpiCheckMode : std::uint8_t {
@@ -2495,7 +2742,8 @@ enum class SpiCheckMode : std::uint8_t {
   uploader_paired,
   uploader_first_block,
   uploader_arm0,
-  uploader_arm0_ignore_l1_bit4
+  uploader_arm0_ignore_l1_bit4,
+  uploader_reset
 };
 
 struct SpiCheck {
@@ -2512,6 +2760,16 @@ unsigned int check_index(std::string_view text) {
   return value;
 }
 
+std::optional<SpiCheckMode> early_arm_mode(int argc, std::string_view flag) {
+  if (argc == 7 && flag == "--uploader-reset") { return SpiCheckMode::uploader_reset; }
+  if (argc != 5 && argc != 6) { return {}; }
+  if (flag == "--uploader-arm0") { return SpiCheckMode::uploader_arm0; }
+  if (flag == "--uploader-arm0-ignore-l1-bit4") {
+    return SpiCheckMode::uploader_arm0_ignore_l1_bit4;
+  }
+  return {};
+}
+
 SpiCheck check_mode(int argc, char **argv) {
   if (argc == 3) { return {}; }
   if (argc == 5 && std::string_view(argv[3]) == "--controllers") {
@@ -2520,12 +2778,10 @@ SpiCheck check_mode(int argc, char **argv) {
   if (argc == 5 && std::string_view(argv[3]) == "--uploader-scheduled") {
     return {.mode = SpiCheckMode::uploader_scheduled, .selected = {.part = check_index(argv[4])}};
   }
-  if (argc == 5 && std::string_view(argv[3]) == "--uploader-arm0") {
-    return {.mode = SpiCheckMode::uploader_arm0, .selected = {.part = check_index(argv[4])}};
-  }
-  if (argc == 5 && std::string_view(argv[3]) == "--uploader-arm0-ignore-l1-bit4") {
-    return {.mode = SpiCheckMode::uploader_arm0_ignore_l1_bit4,
-            .selected = {.part = check_index(argv[4])}};
+  if (argc >= 5) {
+    if (const auto mode = early_arm_mode(argc, argv[3])) {
+      return {.mode = *mode, .selected = {.part = check_index(argv[4])}};
+    }
   }
   if (argc == 5 && std::string_view(argv[3]) == "--uploader-first-block") {
     return {.mode = SpiCheckMode::uploader_first_block, .selected = {.part = check_index(argv[4])}};
@@ -2554,7 +2810,9 @@ SpiCheck check_mode(int argc, char **argv) {
       "[--controllers part | --kernel part channel | --uploader part | "
       "--uploader-pulls part | --uploader-scheduled part | --reset-kernel part channel | "
       "--boot-entry part channel | --uploader-paired part | --uploader-first-block part | "
-      "--uploader-arm0 part | --uploader-arm0-ignore-l1-bit4 part]");
+      "--uploader-arm0 part [handoff] | --uploader-arm0-ignore-l1-bit4 part [handoff] | "
+      "--uploader-reset part vectors rom]\n"
+      "Synthetic fixture: original-spi-test spec --paired-reset-fixture");
 }
 
 void check_part(const SpiCheck &check,
@@ -2618,23 +2876,61 @@ void check_part(const SpiCheck &check,
   }
 }
 
+std::vector<std::byte> read_boot_input(const std::filesystem::path &path, std::size_t expected) {
+  if (std::filesystem::file_size(path) != expected) {
+    throw std::invalid_argument(path.string() + " must contain exactly " +
+                                std::to_string(expected) + " bytes");
+  }
+  return read_image(path);
+}
+
+void check_early_arm(const SpiCheck &check,
+                     int argc,
+                     char **argv,
+                     const std::filesystem::path &prefix,
+                     std::span<const std::byte> code_image) {
+  const auto shared = read_image(prefix.string() + "-SRAM.bin");
+  const auto local = read_image(prefix.string() + "-ARM0.bin");
+  const ArmSections sections{.shared = shared, .local = local};
+  const auto part = check.selected.part;
+  const std::filesystem::path spec(argv[1]);
+  if (check.mode == SpiCheckMode::uploader_reset) {
+    const auto vectors = read_boot_input(argv[5], arm0_entry - reset_vector);
+    const auto rom = read_boot_input(argv[6], rom_bytes);
+    const ResetImages inputs{.vectors = vectors, .rom = rom};
+    const auto first = original_paired_reset(code_image, spec, part, sections, inputs);
+    require(first == original_paired_reset(code_image, spec, part, sections, inputs));
+    std::cout << "Part " << part << ": identical paired traces from MCU reset (" << first.size()
+              << " events) through the first original runtime SPI block\n";
+    return;
+  }
+  const auto handoff =
+      argc == 6 ? read_boot_input(argv[5], handoff_bytes) : std::vector<std::byte>{};
+  const Arm0Image entry{.sections = sections,
+                        .handoff = handoff,
+                        .ignore_first_level_bit4 =
+                            check.mode == SpiCheckMode::uploader_arm0_ignore_l1_bit4};
+  const auto first = original_paired_uploader(code_image, spec, part, true, entry);
+  require(first == original_paired_uploader(code_image, spec, part, true, entry));
+}
+
 }
 
 int main(int argc, char **argv) {
   try {
+    if (argc == 3 && std::string_view(argv[2]) == "--paired-reset-fixture") {
+      check_paired_reset(argv[1]);
+      return 0;
+    }
     const auto check = check_mode(argc, argv);
     for (unsigned int part = 0; part < placements.size(); ++part) {
       if (check.mode != SpiCheckMode::all && part != check.selected.part) { continue; }
       const auto prefix = std::filesystem::path(argv[2]) / std::to_string(part);
       const auto image = read_image(prefix.string() + "-CODE.bin");
-      const bool ignore_first_level_bit4 = check.mode == SpiCheckMode::uploader_arm0_ignore_l1_bit4;
-      if (check.mode == SpiCheckMode::uploader_arm0 || ignore_first_level_bit4) {
-        const auto shared = read_image(prefix.string() + "-SRAM.bin");
-        const auto local = read_image(prefix.string() + "-ARM0.bin");
-        const Arm0Image entry{
-            .shared = shared, .local = local, .ignore_first_level_bit4 = ignore_first_level_bit4};
-        const auto first = original_paired_uploader(image, argv[1], part, true, entry);
-        require(first == original_paired_uploader(image, argv[1], part, true, entry));
+      if (check.mode == SpiCheckMode::uploader_arm0 ||
+          check.mode == SpiCheckMode::uploader_arm0_ignore_l1_bit4 ||
+          check.mode == SpiCheckMode::uploader_reset) {
+        check_early_arm(check, argc, argv, prefix, image);
       } else {
         check_part(check, image, argv[1], part);
       }

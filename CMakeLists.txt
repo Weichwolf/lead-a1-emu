@@ -444,6 +444,8 @@ if(BUILD_TESTING)
   target_link_libraries(lead-a1-spi-test PRIVATE lead_a1_arm)
   add_executable(lead-a1-original-spi-test test/original_spi_test.cpp)
   target_link_libraries(lead-a1-original-spi-test PRIVATE lead_a1_board)
+  add_test(NAME board_paired_mcu_reset COMMAND lead-a1-original-spi-test
+    "${CMAKE_CURRENT_BINARY_DIR}/share/ARM5_le.sla" --paired-reset-fixture)
   add_executable(lead-a1-original-sharc-test test/original_sharc_test.cpp)
   target_link_libraries(lead-a1-original-sharc-test PRIVATE lead_a1_sharc)
   add_test(NAME spi_serial COMMAND lead-a1-spi-test)

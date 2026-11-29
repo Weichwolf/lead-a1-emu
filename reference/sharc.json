@@ -1,5 +1,5 @@
 {
-  "status": "Explicit ADSP-214xx SPI-slave boot and 5-Mbit RAM reference; physical Nord chip, boot pins, wiring and timing remain unqualified",
+  "status": "Explicit ADSP-214xx SPI-slave boot and 5-Mbit RAM reference. The photographed CLA29B U26 is marked ADSP-21489. U25, physical channel assignments, boot pins, wiring and timing remain unresolved.",
   "documents": [
     {
       "author": "Analog Devices",

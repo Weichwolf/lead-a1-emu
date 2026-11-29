@@ -141,3 +141,36 @@ a directory under `doc/local/` using the emulator's `--extract` option. Run
 <extracted-directory> --uploader-arm0-ignore-l1-bit4 1`. The current missing
 input is reported as a nonzero diagnostic. A successful run requires the
 complete first-block trace and an identical repeat.
+
+Both ARM0 options accept one optional final path to an exact 32-byte SRAM
+capture for 8001ffe0..8001ffff. Supply values established for the selected
+part at the handoff, before the original code reads them. The rest of SRAM
+keeps its previous initialization state. Record the capture's provenance,
+address, size and hash locally.
+
+Paired MCU reset probe
+
+After the same verified extraction, run
+`build/strict/lead-a1-original-spi-test build/strict/share/ARM5_le.sla
+<extracted-directory> --uploader-reset <part> <vectors> <rom>` with local
+captures of the 32 bytes at ffff0000 and the 64 KiB at fffd0000. The vector
+bytes represent what the MCU can fetch on reset release. The AM1705 candidate
+map and high vector selection follow SPRS657F and SPRUH93D section 2.4. The
+reference uses little-endian ARM Supervisor with IRQ/FIQ masked, MMU and
+caches disabled, 16 KiB invalid I/D caches and FCSE PID zero (ARM DDI 0198E
+sections 2.3.2, 2.3.13, and 4.3). The CPU model supplies zero initial CPSR
+condition flags in this probe and leaves general-purpose registers unknown.
+The DSP reset, timing, FLAG and pull inputs are the ARM0 reference values
+above. Physical board reset relationships, ROM revision, boot straps and
+boot-medium behavior still need evidence. Boot-medium modeling and mapping
+depend on the identified board interface.
+
+The MCU fetches ffff0000 on the shared calendar. Beyond the vector area, ARM
+local, shared and external RAM start unknown. ROM is read-only. The decoded
+sections are reference inputs for the comparison at first ARM0 entry, where
+all three must match physical RAM before the MCU executes that instruction.
+The trace then applies the same SPI and first-block expectations. The owned
+`board_paired_mcu_reset` case verifies a reset branch to ROM, instruction-
+driven section loading, matching traces across fresh runs, rejection of a
+mismatched section, and the separate ARM0 SRAM capture's address boundaries.
+Original reset-to-block execution requires the board-specific inputs.
