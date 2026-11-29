@@ -18,6 +18,14 @@
       "sections": "2.4 high vectors at ffff0000; 6.3.2 EMIFB bus and memory clocks; Tables 6-2 and 7-1 AUXCLK and PLLC0 clock domains; 7.4.2 RSTYPE; 8.2 PSC module reset states; 8.3.2 and 8.6 PSC transitions and registers; 10.2.1.2 and 10.5.5 KICK; 10.5.2/3/4 DEVIDR0, BOOTCFG and CHIPREVID; 10.5.6 HOST0CFG.ARM BOOTRDY; 10.5.10 SPI output pinmux; 10.5.17 CFGCHIP3.EMB_CLKSRC; 12.1 ROM boot modes and strap sampling; 26.1.5.4.2.2 unchained timer, 26.1.7 reset, 26.2.5 to 26.2.8 counter and configuration registers; 20.2.6.5 SDRAM startup and Table 20-25 SDCFG geometry"
     },
     {
+      "author": "Texas Instruments",
+      "title": "AM1705 ARM Microprocessor System Reference Guide, SPRUGU3, March 2010",
+      "url": "https://www.ti.com/lit/ug/sprugu3/sprugu3.pdf",
+      "bytes": 964647,
+      "sha256": "7336ce2193d6b7dbf37032844082ef941f06dc4beadb97e184a4834a660ac719",
+      "sections": "8.2 PSC0 defaults and 10.4.5 HOST0CFG bit 0 release and reset default. Historical reset value zero differs from SPRUH93D Figure 10-7. No per-revision mapping inferred."
+    },
+    {
       "author": "TI processors wiki archive",
       "title": "AM18x PRUSS to AM335x PRU-ICSS Software Migration Guide",
       "url": "https://raw.githubusercontent.com/beagleboard/am335x_pru_package/1e9ff57815b84af028451d23e37482ced711c098/Documentation/02-AM18x_PRUSS_to_AM335x_PRU-ICSS_Software_Migration_Guide.pdf",
@@ -39,7 +47,7 @@
       "url": "https://www.ti.com/lit/pdf/SPRABA4",
       "bytes": 2500752,
       "sha256": "7b45e4404a70f47df367e86e5f7d1062d02dbd6380097a434cab7555e6c4a143",
-      "sections": "1 local ROM and revision identifier; 4 AIS loaders; 9 boot constraints, SPI CS0 and flash image start; Appendix A strap table; Appendix D function 2 EMIFB setup; Appendix E ROM revisions"
+      "sections": "1 local ROM and revision identifier; 4 AIS format including 4.6 Jump and Close and 4.8 sequential read; 9 boot constraints, SPI CS0, sampling edges, workspace and flash image start; Appendix A strap table; Appendix D function 2 EMIFB setup; Appendix E ROM revisions and KICK behavior note"
     },
     {
       "author": "Texas Instruments",
