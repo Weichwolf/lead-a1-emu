@@ -82,16 +82,26 @@ Loader / image selection and installation
   for the same three CPU load addresses (0x80000000, 0xc0000000, 0xffff0020).
   CODE is compressed in both. See reference/sections.json and firmware-format.txt.
   Static OS 1.36 evidence establishes a runtime SPI flash backend and a
-  stored-image loader. The installed medium layout, preceding loader bytes,
-  selected slot/part and reset path into that loader remain missing at the
-  first stored-image selection. Candidate TI ROM workspace overlaps the decoded
-  SRAM and ARM0 destinations (SPRABA4C §9). An original AIS or downstream
+  stored-image loader. Original execution through SPI0 CS0 identifies its
+  runtime image directory at flash offset 0x080000. The installed directory,
+  preceding loader bytes, selected slot/part and reset path into image
+  selection remain missing. Capture the complete device to preserve the
+  128-byte directory and the bytes below it, where a loader on the same
+  device may reside. Candidate TI ROM workspace overlaps the decoded SRAM
+  and ARM0 destinations (SPRABA4C §9). An original AIS or downstream
   loader trace must establish the order and handoff. The historical owned SPI
   flash boot case verifies a synthetic loader through each candidate attachment.
   Nord's shared OS Update Instructions describe holding Shift + Store at power-on
   to request Update mode. The first missing recovery-path evidence is where
   the installed startup code samples that input on the A1R and selects an image.
   See reference/nord-support.json.
+
+  Cross-model evidence supports looking for a distinct loader in the same
+  serial flash as the images. Clavia's Nord Grand Service Quick Guide v1.1
+  describes its mainboard 60307 as sharing the Nord Piano 4 ARM/SHARC
+  platform and explicitly places the boot PROM, OS and test program in one
+  SPI flash IC on the Nord Grand. See reference/hardware-images.json. The
+  A1R's reset-time device, boot PROM bytes and offset remain open.
 
 First original instruction and inherited state
   Verified for both update images: ARM0 at 0xffff0020 branches to CODE at
@@ -201,6 +211,21 @@ already present. A SHARC transfer holds hardware CS0 high and asserts a separate
 GPIO select. These are verified runtime register operations. U38 on the
 photographed CLA29B is the flash candidate. The wiring from SPI0 CS0 to U38
 and the choice of ROM boot controller remain open. See firmware-format.txt.
+
+Bounded execution of both original CODE images through the board flash
+factory, board getter and version query observes a zero backend base and
+an initial 128-byte read at flash offset 0x080000 using SPI0 CS0. The packed
+directory entries carry big-endian start offsets relative to that base
+and lengths. With an owned directory, the stored-image reader follows
+both tested slots and reads the 724-byte header in 256, 256 and 212-byte
+transactions. An overlapping directory prevents the version query from
+reading an image header. An all-erased directory exercises different
+fallbacks in the two version-query callers, including a direct-memory read
+in the OS caller. These probes use supplied flash contents and explicit
+entry state. Details and first failing access are in private lead-a1-src
+issue #1. The installed directory bytes, physical slot offsets and cold
+loader's selection still require A1R evidence.
+
 Nord publishes a Factory Restore archive for sounds and settings and ten
 partial sound bank archives. The official update and restore instructions and
 factory artifacts are pinned in reference/nord-support.json. Factory archives

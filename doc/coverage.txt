@@ -24,6 +24,10 @@ ID  State    Current evidence / remaining work
              Both original flash factories target SPI0 CS0 and share the
              controller with the GPIO-selected SHARC paths. Package routing
              and inherited output pinmux remain open at first transfer.
+             Both original runtime readers access a directory at 0x080000
+             and follow relative image offsets in an owned SPI fixture.
+             A Nord Grand service document corroborates the separate SPI
+             boot PROM arrangement for that model.
              A serial-linked revision, exact MCU and ROM, straps, boot medium,
              inherited state, installed selection, wiring and clocks remain
              open in #1.
