@@ -7,7 +7,7 @@
       "url": "https://www.ti.com/lit/ds/symlink/am1705.pdf",
       "bytes": 1990387,
       "sha256": "f2c16110300e04aaf3271a17616f3881dc70ee4cfb88a5a89c0601fd6ba4fe6b",
-      "sections": "Tables 3-1/2 device package, speed grades and memory apertures. Figure 3-1 and Tables 3-3/4/7/11 package, reset, oscillator and SPI/boot pins. 4.1 ROM boot and strap sampling. 6.4 and Table 6-1 reset domains and electrical timing. Table 6-6 AINTC timer sources. Figure 6-18 SDRAM interface. Table 6-76 Timer64P registers. 6.26 PRUSS maps. 6.28.1 DEVIDR0. Figure 7-1 device nomenclature."
+      "sections": "Tables 3-1/2 device package, speed grades and memory apertures. Figure 3-1 and Tables 3-3/4/6/7/11 package, reset, oscillator, EMIFB and SPI/boot pins. 4.1 ROM boot and strap sampling. 6.4 and Table 6-1 reset domains and electrical timing. Table 6-6 AINTC timer sources. Figure 6-18 SDRAM interface and Table 6-22 EMIFB registers. Table 6-76 Timer64P registers. 6.26 PRUSS maps. 6.28.1 DEVIDR0. Figure 7-1 device nomenclature."
     },
     {
       "author": "Texas Instruments",
@@ -15,7 +15,7 @@
       "url": "https://www.ti.com/lit/pdf/SPRUH93",
       "bytes": 7403096,
       "sha256": "b8f1e0db77f04fa9574df97f6d7a68707d6068bf7589cd4edcf4a7da50422034",
-      "sections": "2.4 high vectors at ffff0000; Tables 6-2 and 7-1 AUXCLK and PLLC0 clock domains; 7.4.2 RSTYPE; 8.2 PSC module reset states; 8.3.2 and 8.6 PSC transitions and registers; 10.2.1.2 and 10.5.5 KICK; 10.5.2/3/4 DEVIDR0, BOOTCFG and CHIPREVID; 10.5.6 HOST0CFG.ARM BOOTRDY; 10.5.10 SPI output pinmux; 12.1 ROM boot modes and strap sampling; 26.1.5.4.2.2 unchained timer, 26.1.7 reset, 26.2.5 to 26.2.8 counter and configuration registers; EMIFB SDRAM controller"
+      "sections": "2.4 high vectors at ffff0000; 6.3.2 EMIFB bus and memory clocks; Tables 6-2 and 7-1 AUXCLK and PLLC0 clock domains; 7.4.2 RSTYPE; 8.2 PSC module reset states; 8.3.2 and 8.6 PSC transitions and registers; 10.2.1.2 and 10.5.5 KICK; 10.5.2/3/4 DEVIDR0, BOOTCFG and CHIPREVID; 10.5.6 HOST0CFG.ARM BOOTRDY; 10.5.10 SPI output pinmux; 10.5.17 CFGCHIP3.EMB_CLKSRC; 12.1 ROM boot modes and strap sampling; 26.1.5.4.2.2 unchained timer, 26.1.7 reset, 26.2.5 to 26.2.8 counter and configuration registers; 20.2.6.5 SDRAM startup and Table 20-25 SDCFG geometry"
     },
     {
       "author": "TI processors wiki archive",
@@ -39,7 +39,7 @@
       "url": "https://www.ti.com/lit/pdf/SPRABA4",
       "bytes": 2500752,
       "sha256": "7b45e4404a70f47df367e86e5f7d1062d02dbd6380097a434cab7555e6c4a143",
-      "sections": "1 local ROM and revision identifier; 4 AIS loaders; 9 boot constraints, SPI CS0 and flash image start; Appendix A strap table; Appendix E ROM revisions"
+      "sections": "1 local ROM and revision identifier; 4 AIS loaders; 9 boot constraints, SPI CS0 and flash image start; Appendix A strap table; Appendix D function 2 EMIFB setup; Appendix E ROM revisions"
     },
     {
       "author": "Texas Instruments",
