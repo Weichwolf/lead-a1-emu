@@ -29,9 +29,12 @@ original bundle independently of which board or loader selects it.
 Boundary                 Evidence, scope and first missing input
 
 Board reset / ARM release
-  Inferred for CLA29B: a leaded TI MCU, adjacent SDR SDRAM and matching software
-  addresses favor AM1705 (ARM926EJ-S, 176-pin PTP, EMIFB). See the photo and
-  reference/ti-family.json, especially SPRS657F Table 3-2. The exact part and
+  Inferred for CLA29B: U27 has 44 pins per side. The TI marking, adjacent SDR
+  SDRAM, firmware addresses and the Nord service host classification support
+  AM1705 (ARM926EJ-S, 176-pin PTP, EMIFB). See reference/hardware-images.json
+  and SPRS657F Tables 3-1/2. For this candidate, DEVIDR0 at 0x01c14018 and
+  CHIPREVID at 0x01c14024 can corroborate the uncovered part marking. The
+  latter distinguishes revision 3.0 from earlier silicon. The exact part and
   stepping, reset and clock sources, and pre-ARM release sequence are missing
   at board reset. SPRZ311E advisory 2.0.20 documents a revision-dependent
   internal DSP/PRU0 vector initialization path. That DSP is inside the candidate
@@ -41,9 +44,11 @@ First ARM fetch / ROM execution
   Documented for AM1705: high reset vector 0xffff0000 in ARM-local RAM, internal
   64 KiB ROM at 0xfffd0000. See SPRUH93D §2.4 and SPRS657F Table 3-2.
   Candidate inputs for the first fetch and ROM execution are the first 32
-  ARM-local bytes at ARM release and the exact ROM identity and bytes. Neither
-  region is supplied by the decoded update. The historical reset probe in
-  board-scheduler.txt starts at ARM release with explicit vector/ROM inputs.
+  ARM-local bytes at ARM release and the exact ROM identity and bytes. Check
+  the candidate ROM revision string at 0xfffd0008 against SPRABA4C §1 and
+  Appendix E. Neither region is supplied by the decoded update. The historical
+  reset probe in board-scheduler.txt starts at ARM release with explicit
+  vector/ROM inputs.
 
 Boot selection / first medium access
   Documented for AM17xx: ROM selects a boot mode from latched pins. In the SPI
@@ -68,10 +73,12 @@ Loader / image selection and installation
   loader trace must establish the order and handoff. The historical owned SPI
   flash boot case verifies a synthetic loader through each candidate attachment.
 
-First original ARM0 instruction and inherited state
-  Verified for both update images: 0xffff0020 is the first ARM0 byte and a
-  historical fixture's software-entry PC. Installed entry and arrival state
-  remain missing. Capture the actual transfer target and ARM state, including
+First original instruction and inherited state
+  Verified for both update images: ARM0 at 0xffff0020 branches to CODE at
+  0xc0000000. Both also contain a software image handoff that selects the CODE
+  entry and branches there directly. See the separate software paths below.
+  The entry and arrival state from the first cold loader remain missing.
+  Capture the actual transfer target and ARM state, including
   mode, byte order, interrupt masks, banked SP/LR and caller registers used,
   CP15 vector/MMU/cache controls, mappings and TLB/cache state where relevant,
   IRQ/FIQ levels and known RAM. The first instruction or dependent access
@@ -79,13 +86,35 @@ First original ARM0 instruction and inherited state
   explicit reference states (arm-reference.txt, board-scheduler.txt).
 
 Early startup after entry
-  Historical software-entry traces in both placements stop at the first
-  required halfword at 0x8001fff6 when the handoff/retained area is absent.
-  Nearby reset-dependent reads also use 0x8001fff4 and 0x8001fff2. Missing at
-  those reads are the A1R loader/retained bytes and their cold/warm reset
-  provenance. Record the full 32-byte line at 0x8001ffe0 before first use.
+  Both images read the SRAM handoff halfword at 0x8001fff6. On the exercised
+  non-POR branch, the reset-dependent halfword at 0x8001fff4 is read first.
+  Further startup reads from the retained area include 0x8001fff2. Software
+  producers for the first two markers are established below. Actual content
+  across device reset and the installed loader's writes remain missing at
+  those reads. Record the full 32-byte line at 0x8001ffe0 before first use.
   Memory/peripheral and cache fixture choices later in the historical traces
   remain explicit. A matched software-entry trace cannot supply reset inputs.
+
+Software image handoff and software reset
+
+Both original OS 1.36 placements contain two distinct paths. The stored-image
+loader derives an entry from the CODE descriptor and hands it to the runtime
+service. That service records a restart marker in shared SRAM, calls its
+quiesce routine, writes a second marker and branches to the supplied entry.
+An alternate method quiesces the runtime, writes two markers and installs a
+branch from 0xffff0000 to 0xfffd0000 before issuing the PLLC0 software-reset
+request. The branch target confirms the ROM address expected by the firmware.
+SPRUH82C §7.3.4 corroborates the reset-register sequence for the TI family.
+
+Independent ARM926 instruction probes on both original placements verify the
+dispatch up to quiesce, then execute each tail with explicit fixture inputs.
+They verify the direct target, both SRAM writes, the reset request and the
+installed vector's branch to the unmapped ROM. Quiesce and hardware reset
+delivery remain outside these probes. For a real software reset, the first
+open step after the request is its effect on the reset domains and the vector
+and SRAM bytes present at ARM release. For cold boot, the first open steps
+remain the board-specific reset inputs. Full byte-level evidence and the trace
+contract are in private lead-a1-src issue #1.
 
 Image roles and storage
 
@@ -139,7 +168,10 @@ Processors, addresses, signals and clocks
   DSPs and codecs are missing at the first PDAP/SPORT exchange.
 - Documented silicon clock relationships and observed programming establish
   candidate MCU PLL/peripheral/AUXCLK domains and DSP CLKIN/CCLK/PCLK/PCG
-  domains (reference/ti-family.json, sharc-clock.txt, sharc-pcg.txt). A1R source
+  domains (reference/ti-family.json, sharc-clock.txt, sharc-pcg.txt). Both OS
+  images use nominal 456 MHz in the MCU peripheral calculations, including
+  half that value for SPI. Timer setup uses a 24 MHz nominal source. These
+  values corroborate the candidate clock tree in SPRUH93D Table 7-1. A1R source
   frequencies, strap divisors, reset phases, serial bit/frame timing and codec
   sample rate need measurements. The relative SHARC kernel ratios in
   sharc-clock.txt use a specified reference CLK_CFG and settling sequence.
