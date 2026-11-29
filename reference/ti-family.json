@@ -7,7 +7,7 @@
       "url": "https://www.ti.com/lit/ds/symlink/am1705.pdf",
       "bytes": 1990387,
       "sha256": "f2c16110300e04aaf3271a17616f3881dc70ee4cfb88a5a89c0601fd6ba4fe6b",
-      "sections": "Tables 3-1/2 device package, speed grades and memory apertures. Figure 3-1 and Tables 3-3/4/6/7/11/12/13 package, reset, oscillator, EMIFB, SPI/boot, UART and I2C pins. 4.1/2 ROM boot and strap capture. 6.4, Table 6-1 and Figures 6-4/5 reset domains and electrical timing, with watchdog classified as POR. Table 6-6 AINTC timer sources. Figure 6-18 SDRAM interface and Table 6-22 EMIFB registers. 6.21 and Table 6-76 Timer64P watchdog capability and registers. 6.26 PRUSS maps. 6.28.1 DEVIDR0. Figure 7-1 device nomenclature."
+      "sections": "Tables 3-1/2 device package, speed grades and memory apertures. Figure 3-1 and Tables 3-3/4/6/7/11/12/13 package, reset, oscillator, EMIFB, SPI/boot, UART and I2C pins. 4.1/2 ROM boot and strap capture. 5.3 recommended core/PLL/RAM supply by speed grade. 6.3 power sequencing. 6.4, Table 6-1 and Figures 6-4/5 reset domains and electrical timing, with watchdog classified as POR. Table 6-6 AINTC timer sources. Figure 6-18 SDRAM interface and Table 6-22 EMIFB registers. 6.21 and Table 6-76 Timer64P watchdog capability and registers. 6.26 PRUSS maps. 6.28.1 DEVIDR0. Figure 7-1 device nomenclature."
     },
     {
       "author": "Texas Instruments",
@@ -56,6 +56,22 @@
       "bytes": 204420,
       "sha256": "68b1a8f3ec0128c58405ebb25cf6a496a56f081fd6e5ea18e406a10507d175c2",
       "sections": "Section 1 package revision marking. Advisory 2.0.20 documents initial ARM idle vectors written through PRU0, acknowledgement to the internal boot DSP, and lack of boot-medium activity on PRU failure, on revisions 2.0 and earlier."
+    },
+    {
+      "author": "Texas Instruments",
+      "title": "AM17x, OMAP-L137 and related devices withdrawal notice, PCN 20121114000",
+      "url": "https://media.digikey.com/pdf/PCNs/Texas%20Instruments/PCN20121114000_Obs.pdf",
+      "bytes": 56569,
+      "sha256": "1648037eb4a8eff3f37860de2b1a3b59df9c485d0178b0eb82a42ea6646386b1",
+      "sections": "2012-12-17 notification. The description and Table 3 designate AM1705DPTP4 as the pin-compatible functional replacement for AM1705BPTP4 and AM1705CPTP4. This gives a compatibility relationship without identifying the revision D ROM."
+    },
+    {
+      "author": "Texas Instruments",
+      "title": "Powering the AM1705 and AM1707 with the TPS650061, SLVA479A",
+      "url": "https://www.ti.com/lit/an/slva479a/slva479a.pdf",
+      "bytes": 109174,
+      "sha256": "fd76dad158e17d3b060ca69e84ec9e3973070d527bc4cc62e9c79683bf743336",
+      "sections": "Sections 1.1 and 2.2, Table 1 and Figures 3/4 document the reference design with its 1.2 V core rail, supply sequencing and reset gating. The 456 MHz grade conditions are taken from SPRS657F section 5.3. The A1R regulator population remains unverified."
     },
     {
       "author": "Texas Instruments",

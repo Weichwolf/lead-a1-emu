@@ -13,6 +13,9 @@ ID  State    Current evidence / remaining work
              photo and the shared Nord host part. See a1r-hardware.txt for
              source, board scope, reset-to-entry evidence and first use of
              each missing input.
+             TI lists revision D as the direct functional replacement for
+             B/C of the same AM1705 grade. The candidate's ROM ID, reset
+             state and fitted rail/OSCIN sequencing remain open.
              TI sources distinguish the ARM PSC reset gate from BOOTRDY and
              give conflicting BOOTRDY defaults. The candidate SPI and I2C AIS
              traces have documented straps, framing and a ROM-close boundary.
