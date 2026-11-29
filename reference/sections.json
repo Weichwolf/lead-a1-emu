@@ -6,7 +6,8 @@
       "header": {
         "version_number": 136,
         "image_type": 256,
-        "word04_unresolved": 23914319,
+        "build_number": 364,
+        "header_checksum": 59215,
         "word08_unresolved": 6553600,
         "word0c_unresolved": 0,
         "section_count": 3
@@ -58,7 +59,8 @@
       "header": {
         "version_number": 114,
         "image_type": 256,
-        "word04_unresolved": 5433649,
+        "build_number": 82,
+        "header_checksum": 59697,
         "word08_unresolved": 6553600,
         "word0c_unresolved": 0,
         "section_count": 3
