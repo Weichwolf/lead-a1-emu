@@ -72,6 +72,9 @@ ID  State    Current evidence / remaining work
              at the first medium read.
              Both original runtime readers access a directory at 0x080000
              and follow relative image offsets in an owned SPI fixture.
+             The unchanged host CAB provides this directory and both slots
+             when mapped to 0x080000 in the fixture. The fitted flash contents
+             and first-stage writer or loader remain open.
              Both images also configure a 256 KiB paged I2C1 store. The
              probes establish its four bank addresses and the first bus
              recovery line sample. The original OS scheduler reads all
@@ -128,10 +131,10 @@ ID  State    Current evidence / remaining work
              acknowledgements, the original host transfers the exact bundle
              through Transfer End. The original macOS reply decoder verifies
              capability replies from both application USB ports. The original
-             OS loader installs the test
-             program and rejects a corrupt CODE payload after the SRAM copy in
-             an owned SPI fixture. End-to-end USB delivery, device-side update,
-             reset selection, recovery and power-loss cases remain open.
+             OS loader installs the test program from the captured CAB in an
+             SPI fixture. It rejects a corrupt CODE payload after the SRAM
+             copy in a separate fixture. End-to-end USB delivery, device-side
+             update, reset selection, recovery and power-loss cases remain open.
 8   partial  LLVM 19/C++23, mandatory clang-format and clang-tidy, hardening and
              ASan/UBSan gates cover the current build. The local suite covers
              synthetic execution, component transitions, parser and snapshot

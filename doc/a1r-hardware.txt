@@ -178,13 +178,15 @@ Loader / image selection and installation
   CODE is compressed in both. See reference/sections.json and firmware-format.txt.
   Static OS 1.36 evidence establishes a runtime SPI flash backend and a
   stored-image loader. Original execution through SPI0 CS0 identifies its
-  runtime image directory at flash offset 0x080000. The installed directory,
-  preceding loader bytes, selected slot/part and reset path into image
-  selection remain missing. Capture the complete device to preserve the
-  128-byte directory and the bytes below it, where a loader on the same
-  device may reside. Candidate TI non-NAND ROM workspace is 16 KiB at
-  0x80000000 and 2 KiB at 0xffff0000, overlapping the decoded SRAM and ARM0
-  destinations (SPRABA4C §9). The AIS Jump & Close command carries an
+  runtime image directory at flash offset 0x080000. The unchanged updater
+  CAB supplies that directory and both runtime slots when placed at this
+  offset in the fixture below. The candidate CAB extent is
+  [0x080000, 0x27b128). Capture the complete fitted device to check the
+  installed directory and preceding bytes. The first-stage loader, selected
+  slot and reset path into image selection remain open. Candidate TI
+  non-NAND ROM workspace is 16 KiB at 0x80000000 and 2 KiB at 0xffff0000,
+  overlapping the decoded SRAM and ARM0 destinations (SPRABA4C §9).
+  The AIS Jump & Close command carries an
   explicit entry address. The ROM closes the peripheral and restores selected
   configuration before transferring control (SPRABA4C §4.6). Establish that
   target, the post-ROM pinmux and clock state, and which stage writes each
@@ -524,6 +526,19 @@ reported base changes Transfer Begin's destination field while all relative
 erase indices and CAB bytes remain the same. The original USB frame parser
 receives the supplied memory reply and acknowledgements in this probe.
 
+In a combined offline probe, the original host emits its write frames
+using a supplied base of 0x080000. The SPI fixture exposes the captured
+data bytes verbatim at the captured Transfer Begin address. The original
+OS and test program accept the CAB's first 32 bytes as the four-entry
+directory during their 128-byte first read. They report the opposite
+image's pinned version and build. The original stored-image readers follow
+slots 0 and 1 to 0x080020 and 0x22e394 respectively. With the same payload
+placed at 0x090000 and an empty range table at 0x080000, both version
+queries stop after the directory read. This pins the placement required
+for direct storage of the unchanged CAB in the tested runtime path. The
+fixture maps the host address to the identical physical offset. How the
+installed Update-mode handler maps and writes the transfer remains open.
+
 The original application USB port setup ran in both images with supplied
 board objects and storage responses. The OS advertises protocols 6, 7 and
 12. The test program advertises protocol 7. The original macOS reply decoder
@@ -646,12 +661,13 @@ Earlier reset and handoff requirements remain as listed above.
 
 Original stored-image installation
 
-With an owned directory, SPI flash and destination ranges, the OS loads the
+With supplied SPI flash and destination ranges, the OS loads the
 unmodified test program from flash. The original instructions install SRAM,
 stage and decompress CODE, then install ARM0. All three output ranges match the
-pinned decoded sections byte for byte. The first 32 high-vector bytes and the
-retained SRAM line stay intact during installation. The runtime then dispatches
-the selected CODE address and context, writes the first restart marker, and
+pinned decoded sections byte for byte with both an owned directory and the
+unchanged CAB captured from the original host. The first 32 high-vector bytes
+and the retained SRAM line stay intact during installation. The runtime then
+dispatches the selected CODE address and context, writes the first restart marker, and
 enters quiesce. Its board callback resolution still targets 0xc0005300, an
 address already occupied by test-program bytes in this fixture. The probe
 stops at that fetch boundary. The same-image quiesce results above leave the

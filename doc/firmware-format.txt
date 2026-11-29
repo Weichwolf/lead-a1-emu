@@ -12,6 +12,8 @@ A1 and A1R are open. See the source links in reference/1.36.json.
 The outer container uses four big-endian offset/length pairs. OS 1.36 has two
 contiguous images and zero-filled pairs 2 and 3. Part 0 is the operating system
 and part 1 is the test program. Both have ARM startup and two SHARC streams.
+The original runtime SPI readers accept those same four pairs as their
+directory when the unchanged CAB is placed at offset 0x080000 in a fixture.
 The native inspector reports structural data for arbitrary inputs. The roles
 apply to the hash-pinned bundle. See a1r-hardware.txt for the evidence and the
 open installed-selection and recovery boundaries.
