@@ -26,6 +26,14 @@
       "sections": "8.2 PSC0 defaults and 10.4.5 HOST0CFG bit 0 release and reset default. Historical reset value zero differs from SPRUH93D Figure 10-7. No per-revision mapping inferred."
     },
     {
+      "author": "Texas Instruments",
+      "title": "OMAP-L13x/C674x/AM1x Schematic Review Guidelines, SPRACK9",
+      "url": "https://www.ti.com/lit/an/sprack9/sprack9.pdf",
+      "bytes": 235579,
+      "sha256": "a47a94bbc3f368a2abe9084dcc3017ad55c010befefa97560098e0d663c017cf",
+      "sections": "2.3.6 reset-time boot bias on multiplexed pins and 2.4.5 SPI chip select 0 for serial flash or EEPROM boot. Family design guidance. No CLA29B routing established."
+    },
+    {
       "author": "TI processors wiki archive",
       "title": "AM18x PRUSS to AM335x PRU-ICSS Software Migration Guide",
       "url": "https://raw.githubusercontent.com/beagleboard/am335x_pru_package/1e9ff57815b84af028451d23e37482ced711c098/Documentation/02-AM18x_PRUSS_to_AM335x_PRU-ICSS_Software_Migration_Guide.pdf",

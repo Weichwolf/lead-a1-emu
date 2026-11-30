@@ -195,7 +195,9 @@ Boot selection / first medium access
   the high on pin 17. SPI1 flash instead requires highs on pins 11 and 18
   (BOOT[1]/SPI0_SIMO). For both candidates, find the external source for
   the two highs and retain the measured levels through reset. SPRS657F
-  §4.3 describes external bias to override the internal pulls. The separate
+  §4.3 describes external bias to override the internal pulls. TI's SPRACK9
+  §§2.3.6 and 2.4.5 independently specify reset-time bias on multiplexed
+  pins and CS0 for serial boot. The separate
   OMAP-L137 EVM uses switched pull-ups on these shared boot/SPI signals
   and a bus switch to its flash (drawing 511342-0001 sheets 4, 14 and 16).
   The pictured CLA29B shows a trace leaving U27 pin 11 between C134 and
@@ -224,13 +226,24 @@ Boot selection / first medium access
   From controller    5 (DQ0)                18                14
   To controller      2 (DQ1)                17                13
 
+  PTP pins 14 and 13 are also I2C1 SDA and SCL. With a SPI1 boot
+  attachment, the first runtime I2C1 transaction requires those pads to
+  switch away from SPI1 and the boot flash to release the shared data
+  line. Both images use SPI0 CS0 at runtime. If one U38 serves both a
+  SPI1 boot and the SPI0 runtime path, the wiring must account for both
+  controllers and I2C1 on the shared pads. SPRS657F Tables 3-7 and 3-13 and
+  SPRUH93D Table 10-30 establish the pin overlap. The installed attachment
+  and handoff pinmux remain open.
+
   At the first physical read, the connection to the selected controller,
   the actual U38 supply and RESET# state, and the stored bytes remain open.
   On the pictured CLA29B, surface traces from U38 pin 8 run toward C181
   and from pin 7 toward RN27. These locate the candidate supply and reset
   networks near the flash. The distant endpoints, including any MCU reset
   connection, remain open. See reference/hardware-images.json.
-  Micron Rev J Table 29 allows up to 150 us from VCC,min to array read.
+  Micron Rev J requires S# to follow VCC during the ramp to VCC,min and
+  a falling S# edge before the first command. Table 29 allows up to 150 us
+  from VCC,min to array read.
   Table 30 specifies RESET# pulse and recovery timing separately. Capture
   S#, RESET# and the supply during power-up and reset. NVCR controls the
   startup protocol, XIP and RESET# enable (Table 10). Record the configuration
@@ -647,6 +660,33 @@ observed reboot goes through the separate PLLC0 request above.
 
 Startup input routing
 
+In both original ARM0 traces, GPIO is the first peripheral access that
+depends on inherited enable of an AM1705 module documented as disabled at
+POR. The earlier PRU transition is explicitly programmed by the firmware.
+For the clear-CS2, high-GP4[6] startup path, the first operations are:
+
+  Module   PSC.LPSC  MDSTAT address  First original operation
+  GPIO     1.3       0x01e2780c      halfword write 0x4000 to 0x01e2606c
+  EMIFA    0.3       0x01c1080c      byte write 1 to CS2 +7
+  SPI0     0.4       0x01c10810      word read SPI0.GCR0
+  I2C1     1.11      0x01e2782c      word write 0 to I2C1.MDR
+
+With each of those modules independently unavailable, the bounded ARM926
+fixture reports the exact access and preserves the enabled run's bus prefix.
+The result holds in both images with supplied RSTYPE values 1, 2 and 4.
+The fixture's rejection identifies a dependency, so the hardware response
+to a disabled-module access remains open. For candidate hardware readiness,
+SPRUH93D Table 8-22 identifies the effective MDSTAT fields STATE, MCKOUT
+and MRST. Their values and the configuring stage remain open on the A1R.
+
+The first GPIO write clears GP4[14] in CLR_DATA45. Both images then set its
+direction to output. In the later board setup the OS clears the bit again
+and TP sets it, before the first CS2 transfer. The candidate AM1705 PTP
+pin 132 would drive these levels with PINMUX12[15:12] = 8. The documented
+reset field value 0 leaves it tri-stated (SPRUH93D Table 10-34). Actual
+output drive needs the inherited field at the direction write. The pin's
+board endpoint and function remain open.
+
 Continuous ARM926 runs from the supplied original ARM0 entry reach the
 first EMIFA access in both images. The two first operations are a byte write
 of 1 at 0x60000007, then a byte read at 0x60000000. Both firmware images
@@ -667,12 +707,28 @@ supplies the mode, width, setup, strobe and hold lengths in EMIFA cycles.
 The original startup trace leaves the actual early writer open.
 See SPRUH93D §§6.3.3, 10.5.17, 19.2.5 and 19.4.
 
-For the candidate 8-bit interface, byte offset 7 has EMA_BA[1:0] = 3 and
-EMA_A[0] = 1, while offset 0 has all three low (SPRUH93D Figure 19-8).
+The AM1705 PTP bonds only EMA_D[7:0] (SPRS657F Tables 3-1 and 3-5).
+An 8-bit CS2 interface uses CE2CFG.ASIZE=0. Byte offset 7 has EMA_BA[1:0] = 3
+and EMA_A[0] = 1, while offset 0 has all three low (SPRUH93D Figure 19-8).
 These are PTP package pins 26, 25 and 29. CS2, write enable and output enable
 are pins 23, 55 and 22. EMA_D[0] is pin 44 and carries the selector's set
 bit on the write. EMA_D[6] is pin 52 and carries the tested input bit on
-the read. These functions select mode 1 in their PINMUX13–18 fields.
+the read. The following masked values select the eight data pads, three
+low address outputs and three controls for the two transfers (SPRUH93D
+Tables 10-35 through 10-40).
+
+  Register  Mask        Value       Signals
+  PINMUX13  0xff000000  0x11000000  EMA_D[1:0]
+  PINMUX14  0x00ffffff  0x00111111  EMA_D[7:2]
+  PINMUX15  0x0f000000  0x01000000  EMA_A[0]
+  PINMUX17  0x000ff000  0x00011000  EMA_BA[1:0]
+  PINMUX18  0x00f0f0f0  0x00101010  EMA_OE, EMA_CS[2], EMA_WE
+
+HexAIS 1.27 emits the GPIO and EMIFA PSC enables and all six GPIO/EMIFA
+pinmux records before the first Section Load in an owned SPI-master AIS.
+SPRABA4C Appendix D.5 documents a separate CE Space Configuration function
+(index 4) that wakes EMIFA and sets CE2CFG through CE5CFG. That function
+is unused by AISgen. The owned example verifies encoding only.
 The fitted A1R pad functions, bus timing and continuity to the panel remain
 open. See SPRS657F Table 3-5 and SPRUH93D §10.5.10.
 
