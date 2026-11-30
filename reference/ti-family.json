@@ -23,7 +23,7 @@
       "url": "https://www.ti.com/lit/gpn/AM1707",
       "bytes": 1661407,
       "sha256": "86441d0065e94257724cdd3e99e05a841a3ddfd7ec49c59852445c73138739a5",
-      "sections": "Table 3-1 and Figure 3-1 specify the 256-ball ZKB package. This excludes AM1707 as the photographed 176-lead CLA29B U27."
+      "sections": "Table 3-1 and Figure 3-1 specify the 256-ball ZKB package. This excludes AM1707 as the photographed 176-lead CLA29B U27. The same table lists the same DEVIDR0 values as AM1705."
     },
     {
       "author": "Texas Instruments",
@@ -128,6 +128,22 @@
       "bytes": 109174,
       "sha256": "fd76dad158e17d3b060ca69e84ec9e3973070d527bc4cc62e9c79683bf743336",
       "sections": "Sections 1.1 and 2.2, Table 1 and Figures 3/4 document the reference design with its 1.2 V core rail, supply sequencing and reset gating. The 456 MHz grade conditions are taken from SPRS657F section 5.3. The A1R regulator population remains unverified."
+    },
+    {
+      "author": "Texas Instruments",
+      "title": "TI ICEPick TAP Router Module Type C, SPRUH35",
+      "url": "https://www.ti.com/lit/pdf/spruh35",
+      "bytes": 200414,
+      "sha256": "4b9ef0934bd97187921d4ec6de5ea0a7a7ce81c5d9158c8396317301a7fc8be3",
+      "sections": "Section 2.3 and Tables 2-2/3 decode the device-specific SPRS657F ROUTER writes as SDTAP2 and SDTAP3. Section 4 distinguishes a requested TAP selection from the change in the active chain."
+    },
+    {
+      "author": "OpenOCD contributors",
+      "title": "OpenOCD v0.12.0 ICEPick-C/D Tcl helper",
+      "url": "https://raw.githubusercontent.com/openocd-org/openocd/v0.12.0/tcl/target/icepick.cfg",
+      "bytes": 4212,
+      "sha256": "5a1b2c55f4aa6f1d3138ae8c4407768d521a2cc257101004c78f4c55271db464",
+      "sections": "Offline Tcl evaluation with scan callbacks recorded block 1 for helper arguments 18 and 19, and block 2 for arguments 2 and 3. The latter select the same register addresses as the AM1705 examples but emit different payloads. No target was attached."
     },
     {
       "author": "Texas Instruments",
@@ -272,6 +288,7 @@
       "devidr0_2_0_2_1_3_0": "0x9b7df02f",
       "chiprevid_address": "0x01c14024",
       "chiprevid_3_0_low_nibble": "0x4",
+      "jtag_id_scope": "The SPRM490 preliminary IDCODE is 0x0b7df02f. Its low 28 bits match the production DEVIDR0 values shared by AM1705 and AM1707. Capture full IDCODE with RESET released, DEVIDR0, CHIPREVID and the package marking.",
       "rom_id_address": "0xfffd0008",
       "rom_id_scope": "SPRABA4C Appendix E maps 1.0/1.1 to D800K001, 2.0 to D800K003 and 2.1 to D800K005. It leaves revision 3.0 unassigned."
     },
