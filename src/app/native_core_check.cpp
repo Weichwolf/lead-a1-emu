@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "app/native_core_check.hpp"
 
+#include "host/arm_native.hpp"
 #include "vi/native_processors.hpp"
 
 #include <armv5/core.hpp>
@@ -46,11 +47,11 @@ void check_mcu(armv5::Core &core, const armv5::Memory::Region &program, const Ow
   const std::array regions{
       armv5::RegionLayout{.address = mcu_entry, .size = program.bytes.size(), .executable = true}};
   const std::array layouts{armv5::VariantLayout{.regions = regions}};
-  const auto native = armv5::Core::compile({.identity = "lead-a1-owned-arm-check",
-                                            .variants = variants,
-                                            .layouts = layouts,
-                                            .transitions = {},
-                                            .interrupt_vectors = {}});
+  const auto native = prepare_arm({.identity = "lead-a1-owned-arm-check",
+                                   .variants = variants,
+                                   .layouts = layouts,
+                                   .transitions = {},
+                                   .interrupt_vectors = {}});
   static_cast<void>(core.install(native, 0));
   core.reset(mcu_entry);
   auto registers = core.registers();

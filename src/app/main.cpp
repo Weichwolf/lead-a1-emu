@@ -2,6 +2,7 @@
 #include "app/native_core_check.hpp"
 #include "vi/firmware/firmware.hpp"
 #include "vi/firmware/image.hpp"
+#include "vi/firmware/os_start.hpp"
 
 #include <array>
 #include <cstddef>
@@ -71,7 +72,6 @@ void inspect(const std::filesystem::path &path,
       if (output) { export_section(*output, index, section); }
     }
   }
-  std::cout << "Firmware execution is not implemented.\n";
 }
 
 }
@@ -79,12 +79,23 @@ void inspect(const std::filesystem::path &path,
 int main(int argc, char **argv) {
   const std::span<char *> arguments(argv, static_cast<std::size_t>(argc));
   if (arguments.size() == 2 && std::string_view(arguments[1]) == "--help") {
-    std::cout << "Usage: lead-a1-emu --inspect FIRMWARE_BUNDLE\n"
+    std::cout << "Usage: lead-a1-emu FIRMWARE_BUNDLE\n"
+                 "       lead-a1-emu --inspect FIRMWARE_BUNDLE\n"
                  "       lead-a1-emu --extract FIRMWARE_BUNDLE LOCAL_DIRECTORY\n"
                  "       lead-a1-emu --check-cores\n"
                  "Native parameter viewer: lead-a1-ui\n"
-                 "Development bootstrap; no original firmware execution yet.\n";
+                 "Development build with incomplete firmware runtime.\n";
     return 0;
+  }
+  if (arguments.size() == 2 && !std::string_view(arguments[1]).starts_with('-')) {
+    try {
+      const auto bundle = read_bundle(arguments[1]);
+      lead_a1::run_os(bundle);
+      return 0;
+    } catch (const std::exception &error) {
+      std::cerr << "Firmware run failed: " << error.what() << '\n';
+      return 1;
+    }
   }
   if (arguments.size() == 2 && std::string_view(arguments[1]) == "--check-cores") {
     try {
@@ -99,7 +110,7 @@ int main(int argc, char **argv) {
   const bool inspection = arguments.size() == 3 && std::string_view(arguments[1]) == "--inspect";
   const bool extraction = arguments.size() == 4 && std::string_view(arguments[1]) == "--extract";
   if (!inspection && !extraction) {
-    std::cerr << "Original firmware execution is not implemented. Use --help for inspection.\n";
+    std::cerr << "Expected a firmware bundle or an inspection option. Use --help.\n";
     return 1;
   }
   try {

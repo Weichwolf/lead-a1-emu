@@ -10,7 +10,7 @@ src/vi/           Lead A1 memory, firmware images, board and processor binding.
 src/vi/board/     Event calendar, panel and SPI wiring.
 src/vi/mcu/       MCU peripherals including AINTC, GPIO, timers and SPI.
 src/vi/dsp/       SHARC memory, IOP, DMA and peripheral models.
-src/host/         Reserved for host audio/MIDI and host runtime services.
+src/host/         Native code preparation and future audio/MIDI transport.
 gui/              Independent GTK4 snapshot consumer.
 tools/            Reference preparation and UI launcher.
 test/             Owned fixtures and optional original reference checks.

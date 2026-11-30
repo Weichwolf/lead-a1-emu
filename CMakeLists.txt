@@ -35,8 +35,13 @@ add_library(lead_a1_board STATIC src/vi/native_processors.cpp)
 target_include_directories(lead_a1_board PUBLIC src)
 target_link_libraries(lead_a1_board PUBLIC armv5::core sharc::core lead_a1_quality)
 
+add_library(lead_a1_vm STATIC src/host/arm_native.cpp src/vi/firmware/os_start.cpp)
+target_include_directories(lead_a1_vm SYSTEM PRIVATE ${LLVM_INCLUDE_DIRS})
+target_link_libraries(lead_a1_vm PRIVATE lead_a1_core lead_a1_board LLVM)
+
 add_executable(lead-a1-emu src/app/main.cpp src/app/native_core_check.cpp)
-target_link_libraries(lead-a1-emu PRIVATE lead_a1_core lead_a1_board)
+# Resolve LLVM through one shared library before the SHARC component archives.
+target_link_libraries(lead-a1-emu PRIVATE lead_a1_vm LLVM lead_a1_core lead_a1_board)
 
 add_library(lead_a1_hardware STATIC
   src/vi/board/panel_scan_port.cpp
@@ -140,6 +145,9 @@ if(BUILD_TESTING)
   add_test(NAME original_images COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/test/original_images.py" $<TARGET_FILE:lead-a1-emu>)
   set_tests_properties(original_images PROPERTIES SKIP_RETURN_CODE 77)
+  add_test(NAME original_arm0_start COMMAND "${Python3_EXECUTABLE}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/test/original_start.py" $<TARGET_FILE:lead-a1-emu>)
+  set_tests_properties(original_arm0_start PROPERTIES SKIP_RETURN_CODE 77)
   add_test(NAME native_build COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/test/native_build.py"
     --build "${CMAKE_CURRENT_BINARY_DIR}" --sanitizer "${LEAD_A1_SANITIZER}"
