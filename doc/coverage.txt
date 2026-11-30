@@ -58,6 +58,10 @@ ID  State    Current evidence / remaining work
              The 16-bit SPI EEPROM framing cannot read the first byte from
              the candidate NOR in extended SPI mode. An owned edge test
              checks this distinction. Actual A1R bias and mode remain open.
+             A separate edge reference rules out single-bit XIP FAST READ
+             during the documented four initial SPI reads. All four alias
+             to the same address and preserve XIP. The actual flash reset
+             wiring and effective NVCR state remain open at first select.
              Candidate SPI1 shares its data pads with runtime I2C1.
              The I2C1 candidate starts at the address used by the original
              OS cache fill. The internal pulls alone select I2C0 slave,

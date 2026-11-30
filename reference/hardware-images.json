@@ -214,7 +214,7 @@
       "url": "https://www.alliancememory.com/wp-content/uploads/Micron_Datasheet_N25Q032A_RevJ.pdf",
       "bytes": 826806,
       "sha256": "a90fe0ecfc46d272de60fa197c5a4c9fb5b25cab0e9f84b1008399f3d0956d0d",
-      "sections": "Figure 2 and Table 1 8-pin pinout and reset function; Tables 5/6/9 block protection; Table 10 NVCR; Tables 19/20 JEDEC 20 BA 16 and extended ID; Figure 14 03h read; Tables 29/30 power-up and RESET# timing; Figures 43/45 SO8N and SO8W dimensions; Table 39 ordering codes"
+      "sections": "Figure 2 and Table 1 8-pin pinout and reset function; Tables 5/6/9 block protection; Table 10 NVCR; Tables 19/20 JEDEC 20 BA 16 and extended ID; Figure 14 03h read; Figure 30 and Tables 27/28 XIP address and confirmation bits and reset behavior; Tables 29/30 power-up and RESET# timing; Figures 43/45 SO8N and SO8W dimensions; Table 39 ordering codes"
     }
   ]
 }
