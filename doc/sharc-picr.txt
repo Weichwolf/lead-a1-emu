@@ -44,9 +44,15 @@ is not a complete level-sampling board interrupt controller.
 The paired SPORT replay in processor-links.txt supplies actual SPORT0 A DMA
 completion to transport 1 source 6. PICR's P6 selector gives a known high
 priority output and the explicit latch changes LIRPTL from 0x400 to 0x401.
-The original MODE1 enables NESTM. The former core stops at nested interrupt
-recognition before the installed P6 target can execute. Interrupt sampling
-latency, concurrent eligibility and acknowledgement remain open.
+The original MODE1 enables NESTM. A bounded former-core reference accepts
+the first frame, sets the P6 service pointer and retires the native jump
+from 0x8c044 to the original VISA handler. PGR rev 2.4 pp. 4-42/43 defines
+the higher-priority eligibility rule. Owned checks cover a lower pending
+source, immediate RTI and an attempted higher-priority preemption. The
+reference retains one active frame and rejects eligible preemption. The
+pinned core's classic IRQ path passes a separate control with the original
+vector, while the original VISA foreground stops at preparation. Interrupt
+sampling latency, concurrent eligibility and acknowledgement remain open.
 
 Both transports in both images execute PICR0 read/CLR4c00/SET3000/write:
 0a418820 ->0a418020 ->0a41b020 under the explicit family reset reference,
