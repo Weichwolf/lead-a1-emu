@@ -49,6 +49,10 @@ ID  State    Current evidence / remaining work
              TI lists revision D as the direct functional replacement for
              B/C of the same AM1705 grade. The candidate's ROM ID, reset
              state and fitted rail/OSCIN sequencing remain open.
+             Photos of shared 60231 supply replacements identify labeled
+             +5 V, +3.3 V and ±12 V supply rails. A keyboard A1 photo and
+             CLA29B header placement identify P1 as the candidate power
+             input. A1R cable contacts and local rail timing remain open.
              TI sources distinguish the ARM PSC reset gate from BOOTRDY and
              give conflicting BOOTRDY defaults and bit positions. The
              AM1707 EVM attach writes bit 0. Its attach hook

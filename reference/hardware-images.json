@@ -47,6 +47,34 @@
       "observation": "Pages 2, 5 and 7 identify Nord Grand mainboard 60307, describe its shared ARM/SHARC platform with Nord Piano 4 and place the boot PROM, OS and test program in the same SPI flash IC. This storage observation is specific to the Nord Grand."
     }
   ],
+  "power_board_observation": {
+    "service_part": 60231,
+    "retrieved": "2026-11-30",
+    "retailer_samples": [
+      {
+        "source_page": "https://instrumentalparts.com/pcb-assy-power-iec-ams-60231/",
+        "image_url": "https://cdn11.bigcommerce.com/s-pdowf1mync/images/stencil/original/products/390594/115730/AMS-60231__36431.1583851800.jpg?c=2",
+        "bytes": 666684,
+        "sha256": "0a55a53bfa6564ad10eea9d9c9911156d4e642012861b7b9903f9d615a1fefd9",
+        "observation": "The sticker reads Nord Power IEC 1.01. The output-side crop 1020x860+1480+1150 shows a 2x5 shrouded header, +12, +3.3 and +5 board legends and U1 marked LM2676 S-5.0."
+      },
+      {
+        "source_page": "https://syntaur.com/shop/circuit-boards/power-supply-nord",
+        "image_url": "https://cdn.syntaur.com/media/items/11321-Lg.jpg?v=1788423189",
+        "bytes": 111916,
+        "sha256": "ea31138139dfa69b6c690c4848ed5f137040aed4de8ec7d955735c32fbea39d1",
+        "observation": "Retailer lists this as a replacement for 60231 and 69231. The board silk reads Nord Power IEC version 1.3. Crop 315x335+75+90 shows the -12 and +3.3 legends."
+      }
+    ],
+    "regulator_datasheet": {
+      "title": "TI LM2676, SNVS031N",
+      "url": "https://www.ti.com/lit/ds/symlink/lm2676.pdf",
+      "bytes": 1618942,
+      "sha256": "2f3085e42097cc93be2afc041c6feea9fc1ea056239841dddd39607770bcffc5",
+      "observation": "The ordering addendum gives LM2676 S-5.0 as the TO-263 marking of the fixed 5 V regulator."
+    },
+    "scope": "The labels and U1 identification describe the pictured supply assemblies. Header pin assignment, rail timing and the fitted A1R supply revision are unresolved."
+  },
   "cross_model_host_evidence": {
     "model": "Nord Piano 4",
     "board_label": "NP4 Main v 0.72",
@@ -66,8 +94,8 @@
     "retrieved": "2026-11-29",
     "bytes": 431720,
     "sha256": "5b323a4c8dd90a3041f6a3865f200e83f2a8644d64e1d026eafc831a44ad7d57",
-    "observation": "The installed board in the keyboard chassis matches the outline, connector order and processor placement of the replacement-board photo. For the board area, use crop 860x560+640+880.",
-    "scope": "The photo corroborates the installed layout in the pictured keyboard A1. Its revision markings, P6 population and continuity are unresolved."
+    "observation": "The installed board in the keyboard chassis matches the outline, connector order and processor placement of the replacement-board photo (crop 860x560+640+880). A separate ribbon runs from the PSU connector toward the mainboard edge beside the pedal jacks (crop 990x520+1240+790).",
+    "scope": "The photo corroborates the installed layout in the pictured keyboard A1. The mainboard-side PSU cable termination is partly obscured. Its contact assignment, board revision markings and P6 population are unresolved."
   },
   "rack_panel_observation": {
     "model": "Nord Lead A1R",
@@ -102,6 +130,11 @@
       "scope": "Lead numbering and visible surface routing on the replacement CLA29B only. R19's other endpoint, electrical continuity, select binding, boot straps and reset levels remain unresolved."
     },
     "U27": "The top photo redelivery shows 44 leads on each side, consistent with a 176-pin package. The label obstructs the exact TI part marking.",
+    "P1": {
+      "source": "Top photo redelivery, crop 590x465+530+1510 rotated 180 degrees.",
+      "observation": "P1 is the small shrouded header next to C22 and the pedal-jack end of the mainboard. Its location and form make it the candidate supply input.",
+      "scope": "Replacement CLA29B only. Assignment from the PSU output header and continuity to board rails remain unresolved."
+    },
     "U27_GP4_13_area": {
       "source": "Top photo redelivery, crop 715x536+1420+1130 rotated 180 degrees. Inspect 97x90+238+88 within the rotated crop.",
       "observation": "The row runs from lead 176 toward lead 133 from left to right in this view. U27 lead 166 is near x287 in the rotated crop. A short surface trace leaves the pad in the channel between C165 and C164.",
