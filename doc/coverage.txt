@@ -77,6 +77,11 @@ ID  State    Current evidence / remaining work
              ROM readback requires a verified attach. The candidate SPI and
              I2C AIS traces have documented straps, framing and a ROM-close
              boundary.
+             Nord Piano 4 and Nord Grand original startup traces use the
+             same loaded addresses and configure system priorities before
+             consuming retained SRAM. Their mode-5 identity writer differs
+             from the A1's tested mode-4 writer. The installed A1R loader
+             and its inherited values remain open.
              TI's generator identifies the SPI clock-change argument and
              record order. The candidate 03h prefix and CODE transfer have
              conditional wire-time bounds. The fitted transition is open.
