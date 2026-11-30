@@ -5,6 +5,7 @@ unmodified OS 1.36 from its ARM0 entry with a reproducible VM-supplied handoff.
 Original code drives MIDI and audio through the VM's processor and device
 models. The separate GTK4 viewer presents observed parameters for slots A-D.
 See doc/objective.txt for acceptance and doc/coverage.txt for current evidence.
+See doc/architecture.md for processor ownership, communication and preparation.
 See doc/a1r-hardware.txt for the entry contract and physical reference findings.
 
 The application links armv5::core from Weichwolf/armv5 and sharc::core from
