@@ -75,8 +75,8 @@ for local analysis. See doc/firmware-format.txt.
   build/strict/lead-a1-emu doc/local/reference/firmware.bin
 
 The normal command verifies the pinned bundle, stages original OS sections and
-runs the prepared ARM and SHARC code. The current build reaches transport 1's
-normal-word loader entry at SHARC word PC 0x8c059. Use
+runs the prepared ARM and SHARC code. The current build runs the transport 1
+normal-word loader and reaches ARM PC 0xc0159c68 during the upload. Use
 ctest --preset strict -R original_arm0_start to repeat the startup regression
 with the local bundle.
 

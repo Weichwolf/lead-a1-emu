@@ -57,7 +57,7 @@ constexpr std::array boot_spans{
 constexpr std::array setup_spans{CodeRange{.first = loader_entry, .end = stream_entry}};
 constexpr std::array stream_spans{CodeRange{.first = stream_entry, .end = code_base + 0x30},
                                   CodeRange{.first = code_base + 0x31, .end = code_base + 0x3d},
-                                  CodeRange{.first = code_base + 0x48, .end = code_base + 0x59},
+                                  CodeRange{.first = code_base + 0x48, .end = code_base + 0x60},
                                   CodeRange{.first = code_base + 0x7b, .end = code_base + 0x7c}};
 
 sharc::CodeSpan code_span(const SharcMemory &memory, CodeRange range) {

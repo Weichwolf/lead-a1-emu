@@ -426,15 +426,22 @@ ID  State    Current evidence / remaining work
              original short-word handler completes and the DSP reaches
              the normal-word handler at PC 0x8c059 after 198,559 retired
              instructions. An isolated replay compares all 274 short
-             words with the original payload. The normal-word handler,
-             remaining uploads, both releases and VM restart are open in #3.
+             words with the original payload. With the normal-word
+             handler bound, the normal launch continues the upload until
+             ARM PC 0xc0159c68, after 4,511,485 ARM instructions,
+             6,458,434 base cycles and 454,806 completed MMIO accesses.
+             The remaining uploads, both releases and restart are open in #3.
              An isolated replay using SHARC 6588471 and a supplied SPI
              stream reaches the terminal header at PC 0x8c019. It
              processes all 599 ordinary OS transport 1 records and
              matches 51,755 final SRAM cells with the original payload.
              The replay uses 27,679 IOD0 grants and retires 4,878,421
-             DSP instructions. Final vector DMA and the application
-             handoff remain beyond this replay boundary.
+             DSP instructions. The isolated native finalizer probe reaches
+             PC 0x8c083 after 4,878,430 DSP instructions. PX matches the
+             original terminal header, effective SYSCTL is 0x204, and
+             the parallel register move consumes the previous value.
+             The backward DO, vector DMA and application handoff remain
+             beyond this replay boundary.
              The earlier checked ELF probe runs both original ARM0 entries
              to the first RSTYPE read and compares all RAM with the ARM926
              trace. See a1r-hardware.txt.

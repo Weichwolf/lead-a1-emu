@@ -23,11 +23,11 @@ def main(emulator):
     if not bundle.is_file():
         print("SKIP: original reference absent")
         return 77
-    # The original ARM leaves its GPIO poll and sends the first loader record.
-    # Transport 1 reaches the next record's normal-word handler.
+    # The original ARM reaches a later timer callback during the DSP upload.
     expected = (
-        "Firmware run failed: OS 1.36 SHARC transport 1 at PC 0x8c059 after "
-        "198559 instructions: execution reached an undeclared instruction"
+        "Firmware run failed: OS 1.36 ARM execution stopped at address 0xc0159c68, "
+        "PC 0xc0159c68, variant 1070, after 4511485 instructions, 6458434 base cycles "
+        "and 454806 completed MMIO accesses: undeclared instruction target"
     )
     for _ in range(2):
         result = run(emulator, bundle)
