@@ -233,6 +233,16 @@ setting DIR45 bit 6. Each image saves two independent bits. With CS2 bit 6 clear
 GP4[6] selects whether the CS3 contact-scan startup runs. The physical
 signal identity and A1R input levels remain open. See a1r-hardware.txt.
 
+Under supplied steady-state scan and scheduler inputs, both original
+scanners read CS2 offset 0 and write the next selector at offset 7 on each
+invocation. The repeating selector order is 10, 01, 10, 02, 10, 04, 10, 08
+(hexadecimal). The 10 sample carries two button bits and also feeds a
+separate quadrature decoder. Both button paths invert the raw byte and
+mask unused bits before comparing the saved state. Independent raw-level
+tests verified the Shift, Store and A1R Note Trig event coordinates in
+a1r-hardware.txt. Scan deadlines, board wiring and power-on key sampling
+remain open.
+
 Both paired probes accept final `--panel-inputs <select1-byte> <bank4-halfword>`
 after any timer option. The inputs are hexadecimal values or `unknown` for
 each sample. The first is the resolved byte at CS2 offset 0 with selector
