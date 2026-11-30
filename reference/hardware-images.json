@@ -150,11 +150,22 @@
       "observation": "U27 has a pin-1 mark. Y1 and the unpopulated two-pad TP2 and 2x10 TP5 footprints are next to the U27 edge containing candidate AM1705 RESET, TRST and oscillator leads.",
       "scope": "Visually located features on the replacement board. Component identity, continuity and TP2/TP5 functions are unresolved."
     },
+    "U27_reset_trace": {
+      "source": "Top photo redelivery rotated 180 degrees, crop 302x172+1897+1200; for the R42 detail use 150x148+2010+1210. Angled original rotated 180 degrees, crop 132x84+2191+1527, corroborates the R42 and U22 placement.",
+      "observation": "Counting the 44 leads from the pin-1 corner, U27 lead 146 is around column 2082 in the rotated top image. A surface trace leaves that lead, runs between C162 and C5, bends beside U22 and appears to meet the L10-facing pad of R42 at the short horizontal branch. Toward U22 that branch is obscured at the body edge.",
+      "inference": "Lead 146 is RESET on the candidate AM1705 PTP package (SPRS657F Figure 3-1 and Table 3-3). R42 is a candidate point to check for continuity to that lead.",
+      "scope": "Photographed replacement CLA29B. The R42 connection, the other pad, the source of reset and the fitted A1R timing remain unverified."
+    },
     "TP5_pitch": {
       "source": "Top photo redelivery rotated 180 degrees, then crop 730x410+1490+1040.",
       "observation": "Two rows of ten plated pads with a square pad at one end. Center-to-center spans are about 203 and 204 pixels over nine intervals and about 23 pixels between rows. U27's first-to-last leads on the adjacent edge span about 244 pixels over 43 intervals. U38's first-to-last leads span about 43 pixels over three intervals.",
       "inference": "Scaling against the candidate 0.50 mm U27 lead pitch and independently against the candidate 1.27 mm U38 lead pitch gives about 2.0 mm in each axis.",
       "scope": "Photographic estimate for the shared CLA29B replacement sample. Pinout and correspondence to any debugger connector remain unverified."
+    },
+    "TP5_U27_fanout": {
+      "source": "Top photo redelivery rotated 180 degrees, crop 367x191+1760+1177.",
+      "observation": "A group of parallel surface traces leaves the U22 end of TP5 toward the region beneath U22 around C117 and C162, adjacent to the candidate U27 JTAG leads.",
+      "scope": "The visible group locates a span to check on the replacement CLA29B. Individual TP5-to-U27 nets, including TRST, are unresolved."
     },
     "U27_boot_area": {
       "source": "Top photo redelivery rotated 180 degrees, then crop 315x260+1660+1285. Angled original rotated 180 degrees, then crop 180x180+1867+1557.",

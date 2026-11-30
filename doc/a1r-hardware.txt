@@ -85,6 +85,11 @@ Board reset / ARM release
   bypass and resets the SYSCLK divider registers. Capture PLLCTL and applied
   dividers before interpreting bus timing across reset. The replacement-board
   photo locates Y1, the unpopulated TP2 and TP5 pads, and the U27 pin-1 mark.
+  A trace from U27 lead 146 runs between C162 and C5 and appears to meet
+  the R42 pad facing L10 beside U22. This is a candidate continuity point
+  for RESET on the photographed CLA29B. The apparent branch toward U22 is
+  obscured at its body edge. Continuity at R42 and the reset source remain
+  open at power-on sequencing. See reference/hardware-images.json.
   Fitted supplies, regulator sequencing and RESET/TRST/OSCIN nets, levels and
   timing remain open at power-up and release.
 
@@ -160,12 +165,14 @@ Board reset / ARM release
   6-100 and SPRS637E Table 3-1). Capture the full IDCODE after RESET release
   for the correct variant field. Use CHIPREVID and the package marking to
   distinguish the candidate production revision and package. The
-  photographed TP5 is an unpopulated 2-by-10
-  footprint at about 2.0 mm pitch, estimated independently from the adjacent
-  U27 and U38 lead pitches. The legacy Arm 20-pin and cTI 20-pin pitches
+  photographed TP5 is an unpopulated 2-by-10 footprint at about 2.0 mm
+  pitch, estimated independently from the adjacent U27 and U38 lead pitches.
+  The legacy Arm 20-pin and cTI 20-pin pitches
   are 2.54 and 1.27 mm (SLAA777A Table 1). The TP5 net assignments, reference
-  voltage and usable access on a fitted A1R remain open. See
-  reference/hardware-images.json for the measurement.
+  voltage and usable access on a fitted A1R remain open. Parallel surface
+  traces from the U22 end of TP5 reach the region around C117 and C162.
+  The individual connections to U27 remain open. See
+  reference/hardware-images.json for the photograph and pitch measurement.
 
   SPRS657F §§3.3.6 and 6.4 describe an internal 4 KiB ETB and a POR that
   resets the emulation logic. A trace configuration made before POR is
