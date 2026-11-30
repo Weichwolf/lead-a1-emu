@@ -169,6 +169,12 @@ ID  State    Current evidence / remaining work
              I2C1 low-line recovery requests nine GPIO clock pulses and
              reaches UART with IRS clear once both inputs are high.
              USB wrapper reset completion gates the first PHY setup.
+             Explicit clock-good advances both ARM0 paths through five
+             double-buffered USB FIFO directions and the first SHARC kernel.
+             Both paths set GP4[13] before the 87,621-instruction interval
+             to first DSP select. The replacement sample locates a surface
+             trace at the candidate package lead. Its electrical role and
+             reset-to-select timing remain open.
              Actual pin timing and the gate-state producer remain open.
              TI's AIS generator corroborates the PSC and pinmux command
              encodings. The handoff state and its producer remain open.
