@@ -2,6 +2,14 @@
   "status": "Candidate-family corroboration, not exact physical SoC identification or reset/clock qualification",
   "documents": [
     {
+      "author": "ARM Limited",
+      "title": "ARM Architecture Reference Manual, ARM DDI 0100I",
+      "url": "https://documentation-service.arm.com/static/5f8dacc8f86e16515cdb865a",
+      "bytes": 5740865,
+      "sha256": "c441eb7f981f3beb5ad901716808cd54d86e9b41aa68b42a2ce9701831b0b7ea",
+      "sections": "A4.1.9 pages A4-18 and A4-19 specify register BLX in ARM state and the unpredictable outcome when target bits [1:0] are 10. This is architectural evidence, independent of the fitted board."
+    },
+    {
       "author": "Texas Instruments",
       "title": "AM1705 ARM Microprocessor Data Sheet, SPRS657F",
       "url": "https://www.ti.com/lit/ds/symlink/am1705.pdf",

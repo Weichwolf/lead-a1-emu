@@ -1348,10 +1348,26 @@ unchanged from shared SRAM at 0x80004000. With the original compressed
 input already staged at the address above, both the pinned armv5::core
 and an independent ARM926 model produce all 3,147,088 original OS CODE
 bytes and return successfully. The supplied address is outside TI's
-documented non-NAND shared-RAM workspace. This demonstrates one way to
-keep the decoder live. The actual A1R loader, its code and data placement,
-cache and mapping state, and first CODE writer remain open. See private
-lead-a1-src issue #1 for the probe inputs and boundaries.
+documented non-NAND shared-RAM workspace.
+
+A continuation from the actual TP loader call uses that SRAM placement
+with the original arguments and return address. It supplies original TP
+instructions after the return and reads data from the updated RAM. The
+original caller accepts the OS CODE checksum and starts the ARM0 load.
+The load's first indirect dispatch reads a method-table word overwritten
+by OS CODE and now has a misaligned ARM target. ARM DDI 0100I §A4.1.9
+leaves that BLX outcome unpredictable. The probe stops at the instruction
+with that operand. Supplying the original TP method word for its load
+reaches the proper reader, which then reads the SPI backend object's own
+overwritten table pointer. Neither case reaches the first OS ARM0 SPI
+read. The original TP ARM0 bytes remain in local RAM.
+
+The tested flat placement therefore requires keeping both live code and
+data accessible until the ARM0 load. Retaining instruction bytes alone
+leaves the two data dependencies unresolved. This is a software-path
+probe with separately supplied fetches, with no physical cache or bus
+timing result. The fitted A1R's loader placement, address translations
+and first CODE writer remain open. See private lead-a1-src issue #1.
 
 With their own slot selected in the pinned CAB, both original runtime readers
 begin loading their current image. In a flat ARM926 fixture with MMU and
