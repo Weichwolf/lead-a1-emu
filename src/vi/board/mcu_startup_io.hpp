@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 
+#include "vi/board/scheduler.hpp"
 #include "vi/mcu/aintc.hpp"
 #include "vi/mcu/pll_reset_status.hpp"
+#include "vi/mcu/pruss_intc.hpp"
+#include "vi/mcu/psc.hpp"
+#include "vi/mcu/timer64p.hpp"
 #include "vi/memory.hpp"
 
+#include <armv5/core.hpp>
 #include <armv5/memory.hpp>
 #include <array>
 #include <cstdint>
@@ -24,6 +29,11 @@ class McuStartupIo {
 public:
   explicit McuStartupIo(PllResetCause cause);
   [[nodiscard]] armv5::Io callbacks();
+
+  void bind_core(armv5::Core &mcu) noexcept { mcu_ = &mcu; }
+
+  void arm_boundary(std::uint64_t cycles);
+  [[nodiscard]] std::optional<std::uint64_t> next_event_cycle() const;
 
   [[nodiscard]] const std::optional<McuIoFault> &fault() const noexcept { return fault_; }
 
@@ -46,10 +56,24 @@ private:
 
   static constexpr std::uint32_t pll_base = 0x01c11000;
   static constexpr std::uint32_t aintc_base = 0xfffee000;
+  static constexpr std::uint32_t psc_base = 0x01c10000;
+  static constexpr std::uint32_t pruss_base = 0x01c34000;
+  static constexpr std::uint32_t timer0_base = 0x01c20000;
+  static constexpr std::uint32_t timer1_base = 0x01c21000;
   PllResetStatus pll_;
   Aintc aintc_{Aintc::reset_reference()};
-  std::array<Device, 2> devices_{{{.base = pll_base, .size = 0x1000, .registers = &pll_},
-                                  {.base = aintc_base, .size = 0x2000, .registers = &aintc_}}};
+  Psc psc_{PscInstance::psc0, 0};
+  PrussIntc pruss_{ModuleState::reset_disabled};
+  Timer64p timer0_;
+  Timer64p timer1_;
+  std::array<Device, 6> devices_{{{.base = pll_base, .size = 0x1000, .registers = &pll_},
+                                  {.base = aintc_base, .size = 0x2000, .registers = &aintc_},
+                                  {.base = psc_base, .size = 0x1000, .registers = &psc_},
+                                  {.base = pruss_base, .size = 0x1000, .registers = &pruss_},
+                                  {.base = timer0_base, .size = 0x1000, .registers = &timer0_},
+                                  {.base = timer1_base, .size = 0x1000, .registers = &timer1_}}};
+  BoardScheduler scheduler_{BoardScheduleState{.sources = {BoardSource{}}}};
+  armv5::Core *mcu_{};
   std::optional<McuIoFault> fault_;
   std::uint64_t completed_{};
 };

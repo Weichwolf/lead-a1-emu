@@ -112,19 +112,25 @@ void run_os(std::span<const char> bundle) {
   McuStartupIo io(PllResetCause::power_on);
   NativeProcessors processors(ram.memory(), io.callbacks(), {});
   auto &mcu = processors.mcu;
+  io.bind_core(mcu);
   mcu.reset(os_arm0_entry);
   std::uint32_t variant = 0;
   static_cast<void>(mcu.install(image, variant));
   constexpr std::uint64_t quantum = 100'000;
+  std::uint64_t cycles = 0;
   while (true) {
-    const auto result = mcu.run(quantum);
+    const auto deadline = io.next_event_cycle();
+    const auto result = deadline ? mcu.run_until(*deadline) : mcu.run(quantum);
+    cycles += result.progress.base_cycles;
     if (result.execution == armv5::ExecutionState::transfer) {
       variant = mcu.state().transition.destination_variant;
       static_cast<void>(mcu.install(image, variant));
-    } else if (result.execution != armv5::ExecutionState::ready ||
+    } else if ((result.execution != armv5::ExecutionState::ready &&
+                result.execution != armv5::ExecutionState::yielded) ||
                result.progress.instructions == 0) {
       fail(mcu.state(), variant, io);
     }
+    io.arm_boundary(cycles);
   }
 }
 
