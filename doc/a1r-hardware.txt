@@ -314,6 +314,34 @@ Boot selection / first medium access
   along with command/address framing and returned bytes. Full image identity
   requires the image contents.
 
+  For the candidate SPI flash path, 24 MHz OSCIN with SYSCLK2 at 12 MHz
+  and divide-by-13 SPI reproduces TI's rounded 923 kHz default. AIS can
+  change the boot SPI clock before a bulk read. The TI AISgen calculation
+  puts the prescaler in the low byte of the AIS argument, matching
+  SPRABA4C Figure 31. Table 11 instead prints bits [15:8], which are the
+  field position in the actual SPIFMT register (SPRUH93D §25.3.18).
+  HexAIS 1.27 emits Function Execute with descriptor 0x00010001 for a
+  clock-only change and 0x00030005 for a combined PLL/clock change. An
+  owned stream puts Sequential Read Enable before the combined record.
+  The combined call then needs bytes through offset 0x1b at the old rate.
+  With one sequential READ burst after the eight random reads, the
+  prefix alone requires at least 512 SCLK cycles, or about 555 us at the
+  default rate. Extra chip-select windows, idle periods and command
+  execution increase the elapsed time. See reference/ti-family.json.
+
+  With SYSCLK2 at 228 MHz, prescaler 4 would yield 45.6 MHz. Divide by
+  four gives 57 MHz, beyond both the AM1705 SPI master limit and the
+  candidate U38 03h READ limit (SPRS657F Tables 6-49/57, Micron Rev J
+  Table 38). Transferring just the pinned OS CODE payload as stored
+  requires at least 15.20 s at the default rate with a sequential READ,
+  or 76.00 s with a separate command and address for every byte. An
+  uncompressed copy takes at least 27.27 s sequentially. At 45.6 MHz the
+  corresponding sequential wire times are 0.308 s and 0.552 s. These
+  conditional times exclude other sections and execution overhead. A
+  change within the 03h reads can distinguish boot-script clock setup
+  from the later original 9fh runtime exchange. Fitted clocks, the
+  actual boot stream and clock state after ROM close remain open.
+
   In parallel NOR mode the documented ROM first reads a configuration word
   through 8-bit EMIFA CS2 at 0x60000000 (SPRABA4C §3.1). Legacy mode copies
   1–16 KiB from that address into RAM and enters at 0x80000004. Direct mode
