@@ -10,7 +10,10 @@ ID  State    Current evidence / remaining work
              offset. On a 4 MiB U38 with the pinned CAB at the runtime
              address, a full decoded OS CODE copy and a separate contiguous
              stored OS CODE copy each exceed the available space for that
-             representation. The actual boot representation is open.
+             representation. Under the same layout, an exact capacity
+             bound excludes forward-only AIS literal loads and fills even
+             with overlapping writes and reuse of CAB bytes as literals.
+             The installed representation and first CODE writer are open.
              Optional checks verify all six decoded sections and four DSP
              kernel identities. The manual, update and restore instructions,
              factory restore and ten partial banks are hash-pinned. The

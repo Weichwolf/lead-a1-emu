@@ -340,13 +340,28 @@ Loader / image selection and installation
   CAB. The free extents are [0, 0x080000) and [0x27b128, 0x400000).
   The 3,147,088-byte decoded OS CODE cannot also fit there as a full raw
   copy. The larger free extent is 1,593,048 bytes, so a separate contiguous
-  copy of the 1,753,907-byte stored OS CODE cannot fit either. If the
-  installed CAB is the only source for CODE, startup must decode its
-  LZO1X data before entering CODE in SDRAM. TI AIS compressed
-  loads have their own command framing (SPRABA4C §4.9). The actual startup
-  representation and decoder remain open. See reference/1.36.json and
-  reference/sections.json. The first-stage loader, selected slot and reset
-  path into image selection remain open. SPRABA4C §9 reserves
+  copy of the 1,753,907-byte stored OS CODE cannot fit either.
+
+  An offline bound also excludes a forward-only AIS installation using
+  just Section Load and Section Fill on this layout (SPRABA4C §§4.1–2).
+  Starting with uniform SDRAM, the decoded OS CODE needs 2,632,743 byte
+  pairs four addresses apart to differ. Direct loads can contribute no
+  more such pairs than the bytes they occupy in flash, including their
+  headers. A repeated fill pattern can contribute only at its boundaries.
+  The pinned CAB has neither opcode, so at most one record can span its
+  bytes. Even granting that record any literal alignment, an exact
+  comparison bounds its useful matches inside the CAB at 303,139. With
+  allowance for its boundaries, at most 2,420,491 required pairs can be
+  supplied in total. This bound allows overlapping destination writes.
+  TI HexAIS 1.27 output on owned inputs verifies the record sizes. The
+  pinned inputs and calculation are recorded in private lead-a1-src #1.
+
+  If the installed CAB is the only source for CODE, startup must decode
+  its LZO1X data before entering CODE in SDRAM. TI AIS compressed loads
+  have their own command framing (SPRABA4C §4.9). The A1R's installed
+  representation, first writer of decoded CODE, selected slot and reset
+  path into image selection remain open. See reference/1.36.json and
+  reference/sections.json. SPRABA4C §9 reserves
   [0x80000000, 0x80004000) and [0xffff0000, 0xffff0800) as non-NAND ROM
   workspaces and directs initialized application sections outside them.
   The entire SRAM and ARM0 destinations of both Nord parts lie within
