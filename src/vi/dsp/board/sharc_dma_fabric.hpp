@@ -10,11 +10,19 @@
 #include "vi/dsp/peripherals/sharc_sport.hpp"
 
 #include <array>
+#include <optional>
 
 namespace lead_a1 {
+struct SharcDmaChainState {
+  SharcDmaCandidate first;
+  unsigned int read_wait{};
+  bool operator==(const SharcDmaChainState &) const = default;
+};
+
 struct SharcDmaFabricState {
   SharcMemoryBusState memory_bus;
   SharcDmaArbiterState arbiter;
+  std::optional<SharcDmaChainState> chain{std::nullopt};
   bool operator==(const SharcDmaFabricState &) const = default;
 };
 
@@ -43,7 +51,12 @@ private:
   };
 
   [[nodiscard]] Candidates candidates() const;
+  [[nodiscard]] SharcSportDma *sport_dma(const SharcDmaCandidate &candidate) const;
+  void validate_chain(const SharcDmaFabricState &initial, const SharcDmaChainState &chain) const;
+  void select();
+  void submit();
   void service(const SharcDmaCandidate &candidate);
+  void service_chain(SharcDmaChainState &chain, SharcSportDma &dma);
   void idle() const;
   SharcControl &control_;
   SharcMemory &memory_;
@@ -52,5 +65,6 @@ private:
   std::array<SharcSport *, 8> sports_;
   SharcMemoryBus bus_;
   SharcDmaArbiter arbiter_;
+  std::optional<SharcDmaChainState> chain_;
 };
 }

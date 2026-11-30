@@ -61,11 +61,15 @@ bool occupied(const SharcMemoryBusState &state) {
   return std::ranges::any_of(state.granted, [](const auto &grant) { return grant.has_value(); });
 }
 
-bool eligible(unsigned int bus, SharcPeripheralPhase phase, const SharcMemoryBusState &state) {
+bool eligible(unsigned int bus,
+              SharcPeripheralPhase phase,
+              const SharcMemoryBusState &state,
+              bool hold_io1) {
+  if (bus == 1 && hold_io1) { return false; }
   return bus >= 2 || phase == SharcPeripheralPhase::active || state.carried[bus];
 }
 
-void validate(const SharcMemoryBusState &state) {
+void validate_phase(const SharcMemoryBusState &state) {
   if (state.next_phase != SharcPeripheralPhase::active &&
       state.next_phase != SharcPeripheralPhase::gap) {
     throw std::invalid_argument("Invalid SHARC peripheral clock phase");
@@ -74,6 +78,13 @@ void validate(const SharcMemoryBusState &state) {
                                                 state.next_phase != SharcPeripheralPhase::gap))) {
     throw std::invalid_argument("Invalid SHARC carried IOD1 request");
   }
+  if (state.io1_held && (state.clocks == 0 || state.carried[1] || state.granted[1])) {
+    throw std::invalid_argument("Invalid SHARC memory IOD1 hold state");
+  }
+}
+
+void validate(const SharcMemoryBusState &state) {
+  validate_phase(state);
   unsigned int used{};
   const auto last = state.next_phase == SharcPeripheralPhase::active ? SharcPeripheralPhase::gap
                                                                      : SharcPeripheralPhase::active;
@@ -87,14 +98,15 @@ void validate(const SharcMemoryBusState &state) {
     // An IO1 grant on a gap clock is the previously carried request, consumed
     // by this clock. Its eligibility bit is no longer present in the result.
     const bool carried_grant = bus == 1 && last == SharcPeripheralPhase::gap && state.clocks >= 2;
-    const bool allowed = carried_grant || eligible(bus, last, state);
+    const bool allowed = carried_grant || eligible(bus, last, state, state.io1_held);
     if (state.pending[bus] || state.clocks == 0 || !allowed || (used & mask) != 0) {
       throw std::invalid_argument("Invalid SHARC inherited memory grant");
     }
     used |= mask;
     for (unsigned int earlier = 0; earlier < bus; ++earlier) {
       const auto pending = state.pending[earlier];
-      if (pending && eligible(earlier, last, state) && block(*pending) == block(*grant)) {
+      if (pending && eligible(earlier, last, state, state.io1_held) &&
+          block(*pending) == block(*grant)) {
         throw std::invalid_argument("Invalid SHARC memory grant priority");
       }
     }
@@ -134,16 +146,20 @@ void SharcMemoryBus::request(SharcMemoryMaster master, SharcMemoryRequest reques
   throw std::runtime_error(message.str());
 }
 
-void SharcMemoryBus::advance() {
+void SharcMemoryBus::advance(bool hold_io1) {
   external(memory_, state_);
+  if (hold_io1 && state_.carried[1]) {
+    throw std::logic_error("SHARC IOD1 hold requires the preceding carry to finish");
+  }
   if (state_.clocks == std::numeric_limits<std::uint64_t>::max()) {
     throw std::overflow_error("SHARC memory bus clock counter overflow");
   }
   auto next = state_;
+  next.io1_held = hold_io1;
   unsigned int used{};
   for (unsigned int bus = 0; bus < next.pending.size(); ++bus) {
     const auto request = next.pending[bus];
-    if (!request || !eligible(bus, state_.next_phase, state_)) { continue; }
+    if (!request || !eligible(bus, state_.next_phase, state_, hold_io1)) { continue; }
     const auto mask = 1U << block(*request);
     if ((used & mask) != 0) {
       if (bus < 2) { next.carried[bus] = true; }

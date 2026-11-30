@@ -9,13 +9,12 @@
 #include "vi/dsp/peripherals/sharc_spi.hpp"
 #include "vi/dsp/peripherals/sharc_sport.hpp"
 #include "vi/dsp/peripherals/sharc_sport_dma.hpp"
+#include "vi/memory.hpp"
 
 #include <algorithm>
 #include <array>
-#include <ios>
 #include <optional>
 #include <span>
-#include <sstream>
 #include <stdexcept>
 
 namespace lead_a1 {
@@ -23,6 +22,8 @@ namespace {
 constexpr std::array sport_groups{
     SharcDmaGroup::sport01, SharcDmaGroup::sport23, SharcDmaGroup::sport45, SharcDmaGroup::sport67};
 constexpr std::array sport_channels{SharcSportChannel::a, SharcSportChannel::b};
+constexpr auto io0 = SharcMemoryMaster::io0;
+constexpr unsigned int chain_read_wait = 3; // Four CCLK per back-to-back IOD0 read (HWR3-49).
 
 bool bound(const SharcDmaCandidate &candidate) {
   if (candidate.group == SharcDmaGroup::spi || candidate.group == SharcDmaGroup::idp) {
@@ -45,7 +46,8 @@ SharcDmaFabric::SharcDmaFabric(SharcControl &control,
       pdap_(pdap),
       sports_(sports),
       bus_(memory, initial.memory_bus),
-      arbiter_(control, memory, initial.arbiter) {
+      arbiter_(control, memory, initial.arbiter),
+      chain_(initial.chain) {
   for (unsigned int index = 0; index < sports_.size(); ++index) {
     if (sports_[index] == nullptr || sports_[index]->number() != index) {
       throw std::invalid_argument("DMA fabric requires eight distinct ordered SPORT owners");
@@ -57,12 +59,45 @@ SharcDmaFabric::SharcDmaFabric(SharcControl &control,
   if (transfer && !bound(transfer->candidate)) {
     throw std::invalid_argument("DMA fabric snapshot has an unbound producer");
   }
-  if (!transfer || !transfer->submitted) {
+  if (chain_) {
+    validate_chain(initial, *chain_);
+  } else if (!transfer || !transfer->submitted) {
     if (pending || grant) {
       throw std::invalid_argument("DMA fabric snapshot has an unowned IOD0 request");
     }
   } else if (pending != transfer->candidate.request && grant != transfer->candidate.request) {
     throw std::invalid_argument("DMA fabric snapshot has no matching submitted request");
+  }
+}
+
+void SharcDmaFabric::validate_chain(const SharcDmaFabricState &initial,
+                                    const SharcDmaChainState &chain) const {
+  const auto *dma = sport_dma(chain.first);
+  const auto &bus = initial.memory_bus;
+  const auto transfer = initial.arbiter.transfer;
+  if (dma == nullptr || chain.read_wait > chain_read_wait) {
+    throw std::invalid_argument("DMA fabric snapshot has an invalid chain owner");
+  }
+  const auto load = dma->snapshot().load;
+  if (!load || chain.first.request.access.address != load->index_address ||
+      chain.first.request.access.width != SharcWidth::normal32 ||
+      chain.first.request.kind != AccessKind::read || chain.first.request.value != 0 ||
+      (load->received == 0 && (!transfer || transfer->candidate != chain.first)) ||
+      (load->received != 0 && transfer)) {
+    throw std::invalid_argument("DMA fabric snapshot has no matching chain load");
+  }
+  const bool before_lock = load->elapsed_cclk == 0 && load->received == 0 && transfer &&
+                           transfer->remaining_half_pclk == 2;
+  if ((bus.carried[1] || bus.granted[1]) && !before_lock) {
+    throw std::invalid_argument("DMA fabric snapshot overlaps an active chain with IOD1");
+  }
+  const auto pending = bus.pending[0];
+  const auto grant = bus.granted[0];
+  const auto request = dma->request();
+  if ((pending && pending != request) || (grant && grant != request) ||
+      ((pending || grant || load->received == 0) && chain.read_wait != 0) ||
+      (transfer && transfer->submitted != (pending || grant))) {
+    throw std::invalid_argument("DMA fabric snapshot has no matching chain request");
   }
 }
 
@@ -74,7 +109,7 @@ void SharcDmaFabric::idle() const {
 
 SharcDmaFabricState SharcDmaFabric::snapshot() const {
   idle();
-  return {.memory_bus = bus_.state(), .arbiter = arbiter_.snapshot()};
+  return {.memory_bus = bus_.state(), .arbiter = arbiter_.snapshot(), .chain = chain_};
 }
 
 SharcDmaFabric::Candidates SharcDmaFabric::candidates() const {
@@ -86,16 +121,6 @@ SharcDmaFabric::Candidates SharcDmaFabric::candidates() const {
   for (unsigned int port = 0; port < sports_.size(); ++port) {
     for (unsigned int lane = 0; lane < sport_channels.size(); ++lane) {
       const auto &dma = sports_[port]->dma(sport_channels[lane]);
-      if (dma.locks_iop_buses()) {
-        const auto state = dma.snapshot();
-        if (!state.load) { throw std::logic_error("Missing locked SPORT TCB load"); }
-        std::ostringstream message;
-        message << "SHARC DMA fabric pc=0x" << std::hex << memory_.pc() << " word-address=0x"
-                << state.load->index_address - state.load->received << " operation=read SPORT"
-                << std::dec << port << " lane=" << lane
-                << ": TCB bus lock/dual-bus coupling not qualified";
-        throw std::runtime_error(message.str());
-      }
       const auto request = dma.request();
       if (request) {
         result.values[result.count++] = {.group = sport_groups[port / 2],
@@ -107,8 +132,39 @@ SharcDmaFabric::Candidates SharcDmaFabric::candidates() const {
   return result;
 }
 
+SharcSportDma *SharcDmaFabric::sport_dma(const SharcDmaCandidate &candidate) const {
+  if (candidate.channel >= 4) { return nullptr; }
+  for (unsigned int pair = 0; pair < sport_groups.size(); ++pair) {
+    if (candidate.group != sport_groups[pair]) { continue; }
+    const auto port = (pair * 2) + (candidate.channel < 2 ? 1U : 0U);
+    return &sports_[port]->dma(sport_channels[candidate.channel % 2]);
+  }
+  return nullptr;
+}
+
+void SharcDmaFabric::select() {
+  if (chain_ || arbiter_.snapshot().transfer) { return; }
+  if (pdap_.dma_discard_ready()) { pdap_.discard_dma_word(); }
+  const auto pending = candidates();
+  const auto selected = arbiter_.select(std::span(pending.values).first(pending.count));
+  if (!selected) { return; }
+  const auto *dma = sport_dma(*selected);
+  if (dma != nullptr && dma->locks_iop_buses()) { chain_ = SharcDmaChainState{.first = *selected}; }
+}
+
+void SharcDmaFabric::submit() {
+  arbiter_.advance_half_pclk(1);
+  const auto transfer = arbiter_.snapshot().transfer;
+  if (transfer) {
+    if (!transfer->submitted && transfer->remaining_half_pclk == 0) { arbiter_.launch(bus_); }
+  } else if (chain_ && chain_->read_wait == 0 && !bus_.state().pending[0]) {
+    const auto request = sport_dma(chain_->first)->request();
+    if (request) { bus_.request(io0, *request); }
+  }
+}
+
 void SharcDmaFabric::service(const SharcDmaCandidate &candidate) {
-  const auto grant = bus_.grant(SharcMemoryMaster::io0);
+  const auto grant = bus_.grant(io0);
   if (!grant || grant != candidate.request) {
     throw std::runtime_error("DMA fabric service requires its exact selected IOD0 grant");
   }
@@ -120,13 +176,22 @@ void SharcDmaFabric::service(const SharcDmaCandidate &candidate) {
     pdap_.service_dma(bus_);
     return;
   }
-  for (unsigned int pair = 0; pair < sport_groups.size(); ++pair) {
-    if (candidate.group != sport_groups[pair]) { continue; }
-    const auto port = (pair * 2) + (candidate.channel < 2 ? 1U : 0U);
-    sports_[port]->dma(sport_channels[candidate.channel % 2]).service(bus_);
+  auto *dma = sport_dma(candidate);
+  if (dma != nullptr) {
+    dma->service(bus_);
     return;
   }
   throw std::runtime_error("DMA fabric producer group is not bound");
+}
+
+void SharcDmaFabric::service_chain(SharcDmaChainState &chain, SharcSportDma &dma) {
+  dma.service(bus_);
+  if (arbiter_.snapshot().transfer) { arbiter_.retire(bus_); }
+  if (!dma.locks_iop_buses()) {
+    chain_.reset();
+  } else if (dma.request()) {
+    chain.read_wait = chain_read_wait;
+  }
 }
 
 void SharcDmaFabric::tick() {
@@ -135,29 +200,40 @@ void SharcDmaFabric::tick() {
     if (grant) { throw std::runtime_error("DMA fabric retry/consume grants before next clock"); }
   }
   control_.advance_half_pclk(1);
-  arbiter_.advance_half_pclk(1);
-  auto transfer = arbiter_.snapshot().transfer;
-  if (transfer && !transfer->submitted && transfer->remaining_half_pclk == 0) {
-    arbiter_.launch(bus_);
+  if (chain_ && bus_.state().carried[1]) {
+    // This transfer was already launched before the chain won. Give it the
+    // carry clock before the chain takes both buses.
+    bus_.advance();
+    return;
   }
-  bus_.advance();
-  transfer = arbiter_.snapshot().transfer;
-  if (bus_.grant(SharcMemoryMaster::io0)) {
+  submit();
+  bus_.advance(chain_.has_value());
+  if (chain_) {
+    auto *dma = sport_dma(chain_->first);
+    dma->advance_cclk(1);
+    if (chain_->read_wait != 0) { --chain_->read_wait; }
+    if (bus_.grant(io0)) {
+      service_chain(*chain_, *dma);
+    } else if (!dma->locks_iop_buses()) {
+      chain_.reset();
+    }
+  } else if (bus_.grant(io0)) {
+    const auto transfer = arbiter_.snapshot().transfer;
     if (!transfer) { throw std::logic_error("Unowned fabric IOD0 grant"); }
     service(transfer->candidate);
     arbiter_.retire(bus_);
   }
-  if (!arbiter_.snapshot().transfer) {
-    if (pdap_.dma_discard_ready()) { pdap_.discard_dma_word(); }
-    const auto pending = candidates();
-    static_cast<void>(arbiter_.select(std::span(pending.values).first(pending.count)));
-  }
+  select();
 }
 
 void SharcDmaFabric::retry() {
   idle();
+  if (chain_ && bus_.grant(io0)) {
+    service_chain(*chain_, *sport_dma(chain_->first));
+    return;
+  }
   const auto transfer = arbiter_.snapshot().transfer;
-  if (!transfer || !transfer->submitted || !bus_.grant(SharcMemoryMaster::io0)) {
+  if (!transfer || !transfer->submitted || !bus_.grant(io0)) {
     throw std::runtime_error("DMA fabric has no retained grant to retry");
   }
   service(transfer->candidate);

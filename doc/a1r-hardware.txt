@@ -1565,9 +1565,10 @@ Processors, addresses, signals and clocks
   drives PB07/08 and the local SPORT2 timing routes. A bounded owner-clock
   schedule also delivers the original PCG B store. With supplied CLKIN and
   PCLK edges and the candidate PB03/04 wiring, six lanes across transport 1
-  SPORT0 through SPORT3 request their first DMA descriptors. The former
-  fabric stops at the TCB bus lock before arbitration. Separate offline
-  schedules confirm SPORT1 A and SPORT3 A as the possible first winners.
+  SPORT0 through SPORT3 request their first DMA descriptors. With either
+  candidate first DMA group supplied, the current fabric loads all six and
+  the three TX lanes fetch their first RAM words. The first RX sample still
+  needs data from the peer and the actual rotating cursor remains open.
   The first physical FLAG and DAI samples still require package pinmux,
   continuity and idle levels on the fitted board. See processor-links.txt
   and sharc-pcg.txt.

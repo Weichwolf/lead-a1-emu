@@ -188,12 +188,15 @@ The committed SYSCTL selects rotating group priority. HWR rev 1.1 Table
 pair and SPORT3 A wins the other. The modeled rotating cursor still has
 all 14 positions possible. Replaying the six actual candidates separately
 for each position picks SPORT3 A only if its group heads the rotation;
-otherwise it picks SPORT1 A. For each possible winner, a separate held
-receiver schedule grants four descending IOD0 reads from its original RAM
-and publishes the descriptor after the documented 26-CCLK component load.
-This schedule has no competing bus traffic during the load. Hardware
-cursor state, per-word grant timing and complete dual-bus ownership remain
-open. See sharc-dma-arbitration.txt.
+otherwise it picks SPORT1 A. The current fabric arbitrates these loads and
+reserves both I/O buses through the selected block. The replay with the
+former core and current fabric stops on the unresolved rotating cursor
+unless an explicit starting position is supplied. Supplying each possible
+first group in turn loads all six original descriptors for both images.
+All three transmit lanes fetch their first RAM words before the frame rise.
+The first selected receive sample at SPORT1 fails because the replay supplies
+no data levels. Exact grant timing, the physical cursor and data-link levels
+remain open. See sharc-dma-arbitration.txt.
 
 The ARM pauses between select windows while the SHARC reference processes each
 captured window. This establishes data and control order with supplied GPIO,

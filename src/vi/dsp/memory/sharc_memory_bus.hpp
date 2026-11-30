@@ -31,6 +31,7 @@ struct SharcMemoryBusState {
   std::array<bool, 2> carried{};
   std::uint64_t clocks{};
   SharcPeripheralPhase next_phase{SharcPeripheralPhase::active};
+  bool io1_held{}; // The preceding clock withheld new IOD1 grants for an IOD0 chain.
   bool operator==(const SharcMemoryBusState &) const = default;
 };
 
@@ -50,7 +51,8 @@ public:
   void request(SharcMemoryMaster master, SharcMemoryRequest request);
   // Grants at most one access per physical block, IO0>IO1>DM>PM. All grants
   // must finish before advancing or submitting another cycle's requests.
-  void advance();
+  // A TCB owner can hold new IOD1 grants after any preceding carry completes.
+  void advance(bool hold_io1 = false);
   [[nodiscard]] std::optional<SharcMemoryRequest> grant(SharcMemoryMaster master) const;
   // Actual RAM operation; only success consumes this grant. No other grant,
   // transaction or pending request is consumed on a failed access.

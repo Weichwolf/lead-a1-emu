@@ -18,11 +18,13 @@ DCPR also controls external SPEP arbitration, which remains unimplemented.
 The cyclic word-selection reference moves the winning group behind all others
 without rotating during idle. The explicit captured grant starts a memory
 request after one supplied PCLK and retains it until its real RAM operation
-and peripheral service succeed. This launch interval is an owned logical
-reference: HWR3-31 says next clock, while actual phase/pipelining/read throughput
-are NOT qualified here. Older ADI family descriptions corroborate cyclic
-rotation, but do not qualify2148x reset/history/mode-transition cursor phase.
-Every possible cursor is therefore retained by default and on mode changes.
+and peripheral service succeed. This logical interval follows the next-clock
+launch in HWR3-31. Physical phase, pipelining and read throughput remain
+open. The preliminary 214xx HWR rev 0.3, pp. 2-44/45,
+describes group A first at reset and priority rotation on completion. The
+older channel table differs from rev 1.1. The reset description leaves the
+cursor after writes to DCPR and earlier DMA traffic open. Every possible
+cursor is retained by default and on mode changes.
 An ambiguous winner rejects with PC, operation, address, group and channel;
 a sole request can establish the next cursor under known rotating mode.
 Tests with a supplied single cursor are owned references, not Nord reset facts.
@@ -36,19 +38,24 @@ Source edges, SPORT synchronization/status/disable and CPU retirement are
 separate owner events. The fabric does not generate clocks, words or IRQs.
 A fabric retry alone does not qualify whole-board replay after a failed tick;
 the caller must preserve the other devices' elapsed-interval ownership too.
-SPORT TCB loads lock BOTH IOP buses (HWR3-49/50). Active loads fail explicitly
-with PC/address/read/SPORT context until dual-bus lock coupling is implemented;
-they are not interleaved as ordinary independently arbitrated words.
+HWR3-36 gives SPORT TCB requests the priority of their channels. Once selected,
+the fabric reserves IOD0 and withholds new IOD1 grants through the complete
+descriptor load (HWR3-49/50). An IOD1 carry launched in the preceding cycle
+finishes before the lock begins. DM and PM continue through the usual RAM
+block arbitration. Only the selected lane ages its chain state. Competing
+TCBs, SPI and PDAP requests wait. The fabric issues four descending IOD0
+reads, with a reference interval of four CCLK between grants for the
+documented PCLK/2 throughput, and releases ownership when the descriptor
+publishes at 26 elapsed CCLK (HWR Table 3-32). The initial grant still depends
+on the supplied PCLK phase and the normal captured-grant latency. This is an
+internal-RAM schedule. Exact silicon per-word timing remains open.
 
-The original transport 1 clock replay exposes six simultaneous SPORT chain
-requests before frame synchronization. HWR3-36 gives chain requests the
-priority of their channels and requires a selected load to be atomic. At
-this boundary the original DCPR bit selects rotating groups, and the two
-possible first winners are SPORT1 A and SPORT3 A. The diagnostic's first
-reported SPORT0 A is a scan result before arbitration. Separate owner
-schedules read the winning original four-word blocks with real IOD0 grants
-and retain the 26-CCLK component boundary (HWR Table 3-32). The live fabric
-still rejects the lock. See processor-links.txt.
+Snapshots preserve the selected lane, follow-up read interval and any
+outstanding IOD0 grant. A failed descriptor read retains the grant for
+same-clock retry. The original transport 1 reference uses this fabric to
+load six contending descriptors for each supplied starting rotation and
+reach the first serial receive sample. With an unresolved rotating cursor,
+selection still fails on the ambiguous first winner. See processor-links.txt.
 
 The original clocked application now uses this same fabric and the existing
 peripherals/RAM. Earlier native loader/vector paths retain their separate
@@ -72,9 +79,9 @@ serial reception and packed PDAP edges compete for the same RAM bus. Literal
 RAM contents, counters, distinct completion positions and failed-RAM repair
 check the real producers, rather than replacing them with scripted service.
 
-Open: physical cursor/grant phase and read throughput, pipelined selection,
-TCB dual-bus locks, MLB/link/SPEP, CPU/fetch port contention, full source/IRQ/
-board coupling, missing inputs and complete objective.txt acceptance.
+Open: physical cursor, grant timing and read throughput, pipelined selection,
+external TCBs and DMA, MLB/link/SPEP, complete CPU/fetch port contention,
+full source/IRQ/board coupling, missing inputs and objective.txt acceptance.
 
   cmake --build --preset strict
   ctest --preset strict -R '^sharc_(dma_.*|control)$' --output-on-failure

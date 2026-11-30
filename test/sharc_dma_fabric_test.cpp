@@ -12,6 +12,7 @@
 #include "vi/dsp/peripherals/sharc_sport_dma.hpp"
 #include "vi/memory.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <exception>
@@ -25,6 +26,7 @@
 namespace {
 using Group = lead_a1::SharcDmaGroup;
 using Channel = lead_a1::SharcSportChannel;
+using Bus = lead_a1::SharcMemoryMaster;
 constexpr std::uint32_t pdap_data = 0x78563412;
 constexpr std::uint32_t spi_data = 0x12345678;
 constexpr std::uint32_t sport_data = 0x96;
@@ -32,6 +34,7 @@ constexpr std::uint32_t sport_address = 0x80010;
 constexpr std::uint32_t pdap_address = 0x80020;
 constexpr std::uint32_t spi_address = 0x80030;
 constexpr std::uint32_t completed_boot_index = 0x92180;
+constexpr unsigned int internal_tcb_clocks = 26;
 constexpr lead_a1::MemoryAccess control_word{.size = 4};
 
 void require(bool condition, const std::source_location &where = std::source_location::current()) {
@@ -150,7 +153,20 @@ struct Fixture {
     owner().tick();
     owner().tick();
   }
+
+  void write_chain(std::uint32_t top, std::uint32_t index) {
+    memory.write({.address = top}, index);
+    memory.write({.address = top - 1}, 1);
+    memory.write({.address = top - 2}, 1);
+    memory.write({.address = top - 3}, 0);
+  }
 };
+
+void queue_chain(lead_a1::SharcSport &sport, std::uint32_t top) {
+  auto &dma = sport.dma(Channel::a);
+  dma.write({.address = 12, .size = 4}, top);
+  dma.configure({.enabled = true, .chained = true});
+}
 
 Group selected(Fixture &f) {
   return must(f.owner().snapshot().arbiter.transfer).candidate.group;
@@ -221,16 +237,121 @@ void failure_and_independent_owner_repair() {
           restored.owner().snapshot().memory_bus.clocks == 3 && f.owner().snapshot() == held);
 }
 
-void tcb_lock_is_explicit() {
+void tcb_owns_both_buses_until_publication() {
   Fixture f;
-  auto &dma = f.sport(0).dma(Channel::a);
-  constexpr std::uint32_t chain = 0x80030;
-  dma.write({.address = 12, .size = 4}, chain);
-  dma.configure({.enabled = true, .chained = true});
+  constexpr std::uint32_t first = 0x80044;
+  constexpr std::uint32_t second = 0x80054;
+  constexpr std::uint32_t first_index = 0x80065;
+  constexpr std::uint32_t second_index = 0x80066;
+  constexpr std::uint32_t other_bank = 0xa0000;
+  const lead_a1::SharcMemoryRequest external{.access = {.address = other_bank}};
+  f.memory.map({.bank = 1, .halfwords = 2, .name = "owned independent DMA bank"});
+  f.memory.write({.address = other_bank}, 0);
+  f.write_chain(first, first_index);
+  f.write_chain(second, second_index);
+  queue_chain(f.sport(0), second);
+  queue_chain(f.sport(1), first);
+  f.spi_ready();
   f.bind();
-  rejected([&] { f.owner().tick(); },
-           "pc=0x0 word-address=0x80030 operation=read SPORT0 lane=0: TCB bus lock");
-  require(!f.owner().snapshot().arbiter.transfer && dma.snapshot().load.has_value());
+  f.owner().tick();
+  const auto &one = f.sport(1).dma(Channel::a);
+  const auto &zero = f.sport(0).dma(Channel::a);
+  require(must(f.owner().snapshot().chain).first.channel == 0);
+  auto &bus = f.owner().memory_bus();
+  bus.request(Bus::io1, external);
+  for (unsigned int age = 1; age <= internal_tcb_clocks; ++age) {
+    if (age == 2) { bus.request(Bus::dm, external); }
+    f.sport(0).advance_cclk(1);
+    f.sport(1).advance_cclk(1);
+    f.owner().tick();
+    require(!bus.grant(Bus::io1) && bus.state().pending[1] == external && bus.state().io1_held);
+    if (age == 2) {
+      const lead_a1::SharcMemoryBus restored(f.memory, bus.state());
+      require(restored.grant(Bus::dm) == external && bus.execute(Bus::dm) == 0);
+    }
+    require(must(zero.snapshot().load).elapsed_cclk == 0 && !f.spi.interrupt_request());
+    if (age == internal_tcb_clocks) { break; }
+    const auto load = must(one.snapshot().load);
+    const auto reads = age < 2 ? 0U : std::min(((age - 2) / 4) + 1, 4U);
+    require(load.received == reads && load.elapsed_cclk == age && !one.snapshot().active);
+  }
+  require(one.snapshot().index == first_index && one.snapshot().remaining == 1 &&
+          !one.snapshot().load);
+  require(must(f.owner().snapshot().chain).first.channel == 2);
+  for (unsigned int age = 0; age < internal_tcb_clocks; ++age) {
+    f.owner().tick();
+    require(!bus.grant(Bus::io1) && !f.spi.interrupt_request());
+  }
+  require(zero.snapshot().index == second_index && zero.snapshot().remaining == 1 &&
+          !f.owner().snapshot().chain && selected(f) == Group::spi);
+  f.pair_ticks();
+  require(bus.grant(Bus::io1) == external && bus.execute(Bus::io1) == 0 &&
+          f.spi.interrupt_request() && f.memory.read({.address = spi_address}) == spi_data);
+}
+
+void tcb_waits_for_an_already_launched_iod1_carry() {
+  Fixture f;
+  constexpr std::uint32_t top = 0x80044;
+  constexpr std::uint32_t index = 0x80065;
+  const lead_a1::SharcMemoryRequest external{.access = {.address = spi_address}};
+  f.spi_ready();
+  f.bind();
+  f.owner().tick();
+  f.owner().tick();
+  f.write_chain(top, index);
+  queue_chain(f.sport(0), top);
+  auto &bus = f.owner().memory_bus();
+  bus.request(Bus::io1, external);
+  f.owner().tick();
+  require(bus.state().carried[1] && !bus.grant(Bus::io1) && f.owner().snapshot().chain);
+  f.owner().tick();
+  require(bus.grant(Bus::io1) == external && bus.execute(Bus::io1) == spi_data);
+  require(must(f.sport(0).dma(Channel::a).snapshot().load).elapsed_cclk == 0);
+  f.owner().tick();
+  require(bus.state().io1_held &&
+          must(f.sport(0).dma(Channel::a).snapshot().load).elapsed_cclk == 1);
+}
+
+void failed_tcb_word_restores_and_retries_without_time() {
+  Fixture f;
+  constexpr std::uint32_t top = 0x80103;
+  constexpr std::uint32_t index = 0x80065;
+  constexpr unsigned int descriptor_cell = 0x200;
+  f.memory.map({.bank = 0,
+                .first_halfword = descriptor_cell + 6,
+                .halfwords = 2,
+                .name = "owned TCB index only"});
+  f.memory.write({.address = top}, index);
+  queue_chain(f.sport(0), top);
+  f.bind();
+  for (unsigned int tick = 0; tick < 6; ++tick) { f.owner().tick(); }
+  rejected([&] { f.owner().tick(); }, "word-address=0x80102");
+  const auto failed = f.owner().snapshot();
+  const auto sport = f.sport(0).snapshot();
+  require(must(sport.dma[0].load).received == 1 && must(sport.dma[0].load).elapsed_cclk == 6 &&
+          failed.memory_bus.granted[0].has_value() && failed.memory_bus.clocks == 7);
+  rejected([&] { f.owner().tick(); }, "retry/consume");
+  require(f.owner().snapshot() == failed && f.sport(0).snapshot() == sport);
+
+  Fixture restored;
+  restored.sports[0].emplace(restored.power, restored.memory, 0, sport);
+  restored.memory.map(
+      {.bank = 0, .first_halfword = descriptor_cell, .halfwords = 8, .name = "owned repaired TCB"});
+  restored.write_chain(top, index);
+  auto malformed = failed;
+  auto wrong_chain = must(malformed.chain);
+  wrong_chain.first.request.access.address = top + 1;
+  malformed.chain = wrong_chain;
+  rejected([&] { restored.bind(malformed); }, "no matching chain load");
+  restored.bind(failed);
+  restored.owner().retry();
+  const auto load = must(restored.sport(0).dma(Channel::a).snapshot().load);
+  require(load.received == 2 && load.elapsed_cclk == 6 &&
+          restored.owner().snapshot().memory_bus.clocks == 7);
+  for (auto age = load.elapsed_cclk; age < internal_tcb_clocks; ++age) { restored.owner().tick(); }
+  const auto complete = restored.sport(0).dma(Channel::a).snapshot();
+  require(complete.active && complete.index == index && complete.count == 1 &&
+          !restored.owner().snapshot().chain);
 }
 
 void malformed_bus_owner_pair() {
@@ -250,7 +371,9 @@ void malformed_bus_owner_pair() {
 int main() try {
   real_producers_and_mode_changes_order();
   failure_and_independent_owner_repair();
-  tcb_lock_is_explicit();
+  tcb_owns_both_buses_until_publication();
+  tcb_waits_for_an_already_launched_iod1_carry();
+  failed_tcb_word_restores_and_retries_without_time();
   malformed_bus_owner_pair();
   std::cout << "Real SPI/PDAP/SPORT arbitration, RAM/IRQ/order/fault/restore expectations pass\n";
   return 0;

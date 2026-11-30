@@ -227,12 +227,12 @@ ID  State    Current evidence / remaining work
              original store. Transport 1 self-loops with SP0I/P6 enabled.
              On the candidate PB03/04 link, the B bit clock reaches SPORT0
              through SPORT3. Six simultaneous first DMA descriptor requests
-             expose the historical fabric's TCB bus lock while frame is still
-             unresolved. Under the original rotating priority, only SPORT1 A
-             or SPORT3 A can win first. Both blocks load in separate held
-             references with four real IOD0 reads. Pinned-core PMCTL access,
-             coupled bus ownership, serial data, physical wiring, reset and
-             concurrent clocks remain open.
+             arrive while frame is still unresolved. The new fabric reserves
+             both I/O buses for each selected descriptor. With either possible
+             first group supplied, all six descriptors load and the three TX
+             lanes fetch original RAM data. The first RX sample still needs
+             peer data. Pinned-core PMCTL access, the actual rotating cursor,
+             physical wiring, reset and concurrent clocks remain open.
              TI's AIS generator corroborates the PSC and pinmux command
              encodings. The handoff state and its producer remain open.
              Both parts' SRAM and ARM0 destinations fall wholly inside the
@@ -322,7 +322,8 @@ ID  State    Current evidence / remaining work
              transport 0 left-justified stereo (32-bit main, 24-bit TP)
              and transport 1 12-slot TDM on the candidate output pads.
              In a one-way reference, transport 0's clock drives transport 1
-             SPORT0 through SPORT3 as far as their first DMA descriptor requests.
+             SPORT0 through SPORT3 through their first descriptors and up to the
+             first selected receive sample, with an explicit DMA starting cursor.
              Physical clocks, converter wiring, full guest coupling and
              host audio remain open. See dsp-roles.txt.
 6   partial  Searchable GTK parameter table covers slots A-D. Snapshot checks

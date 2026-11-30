@@ -60,7 +60,7 @@ struct SharcSportDmaState {
 // serial-clock facade. Control timing/bit framing belong to SharcSport.
 // Internal transfers consume exact IO0 grants from the bound memory owner;
 // chained internal TCBs need four descending reads AND26 actual CCLK. The
-// owner must enforce the reported IOP-bus lock and channel arbitration.
+// owner arbitrates pending loads and clocks only the selected load.
 class SharcSportDma final : public MemoryDevice {
 public:
   SharcSportDma(SharcPower &power,
@@ -71,6 +71,7 @@ public:
   [[nodiscard]] SharcSportDmaState snapshot() const;
   // Delivered, already synchronized SPORT control inputs, not raw SPCTL bits.
   void configure(SharcSportDmaMode mode);
+  // A pending descriptor needs both IOP buses once it wins arbitration.
   [[nodiscard]] bool locks_iop_buses() const;
   [[nodiscard]] std::optional<SharcMemoryRequest> request() const;
   void service(SharcMemoryBus &bus);
