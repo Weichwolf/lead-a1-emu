@@ -96,6 +96,11 @@
       "source": "Angled original rotated 180 degrees, crop 650x625+1240+1460, then rotated 165 degrees. Top photo redelivery rotated 180 degrees, crop 540x850+1090+1260, corroborates U26.",
       "scope": "Package markings on the pictured replacement sample. See the Analog Devices ordering guide and NR004008L for the speed and revision interpretation."
     },
+    "sharc_boot_pin_area": {
+      "source": "Unrotated top photo redelivery (3818x2863). U26 left edge crop 208x318+1980+890 and U25 left edge crop 224x328+1960+1280. The upper-left pin-1 silkscreen and package corner orient the 44 leads on each left edge.",
+      "observation": "Approximate original-image rows for RESETOUT and default SPI DPI[1..4] (leads 36/38/39/40/43) are 1119/1130/1135/1141/1158 at U26 and 1506/1517/1523/1528/1545 at U25. A surface trace appears to connect U26 lead 38 to the adjacent end of R19.",
+      "scope": "Lead numbering and visible surface routing on the replacement CLA29B only. R19's other endpoint, electrical continuity, select binding, boot straps and reset levels remain unresolved."
+    },
     "U27": "The top photo redelivery shows 44 leads on each side, consistent with a 176-pin package. The label obstructs the exact TI part marking.",
     "U27_reset_area": {
       "source": "Top photo redelivery, crop 715x536+1420+1130, rotated 180 degrees.",

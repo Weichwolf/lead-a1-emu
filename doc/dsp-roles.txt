@@ -83,7 +83,12 @@ source from transport 0 PB05. No replacement-board photo establishes
 where either source terminates.
 
 For PCG A, 44.1 and 48 kHz would require CLKIN of 11.2896 and 12.288 MHz
-respectively, consistent with the conditional CLK_CFG=01 upper bound.
+respectively. At either candidate MCU SPI rate, each meets the first SPI
+period bound for CLK_CFG=01 but falls below the bound for CLK_CFG=10.
+For CLK_CFG=01 they give 90.3168 and 98.304 MHz CCLK respectively in
+the kernel's first non-bypass wait. Both are below 100 MHz if that
+wait is evaluated against the 10 ns maximum period in ADI Rev I
+Table 20. See a1r-hardware.txt for the reset and PLL assumptions.
 88.2 and 96 kHz would require 22.5792 and 24.576 MHz respectively, above
 the conditional CLKIN ceiling for the photographed 400 MHz grade. The
 actual A1R reference oscillator and the DAC master clock are still open.

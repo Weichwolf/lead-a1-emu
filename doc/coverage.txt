@@ -23,7 +23,12 @@ ID  State    Current evidence / remaining work
              revision 0.2. The original PLL sequence matches the ADI
              workaround's two bypass transitions. The 400 MHz speed grade
              and VCO limits constrain candidate CLKIN and CLK_CFG values.
-             Fitted straps, frequency and part readback remain open. TI
+             An ARM-only run verifies both SPI kernel sends and the original
+             prescaler through both uploads with supplied responses.
+             The first SPI period constrains reset PCLK. A surface trace
+             appears to join U26's boot MOSI lead to R19 on the replacement
+             sample. The fitted A1R's reset-to-select timing, straps,
+             clock frequencies, wiring and part readback remain open. TI
              AM1705DPTP4 is the MCU candidate, corroborated by a Nord Piano 4
              photo and the shared Nord host part. See a1r-hardware.txt for
              source, board scope, reset-to-entry evidence and first use of
