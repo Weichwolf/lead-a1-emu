@@ -411,9 +411,8 @@ void nor_read_id_uses_captured_bytes() {
   constexpr std::uint32_t delay_fields = 0x01010000;
   constexpr std::uint32_t first_dummy = 0xee;
   constexpr std::uint32_t last_dummy = 0xc0;
-  std::vector<std::byte> image(lead_a1::SpiNorLink::capacity);
   lead_a1::Spi spi({.chip_selects = 1, .previous_hold = false});
-  lead_a1::SpiNorLink nor(spi, image, true, id);
+  lead_a1::SpiNorLink nor(spi, {}, true, id);
   configure(spi, flash_format, false);
   write(spi, delay, delay_fields);
   for (unsigned int transaction = 0; transaction < 2; ++transaction) {
@@ -422,6 +421,8 @@ void nor_read_id_uses_captured_bytes() {
     require(nor_exchange(spi, nor, data0, 0, true) == family && nor.selected());
     require(nor_exchange(spi, nor, data1, last_dummy, true) == capacity_code && !nor.selected());
   }
+  rejected([&] { static_cast<void>(nor_exchange(spi, nor, data1, 0x03, false)); },
+           "READ requires a flash image");
 }
 
 void nor_read_id_guards_unknown_bytes() {

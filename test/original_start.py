@@ -23,12 +23,12 @@ def main(emulator):
     if not bundle.is_file():
         print("SKIP: original reference absent")
         return 77
-    # The independent ARM926 trace uses the A1R profile and inserts five
-    # Timer0 interrupts before the first SPI0 access.
+    # The ARM926 trace replays the VM's Timer0 IRQ boundaries and SPIBUF polls
+    # with the expected identification bytes, then reaches the I2C1 setup.
     expected = (
-        "Firmware run failed: OS 1.36 ARM MMIO read (4 bytes) at address 0x1c41000, "
-        "PC 0xc018c9a0, variant 1073, after 2622508 instructions, 3547807 base cycles and "
-        "165 completed MMIO accesses: unsupported device access"
+        "Firmware run failed: OS 1.36 ARM MMIO write (4 bytes) at address 0x1e28024, "
+        "PC 0xc018c36c, variant 1073, after 2626140 instructions, 3552847 base cycles and "
+        "342 completed MMIO accesses: unsupported device access"
     )
     for _ in range(2):
         result = run(emulator, bundle)

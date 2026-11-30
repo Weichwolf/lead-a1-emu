@@ -36,8 +36,8 @@ SpiNorLink::SpiNorLink(Spi &master,
                        std::optional<bool> select_pull,
                        std::span<const std::byte> identification)
     : master_(master), image_(image), identification_(identification), select_pull_(select_pull) {
-  if (image.size() != capacity || (master.state().chip_selects & cs0) == 0) {
-    throw std::invalid_argument("N25Q032 needs a 4 MiB image and SPI CS0");
+  if ((!image.empty() && image.size() != capacity) || (master.state().chip_selects & cs0) == 0) {
+    throw std::invalid_argument("N25Q032 needs SPI CS0 and any supplied image must be 4 MiB");
   }
   if (identification.size() > max_id_bytes) {
     throw std::invalid_argument("N25Q032 READ ID accepts at most 20 identification bytes");
@@ -58,6 +58,9 @@ void SpiNorLink::receive_bit(State &next, std::optional<bool> mosi) const {
   ++next.header_bits;
   if (identifying(next) && identification_.empty()) {
     throw std::runtime_error("N25Q032 READ ID requires explicit identification bytes");
+  }
+  if (next.header_bits == byte_bits && next.header == read_command && image_.empty()) {
+    throw std::runtime_error("N25Q032 READ requires a flash image");
   }
   if (next.header_bits == byte_bits && next.header != read_command && !identifying(next)) {
     std::ostringstream message;

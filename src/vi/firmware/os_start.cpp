@@ -88,8 +88,12 @@ private:
   const auto &fault = io.fault();
   message << "OS 1.36 ARM ";
   if (fault) {
-    message << "MMIO " << fault->operation << " (" << fault->access.size << " bytes) at address 0x"
-            << std::hex << fault->access.address;
+    if (fault->access.size != 0) {
+      message << "MMIO " << fault->operation << " (" << fault->access.size << " bytes)";
+    } else {
+      message << fault->operation;
+    }
+    message << " at address 0x" << std::hex << fault->access.address;
   } else {
     message << "execution stopped at address 0x" << std::hex << state.fault.address;
   }
@@ -127,6 +131,7 @@ void run_os(std::span<const char> bundle) {
   while (true) {
     const auto cycles = mcu.state().progress.base_cycles;
     io.arm_boundary(cycles);
+    if (io.fault()) { fail(mcu.state(), variant, io); }
     if (const auto request = io.ready_interrupt()) {
       if (!irq_prepared) {
         // The guest has installed its vector and copied the timer callback.
