@@ -23,16 +23,16 @@ def main(emulator):
     if not bundle.is_file():
         print("SKIP: original reference absent")
         return 77
-    # The SPI upload triggers the original interrupt and clock routine on the
-    # selected SHARC. Its first FLAGS instruction is beyond this prepared span.
+    # The original IRQ, clock setup and SRAM initialization finish on transport 1.
+    # The return reaches the first unprepared loader continuation.
     expected = (
-        "Firmware run failed: OS 1.36 SHARC transport 1 at PC 0x8c0b2 after 8287 "
-        "instructions: execution reached an undeclared instruction"
+        "Firmware run failed: OS 1.36 SHARC transport 1 at PC 0x8c008 after 171754 "
+        "instructions: execution PC is not a declared entry or saved continuation"
     )
     for _ in range(2):
         result = run(emulator, bundle)
         if result.returncode != 1 or result.stderr.strip() != expected:
-            raise ValueError(f"Unexpected original ARM stop: {result}")
+            raise ValueError(f"Unexpected original firmware stop: {result}")
     return 0
 
 

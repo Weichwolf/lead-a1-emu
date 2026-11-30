@@ -41,6 +41,9 @@ constexpr unsigned int timer0_source12 = 21;
 constexpr unsigned int timer1_source12 = 23;
 constexpr unsigned int model_gpio_bank = 4;
 constexpr unsigned int dsp_handshake_bank = 3;
+constexpr std::uint32_t flag0_sample = 1U;
+constexpr std::uint32_t flag1_high = 1U << 2;
+constexpr std::uint32_t flag1_output = 1U << 3;
 constexpr std::uint16_t model_gpio_inputs = 0x0040;
 constexpr std::uint16_t all_gpio_inputs = 0xffff;
 constexpr std::uint8_t model_panel_selector = 1;
@@ -144,7 +147,9 @@ void McuStartupIo::dispatch(BoardEvent event) {
   } else if (event.source >= first_sharc_event) {
     const auto transport = event.source - first_sharc_event;
     auto &dsp = boot_dsps_.at(transport);
-    const auto delay = dsp.startup.advance(dsps_->at(transport), dsp.memory, transport);
+    auto &core = dsps_->at(transport);
+    sample_sharc_handshake(transport, core);
+    const auto delay = dsp.startup.advance(core, transport);
     following = event.timestamp + delay;
   } else if (event.source >= first_boot_dma_event) {
     const auto transport = event.source - first_boot_dma_event;
@@ -156,6 +161,27 @@ void McuStartupIo::dispatch(BoardEvent event) {
     if (timer_clock_enabled()) { following = event.timestamp + auxclk_period; }
   }
   complete_event(event, following);
+}
+
+void McuStartupIo::sample_sharc_handshake(unsigned int transport, sharc::Core &core) {
+  // Each port has a release output followed by a readiness input in GPIO bank 3.
+  const auto release = static_cast<std::uint16_t>(1U << (transport * 2));
+  const auto readiness = static_cast<std::uint16_t>(release << 1);
+  const auto drive = gpio_.drives()[dsp_handshake_bank];
+  const bool released = (drive.enabled & drive.high & release) != 0;
+  if (released != ((core.state().registers.flags & flag0_sample) != 0)) {
+    auto registers = core.registers();
+    registers.flags = (registers.flags & ~flag0_sample) | (released ? flag0_sample : 0U);
+    core.set_registers(registers);
+  }
+
+  const auto outputs = core.flag_outputs();
+  const bool ready = (outputs & (flag1_output | flag1_high)) == (flag1_output | flag1_high);
+  auto input = gpio_.state().banks[dsp_handshake_bank].input;
+  if (ready != ((input.value & readiness) != 0)) {
+    input.value = static_cast<std::uint16_t>((input.value & ~readiness) | (ready ? readiness : 0U));
+    gpio_.sample(dsp_handshake_bank, input);
+  }
 }
 
 void McuStartupIo::complete_event(BoardEvent event, std::optional<std::uint64_t> following) {

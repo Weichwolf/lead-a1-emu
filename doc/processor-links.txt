@@ -258,13 +258,12 @@ reset levels are open.
 
 The legacy single-peer fixture supplies explicit known-low inputs on unconnected
 bank3 pads (mask fff3); the paired reference removes its four wire endpoints
-from that mask (fff0). The production link supplies none. ARM currently requires every
-requested GPIO-read bit to be known, even if later code masks it; the fixture
-does not establish Nord pull levels or partial-bit ARM propagation. In the
-legacy fixture the ARM waits at the diagnosed missing-input boundary until the
-kernel produces a known drive. Separate scheduled references interleave the
-original first wait and kernel initialization under explicit latch/cadence
-inputs. See board-scheduler.txt for their retained unknown-input frontier.
+from that mask (fff0). ARM GPIO reads require every requested bit to be known,
+including bits masked by a later instruction. The VM startup profile supplies
+low levels on undriven handshake inputs and samples the four software-derived
+wire endpoints at DSP boundaries. The normal run publishes transport 1's high
+FLAG1 after its SRAM initialization. Physical pull levels remain open.
+See board-scheduler.txt for the separate unknown-input fixture.
 
   cmake --build --preset strict
   ctest --preset strict -R '^(processor_gpio_sharc_links|gpio_mmio_cpu|sharc_flags|original_arm_spi_uploader(_pulls)?_[01])$' --output-on-failure

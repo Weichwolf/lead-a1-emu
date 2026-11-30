@@ -405,11 +405,15 @@ ID  State    Current evidence / remaining work
              The DMA completion now starts the selected SHARC interrupt
              and its original RTI, delayed CALL and clock routine. VM
              inputs supply the boot interrupt enables, low undriven
-             handshake inputs and stable CLK_CFG=0. The original routine
-             reaches PC 0x8c0b2 after 8,287 DSP instructions and the five
-             PMCTL reads and six writes. The next FLAGS operation lies
-             outside the prepared span. The DSP reply, later startup and
-             VM restart remain open in Lead A1 #3.
+             handshake inputs and stable CLK_CFG=0. After five PMCTL reads
+             and six writes, the original routine sets the FLAG directions,
+             clears four ranges in its local SRAM and asserts FLAG1. The board
+             publishes the selected DSP's readiness drive as ARM GPIO bank 3
+             mask 0x0008.
+             Transport 1 returns to PC 0x8c008 after 171,754 instructions
+             and stops at the unprepared continuation. Isolated readback
+             checks all 163,453 cleared words and three untouched guard
+             words. The remaining uploads and VM restart remain open in #3.
              The earlier checked ELF probe runs both original ARM0 entries
              to the first RSTYPE read and compares all RAM with the ARM926
              trace. See a1r-hardware.txt.

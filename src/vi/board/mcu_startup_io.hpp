@@ -71,7 +71,7 @@ private:
     SharcMemory memory;
     SharcSpi spi{SharcSpiSlaveBootReference{}};
     SharcMemoryBus ram_bus{memory, SharcPeripheralPhase::active};
-    SharcStartup startup;
+    SharcStartup startup{memory};
   };
 
   static bool
@@ -87,6 +87,7 @@ private:
   void schedule_spi(std::uint64_t cycles);
   void schedule_boot_dma(std::uint64_t cycles);
   [[nodiscard]] bool advance_boot_dma(unsigned int transport);
+  void sample_sharc_handshake(unsigned int transport, sharc::Core &core);
   [[nodiscard]] std::optional<unsigned int> advance_spi();
   void pulse_timer(TimerMatches matches, unsigned int source12);
   [[nodiscard]] bool event_faulted() const noexcept;

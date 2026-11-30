@@ -12,23 +12,26 @@
 
 namespace lead_a1 {
 
+struct SharcAccess;
 class SharcMemory;
 
 class SharcStartup {
 public:
-  [[nodiscard]] std::uint64_t
-  advance(sharc::Core &core, const SharcMemory &memory, unsigned int transport);
+  explicit SharcStartup(SharcMemory &memory) : memory_(memory) {}
+
+  [[nodiscard]] std::uint64_t advance(sharc::Core &core, unsigned int transport);
 
 private:
-  void start(sharc::Core &core, const SharcMemory &memory);
+  void start(sharc::Core &core);
   static bool read(void *owner,
                    sharc::MemorySpace space,
                    sharc::MemoryView view,
                    std::uint32_t address,
                    std::uint64_t &value) noexcept;
-  bool write_clock(std::uint64_t value) noexcept;
+  bool write(sharc::MemorySpace space, SharcAccess access, std::uint64_t value) noexcept;
 
   static constexpr std::size_t kernel_bytes = 1536;
+  SharcMemory &memory_;
   std::array<std::byte, kernel_bytes> code_{};
   SharcClock clock_{{.configuration = 0, .input_stable = true, .reset_settled = true}};
   std::exception_ptr device_fault_;
