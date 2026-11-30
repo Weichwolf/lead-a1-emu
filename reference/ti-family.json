@@ -167,6 +167,19 @@
       "sections": "AISgenD800K005-0.8.2.0 contains HexAIS_OMAP-L137.exe 1.27, 144384 bytes, SHA-256 dcabdb28e1593c0d0985d5f017c21bfa5682c92b2b182f4e06156bd28d9845d3. Offline generation for an owned ARM input emits Function Execute descriptors 0x00010006 for PSC and 0x00030007 for pinmux. A separate owned configuration emits 0x00020000 for PLL and 0x00040002 for EMIFB, with the supplied arguments in order before the first Section Load. The SPIMASTER generator emits owned Section Load records inside the documented ROM workspaces without an overlap diagnostic. With AIS_SeqReadEnable it emits 0x58535963 immediately after the magic. With an owned ARM ELF in an INPUTFILE directive, the generator emits a returning Jump to the loaded helper followed by Jump & Close to the distinct ELF entry. These are generator observations. The same package supplies UartHost/AIS_Util.cs (23271 bytes, SHA-256 0390d19290dad0a2ca7adc3a350264cbca4cc95c80441dc1e339a1f1b3fe0a77). In an offline host-parser probe using an owned Jump & Close AIS and in-memory I/O callbacks, the UART path requested eight greeting bytes, checked the first seven, and reached synchronization only when those matched. The same parser confirmed 16-bit start words for its SPI and I2C callback paths. These observations concern the host parser."
     },
     {
+      "author": "Texas Instruments",
+      "title": "DA8xx / OMAP-L137 LSP 2.20 EA, REL_LSP_02_20_00_03",
+      "url": "https://software-dl.ti.com/targetcontent/legacy_files/targetcontent/psp/mv_lsp_2_20/ea/REL_LSP_02_20_00_03.tgz",
+      "bytes": 71888657,
+      "sha256": "dcb9715a2a6ced4dae90988a509bb104a86174a57846263d98d1e16e9a20e193",
+      "installer": {
+        "member": "PSP_02_20_00_03/board_utilities/tools/aisgen/AISgenD800K001-0.3.0.0-setup.exe",
+        "bytes": 1172189,
+        "sha256": "fed31b5bf571aa74ca039d315bdaafafae15b559b6bc41fd1a13307375cfca5c"
+      },
+      "sections": "The installer contains hexgen 2.6 (1426961 bytes, SHA-256 eafabb0805c519f7eaa0d5cba786c7f8a9b2138a8faefaf860cc7fa240596634) and its backend promize.exe (76441 bytes, SHA-256 5c68ca68f4bf852defc11114090daf315be81061e1391226a07762080c81b63f). Its compressed master-mode output uses one zlib stream per section and up to 4096 payload bytes per compressed record in the tested cases. Flag bits 0 and 1 mark the first fragment and the presence of a following fragment. The last master-mode payload is padded to a word outside CSIZE. TI decomp.exe (74302 bytes, SHA-256 603c1583bd3f7ceb4bf0ce3b1b74d4c43d0e30466a7df40f4db247519052716a) and independent zlib decoding recover owned test inputs. The generated records are tooling evidence. ROM execution and workspace availability remain open."
+    },
+    {
       "author": "Spectrum Digital",
       "title": "OMAP-L137 EVM schematic set, 511342-0001 Rev D",
       "url": "https://e2e.ti.com/cfs-file/__key/communityserver-discussions-components-files/6/EVMOMAPL137_5F00_Schematics_5F00_RevD.pdf",

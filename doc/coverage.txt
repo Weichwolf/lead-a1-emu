@@ -13,11 +13,11 @@ ID  State    Current evidence / remaining work
              representation. Under the same layout, an exact capacity
              bound excludes forward-only AIS literal loads and fills even
              with overlapping writes and reuse of CAB bytes as literals.
-             TI's parser confirms compressed AIS framing. The unchanged
-             CAB contains neither header at any stored CODE fragment
-             start. A separate single OS record with the same
-             compressed bytes also exceeds either free extent.
-             The installed representation and first CODE writer are open.
+             TI's legacy generator produces a fragmented zlib stream for
+             compressed AIS. The unchanged CODE payloads are LZO1X and
+             lack AIS headers. A separate re-encoding of OS CODE fits
+             the larger free extent, with its access from reset and
+             the installed representation and first CODE writer open.
              Optional checks verify all six decoded sections and four DSP
              kernel identities. The manual, update and restore instructions,
              factory restore and ten partial banks are hash-pinned. The
