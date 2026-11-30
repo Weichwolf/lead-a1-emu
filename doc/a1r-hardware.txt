@@ -420,18 +420,31 @@ Loader / image selection and installation
   pinned inputs and calculation are recorded in private lead-a1-src #1.
 
   If the installed CAB is the only source for CODE, startup must decode
-  its LZO1X data before entering CODE in SDRAM. TI aisparse 1.14 confirms
-  the documented compressed-load framing (SPRABA4C §4.9) on owned data.
-  Flag 1 uses a 16-byte header with a destination. Flag 0 uses a 12-byte
-  continuation header. At their unchanged locations in the CAB, neither
-  stored CODE payload has the required opcode immediately before the
-  data under either header length. This also holds at any fragment start
-  within either payload. A duplicate single OS record with the original
-  stored bytes would exceed the larger free extent by 160,876 bytes,
-  including its header and word padding. A separately encoded AIS stream,
-  a helper reading the CAB, or a different installed layout remains
-  possible. Establish the writer at the first decoded CODE store. See
-  reference/1.36.json, reference/sections.json and reference/ti-family.json.
+  its LZO1X data before entering CODE in SDRAM. TI's archived DA8xx AIS
+  tools emit zlib-wrapped DEFLATE for the compressed load in SPRABA4C §4.9.
+  Bit 0 of the flag introduces the 16-byte header with a destination.
+  Later fragments have 12-byte headers. Bit 1 indicates that the zlib
+  stream continues in another record. A generated 65-fragment master-mode
+  test sets flags 3, 2 through the middle, and 0 at the end. The later
+  aisparse 1.14 lists the same record boundaries. Both TI decomp and an
+  independent zlib decoder recover the complete test input. This is
+  host-tool evidence. See reference/ti-family.json.
+
+  Both original CODE payloads decode as LZO1X and fail the zlib header
+  check. Adding an AIS header would still leave the payload incompatible
+  with the TI representation. Neither payload in the unchanged CAB has
+  the required opcode before any possible fragment start. A duplicate
+  single record holding the original OS bytes would exceed the larger
+  free extent by 160,876 bytes including header and padding.
+  Re-encoding only the decoded OS CODE with TI's legacy tool yields
+  1,481,540 bytes including AIS framing and Jump & Close. The result
+  reproduces all original CODE bytes when decoded and fits the larger
+  free extent by 111,508 bytes before any other startup sections or
+  settings. This size does not establish how a ROM reading from offset
+  zero would reach a separate stream beyond the CAB. The fitted ROM's
+  compression support, its workspace and the first decoded CODE writer
+  remain open. See reference/1.36.json, reference/sections.json and the
+  detailed checks in private lead-a1-src issue #1.
 
   SPRABA4C §9 reserves
   [0x80000000, 0x80004000) and [0xffff0000, 0xffff0800) as non-NAND ROM
