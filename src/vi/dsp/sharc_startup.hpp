@@ -17,12 +17,16 @@ class SharcMemory;
 
 class SharcStartup {
 public:
+  static constexpr std::uint8_t spi_interrupt_source = 12;
+
   explicit SharcStartup(SharcMemory &memory) : memory_(memory) {}
+
+  [[nodiscard]] bool started() const noexcept { return stage_ != Stage::reset; }
 
   [[nodiscard]] std::uint64_t advance(sharc::Core &core, unsigned int transport);
 
 private:
-  enum class Stage : std::uint8_t { reset, boot, loader };
+  enum class Stage : std::uint8_t { reset, boot, loader_setup, loader };
   void start(sharc::Core &core);
   void enter_loader(sharc::Core &core);
   static bool read(void *owner,

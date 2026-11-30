@@ -9,6 +9,7 @@
 #include "vi/dsp/memory/sharc_memory_bus.hpp"
 #include "vi/dsp/peripherals/sharc_control.hpp"
 #include "vi/dsp/peripherals/sharc_spi.hpp"
+#include "vi/dsp/peripherals/sharc_spi_port.hpp"
 #include "vi/dsp/sharc_startup.hpp"
 #include "vi/mcu/aintc.hpp"
 #include "vi/mcu/gpio.hpp"
@@ -66,14 +67,20 @@ private:
     MemoryDevice *registers;
   };
 
-  struct BootDsp {
-    BootDsp();
+  struct Dsp {
+    Dsp();
 
     SharcControl control{true};
-    SharcMemory memory;
     SharcSpi spi{SharcSpiSlaveBootReference{}};
+    SharcSpiPort port{spi};
+    SharcMemory memory;
     SharcMemoryBus ram_bus{memory, SharcPeripheralPhase::active};
     SharcStartup startup{memory};
+  };
+
+  struct DspBoundary {
+    unsigned int transport;
+    std::uint64_t cycles;
   };
 
   static bool
@@ -87,8 +94,8 @@ private:
   void complete_event(BoardEvent event, std::optional<std::uint64_t> following);
   void schedule_usb(std::uint64_t cycles);
   void schedule_spi(std::uint64_t cycles);
-  void schedule_boot_dma(std::uint64_t cycles);
-  [[nodiscard]] bool advance_boot_dma(unsigned int transport);
+  void publish_spi_events(DspBoundary boundary);
+  [[nodiscard]] bool advance_spi_dma(unsigned int transport);
   void sample_sharc_handshake(unsigned int transport, sharc::Core &core);
   [[nodiscard]] std::optional<unsigned int> advance_spi();
   void pulse_timer(TimerMatches matches, unsigned int source12);
@@ -119,7 +126,7 @@ private:
   PanelScanPort panel_;
   Spi spi0_{{.chip_selects = 1, .previous_hold = false}};
   SpiNorLink spi_nor_;
-  std::array<BootDsp, 2> boot_dsps_;
+  std::array<Dsp, 2> dsp_devices_;
   SpiSharcBus spi_bus_;
   bool dsp_reset_released_{};
   I2c i2c1_{{.scl = true, .sda = true}};

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Check the normal CLI against the independent original ARM0 entry trace."""
+"""Check the normal CLI at the current original-firmware startup boundary."""
 
 from pathlib import Path
 import subprocess
@@ -23,11 +23,11 @@ def main(emulator):
     if not bundle.is_file():
         print("SKIP: original reference absent")
         return 77
-    # Transport 1 asserts FLAG1. The original ARM exits its GPIO polling loop.
+    # The original ARM leaves its GPIO poll and sends the first loader record.
+    # Transport 1 reaches the next record's normal-word handler.
     expected = (
-        "Firmware run failed: OS 1.36 ARM execution stopped at address 0xc0134954, "
-        "PC 0xc0134954, variant 1062, after 3353547 instructions, 4593831 base cycles "
-        "and 79176 completed MMIO accesses: undeclared instruction target"
+        "Firmware run failed: OS 1.36 SHARC transport 1 at PC 0x8c059 after "
+        "198559 instructions: execution reached an undeclared instruction"
     )
     for _ in range(2):
         result = run(emulator, bundle)

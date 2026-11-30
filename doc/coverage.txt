@@ -412,15 +412,29 @@ ID  State    Current evidence / remaining work
              mask 0x0008.
              Transport 1 returns to PC 0x8c008 after 171,754 instructions.
              The ARM sees readiness and leaves its GPIO loop at 0xc0134954,
-             the next unprepared uploader block. It has retired 3,353,547
+             the continuation of the uploader. It has retired 3,353,547
              instructions and accepted 79,176 MMIO accesses.
              Isolated readback checks all 163,453 cleared words and three
              untouched guard words. A separate loader image continues from
              live SRAM with the retired boot state. With the VM valid SPI
              slave boot profile, SYSCTL reads as 0x4 in R11. The original
              MODE1 write adds one Decode hold. Eleven loader instructions
-             reach PC 0x8c013 after 171,765 total DSP instructions. The
-             remaining uploads and VM restart are open in #3.
+             reach PC 0x8c013 after 171,765 total DSP instructions.
+             The normal ARM0 launch continues through transport 1's SPI
+             loader setup and first record. The same receiver provides the
+             loader's IOD0 grants and maskable SPI completion events. The
+             original short-word handler completes and the DSP reaches
+             the normal-word handler at PC 0x8c059 after 198,559 retired
+             instructions. An isolated replay compares all 274 short
+             words with the original payload. The normal-word handler,
+             remaining uploads, both releases and VM restart are open in #3.
+             An isolated replay using SHARC 6588471 and a supplied SPI
+             stream reaches the terminal header at PC 0x8c019. It
+             processes all 599 ordinary OS transport 1 records and
+             matches 51,755 final SRAM cells with the original payload.
+             The replay uses 27,679 IOD0 grants and retires 4,878,421
+             DSP instructions. Final vector DMA and the application
+             handoff remain beyond this replay boundary.
              The earlier checked ELF probe runs both original ARM0 entries
              to the first RSTYPE read and compares all RAM with the ARM926
              trace. See a1r-hardware.txt.

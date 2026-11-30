@@ -2,8 +2,9 @@ Nord Lead A1 firmware VM — development bootstrap
 
 The first firmware behavior reference is the Nord Lead A1R. The VM targets
 unmodified OS 1.36 from its ARM0 entry with a reproducible VM-supplied handoff.
-Original code drives MIDI and audio through the VM's processor and device
-models. The separate GTK4 viewer presents observed parameters for slots A-D.
+The target is MIDI and audio driven by original code through the VM's processor
+and device models. The separate GTK4 viewer presents observed parameters for
+slots A-D.
 See doc/objective.txt for acceptance and doc/coverage.txt for current evidence.
 See doc/architecture.md for processor ownership, communication and preparation.
 See doc/a1r-hardware.txt for the entry contract and physical reference findings.
@@ -18,9 +19,10 @@ Image parsing, verified local references and the GTK snapshot viewer are usable.
 The normal command starts original OS 1.36 at ARM0, runs the original Timer0
 interrupt and callback code, reads the NOR identification over SPI0 and
 configures I2C1, UART1 and the disconnected USB0 controller. SPI DMA delivers
-the first SHARC boot block. The selected SHARC runs its original interrupt,
-clock and SRAM initialization and raises the first readiness signal. The later
-DSP uploads, MIDI and audio remain open. See doc/coverage.txt.
+transport 1's boot block. Transport 1 runs its original interrupt, clock and
+SRAM initialization and raises readiness. The ARM then sends the first loader
+record and the SHARC processes it. The remaining DSP uploads, MIDI and audio
+remain open. See doc/coverage.txt.
 
 Build and checks (Linux, regular user)
 
@@ -73,8 +75,8 @@ for local analysis. See doc/firmware-format.txt.
   build/strict/lead-a1-emu doc/local/reference/firmware.bin
 
 The normal command verifies the pinned bundle, stages original OS sections and
-runs the prepared ARM and SHARC code. The current build stops at the original
-ARM uploader continuation 0xc0134954 after the first DSP readiness poll. Use
+runs the prepared ARM and SHARC code. The current build reaches transport 1's
+normal-word loader entry at SHARC word PC 0x8c059. Use
 ctest --preset strict -R original_arm0_start to repeat the startup regression
 with the local bundle.
 
