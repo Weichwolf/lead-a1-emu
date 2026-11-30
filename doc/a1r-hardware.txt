@@ -1056,6 +1056,24 @@ with no intervening PSC1 accesses. See SPRUH93D Table 28-32 for the
 self-clearing wrapper RESET. Actual reset completion, clock-good
 timing and asynchronous interrupts were outside this startup probe.
 
+A continuous run with explicit clock-good and register inputs reaches the
+first SHARC upload in both images. Before that upload, both configure the
+same five USB FIFO directions. SPRUH93D §28.2.6 and Tables 28-85–88 define
+the double-buffer size and eight-byte address units. Endpoint 0 has the fixed
+first 64 bytes. The five programmed double-buffer ranges are disjoint.
+
+  Endpoint direction    Bytes per bank    FIFO byte range (half-open)
+  1 TX                  16                0x040..0x060
+  2 TX                  64                0x060..0x0e0
+  3 RX                  64                0x0e0..0x160
+  4 TX                  64                0x160..0x1e0
+  4 RX                  64                0x1e0..0x260
+
+The trace supplies no USB packets or asynchronous interrupts. It reaches
+the first SHARC upload with USB0.POWER.SOFTCONN clear. Holding clock-good
+low leaves the ARM before FIFO allocation and before the SHARC upload.
+The first firmware attach to a host and physical USB behavior remain open.
+
 Both original 1.36 images complete the same first exchange with the SPI
 controller and NOR connected at their modeled pins. The fixture supplies
 the three identification bytes separately from the flash array, a high idle
@@ -1364,6 +1382,27 @@ Processors, addresses, signals and clocks
   uploader sends each kernel before it samples that transport's
   readiness FLAG. Its software handshake therefore provides no
   pre-select RESETOUT qualification.
+  Both continuous ARM0 runs initialize GP4[13] low and configure it as
+  an output. After USB FIFO setup they set it high, then execute the
+  original 200-iteration ARM delay before the uploader starts. Both
+  traces count 87,621 instructions after that GPIO write through the
+  first logical DSP select assertion, then 20 more through the first
+  SPI data write. With explicit SPI status, both traces verify all 768
+  original kernel halfwords for transport 1 and stop at its first
+  unsupplied GPIO readiness read.
+  For the AM1705, GP4[13] is PTP lead 166 in GPIO mode
+  (PINMUX12[11:8]=8, SPRUH93D Table 10-34). The tested path makes no
+  PINMUX12 write before asserting the output. A surface trace leaves
+  that pad between C165 and C164 on the replacement-board photograph.
+  The fitted pinmux and the trace destination remain open at the first
+  output and before select. See reference/hardware-images.json.
+  If that output releases DSP RESET, the delay to select must satisfy
+  the documented RESETOUT requirement. A one-cycle-per-instruction
+  estimate gives 192.2 or 235.5 us at the two candidate ARM clocks.
+  With the conditional CLK_CFG=01 and 12.5 MHz DSP reference below,
+  Table 19 gives about 327.7 us from RESET release to core reset release.
+  Actual ARM cycles, reset-edge propagation and SHARC clock and strap
+  levels are open. The instruction count leaves reset binding unresolved.
   A1R strap levels, package reset timing, select-to-package binding, FLAG
   nets and their idle bias remain missing at DSP reset or the first
   respective transfer/read. See reference/sharc.json,

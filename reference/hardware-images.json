@@ -102,6 +102,11 @@
       "scope": "Lead numbering and visible surface routing on the replacement CLA29B only. R19's other endpoint, electrical continuity, select binding, boot straps and reset levels remain unresolved."
     },
     "U27": "The top photo redelivery shows 44 leads on each side, consistent with a 176-pin package. The label obstructs the exact TI part marking.",
+    "U27_GP4_13_area": {
+      "source": "Top photo redelivery, crop 715x536+1420+1130 rotated 180 degrees. Inspect 97x90+238+88 within the rotated crop.",
+      "observation": "The row runs from lead 176 toward lead 133 from left to right in this view. U27 lead 166 is near x287 in the rotated crop. A short surface trace leaves the pad in the channel between C165 and C164.",
+      "scope": "Photographed replacement CLA29B. GP4[13] is the candidate AM1705 function from SPRUH93D Table 10-34. Trace destination and any connection to DSP RESET remain unresolved."
+    },
     "U27_reset_area": {
       "source": "Top photo redelivery, crop 715x536+1420+1130, rotated 180 degrees.",
       "observation": "U27 has a pin-1 mark. Y1 and the unpopulated two-pad TP2 and 2x10 TP5 footprints are next to the U27 edge containing candidate AM1705 RESET, TRST and oscillator leads.",
