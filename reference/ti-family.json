@@ -47,7 +47,15 @@
       "url": "https://software-dl.ti.com/sdo/sdo_apps_public_sw/CCSv9/sitara_device_support_1.5.1.zip",
       "bytes": 6215330,
       "sha256": "f987f61f953f5639042205ff6605e4d4d4d1a7c666cafe6aaf78cfaf4c019dfc",
-      "sections": "common/targetdb/devices/AM1705.xml agrees with the AM1705 ARM926 and ETB router ports. emulation/boards/evmam1707_v1/gel/evmam1707.gel, 38080 bytes, SHA-256 4d4c45c7fb30da4e52ab4984ee62799580a6d80b4e904d3a480dc33816f9d2f1, sets pinmux, PLL, PSC and EMIFs on attach and writes four self-branch vectors before explicitly enabling the ARM. Its program-load hook resets the target. AM1707 debugger setup only."
+      "sections": "common/targetdb/devices/AM1705.xml agrees with the AM1705 ARM926 and ETB router ports. The AM1705 and AM1707 targets reference the shared c674x PLLC and SYSCFG modules. emulation/boards/evmam1707_v1/gel/evmam1707.gel, 38080 bytes, SHA-256 4d4c45c7fb30da4e52ab4984ee62799580a6d80b4e904d3a480dc33816f9d2f1, sets pinmux, PLL, PSC and EMIFs on attach and writes four self-branch vectors before explicitly enabling the ARM, including a literal 1 to HOST0CFG. Its program-load hook resets the target. AM1707 debugger setup only."
+    },
+    {
+      "author": "Texas Instruments",
+      "title": "Shared device support for Code Composer Studio, version 1.1.7",
+      "url": "https://software-dl.ti.com/sdo/sdo_apps_public_sw/CCSv9/shared_device_support_1.1.7.zip",
+      "bytes": 7058553,
+      "sha256": "95da4efe6ea5f9987a28184f5f115e9133f9ef21d408a30ef96570cc8ed5d999",
+      "sections": "common/targetdb/Modules/c674x/rCSL_syscfg_001.xml (136024 bytes, SHA-256 3015d5c31200a4d5500e15badd8430e4712e20685165f4d59f6ca8df9de2330a) places HOST0CFG.BOOTRDY at bit 31, labels BOOTCFG[27:16] as trim and gives CHIPREVID a six-bit width. common/targetdb/Modules/c674x/rCSL_pllc_001.xml (23823 bytes, SHA-256 1d20d9fe818237cac3b9654869268256d403854e3fa8e0495dd06c440ef83f24) labels RSTYPE[2:3] MRST and SRST and has no register at offset 0xe8. These are shared debugger descriptions. The AM1705 TRM uses different fields."
     },
     {
       "author": "Texas Instruments",
@@ -119,7 +127,7 @@
       "url": "https://downloads.sourceforge.net/project/dvflashutils/OMAP-L137/v2.40/OMAP-L137_FlashAndBootUtils_2_40.tar.gz",
       "bytes": 1501378,
       "sha256": "ee913d14589bd12fda5dc29fdebe7b6d13f1e736c300f8ea35c09c2cd044e800",
-      "sections": "OMAP-L137/GNU/ubl/ubl_AM1707_SPI_MEM.bin (7684 bytes, SHA-256 e856ccc5753eff5a764faf1a2497d587b5fddd59b28ba9598e9524313ce774fa) loads the contents of the matching ELF at 0x80000000 and 0x80001bfc, then enters at 0x80000000. Common/include/device.h names CHIPREVID[5:4] types, and the matching binary helper decodes the field. Related-device example only; original material stays local."
+      "sections": "OMAP-L137/GNU/ubl/ubl_AM1707_SPI_MEM.bin (7684 bytes, SHA-256 e856ccc5753eff5a764faf1a2497d587b5fddd59b28ba9598e9524313ce774fa) loads the contents of the matching ELF at 0x80000000 and 0x80001bfc, then enters at 0x80000000. OMAP-L137/Common/include/device.h (32342 bytes, SHA-256 cc1ee5bf8dd39e9fa44576a4b05b245433f05c1ee8d1506d30ab4b2550a2ea1d) names CHIPREVID[5:4] types, and the matching binary helper decodes the field. The same header declares RSTCTRL at PLL0 base 0x01c11000 + 0xe8. Related-device examples; original material stays local."
     },
     {
       "author": "Texas Instruments",

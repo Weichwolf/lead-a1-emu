@@ -74,9 +74,12 @@ Board reset / ARM release
   older SPRUGU3 §10.4.5 shows HOST0CFG.BOOTRDY reset to zero and describes
   setting it and enabling PSC0 module 14 for ARM release. The newer SPRUH93D
   §10.5.6 shows BOOTRDY reset to one and documents the same bit polarity.
-  Treat these as different documented defaults. Capture HOST0CFG (0x01c14040)
-  together with PSC0.MDSTAT14 (0x01c10838), including its module and local
-  reset status. The actual pre-release state and writer on an A1R are missing.
+  Both manuals place BOOTRDY at bit 0, consistent with the AM1707 EVM GEL
+  write of 1. The c674x module XML referenced by both AM1705 and AM1707
+  debugger targets places it at bit 31. Capture the raw HOST0CFG word at
+  0x01c14040 together with PSC0.MDSTAT14 (0x01c10838), including its module
+  and local reset status. The fitted A1R's pre-release state and writer
+  remain open. See reference/ti-family.json for the pinned debugger files.
   SPRZ311E advisory 2.0.20 documents the reset sequence on silicon 2.0 and
   earlier. The on-chip DSP programs PRU0 instruction RAM to install an ARM
   vector table containing an idle loop. Only ARM and PRU0 can access the
@@ -154,6 +157,9 @@ Boot selection / first medium access
   The boot modes below use BOOTCFG at 0x01c14020 (SPRABA4C Table 6 and
   SPRUH93D §10.5.3). This list follows the AM1705 modes identified in
   SPRS657F §4.1. The family table also lists HPI and 16-bit NAND.
+  The shared c674x debugger module labels BOOTCFG bits [27:16] as trim
+  bits, which the AM1705 TRM marks reserved. Use raw BOOTCFG and the
+  AM1705 boot-pin fields for mode selection.
 
   Mode                        BOOT[7,2,1,0,3]    BOOTCFG mask/value
   SPI0 flash                  0 1 0 1 X         0x0087 / 0x0005
@@ -537,7 +543,11 @@ Early startup after entry
   If POR is clear, both images check the complementary marker at 0x8001fff4.
   They check the independent marker at 0x8001fff6 in either case, save the
   decoded values and validity flags, and clear the two SRAM halfwords in
-  their published OS and test program configurations. Both then read the
+  their published OS and test program configurations. The original branches
+  use RSTYPE bit 0 in probes covering every combination of the low four
+  bits. AM1705 SPRUH93D defines bits 0–2, while the shared c674x debugger
+  XML also names bit 3 and gives bit 2 a different name. Capture the raw
+  register at the first read. Both images then read the
   halfword at 0x8001fff2 and publish it to a runtime identity field. Software
   producers for the first two markers are established below. Actual RSTYPE,
   retained content and installed loader writes remain missing at those reads.
@@ -574,13 +584,23 @@ quiesce routine, writes a second marker and branches to the supplied entry.
 An alternate method quiesces the runtime, writes two markers and installs a
 branch from 0xffff0000 to 0xfffd0000 before issuing the PLLC0 software-reset
 request. The branch target confirms the ROM address expected by the firmware.
-The request unlocks the register at 0x01c110e8, reads it, then clears bit 16
-in its next write. SPRUH82C §7.3.4 documents that sequence for AM1808/AM1810.
-The AM1705 register lists omit 0x01c110e8, although SPRUH93D Table 7-4 defines
-a separate PLL software-reset cause. The request is verified in original
-code and its silicon delivery and retention behavior remain open on an A1R.
-Measure BOOTCFG, the vectors and retained SRAM after the actual reset before
-interpreting its ROM entry as a restart into the same boot medium.
+The request writes the key to 0x01c110e8, reads the register, then clears
+bit 16 in its next write. SPRUH82C §7.3.4 documents that sequence for
+AM1808/AM1810.
+The AM1705 register lists and the CCS c674x PLL module both omit this
+offset. TI's OMAP-L137 Flash and Boot Utilities header defines RSTCTRL
+there for that related device, and AM1705 SPRUH93D Table 7-4 defines a
+separate PLL software-reset cause. The AM1705 docs define a PLL write lock
+at CFGCHIP0[4] (0x01c1417c). Its fitted value and whether it covers this
+offset remain open at the first key write.
+
+With returned values 0, 0x00010003, 0x0001000c and 0xffffffff, the original
+reset tails each issue the final write with only bit 16 cleared. With
+delivery withheld in the fixture, both stay in the same local branch loop
+and issue no further PLLC accesses. The ROM branch is the installed
+reset vector. The actual reset delivery, BOOTCFG, vectors and retained
+SRAM remain open on the A1R. See reference/ti-family.json and private
+lead-a1-src issue #1.
 
 Both original placements execute the common quiesce path in ARM926 fixtures
 with supplied board/controller objects, identity mappings and absent optional
