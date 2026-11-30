@@ -85,6 +85,7 @@ add_library(lead_a1_hardware STATIC
   src/vi/dsp/peripherals/sharc_sport_serial.cpp
   src/vi/mcu/aintc.cpp
   src/vi/mcu/gpio.cpp
+  src/vi/mcu/i2c.cpp
   src/vi/mcu/pll_reset_status.cpp
   src/vi/mcu/pruss_intc.cpp
   src/vi/mcu/psc.cpp
@@ -92,6 +93,7 @@ add_library(lead_a1_hardware STATIC
   src/vi/mcu/spi_shift.cpp
   src/vi/mcu/syscfg.cpp
   src/vi/mcu/timer64p.cpp
+  src/vi/mcu/uart.cpp
   src/vi/memory.cpp
 )
 target_include_directories(lead_a1_hardware PUBLIC src)
