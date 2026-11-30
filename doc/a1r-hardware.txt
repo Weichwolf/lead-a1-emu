@@ -264,6 +264,19 @@ Boot selection / first medium access
   both idle input levels. See SPRABA4C §§4.8 and 9 and Micron Rev J
   Figure 30 and Tables 10, 27 and 28.
 
+  In command mode, a persistent dual or quad protocol on U38 also
+  requires the extra DQ pins to supply opcode bits. With fixed levels on
+  those pins, the first four or two edges of the ROM's 03h command yield
+  no documented reply-bearing opcode. The owned edge calculation checks
+  each fixed lane combination against Micron Rev J Table 16. In XIP with
+  a two-lane address the four initial reads still select the same address
+  and keep XIP active on clock 13. With a four-lane address they present a
+  one on clock 7, the XIP exit confirmation. If quad command mode persists
+  after that exit, the remaining reads still lack a valid opcode with
+  fixed extra lanes. These are candidate framing constraints. They leave
+  the fitted NVCR and DQ1–3 signals open at the first ROM select. See
+  Micron Rev J Tables 10, 23, 27 and 28.
+
   An enabled flash RESET# restores the state defined by NVCR. A pulse
   can recover volatile XIP if NVCR selects standard extended SPI. A
   configuration that starts in XIP can reapply it on reset. Table 30
@@ -379,11 +392,20 @@ Loader / image selection and installation
   pinned inputs and calculation are recorded in private lead-a1-src #1.
 
   If the installed CAB is the only source for CODE, startup must decode
-  its LZO1X data before entering CODE in SDRAM. TI AIS compressed loads
-  have their own command framing (SPRABA4C §4.9). The A1R's installed
-  representation, first writer of decoded CODE, selected slot and reset
-  path into image selection remain open. See reference/1.36.json and
-  reference/sections.json. SPRABA4C §9 reserves
+  its LZO1X data before entering CODE in SDRAM. TI aisparse 1.14 confirms
+  the documented compressed-load framing (SPRABA4C §4.9) on owned data.
+  Flag 1 uses a 16-byte header with a destination. Flag 0 uses a 12-byte
+  continuation header. At their unchanged locations in the CAB, neither
+  stored CODE payload has the required opcode immediately before the
+  data under either header length. This also holds at any fragment start
+  within either payload. A duplicate single OS record with the original
+  stored bytes would exceed the larger free extent by 160,876 bytes,
+  including its header and word padding. A separately encoded AIS stream,
+  a helper reading the CAB, or a different installed layout remains
+  possible. Establish the writer at the first decoded CODE store. See
+  reference/1.36.json, reference/sections.json and reference/ti-family.json.
+
+  SPRABA4C §9 reserves
   [0x80000000, 0x80004000) and [0xffff0000, 0xffff0800) as non-NAND ROM
   workspaces and directs initialized application sections outside them.
   The entire SRAM and ARM0 destinations of both Nord parts lie within
