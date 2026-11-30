@@ -352,15 +352,16 @@ ID  State    Current evidence / remaining work
              and the adjacent analog section. End-to-end wiring remains open.
              A serial-linked revision, exact MCU and ROM, straps, boot medium,
              inherited state, installed selection, wiring and clocks remain
-             open in #1.
+             open as physical reference work.
 2   partial  The executable prepares and runs owned programs using armv5::core
              and two independent sharc::core instances. Board calendar, panel,
              SPI links, DMA, memory and peripheral models have component checks.
              Normal ARM0 startup binds guest RAM, early board time, Timer0
-             interrupt routing and SPI0/NOR MMIO to the ARM core. DSP memory,
-             GPIO/FLAG wiring, interrupt routing and board-time delivery need
-             binding to the SHARC cores. ARM cache/write-buffer support is
-             tracked in armv5 #3. Lead A1 #2, #4 and #5 track composition and
+             interrupt routing and SPI0/NOR, I2C1 and UART1 MMIO to the ARM
+             core. DSP memory, GPIO/FLAG wiring, interrupt routing and
+             board-time delivery need binding to the SHARC cores.
+             ARM cache/write-buffer support is tracked in armv5 #3.
+             Lead A1 #2, #4 and #5 track composition and
              the processor bindings.
 3   partial  Normal invocation executes the original OS from ARM0 through
              MMU activation, PRUSS and timer setup, and the A1R model
@@ -373,7 +374,8 @@ ID  State    Current evidence / remaining work
              using the nominal 456 MHz to 24 MHz startup ratio. Timer
              matches pulse the corresponding AINTC sources. The IRQ variant
              is prepared at the first eligible interrupt, using the vector
-             written by the guest and its callback copied into shared SRAM.
+             written by the guest and the original callback code in shared
+             SRAM.
              The OS handles five Timer0 TINT34 requests before configuring
              SPI0 and reading NOR ID 20 ba 16 via CS0. The VM handoff
              enables SPI0 in PSC0, supplies the functional pad routes and a
@@ -381,13 +383,18 @@ ID  State    Current evidence / remaining work
              and uses SYSCLK2 at ARM/2. The board scheduler delivers each
              SPI half-module period in one ARM base cycle. NOR array
              contents require a separate input.
-             The first unresolved operation is the 32-bit I2C1.ICMDR
-             write at 0x01e28024 (PC 0xc018c36c), after 2,626,140 ARM
-             instructions, 3,552,847 base cycles and 342 completed MMIO
-             accesses. An independent ARM926 replay at the observed IRQ
-             and SPI poll boundaries matches the bus order, write values
+             The VM handoff supplies effective I2C1 and UART1 enable,
+             idle-high I2C1 pins and an idle UART receiver. The original
+             OS programs the I2C1 clock and reads both line levels. It
+             initializes UART1 for divisor 456 and 8N1 and discards the
+             initial RBR read. The OS then restarts Timer0 and selects
+             its second original callback. The first unresolved operation
+             is the 32-bit USB0.CTRLR read at 0x01e00004 (PC 0xc018e4ec)
+             after 31 Timer0 deliveries, 2,985,358 ARM instructions,
+             4,058,689 base cycles and 632 successful MMIO accesses.
+             ARM926 replay at the observed deadlines matches ordered MMIO
              and all three RAM regions. The regression checks two normal
-             launches. I2C1, later startup, DSP release and VM restart
+             launches. USB0, later startup, DSP release and VM restart
              remain open in Lead A1 #3.
              The earlier checked ELF probe runs both original ARM0 entries
              to the first RSTYPE read and compares all RAM with the ARM926

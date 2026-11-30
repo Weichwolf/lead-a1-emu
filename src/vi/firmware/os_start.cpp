@@ -134,7 +134,7 @@ void run_os(std::span<const char> bundle) {
     if (io.fault()) { fail(mcu.state(), variant, io); }
     if (const auto request = io.ready_interrupt()) {
       if (!irq_prepared) {
-        // The guest has installed its vector and copied the timer callback.
+        // The guest has installed its vector and the SRAM callback code is available.
         image = prepare_os_irq(ram.arm_memory());
         static_cast<void>(mcu.install(image, variant));
         irq_prepared = true;

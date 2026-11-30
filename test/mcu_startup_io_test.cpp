@@ -13,7 +13,7 @@ namespace {
 constexpr std::uint32_t rstype = 0x01c110e4;
 constexpr std::uint32_t aintc_control = 0xfffee004;
 constexpr std::uint32_t spi_control = 0x01c41000;
-constexpr std::uint32_t i2c_mode = 0x01e28024;
+constexpr std::uint32_t usb_control = 0x01e00004;
 constexpr unsigned int word_bytes = 4;
 
 void require(bool condition, const char *message) {
@@ -34,13 +34,97 @@ void check_startup_bus() {
           "Rejected write changed AINTC state");
   require(io.read(io.owner, spi_control, word_bytes, value) && value == 0,
           "SPI0 module missing or outside its register reset state");
-  require(!io.write(io.owner, i2c_mode, word_bytes, 0), "Missing I2C controller accepted a write");
+  require(!io.write(io.owner, usb_control, word_bytes, 0),
+          "Missing USB controller accepted a write");
   const auto missing_write = board.fault();
   require(missing_write && missing_write->operation == "write" &&
-              missing_write->access.address == i2c_mode &&
+              missing_write->access.address == usb_control &&
               missing_write->access.size == word_bytes && !missing_write->cause,
-          "Missing I2C controller did not preserve the failing write");
+          "Missing USB controller did not preserve the failing write");
   require(board.completed() == 4, "Rejected access counted as completed");
+}
+
+void check_i2c_handoff() {
+  constexpr std::uint32_t status = 0x01e28008;
+  constexpr std::uint32_t config = 0x01e28024;
+  constexpr std::uint32_t vector = 0x01e28028;
+  constexpr std::uint32_t prescaler = 0x01e28030;
+  constexpr std::uint32_t pin_input = 0x01e28050;
+  constexpr std::uint32_t release = 0x20;
+  constexpr std::uint32_t start = 0x2000;
+  constexpr std::uint32_t transmit_empty = 0x400;
+  constexpr std::uint32_t transmit_ready = 0x10;
+  constexpr std::uint32_t prescale_divisor = 10;
+  constexpr std::uint32_t idle_lines = 3;
+  lead_a1::McuStartupIo board(lead_a1::PllResetCause::power_on);
+  const auto io = board.callbacks();
+  std::uint32_t value = 0;
+  require(io.read(io.owner, status, word_bytes, value) &&
+              value == (transmit_empty | transmit_ready),
+          "I2C1 lost its reset status");
+  require(io.write(io.owner, prescaler, word_bytes, prescale_divisor) &&
+              io.write(io.owner, config, word_bytes, release) &&
+              io.write(io.owner, status, word_bytes, transmit_empty | transmit_ready) &&
+              io.write(io.owner, prescaler, word_bytes, 1),
+          "I2C1 startup configuration rejected");
+  require(io.read(io.owner, status, word_bytes, value) && value == transmit_empty &&
+              io.read(io.owner, prescaler, word_bytes, value) && value == prescale_divisor &&
+              io.read(io.owner, pin_input, word_bytes, value) && value == idle_lines &&
+              io.read(io.owner, vector, word_bytes, value) && value == 0,
+          "I2C1 returned the wrong idle or configuration state");
+  require(!io.write(io.owner, config, word_bytes, release | start),
+          "I2C1 accepted a transfer without an EEPROM link");
+  const auto denied_transfer = board.fault();
+  require(denied_transfer && denied_transfer->cause, "I2C1 transfer lost its device fault");
+  require(io.read(io.owner, config, word_bytes, value) && value == release,
+          "I2C1 changed mode after a rejected transfer");
+  require(io.write(io.owner, config, word_bytes, 0) &&
+              io.read(io.owner, status, word_bytes, value) &&
+              value == (transmit_empty | transmit_ready),
+          "I2C1 software reset did not restore transmit-ready status");
+}
+
+void check_uart_handoff() {
+  constexpr std::uint32_t buffer = 0x01d0c000;
+  constexpr std::uint32_t ier = 0x01d0c004;
+  constexpr std::uint32_t fifo = 0x01d0c008;
+  constexpr std::uint32_t lcr = 0x01d0c00c;
+  constexpr std::uint32_t lsr = 0x01d0c014;
+  constexpr std::uint32_t dll = 0x01d0c020;
+  constexpr std::uint32_t dlh = 0x01d0c024;
+  constexpr std::uint32_t power = 0x01d0c030;
+  constexpr std::uint32_t fifo_reset_enable = 7;
+  constexpr std::uint32_t fifo_enabled = 0xc1;
+  constexpr std::uint32_t transmitter_empty = 0x60;
+  constexpr std::uint32_t divisor_low = 0xc8;
+  constexpr std::uint32_t latch_access = 0x80;
+  constexpr std::uint32_t startup_power = 0xe001;
+  constexpr std::uint32_t startup_power_readback = 0x6003;
+  lead_a1::McuStartupIo board(lead_a1::PllResetCause::power_on);
+  const auto io = board.callbacks();
+  std::uint32_t value = 0;
+  require(io.write(io.owner, power, word_bytes, 0) &&
+              io.write(io.owner, dll, word_bytes, divisor_low) &&
+              io.write(io.owner, dlh, word_bytes, 1) &&
+              io.write(io.owner, fifo, word_bytes, fifo_reset_enable) &&
+              io.read(io.owner, fifo, word_bytes, value) && value == fifo_enabled,
+          "UART1 rejected the divisor or FIFO setup");
+  require(io.write(io.owner, fifo, word_bytes, 0) &&
+              io.write(io.owner, lcr, word_bytes, latch_access) &&
+              io.read(io.owner, buffer, word_bytes, value) && value == divisor_low &&
+              io.read(io.owner, ier, word_bytes, value) && value == 1,
+          "UART1 lost the divisor aliases");
+  require(io.write(io.owner, lcr, word_bytes, 3) &&
+              io.write(io.owner, power, word_bytes, startup_power) &&
+              io.read(io.owner, power, word_bytes, value) && value == startup_power_readback &&
+              io.read(io.owner, buffer, word_bytes, value) && value == 0 &&
+              io.read(io.owner, lsr, word_bytes, value) && value == transmitter_empty &&
+              io.read(io.owner, fifo, word_bytes, value) && value == 1,
+          "UART1 did not expose an idle, non-FIFO port");
+  require(!io.write(io.owner, buffer, word_bytes, 0),
+          "UART1 accepted a byte without a transmit link");
+  const auto denied_transmit = board.fault();
+  require(denied_transmit && denied_transmit->cause, "UART1 transmit lost its device fault");
 }
 
 void check_spi_handoff() {
@@ -214,6 +298,8 @@ void check_a1r_inputs() {
 int main() {
   try {
     check_startup_bus();
+    check_i2c_handoff();
+    check_uart_handoff();
     check_spi_handoff();
     check_psc_transition();
     check_separate_timer_registers();

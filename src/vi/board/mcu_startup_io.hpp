@@ -7,11 +7,13 @@
 #include "vi/board/spi_sharc_bus.hpp"
 #include "vi/mcu/aintc.hpp"
 #include "vi/mcu/gpio.hpp"
+#include "vi/mcu/i2c.hpp"
 #include "vi/mcu/pll_reset_status.hpp"
 #include "vi/mcu/pruss_intc.hpp"
 #include "vi/mcu/psc.hpp"
 #include "vi/mcu/spi.hpp"
 #include "vi/mcu/timer64p.hpp"
+#include "vi/mcu/uart.hpp"
 #include "vi/memory.hpp"
 
 #include <armv5/core.hpp>
@@ -73,6 +75,8 @@ private:
   static constexpr std::uint32_t timer0_base = 0x01c20000;
   static constexpr std::uint32_t timer1_base = 0x01c21000;
   static constexpr std::uint32_t spi0_base = 0x01c41000;
+  static constexpr std::uint32_t uart1_base = 0x01d0c000;
+  static constexpr std::uint32_t i2c1_base = 0x01e28000;
   static constexpr std::uint32_t gpio_base = 0x01e26000;
   static constexpr std::uint32_t panel_base = 0x60000000;
   static constexpr unsigned int gpio_register_pins = 144;
@@ -87,15 +91,19 @@ private:
   Spi spi0_{{.chip_selects = 1, .previous_hold = false}};
   SpiNorLink spi_nor_;
   SpiSharcBus spi_bus_{spi0_, gpio_, {}, &spi_nor_};
-  std::array<Device, 9> devices_{{{.base = pll_base, .size = 0x1000, .registers = &pll_},
-                                  {.base = aintc_base, .size = 0x2000, .registers = &aintc_},
-                                  {.base = psc_base, .size = 0x1000, .registers = &psc_},
-                                  {.base = pruss_base, .size = 0x1000, .registers = &pruss_},
-                                  {.base = timer0_base, .size = 0x1000, .registers = &timer0_},
-                                  {.base = timer1_base, .size = 0x1000, .registers = &timer1_},
-                                  {.base = spi0_base, .size = 0x1000, .registers = &spi0_},
-                                  {.base = gpio_base, .size = 0x1000, .registers = &gpio_},
-                                  {.base = panel_base, .size = 8, .registers = &panel_}}};
+  I2c i2c1_{{.scl = true, .sda = true}};
+  Uart uart1_;
+  std::array<Device, 11> devices_{{{.base = pll_base, .size = 0x1000, .registers = &pll_},
+                                   {.base = aintc_base, .size = 0x2000, .registers = &aintc_},
+                                   {.base = psc_base, .size = 0x1000, .registers = &psc_},
+                                   {.base = pruss_base, .size = 0x1000, .registers = &pruss_},
+                                   {.base = timer0_base, .size = 0x1000, .registers = &timer0_},
+                                   {.base = timer1_base, .size = 0x1000, .registers = &timer1_},
+                                   {.base = spi0_base, .size = 0x1000, .registers = &spi0_},
+                                   {.base = uart1_base, .size = 0x1000, .registers = &uart1_},
+                                   {.base = i2c1_base, .size = 0x1000, .registers = &i2c1_},
+                                   {.base = gpio_base, .size = 0x1000, .registers = &gpio_},
+                                   {.base = panel_base, .size = 8, .registers = &panel_}}};
   BoardScheduler scheduler_{
       BoardScheduleState{.sources = {BoardSource{}, BoardSource{}, BoardSource{}}}};
   armv5::Core *mcu_{};
