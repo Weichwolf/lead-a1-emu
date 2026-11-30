@@ -21,11 +21,14 @@
 #include <span>
 #include <sstream>
 #include <stdexcept>
+#include <vector>
 
 namespace lead_a1 {
 namespace {
 
 constexpr std::uint32_t code_base = 0x8c000;
+constexpr auto foreground_entry = code_base + 3;
+constexpr auto foreground_end = foreground_entry + 2;
 constexpr auto boot_idle_successor = code_base + 5;
 constexpr auto loader_entry = code_base + 8;
 constexpr auto stream_entry = code_base + 0x15;
@@ -37,6 +40,7 @@ constexpr sharc::InterruptRequest spi_interrupt{.source = SharcStartup::spi_inte
 constexpr std::uint32_t pmctl = 0x2000;
 constexpr std::uint32_t normal_ram_first = 0x80000;
 constexpr std::uint32_t normal_ram_end = 0x100000;
+constexpr std::uint32_t ram_bank_size = 0x20000;
 constexpr std::uint32_t short_ram_end = 0x200000;
 constexpr std::uint32_t pll_bypass = 1U << 15;
 constexpr std::uint32_t boot_mode1 = 1U << 12;
@@ -122,6 +126,29 @@ sharc::VariantLayout startup_layout(std::size_t word_count, bool finalizer = fal
   return layout;
 }
 
+sharc::VariantLayout foreground_layout(std::size_t word_count, const SharcControl &control) {
+  auto layout = startup_layout(word_count, true);
+  std::erase_if(layout.regions, [](const auto &region) {
+    return region.first == normal_ram_first && region.view == sharc::MemoryView::normal_word;
+  });
+  for (auto &region : layout.regions) {
+    if (region.view == sharc::MemoryView::packed_48) { region.writable = true; }
+  }
+  for (auto bank = normal_ram_first; bank < normal_ram_end; bank += ram_bank_size) {
+    const bool extended = control.data_width(bank) == SharcWidth::extended40;
+    for (const auto space : {sharc::MemorySpace::data, sharc::MemorySpace::program}) {
+      layout.regions.push_back(
+          {.space = space,
+           .view = extended ? sharc::MemoryView::extended : sharc::MemoryView::normal_word,
+           .first = bank,
+           .count = ram_bank_size,
+           .storage_id = io_storage,
+           .byte_stride = extended ? 5U : 4U});
+    }
+  }
+  return layout;
+}
+
 bool pmctl_access(sharc::MemorySpace space, std::uint32_t address) {
   return space == sharc::MemorySpace::data && address == pmctl;
 }
@@ -135,6 +162,9 @@ startup_access(sharc::MemorySpace space, sharc::MemoryView view, std::uint32_t a
   if (view == sharc::MemoryView::packed_48 && space == sharc::MemorySpace::program &&
       normal_ram_address(address)) {
     return SharcAccess{.address = address, .width = SharcWidth::wide48};
+  }
+  if (view == sharc::MemoryView::extended && normal_ram_address(address)) {
+    return SharcAccess{.address = address, .width = SharcWidth::extended40};
   }
   if (view == sharc::MemoryView::short_word && space == sharc::MemorySpace::data &&
       address >= normal_ram_end && address < short_ram_end) {
@@ -170,14 +200,26 @@ void check_code_alias(SharcAccess access) {
 
 }
 
+std::uint64_t SharcStartup::bound_word(std::uint32_t address) const {
+  std::uint64_t result{};
+  const auto offset = (address - code_base) * bytes_per_word;
+  for (unsigned int byte = 0; byte < bytes_per_word; ++byte) {
+    result |= static_cast<std::uint64_t>(code_.at(offset + byte)) << (byte * bits_per_byte);
+  }
+  return result;
+}
+
+void SharcStartup::bind_word(InstructionWord word) {
+  const auto offset = (word.address - code_base) * bytes_per_word;
+  for (unsigned int byte = 0; byte < bytes_per_word; ++byte) {
+    code_.at(offset + byte) = static_cast<std::byte>(word.value >> (byte * bits_per_byte));
+  }
+}
+
 void SharcStartup::start(sharc::Core &core) {
-  for (std::size_t index = 0; index < code_.size() / bytes_per_word; ++index) {
-    const auto word = memory_.read(
-        {.address = code_base + static_cast<std::uint32_t>(index), .width = SharcWidth::wide48});
-    for (unsigned int byte = 0; byte < bytes_per_word; ++byte) {
-      code_[(index * bytes_per_word) + byte] =
-          static_cast<std::byte>(word >> (byte * bits_per_byte));
-    }
+  for (auto address = code_base; address < code_base + code_.size() / bytes_per_word; ++address) {
+    bind_word({.address = address,
+               .value = memory_.read({.address = address, .width = SharcWidth::wide48})});
   }
   const sharc::CodeVariant boot{.spans = {code_span(memory_, boot_spans[0]),
                                           code_span(memory_, boot_spans[1]),
@@ -240,22 +282,54 @@ void SharcStartup::enter_loader(sharc::Core &core) {
 std::uint64_t SharcStartup::enter_spi_interrupt(sharc::Core &core, unsigned int transport) {
   memory_.set_pc(core.state().registers.pc);
   const auto word = memory_.read({.address = spi_interrupt.vector, .width = SharcWidth::wide48});
-  constexpr auto offset = (spi_interrupt.vector - code_base) * bytes_per_word;
-  for (unsigned int byte = 0; byte < bytes_per_word; ++byte) {
-    if (code_[offset + byte] != static_cast<std::byte>(word >> (byte * bits_per_byte))) {
-      std::ostringstream message;
-      message << "OS 1.36 SHARC transport " << transport << " SPI vector fetch at 0x" << std::hex
-              << spi_interrupt.vector << " from PC 0x" << core.state().registers.pc
-              << " differs from the installed image";
-      throw std::runtime_error(message.str());
-    }
+  if (bound_word(spi_interrupt.vector) != word) {
+    std::ostringstream message;
+    message << "OS 1.36 SHARC transport " << transport << " SPI vector fetch at 0x" << std::hex
+            << spi_interrupt.vector << " from PC 0x" << core.state().registers.pc
+            << " differs from the installed image";
+    throw std::runtime_error(message.str());
   }
   const auto previous = core.state().progress.base_cycles;
   core.interrupt(spi_interrupt);
   const auto clocks = static_cast<std::uint32_t>(core.state().progress.base_cycles - previous);
   clock_.advance({.core_cycles = clocks});
   control_.advance_internal_clocks(clocks);
+  stage_ = Stage::finalizer_irq;
   return clocks;
+}
+
+void SharcStartup::prepare_foreground(sharc::Core &core) {
+  const auto &registers = core.state().registers;
+  memory_.set_pc(registers.pc);
+  constexpr auto last = foreground_end - 1;
+  const auto start =
+      memory_.read({.address = foreground_entry, .width = SharcWidth::wide48}, AccessKind::fetch);
+  const auto end = memory_.read({.address = last, .width = SharcWidth::wide48}, AccessKind::fetch);
+  if (foreground_loop_ && start == bound_word(foreground_entry) && end == bound_word(last)) {
+    return;
+  }
+  if (!foreground_loop_) {
+    if (registers.loop_address_depth == 0) {
+      throw std::runtime_error("SHARC foreground entry has no live arithmetic DO");
+    }
+    constexpr unsigned condition_shift = 24;
+    const auto loop = registers.loop_address_stack.at(registers.loop_address_depth - 1);
+    foreground_loop_ = {.start = foreground_entry,
+                        .condition = static_cast<std::uint8_t>(loop >> condition_shift),
+                        .program_store_before_fetch = true};
+  }
+  const sharc::CodeVariant variant{
+      .spans = {code_span(memory_, {.first = foreground_entry, .end = foreground_end})},
+      .entries = {foreground_entry},
+      .interrupt_vectors = {},
+      .layout = foreground_layout(code_.size() / bytes_per_word, control_),
+      .deferred_loop = foreground_loop_};
+  const auto image = sharc::Core::compile({.variants = {variant}, .transitions = {}},
+                                          {.callbacks = {}, .mode1_context = registers.mode1});
+  bind_word({.address = foreground_entry, .value = start});
+  bind_word({.address = last, .value = end});
+  static_cast<void>(core.install(image, variant.id));
+  stage_ = Stage::foreground;
 }
 
 void SharcStartup::prepare_at_pc(sharc::Core &core) {
@@ -266,6 +340,9 @@ void SharcStartup::prepare_at_pc(sharc::Core &core) {
              (stage_ == Stage::loader_setup && entry == stream_entry) ||
              (stage_ == Stage::loader && entry == finalizer_entry)) {
     enter_loader(core);
+  } else if (stage_ >= Stage::finalizer_irq && entry >= foreground_entry &&
+             entry < foreground_end) {
+    prepare_foreground(core);
   }
 }
 
@@ -281,7 +358,7 @@ std::uint64_t SharcStartup::advance(sharc::Core &core, unsigned int transport) t
   memory_.set_pc(core.state().registers.pc);
   memory_.begin_instruction();
   clock_.begin_instruction();
-  if (stage_ == Stage::finalizer) { control_.begin_core_instruction(); }
+  if (stage_ >= Stage::finalizer) { control_.begin_core_instruction(); }
   const auto result = core.run(1);
   if (result.has_fault || result.progress.instructions != 1) {
     std::ostringstream message;
@@ -298,7 +375,7 @@ std::uint64_t SharcStartup::advance(sharc::Core &core, unsigned int transport) t
   }
   memory_.commit_instruction();
   clock_.commit_instruction();
-  if (stage_ == Stage::finalizer) { control_.commit_core_instruction(); }
+  if (stage_ >= Stage::finalizer) { control_.commit_core_instruction(); }
   if (!clock_access_) {
     const auto clocks = static_cast<std::uint32_t>(result.progress.base_cycles);
     clock_.advance({.core_cycles = clocks, .clkin_cycles = bypassed ? clocks : 0});
@@ -311,7 +388,7 @@ std::uint64_t SharcStartup::advance(sharc::Core &core, unsigned int transport) t
 
   memory_.abort_instruction();
   clock_.abort_instruction();
-  if (stage_ == Stage::finalizer) { control_.abort_core_instruction(); }
+  if (stage_ >= Stage::finalizer) { control_.abort_core_instruction(); }
   throw;
 }
 
@@ -329,6 +406,7 @@ bool SharcStartup::read(void *owner,
       dsp.clock_access_ = true;
       return true;
     }
+    dsp.check_foreground_width(*access);
     value = dsp.memory_.read(*access);
     return true;
   } catch (...) {
@@ -346,12 +424,23 @@ bool SharcStartup::write(sharc::MemorySpace space,
       clock_access_ = true;
       return true;
     }
-    if (access.address >= normal_ram_first) { check_code_alias(access); }
+    if (stage_ != Stage::foreground && access.address >= normal_ram_first) {
+      check_code_alias(access);
+    }
+    check_foreground_width(access);
     memory_.write(access, value);
     return true;
   } catch (...) {
     device_fault_ = std::current_exception();
     return false;
+  }
+}
+
+void SharcStartup::check_foreground_width(SharcAccess access) const {
+  if (stage_ == Stage::foreground && normal_ram_address(access.address) &&
+      (access.width == SharcWidth::normal32 || access.width == SharcWidth::extended40) &&
+      access.width != control_.data_width(access.address)) {
+    throw std::runtime_error("SHARC data access exceeds the installed SYSCTL width profile");
   }
 }
 

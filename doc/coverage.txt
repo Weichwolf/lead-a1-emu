@@ -445,10 +445,11 @@ ID  State    Current evidence / remaining work
              PC 0x8c003 after 5,352,855 DSP instructions.
              The scheduler accounts for P1I vector entry separately. The
              original RTI returns to PC 0x8c003 after 5,352,856 DSP
-             instructions. The installed image stops at the first
-             restored foreground instruction. Foreground execution,
-             the remaining upload, both releases and restart are open
-             in #3.
+             instructions. The normal launch executes the two restored
+             foreground passes and reaches the native-to-VISA jump at
+             PC 0x8c005 after 5,352,860 DSP instructions. Executing the
+             jump, the remaining upload, both releases and restart are
+             open in #3.
              An isolated replay using SHARC 6588471 and a supplied SPI
              stream reaches the terminal header at PC 0x8c019. It
              processes all 599 ordinary OS transport 1 records and
@@ -471,6 +472,17 @@ ID  State    Current evidence / remaining work
              vector and checks the tagged return above the original loop
              frame. The original RTI restores PC 0x8c003 after 4,878,445
              instructions and clears the P1I in-service bit.
+             Live-SRAM replays select a late PM fetch response. They
+             compare all 384 DMA words before foreground execution and
+             check the first pass's 40-bit self-write and delayed SYSCTL
+             update. The second pass retires the actual replacement word
+             and restores the saved SPI vector. Four original instructions
+             reach PC 0x8c005 with an empty loop stack and settled SYSCTL
+             0x4. OS transport 1 reaches this point after 4,878,449
+             instructions. Transport 0 reaches it after 4,892,149
+             instructions, with 607 ordinary records, 51,869 matched
+             SRAM cells and 28,144 IOD0 grants. See sharc-fetch-memory.txt
+             for the response assumption.
              The earlier checked ELF probe runs both original ARM0 entries
              to the first RSTYPE read and compares all RAM with the ARM926
              trace. See a1r-hardware.txt.

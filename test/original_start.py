@@ -23,10 +23,10 @@ def main(emulator):
     if not bundle.is_file():
         print("SKIP: original reference absent")
         return 77
-    # The original final vector transfer wakes IDLE and the P1I handler returns through RTI.
+    # The original finalizer restores the SPI vector and reaches the native-to-VISA jump.
     expected = (
-        "Firmware run failed: OS 1.36 SHARC transport 1 at PC 0x8c003 after "
-        "5352856 instructions: execution reached an undeclared instruction"
+        "Firmware run failed: OS 1.36 SHARC transport 1 at PC 0x8c005 after "
+        "5352860 instructions: execution reached an undeclared instruction"
     )
     for _ in range(2):
         result = run(emulator, bundle)

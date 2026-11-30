@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <optional>
 #include <sharc/core.hpp>
 #include <sharc/memory.hpp>
 
@@ -27,11 +28,29 @@ public:
   [[nodiscard]] std::uint64_t advance(sharc::Core &core, unsigned int transport);
 
 private:
-  enum class Stage : std::uint8_t { reset, boot, loader_setup, loader, finalizer };
+  enum class Stage : std::uint8_t {
+    reset,
+    boot,
+    loader_setup,
+    loader,
+    finalizer,
+    finalizer_irq,
+    foreground
+  };
   void start(sharc::Core &core);
   void enter_loader(sharc::Core &core);
+  void prepare_foreground(sharc::Core &core);
   void prepare_at_pc(sharc::Core &core);
   [[nodiscard]] std::uint64_t enter_spi_interrupt(sharc::Core &core, unsigned int transport);
+  [[nodiscard]] std::uint64_t bound_word(std::uint32_t address) const;
+
+  struct InstructionWord {
+    std::uint32_t address;
+    std::uint64_t value;
+  };
+
+  void bind_word(InstructionWord word);
+  void check_foreground_width(SharcAccess access) const;
   static bool read(void *owner,
                    sharc::MemorySpace space,
                    sharc::MemoryView view,
@@ -45,6 +64,7 @@ private:
   std::array<std::byte, kernel_bytes> code_{};
   SharcClock clock_{{.configuration = 0, .input_stable = true, .reset_settled = true}};
   std::exception_ptr device_fault_;
+  std::optional<sharc::DeferredArithmeticLoop> foreground_loop_;
   Stage stage_{Stage::reset};
   bool clock_access_{};
 };
