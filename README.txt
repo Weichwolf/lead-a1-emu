@@ -14,9 +14,9 @@ live under src/vi. The CLI lives under src/app, and future host audio and MIDI
 transport belongs under src/host.
 
 Image parsing, verified local references and the GTK snapshot viewer are usable.
-The normal command starts original OS 1.36 at ARM0 and executes the initial
-ARM setup and BSS initialization. Runtime initialization, DSP startup, MIDI,
-audio and firmware-state publication remain open. See doc/coverage.txt.
+The normal command starts original OS 1.36 at ARM0, enables the guest MMU
+and executes the initial interrupt-controller setup. Further runtime
+initialization, DSP startup, MIDI and audio remain open. See doc/coverage.txt.
 
 Build and checks (Linux, regular user)
 
@@ -69,9 +69,10 @@ for local analysis. See doc/firmware-format.txt.
   build/strict/lead-a1-emu doc/local/reference/firmware.bin
 
 The normal command verifies the pinned bundle, stages original OS sections and
-runs the prepared ARM0 code. The current build reports the first unprepared
-runtime PC and exits with an error. Use ctest --preset strict -R original_arm0_start
-to repeat the entry regression with the local bundle.
+runs the prepared ARM code. The current build reaches the first PSC0.PTSTAT
+read and reports the unresolved device access. Use
+ctest --preset strict -R original_arm0_start to repeat the startup regression
+with the local bundle.
 
 Native parameter UI
 
