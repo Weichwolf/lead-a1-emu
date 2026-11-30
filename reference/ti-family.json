@@ -23,7 +23,7 @@
       "url": "https://www.ti.com/lit/gpn/AM1707",
       "bytes": 1661407,
       "sha256": "86441d0065e94257724cdd3e99e05a841a3ddfd7ec49c59852445c73138739a5",
-      "sections": "Table 3-1 and Figure 3-1 specify the 256-ball ZKB package. This excludes AM1707 as the photographed 176-lead CLA29B U27. The same table lists the same DEVIDR0 values as AM1705."
+      "sections": "Table 3-1 and Figure 3-1 specify the 256-ball ZKB package. This excludes AM1707 as the photographed 176-lead CLA29B U27. The same table lists the same DEVIDR0 values as AM1705. Table 6-1 specifies the AM1707 RESET-to-RESETOUT delays in OSCIN cycles."
     },
     {
       "author": "Texas Instruments",
@@ -136,6 +136,14 @@
       "bytes": 204420,
       "sha256": "68b1a8f3ec0128c58405ebb25cf6a496a56f081fd6e5ea18e406a10507d175c2",
       "sections": "Section 1 package revision marking. Advisory 2.0.20 documents initial ARM idle vectors written through PRU0, acknowledgement to the internal boot DSP, and lack of boot-medium activity on PRU failure, on revisions 2.0 and earlier."
+    },
+    {
+      "author": "Texas Instruments",
+      "title": "OMAP-L137 Silicon Revisions 3.0, 2.1, 2.0, 1.1, and 1.0 Errata, SPRZ291I",
+      "url": "https://www.ti.com/lit/er/sprz291i/sprz291i.pdf",
+      "bytes": 378698,
+      "sha256": "069028c2c41c36e14cba2fab7196918c0a9bb7482b1f8005cf1ea46b75e1616d",
+      "sections": "Advisory 2.0.20, Figures 5–8. The related OMAP-L137 advisory illustrates the two intervals for old-silicon recovery and the corrected DSP ROM sequence. It gives no fitted A1R timing or ROM contents."
     },
     {
       "author": "Texas Instruments",

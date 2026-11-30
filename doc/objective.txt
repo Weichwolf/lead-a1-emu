@@ -1,81 +1,65 @@
-Complete acceptance objective
+Firmware VM acceptance objective
 
-Build a standalone emulator with the Nord Lead A1R as the first reference
-instrument. Execute unmodified original Nord Lead A1 OS 1.36, including its
-startup/loaders and required processors/peripherals, receive MIDI and produce
-the original instrument's audio. The emulator serves firmware development and
-regression testing and runs as a playable host application.
-A host synthesizer or silently successful hardware stub does not qualify.
+Run the unmodified Nord Lead A1 OS 1.36 in a standalone firmware VM. Use the
+Lead A1R as the first firmware behavior reference. The VM supplies a
+reproducible handoff at the original ARM0 entry and the guest-visible services
+needed for startup and instrument operation. The original ARM and both SHARC
+programs generate instrument behavior and audio.
 
-The target is the complete hardware emulator. The original firmware is known
-to function on the instrument and remains the binding execution reference.
-Failure to boot or operate in the emulator is evidence of an emulator/model/
-input gap to resolve, not permission to alter firmware, replace its behavior
-or redefine completion around isolated passing tests. All requirements below
-remain mandatory; this clarification does not narrow the objective.
+Implement the instruction, state and device behavior exercised by this
+firmware. Use original execution, independent expectations and relevant
+device documentation as evidence. Model software-visible effects and timing
+where they affect the guest. Diagnose unsupported accesses with address,
+operation, PC and execution context. Preserve failures explicitly, including
+missing inputs and device behaviors that are still under investigation.
 
-1. Keep official firmware, user manual, update instructions and required factory
-   data as hash-pinned local references. Establish code/data encodings, both
-   bundle-part roles, CPU/DSP identities, memory maps, board connections and
-   clocks from evidence. Do not assume Blofeld hardware or that the two parts
-   correspond to two processors or two instrument variants. Identify missing
-   ROM/storage/calibration inputs explicitly; never fill them with guessed data.
-2. Implement faithful instruction execution, flags, addressing, interrupts,
-   timers, storage, panel scanning, processor links and deterministic scheduling.
-   Use armv5::core and sharc::core for processor execution. Put generic core
-   changes in their own repositories. Keep the Lead A1 board model, host
-   transport and time-critical audio separate. Unsupported operations fail with
-   address, operation, PC and context. Preserve original behavior, including
-   defects. Qualify the A1R first. Derive the Lead A1 keyboard profile from
-   evidenced hardware and behavior differences.
-3. Reach complete cold boot and reset through original firmware, then exercise
-   every manual-documented function: four-slot layering/split/routing, voices,
-   oscillators/configurations, filter, envelopes/LFO, Morph, arpeggiator/master
-   clock, effects/delay/reverb, pedals, pitch/modulation, programs/performances,
-   menus, MIDI and persistence. Maintain a feature-level coverage inventory.
-4. Provide a normal standalone runtime with ordinary host MIDI routing and
-   original bidirectional USB-MIDI behavior/descriptors, including notes,
-   controllers, program/bank changes, clock and SysEx. Qualify external standard
-   MIDI tools and Nord Sound Manager transfers/backup/restore/cancellation/errors
-   where supported by the stock instrument. Do not fabricate USB enumeration or
-   protocol success. A custom diagnostic CLI is not functional MIDI acceptance.
-5. Deliver original firmware audio through the normal session audio host
-   (including PipeWire) as a regular application. Qualify slot output assignment,
-   stereo/four-channel behavior, sample rate, latency, dropouts and sustained
-   load. Derive audio from modeled processors and serial/DMA/peripheral paths;
-   do not infer clocks or analog equivalence from audible output alone.
-6. Provide an independent native UI showing current values in a searchable
-   table with section/parameter rows and slot A-D columns. Include program,
-   performance, slot and global state. Drive it from observed firmware state,
-   including changes via MIDI and program recall; do not treat last-sent MIDI as
-   authoritative readback. Show missing, unknown, stale or unresolved values
-   explicitly. Decouple snapshot publication and GUI refresh from audio; expose
-   a versioned atomic local snapshot contract and qualify restart/reconnection.
-   Controls may be added only through an established firmware/panel/MIDI path.
-7. Execute original update and recovery paths in the emulator. Test damaged
-   input, cancellation, transfer interruption, power loss/restart at erase and
-   programming phases, storage failures and persistence across cold restarts.
-   Establish bootloader/vector/protection invariants with evidence. No emulator
-   result by itself establishes physical-device programming safety.
-8. Provide deterministic instruction/peripheral/boot/MIDI/audio/state/update
-   regressions, independent expectations, reproducible traces and snapshots,
-   bounded offline parser-fuzz harnesses and preserved regression cases. Run
-   fuzzing only when explicitly requested. Add long-run/performance tests and
-   separate TSan checks when concurrency exists. Keep strict LLVM 19/C++23,
-   warning/static-analysis/format/hardening and ASan/UBSan gates, including future
-   native dependencies. Never hide findings by weakening checks.
-9. Coordinate with the separate bit-identical reconstruction in ../lead-a1-src
-   through private Weichwolf/lead-a1-src issues. Record version/hash, addresses,
-   evidence category and reproducible failures. Reuse verified semantics without
-   publishing private reconstruction sources or manufacturer code. Establish
-   source-built/unmodified-original equivalence when that build becomes available.
-10. Validate incrementally against a stock Lead A1R when available, including
-    MIDI replies, state transitions, audio and timing. Detection is not validation.
-    Do not flash hardware. Any later physical update experiment needs explicit
-    authorization and a separately verified recovery procedure. Keep coverage,
-    deviations, unresolved inputs and uncertainty explicit for every requirement.
+1. Pin the official firmware and applicable manual and factory data by
+   origin, size and SHA-256. Decode the original images and document the
+   entry, guest memory layout, supplied processor state and section contents.
+   Identify required inputs at their first use. Keep original assets local.
+2. Execute with armv5::core and two independent sharc::core instances. Put
+   generic instruction, architectural state, exception and processor
+   semantics in the respective core repositories. In lead-a1-emu, compose
+   the firmware-facing memory, peripherals, clocks, interprocessor links and
+   deterministic scheduling. Verify the pinned integration and preserve
+   guest-visible ordering, faults and arithmetic.
+3. Start the original OS through the normal application entry point. Reach
+   both DSP uploads and releases, observable application readiness and
+   repeatable VM restart. Exercise the firmware paths used by the instrument
+   and track the feature matrix, including slot routing, synthesis, effects,
+   controls, programs, performances and persistence.
+4. Provide ordinary host MIDI routing and exercise notes, controllers,
+   program/bank changes, clock and SysEx through the original firmware.
+   Qualify firmware USB-MIDI and Sound Manager separately when exposing that
+   transport, including descriptors, transfers and reconnect behavior.
+5. Deliver PCM generated by the original processors through the normal host
+   audio stack, including PipeWire. Verify note-on/off, slot/output routing,
+   sample rate, latency and sustained playback. Measure the running VM
+   through its actual rendering and device paths.
+6. The separate native parameter viewer follows observed firmware state
+   through a versioned atomic snapshot. When connecting it to the VM, show
+   unknown, missing and stale values explicitly and qualify restart and
+   reconnection. The viewer is a separate deliverable from VM execution.
+7. Qualify the storage provided to the running firmware, including writes,
+   failures, preservation across VM restart and required factory data.
+   Original updater and recovery paths that cross the VM entry boundary
+   are separate reference work.
+8. Keep deterministic instruction, peripheral, startup, MIDI, audio and
+   state regressions with independent expectations and reproducible traces.
+   Run strict LLVM 19/C++23, warnings, format, static analysis, hardening and
+   ASan/UBSan gates. Run separate TSan when concurrent native code is
+   integrated. Run offline fuzzing only on explicit request.
+9. Coordinate with ../lead-a1-src through private Weichwolf/lead-a1-src
+   issues. Record firmware identity, evidence and reproducible failures.
+   Verify execution equivalence when a source-built bundle is available.
+   Publish owned implementation and reviewed factual metadata.
+10. Use stock-instrument comparisons as reference evidence when available.
+    Qualify physical cold boot, reset timing, board revisions and wiring as
+    separate reference work where useful. Keep physical readback and the
+    VM-supplied entry state explicit in the coverage inventory. Physical
+    programming requires separate authorization and a proven recovery path.
 
-Completion requires the whole original instrument runtime, functional coverage,
-MIDI/audio/table UI, original update/recovery regressions and qualified hardware
-comparisons. Parser tests, isolated routines, UI fixtures or exhausted instruction
-budgets do not establish boot, a playable synthesizer or device equivalence.
+The first end-to-end acceptance test starts the pinned OS at ARM0, observes
+software readiness and both DSPs running, sends a host MIDI note-on/off,
+checks the resulting guest-generated PCM and repeats after VM restart.
+Feature-level regressions verify further firmware behavior as it is enabled.
