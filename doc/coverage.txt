@@ -75,6 +75,11 @@ ID  State    Current evidence / remaining work
              in an ARM926 fixture with local RAM mapped and ARM0 bytes
              unpopulated. The original entry route, RAM contents and
              mappings remain open.
+             An inherited heap top in writable CODE can stop both images
+             before RSTYPE. Restoring its pinned value reaches the read.
+             Both same-slot runtime load attempts overwrite upcoming code
+             while staging, with flat mapping and caches disabled. The
+             installed loader's placement and state restoration remain open.
              The original quiesce path orders panel/GPIO, interrupt and CPU
              shutdown, with explicit controller and MMU inputs. The OS
              and test program roles are established for the pinned bundle.

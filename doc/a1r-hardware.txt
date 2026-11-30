@@ -475,6 +475,16 @@ Early startup after entry
   loaded CODE extent. That data needs writable SDRAM at the first runtime
   initializer. The code and data share the same update section.
 
+  At the first allocation after the direct software transfer, both images
+  read a heap top pointer initialized inside CODE. The original board setup
+  advances that pointer into the heap before quiesce. Reentering with the
+  live value reaches the original fatal loop before RSTYPE. In the fixture,
+  restoring this one word from the pinned CODE data before the allocation
+  reaches RSTYPE in both images. Restoring only the separate morecore base
+  word leaves the early stop. Clearing BSS leaves both initialized CODE
+  words in place. The A1R loader's installation of this state remains open
+  at the first allocation.
+
   With the supplied RSTYPE=1 and panel inputs used for the first SPI and
   I2C1 exchanges below, the runtime constructor makes the first read of
   inherited data within each loaded SRAM section. It saves the current
@@ -1043,6 +1053,16 @@ currently active section loader's code at 0xc003e300, where the probe stops.
 A working path must keep the loader's live instructions and data available
 while writing these ranges. Which loader and mappings provide that on an
 A1R remain open. See private lead-a1-src issue #1 for the probe boundaries.
+
+With their own slot selected in the pinned CAB, both original runtime readers
+begin loading their current image. In a flat ARM926 fixture with MMU and
+caches disabled, the OS stages compressed data over the SPI helper it
+calls during the copy. The test program stages
+over its decoder entry and reaches an overwritten header-field reader
+before dispatching the decoder. Both probes stop at the first observed
+fetch whose bytes have changed. These findings constrain any loader that
+executes from the destination region. The installed first-stage placement
+and physical cache and mapping state remain open.
 
 The public update images contain both stored and direct-address load methods.
 An aligned ARM branch and pointer audit of all six decoded sections finds
