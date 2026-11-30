@@ -16,6 +16,7 @@
 #include "vi/mcu/gpio.hpp"
 #include "vi/mcu/i2c.hpp"
 #include "vi/mcu/pll_reset_status.hpp"
+#include "vi/mcu/pru_control.hpp"
 #include "vi/mcu/pruss_intc.hpp"
 #include "vi/mcu/psc.hpp"
 #include "vi/mcu/spi.hpp"
@@ -66,6 +67,7 @@ private:
     std::uint32_t base;
     std::uint32_t size;
     MemoryDevice *registers;
+    bool yield_after_write{};
   };
 
   struct Dsp {
@@ -93,9 +95,11 @@ private:
   swap(void *owner, std::uint32_t address, unsigned int width, std::uint32_t &value) noexcept;
   [[nodiscard]] bool access(MemoryAccess access, bool writing, std::uint32_t &value) noexcept;
   void dispatch(BoardEvent event);
+  void dispatch_psc(BoardEvent event);
   void dispatch_sharc(BoardEvent event);
   void dispatch_sharc_serial(BoardEvent event);
   void complete_event(BoardEvent event, std::optional<std::uint64_t> following);
+  void schedule_pru_resets(std::uint64_t cycles);
   void schedule_usb(std::uint64_t cycles);
   void schedule_spi(std::uint64_t cycles);
   void publish_spi_events(DspBoundary boundary);
@@ -111,6 +115,8 @@ private:
   static constexpr std::uint32_t psc_base = 0x01c10000;
   static constexpr std::uint32_t syscfg_base = 0x01c14000;
   static constexpr std::uint32_t pruss_base = 0x01c34000;
+  static constexpr std::uint32_t pru0_control_base = 0x01c37000;
+  static constexpr std::uint32_t pru1_control_base = 0x01c37800;
   static constexpr std::uint32_t timer0_base = 0x01c20000;
   static constexpr std::uint32_t timer1_base = 0x01c21000;
   static constexpr std::uint32_t spi0_base = 0x01c41000;
@@ -124,6 +130,7 @@ private:
   Aintc aintc_{Aintc::reset_reference()};
   Psc psc_{PscInstance::psc0, 0, {.spi = ModuleState::enabled}};
   PrussIntc pruss_{ModuleState::reset_disabled};
+  std::array<PruControl, 2> pru_controls_;
   Timer64p timer0_;
   Timer64p timer1_;
   Gpio gpio_{Gpio::reset_reference(gpio_register_pins)};
@@ -137,20 +144,29 @@ private:
   Uart uart1_;
   Syscfg syscfg_;
   Usb usb0_;
-  std::array<Device, 13> devices_{{{.base = pll_base, .size = 0x1000, .registers = &pll_},
-                                   {.base = aintc_base, .size = 0x2000, .registers = &aintc_},
-                                   {.base = psc_base, .size = 0x1000, .registers = &psc_},
-                                   {.base = syscfg_base, .size = 0x1000, .registers = &syscfg_},
-                                   {.base = pruss_base, .size = 0x1000, .registers = &pruss_},
-                                   {.base = timer0_base, .size = 0x1000, .registers = &timer0_},
-                                   {.base = timer1_base, .size = 0x1000, .registers = &timer1_},
-                                   {.base = spi0_base, .size = 0x1000, .registers = &spi0_},
-                                   {.base = uart1_base, .size = 0x1000, .registers = &uart1_},
-                                   {.base = usb0_base, .size = 0x1000, .registers = &usb0_},
-                                   {.base = i2c1_base, .size = 0x1000, .registers = &i2c1_},
-                                   {.base = gpio_base, .size = 0x1000, .registers = &gpio_},
-                                   {.base = panel_base, .size = 8, .registers = &panel_}}};
-  static constexpr unsigned int event_sources = 10;
+  std::array<Device, 15> devices_{
+      {{.base = pll_base, .size = 0x1000, .registers = &pll_},
+       {.base = aintc_base, .size = 0x2000, .registers = &aintc_, .yield_after_write = true},
+       {.base = psc_base, .size = 0x1000, .registers = &psc_, .yield_after_write = true},
+       {.base = syscfg_base, .size = 0x1000, .registers = &syscfg_, .yield_after_write = true},
+       {.base = pruss_base, .size = 0x1000, .registers = &pruss_},
+       {.base = pru0_control_base,
+        .size = 8,
+        .registers = pru_controls_.data(),
+        .yield_after_write = true},
+       {.base = pru1_control_base,
+        .size = 8,
+        .registers = &pru_controls_.back(),
+        .yield_after_write = true},
+       {.base = timer0_base, .size = 0x1000, .registers = &timer0_, .yield_after_write = true},
+       {.base = timer1_base, .size = 0x1000, .registers = &timer1_, .yield_after_write = true},
+       {.base = spi0_base, .size = 0x1000, .registers = &spi0_, .yield_after_write = true},
+       {.base = uart1_base, .size = 0x1000, .registers = &uart1_},
+       {.base = usb0_base, .size = 0x1000, .registers = &usb0_, .yield_after_write = true},
+       {.base = i2c1_base, .size = 0x1000, .registers = &i2c1_},
+       {.base = gpio_base, .size = 0x1000, .registers = &gpio_, .yield_after_write = true},
+       {.base = panel_base, .size = 8, .registers = &panel_}}};
+  static constexpr unsigned int event_sources = 12;
   BoardScheduler scheduler_{BoardScheduleState{.sources = std::vector<BoardSource>(event_sources)}};
   armv5::Core *mcu_{};
   std::array<sharc::Core, 2> *dsps_{};

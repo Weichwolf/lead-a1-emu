@@ -34,6 +34,7 @@ constexpr unsigned int usb_phy_lock_event = 4;
 constexpr unsigned int first_spi_dma_event = 5;
 constexpr unsigned int first_sharc_event = 7;
 constexpr unsigned int sharc_serial_event = 9;
+constexpr unsigned int first_pru_reset_event = 10;
 constexpr std::uint64_t auxclk_period = 19;
 // The VM supplies bounded USB startup timing while the virtual cable is absent.
 constexpr std::uint64_t usb_reset_cycles = 16;
@@ -121,6 +122,7 @@ void McuStartupIo::arm_boundary(std::uint64_t cycles) {
   schedule_spi(cycles);
   if (event_faulted()) { return; }
   schedule_usb(cycles);
+  schedule_pru_resets(cycles);
   while (const auto next = scheduler_.next()) {
     if (next->timestamp > cycles) { break; }
     const auto pending = scheduler_.claim();
@@ -131,23 +133,21 @@ void McuStartupIo::arm_boundary(std::uint64_t cycles) {
 }
 
 void McuStartupIo::dispatch(BoardEvent event) {
-  std::optional<std::uint64_t> following;
   if (event.source == psc_event) {
-    psc_.complete_transition();
-    const auto pru = psc_.pru_state();
-    if (!pru) { throw std::logic_error("PSC0 lacks its PRU module"); }
-    pruss_.set_module_state(*pru);
-    const auto spi = psc_.spi_state();
-    spi0_.set_module_power(
-        {.clock_enabled = spi == ModuleState::enabled || spi == ModuleState::sync_reset,
-         .reset_asserted = spi == ModuleState::reset_disabled || spi == ModuleState::sync_reset});
-  } else if (event.source == spi_event) {
+    dispatch_psc(event);
+    return;
+  }
+
+  std::optional<std::uint64_t> following;
+  if (event.source == spi_event) {
     if (const auto delay = advance_spi()) { following = event.timestamp + *delay; }
     if (event_faulted()) { return; }
   } else if (event.source == usb_reset_event) {
     usb0_.complete_reset();
   } else if (event.source == usb_phy_lock_event) {
     syscfg_.complete_usb_phy_lock();
+  } else if (event.source >= first_pru_reset_event) {
+    pru_controls_.at(event.source - first_pru_reset_event).complete_reset();
   } else if (event.source == sharc_serial_event) {
     dispatch_sharc_serial(event);
     return;
@@ -164,6 +164,33 @@ void McuStartupIo::dispatch(BoardEvent event) {
     if (timer_clock_enabled()) { following = event.timestamp + auxclk_period; }
   }
   complete_event(event, following);
+}
+
+void McuStartupIo::dispatch_psc(BoardEvent event) {
+  psc_.complete_transition();
+  const auto pru = psc_.pru_state();
+  if (!pru) { throw std::logic_error("PSC0 lacks its PRU module"); }
+  pruss_.set_module_state(*pru);
+  for (auto &control : pru_controls_) { control.set_module_state(*pru); }
+  const auto spi = psc_.spi_state();
+  spi0_.set_module_power(
+      {.clock_enabled = spi == ModuleState::enabled || spi == ModuleState::sync_reset,
+       .reset_asserted = spi == ModuleState::reset_disabled || spi == ModuleState::sync_reset});
+  complete_event(event, std::nullopt);
+  schedule_pru_resets(event.timestamp);
+}
+
+void McuStartupIo::schedule_pru_resets(std::uint64_t cycles) {
+  for (unsigned int index = 0; index < pru_controls_.size(); ++index) {
+    const auto source = first_pru_reset_event + index;
+    const bool scheduled = scheduler_.state().sources[source].next.has_value();
+    if (pru_controls_[index].reset_pending()) {
+      // The startup profile supplies one ARM base cycle per PRU reset clock.
+      if (!scheduled) { scheduler_.rearm(source, cycles + 1); }
+    } else if (scheduled) {
+      scheduler_.park(source);
+    }
+  }
 }
 
 void McuStartupIo::dispatch_sharc(BoardEvent event) {
@@ -423,12 +450,7 @@ bool McuStartupIo::access(MemoryAccess access, bool writing, std::uint32_t &valu
     try {
       if (writing) {
         registers.write(offset, value);
-        if (mcu_ != nullptr &&
-            (&registers == &psc_ || &registers == &aintc_ || &registers == &timer0_ ||
-             &registers == &timer1_ || &registers == &spi0_ || &registers == &syscfg_ ||
-             &registers == &usb0_ || &registers == &gpio_)) {
-          mcu_->request_yield();
-        }
+        if (mcu_ != nullptr && device->yield_after_write) { mcu_->request_yield(); }
       } else {
         value = static_cast<std::uint32_t>(registers.read(offset));
       }

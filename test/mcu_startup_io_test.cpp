@@ -298,12 +298,20 @@ void check_psc_transition() {
   constexpr std::uint32_t pru_control = 0x01c10a34;
   constexpr std::uint32_t pru_status = 0x01c10834;
   constexpr std::uint32_t pru_global_enable = 0x01c34010;
+  constexpr std::uint32_t pru0_control = 0x01c37000;
+  constexpr std::uint32_t pru1_control = 0x01c37800;
+  constexpr std::uint32_t pru1_status = 0x01c37804;
+  constexpr std::uint32_t released = 1;
+  constexpr std::uint32_t execution_enable = 2;
+  constexpr std::uint32_t counter_enable = 8;
   constexpr std::uint32_t enabled_status = 0x1f03;
   constexpr std::uint64_t command_retirement = 100;
   lead_a1::McuStartupIo board(lead_a1::PllResetCause::power_on);
   const auto io = board.callbacks();
   std::uint32_t value = 0;
   require(!io.read(io.owner, pru_global_enable, word_bytes, value), "PRUSS was not reset gated");
+  require(!io.write(io.owner, pru1_control, word_bytes, 0),
+          "PRU software reset bypassed PSC gating");
   require(io.read(io.owner, psc_status, word_bytes, value) && value == 0, "PSC reset busy");
   require(io.write(io.owner, pru_control, word_bytes, 3) &&
               io.write(io.owner, psc_command, word_bytes, 1),
@@ -319,6 +327,24 @@ void check_psc_transition() {
           "PSC did not apply the requested module state");
   require(io.read(io.owner, pru_global_enable, word_bytes, value) && value == 0,
           "PRUSS did not expose its reset value after enable");
+  require(io.read(io.owner, pru1_control, word_bytes, value) && value == released &&
+              io.read(io.owner, pru1_status, word_bytes, value) && value == 0 &&
+              io.write(io.owner, pru0_control, word_bytes, released | counter_enable),
+          "PRU reset state or counter control missing");
+  require(io.write(io.owner, pru1_control, word_bytes, 0), "PRU1 soft reset rejected");
+  board.arm_boundary(command_retirement + 2);
+  require(board.next_event_cycle() == command_retirement + 3 &&
+              io.read(io.owner, pru1_control, word_bytes, value) && value == 0,
+          "PRU1 soft reset cleared before a clock edge");
+  board.arm_boundary(command_retirement + 3);
+  require(!board.next_event_cycle() && io.read(io.owner, pru1_control, word_bytes, value) &&
+              value == released && io.read(io.owner, pru0_control, word_bytes, value) &&
+              value == (released | counter_enable),
+          "PRU1 reset did not self-clear or changed PRU0");
+  require(!io.write(io.owner, pru1_status, word_bytes, 1) &&
+              !io.write(io.owner, pru1_control, word_bytes, execution_enable) &&
+              io.read(io.owner, pru1_control, word_bytes, value) && value == released,
+          "Rejected PRU control or status write changed control state");
 }
 
 void check_separate_timer_registers() {

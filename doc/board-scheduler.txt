@@ -378,7 +378,16 @@ while synchronous or module reset reapplies the reset profile.
 SPRUH73Q identifies HMR2 lanes 10 and 11 as reserved. Both original
 constructors write those bytes. The model qualifies the access order
 and leaves readback of the affected lanes unknown. Event sources, pending
-interrupts, routing to processors and PRU execution require further modeling.
+interrupts and routing to processors require further modeling.
+
+PSC0 module 13 gates the separate PRU0 and PRU1 CONTROL and STATUS registers.
+SPRS657F Tables 6-93/94 establish the addresses. The migration guide identifies
+the control register fields as shared with AM335x. As in SPRUH73Q Table 4-41,
+writing CONTROL with SOFT_RST_N cleared requests a software reset and the next
+clock sets the bit again. The VM supplies one ARM base cycle for this delay.
+Each PRU's reset event follows the committed ARM control write. The reset
+register scope covers each halted PRU and its counter-enable control. A write
+that would start instruction execution reports a device fault.
 
 SPRUH93D section 8.6.9 labels PTCMD write-only. Both original CODE
 placements read PTCMD in the module-state helper before OR-ing the domain
