@@ -144,16 +144,35 @@ Board reset / ARM release
 
   AM1705 JTAG PTP signals are TRST at 150, TMS at 152, TDI at 153, TCK at
   155, TDO at 156 and RTCK at 157. The ICEPick-C router exposes the ARM926
-  and embedded trace buffer at ports 18 and 19 (SPRS657F Tables 3-3 and
-  6-98, corroborated by TI's AM1705 CCS target XML). SPRM490 identifies the
-  package and manufacturer fields in the preliminary revision 1.0 IDCODE.
-  Use the later data sheet and CHIPREVID to distinguish the candidate
-  production revisions. The photographed TP5 is an unpopulated 2-by-10
+  and embedded trace buffer (ETB) at ports 18 and 19 (SPRS657F Tables 3-3
+  and 6-98, corroborated by TI's AM1705 CCS target XML). Both have four-bit
+  instruction registers. The default chain contains only the six-bit
+  router. The device-specific examples in §6.27.3 give ROUTER writes
+  0xa2002108 and 0xa3302108. SPRUH35 Tables 2-2/3 decode these as writes to
+  secondary debug TAP registers 2 and 3. Offline evaluation of the
+  unchanged OpenOCD v0.12.0 helper with arguments 18 and 19 instead emits
+  register addresses 0x12 and 0x13. Arguments 2 and 3 match the register
+  addresses in the TI words and produce separate payloads. Observe chain
+  membership and identity before relying on a debugger attachment.
+
+  The preliminary SPRM490 IDCODE is 0x0b7df02f. The part and manufacturer
+  fields match the later AM1705 and AM1707 DEVIDR0 values (SPRS657F Table
+  6-100 and SPRS637E Table 3-1). Capture the full IDCODE after RESET release
+  for the correct variant field. Use CHIPREVID and the package marking to
+  distinguish the candidate production revision and package. The
+  photographed TP5 is an unpopulated 2-by-10
   footprint at about 2.0 mm pitch, estimated independently from the adjacent
   U27 and U38 lead pitches. The legacy Arm 20-pin and cTI 20-pin pitches
   are 2.54 and 1.27 mm (SLAA777A Table 1). The TP5 net assignments, reference
   voltage and usable access on a fitted A1R remain open. See
   reference/hardware-images.json for the measurement.
+
+  SPRS657F §§3.3.6 and 6.4 describe an internal 4 KiB ETB and a POR that
+  resets the emulation logic. A trace configuration made before POR is
+  lost at that reset. A warm reset with TRST high uses a different reset
+  class. The first unaided power-on transactions require an external
+  capture of RESET/TRST and the bus. Treat later ETB or halt captures as
+  observations of the recorded reset class and attachment state.
 
 First ARM fetch / ROM execution
   Documented for AM1705: high reset vector 0xffff0000 in ARM-local RAM, internal
@@ -201,7 +220,11 @@ Boot selection / first medium access
   actual reset class. Software PLL reset has a separate observation boundary.
   The boot modes below use BOOTCFG at 0x01c14020 (SPRABA4C Table 6 and
   SPRUH93D §10.5.3). This list follows the AM1705 modes identified in
-  SPRS657F §4.1. The family table also lists HPI and 16-bit NAND.
+  SPRS657F §4.1. The family table also lists HPI and 16-bit NAND, and
+  SPRUH93D §12.1 also lists 16-bit NAND. The PTP terminal list bonds out only
+  EMA_D[7:0], and the device-specific connection example uses 8-bit NAND
+  (SPRS657F Table 3-5 and §6.10.2). The package pinout limits the physical
+  width of the boot device attached to EMIFA.
   The shared c674x debugger module labels BOOTCFG bits [27:16] as trim
   bits, which the AM1705 TRM marks reserved. Use raw BOOTCFG and the
   AM1705 boot-pin fields for mode selection.
@@ -230,9 +253,10 @@ Boot selection / first medium access
   TI's preliminary PTP BSDL model independently lists sample cells in its
   304-bit boundary register. For BOOT[7,2,1,0,3] the cell indices are
   279, 287, 275, 277 and 285. The model's compliance pattern requires
-  RESET released. Any later boundary sample describes the live pad levels.
-  Compare those with BOOTCFG and the levels at the reset edge, especially
-  after SPI pinmux changes the shared pads' functions.
+  RESET released. SPRS657F §6.27.4 specifies waiting at least 6000 OSCIN
+  cycles after reset before entering boundary scan (250 us at 24 MHz).
+  Compare the resulting live pad levels with BOOTCFG and the independent
+  reset-edge capture, especially after SPI pinmux changes the pad functions.
 
   SPI0 flash requires high levels on PTP pins 11 (BOOT[2]/SPI0_CLK) and
   17 (BOOT[0]/SPI0_SOMI) at the reset latch. A deselected U38 in extended
