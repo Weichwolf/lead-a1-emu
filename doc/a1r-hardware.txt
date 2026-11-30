@@ -20,9 +20,10 @@ Nord's OS history introduces A1R Note Trig in v1.24. The manual (pp. 5–6,
 the A1R's Shift + Note Trig behavior. The manual and a finished A1R panel
 photo place the Note Trig label below the upper reverb button, above the
 separate On/Like button. Turning the Program Dial while holding Shift +
-Note Trig selects the note. The A1R panel scan coordinates and physical
-model input level remain open. See reference/1.36.json, reference/manual.json
-and reference/hardware-images.json.
+Note Trig selects the note. The original runtime scan coordinates are
+established below. The fitted A1R panel connections and physical model input
+level remain open. See reference/1.36.json, reference/manual.json and
+reference/hardware-images.json.
 
 Reset to original image entry
 
@@ -792,10 +793,28 @@ active, a shifted press queued a press and release queued the matching note
 release. A repeated shifted press queued release before the next press, and
 an unshifted press left the queue unchanged. A Program Dial delta changed
 the selected note from 72 to 77, preserved the active note for release, and
-the next press used 77. The dial clamped the selection at 0 and 127. The
-panel scan coordinates, continuous panel-to-voice execution and device
-behavior remain open. See the pinned Nord manual and private lead-a1-src
-issue #1 for sources and probe details.
+the next press used 77. The dial clamped the selection at 0 and 127.
+Continuous panel-to-voice execution and device behavior remain open.
+
+The hash-pinned OS and test program runtime scanners and event producers
+were run with controlled byte-level CS2 inputs. Both emit the same IDs and
+modifier states. The OS routes ID 25 to its Store handler and takes a
+separate branch when its Shift modifier is set. The generated ID 1 event
+takes the OS's model-dependent Note Trig route described above. In these
+paths, setting the listed bit in the raw CS2 read byte produces a press.
+
+  Control            CS2 selector  Raw bit  Event ID  Candidate AM1705 PTP
+  Shift              0x10          5        37        EMA_D[5], pin 51
+  Store              0x08          1        25        EMA_D[1], pin 45
+  Note Trig (A1R)    0x01          1         1        EMA_D[1], pin 45
+
+Selector 0x01 bit 6, sampled earlier during board setup, is masked out of
+the runtime button input. Capture it independently of the controls above.
+These coordinates describe the original software interface. The A1R 60266
+panel continuity, physical switch polarity, and the installed loader's
+first recovery-key sample remain open. The pin assignments come from
+SPRS657F Table 3-5 for the candidate MCU. See the pinned Nord manual and
+private lead-a1-src issue #1 for the control labels and original-code probes.
 
 The original EP0 vendor input request 1 returns the published value from
 0x8001fff2 as a little-endian halfword. The control Version reply independently
