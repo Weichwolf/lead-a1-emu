@@ -287,7 +287,11 @@ ID  State    Current evidence / remaining work
              interrupt frame accepts transport 1 P6 with NESTM set. The
              handler reads the live IDP index, skips an empty command ring
              and restores MODE1. The OS SPORT0 A chain-pointer read overlaps
-             a pending TCB load. TP reaches a guarded FLAG1 output toggle.
+             a pending TCB load at 21 of 26 CCLK. A phase control after
+             the load reads the installed pointer 0x942ac. The VM assumes
+             the read holds until the new descriptor is installed. An
+             owned IOP test checks deferred capture and snapshot restore.
+             TP reaches a guarded FLAG1 output toggle.
              The pinned core accepts classic P6 in a separate control but
              stops at the original VISA loop in a preparation probe. Full
              IRQ scheduling, physical wiring, reset and actual clock phases
@@ -358,8 +362,11 @@ ID  State    Current evidence / remaining work
              SPI links, DMA, memory and peripheral models have component checks.
              Normal ARM0 startup binds guest RAM, early board time, Timer0
              interrupt routing and SPI0/NOR, I2C1 and UART1 MMIO to the ARM
-             core. DSP memory, GPIO/FLAG wiring, interrupt routing and
-             board-time delivery need binding to the SHARC cores.
+             core. For the SPI loader, the board binds each SHARC's RAM,
+             receiver DMA, interrupt latch and GPIO/FLAG wiring to its
+             independent core and schedules them on the ARM timeline.
+             Application interrupt routing and SPORT still need runtime
+             integration.
              ARM cache/write-buffer support is tracked in armv5 #3.
              Lead A1 #2, #4 and #5 track composition and
              the processor bindings.
@@ -405,11 +412,184 @@ ID  State    Current evidence / remaining work
              The DMA completion now starts the selected SHARC interrupt
              and its original RTI, delayed CALL and clock routine. VM
              inputs supply the boot interrupt enables, low undriven
-             handshake inputs and stable CLK_CFG=0. The original routine
-             reaches PC 0x8c0b2 after 8,287 DSP instructions and the five
-             PMCTL reads and six writes. The next FLAGS operation lies
-             outside the prepared span. The DSP reply, later startup and
-             VM restart remain open in Lead A1 #3.
+             handshake inputs and stable CLK_CFG=0. After five PMCTL reads
+             and six writes, the original routine sets the FLAG directions,
+             clears four ranges in its local SRAM and asserts FLAG1. The board
+             publishes the selected DSP's readiness drive as ARM GPIO bank 3
+             mask 0x0008.
+             Transport 1 returns to PC 0x8c008 after 171,754 instructions.
+             The ARM sees readiness and leaves its GPIO loop at 0xc0134954,
+             the continuation of the uploader. It has retired 3,353,547
+             instructions and accepted 79,176 MMIO accesses.
+             Isolated readback checks all 163,453 cleared words and three
+             untouched guard words. A separate loader image continues from
+             live SRAM with the retired boot state. With the VM valid SPI
+             slave boot profile, SYSCTL reads as 0x4 in R11. The original
+             MODE1 write adds one Decode hold. Eleven loader instructions
+             reach PC 0x8c013 after 171,765 total DSP instructions.
+             The normal ARM0 launch continues through transport 1's SPI
+             loader setup and first record. The same receiver provides the
+             loader's IOD0 grants and maskable SPI completion events. The
+             original short-word handler completes and the DSP reaches
+             the normal-word handler at PC 0x8c059 after 198,559 retired
+             instructions. An isolated replay compares all 274 short
+             words with the original payload. With the normal-word
+             handler bound, the normal launch continues the upload until
+             ARM PC 0xc0159c68, after 4,511,485 ARM instructions,
+             6,458,434 base cycles and 454,806 completed MMIO accesses.
+             The callback, its trampoline and its SRAM queue poll share
+             the interrupted ARM variant. The original exception return
+             resumes the SPI receive poll at 0xc0175ae4. The normal
+             launch executes the ordinary transfer, backward DO,
+             interrupt setup and FLUSH CACHE on transport 1. It arms
+             the final vector DMA and reaches the delayed jump at
+             PC 0x8c08e after 5,352,852 DSP instructions. The ARM's SPI
+             transfer completes the DMA and wakes the original IDLE.
+             The retained IMASK slot retires and the branch reaches
+             PC 0x8c003 after 5,352,855 DSP instructions.
+             The scheduler accounts for P1I vector entry separately. The
+             original RTI returns to PC 0x8c003 after 5,352,856 DSP
+             instructions. The normal launch executes the two restored
+             foreground passes and reaches the native-to-VISA jump at
+             PC 0x8c005 after 5,352,860 DSP instructions. The core
+             executes that jump into uploaded short-word code, calls
+             the common clock routine and returns through compact RTS.
+             Normal ARM0 launch reaches the second CALL at short-word
+             PC 0x1c47d4 after 5,361,146 DSP instructions. Both isolated
+             OS stream replays verify 8,286 additional instructions,
+             six waits of 16/4096/16/4096/16/16 NOPs, a settled divider
+             of 0x40000 with PMCTL 0x40012, and an empty PC stack after
+             RTS. The second CALL and 17 initializer instructions
+             configure FLAG directions and levels, write PMCTL1 and
+             set eight DAG modifiers. Normal startup reaches the first
+             SRU_PBEN2 read at PC 0x1c5b3c after 5,361,164 DSP
+             instructions. Both isolated replays check the posted
+             PMCTL1 write, settled clock gates, modifier values and
+             the short-word return frame. The isolated continuations
+             execute eight PBEN read/modify/write groups and reach
+             SRU_CLK2 at PC 0x1c5ba2 on transport 1 and 0x1c5c1a on
+             transport 0. Both retire 66 instructions from the second
+             CALL in 153 IOP clocks. Each replay checks the held read
+             PCs and all eight posted values. The normal ARM0 path
+             also executes all eight groups and reaches SRU_CLK2 on
+             transport 1 at PC 0x1c5ba2 after 5,361,212 DSP instructions.
+             The next isolated continuation includes CLK2, FS2, PP_CTL,
+             DPI PIN0 and DPI PBEN0 on the same posted bridge. Both
+             original streams retire 95 instructions from the second
+             CALL in 237 IOP clocks, reaching the SPI DMA control write
+             at PC 0x1c5be4 on transport 1 and 0x1c5c5c on transport 0.
+             They check each held read and posted value, the settled
+             DAI/DPI routes and PDAP control. The normal ARM0 launch
+             reaches the same write at 0x1c5be4 after 5,361,241 DSP
+             instructions. Separate continuations post SPIDMAC=0 and
+             SPICTL=0x4d14 to the same receiver used by the upload.
+             They verify the posted source words, retained DMA cursor and
+             the DAI timing, pin, data and enable route words. The first
+             SPORT secondary-control read is at PC 0x1c5da0 after 302
+             initializer instructions and 818 IOP clocks on transport 1,
+             and 0x1c5de6 after 278 instructions and 750 IOP clocks on
+             transport 0. The normal ARM0 launch crosses the same SPI
+             transition and reaches the SPORT read at PC 0x1c5da0 after
+             5,361,448 DSP instructions. The normal launch configures
+             SPORT and reaches the first PICR0 read at PC 0x1c5eac after
+             5,361,544 DSP instructions. Isolated replays compare six
+             DMA parameter sets per DSP, both TCBs for each channel and
+             the raw SPORT control, slot and multichannel words. With
+             PICR bound, transport 1 reaches MODE1 at PC 0x1c5eb8 after
+             402 initializer instructions and 1,017 IOP clocks.
+             Transport 0 reaches its first immediate shift at PC
+             0x1c5ebb after 355 instructions and 872 IOP clocks. Source
+             clock inputs are missing, so the SPORT blocks have no
+             sampled frames or DMA requests. Later isolated continuations
+             run through PICR, MODE1 bank selection and IDP configuration.
+             Transport 1 reaches the LIRPTL mask write at PC 0x1c5f1e
+             after 442 initializer instructions and 1,090 IOP clocks.
+             Transport 0 configures the PCG, clears FLAG1 and reaches
+             the FLAG0 wait branch at PC 0x1c5f66 after 421 instructions
+             and 1,000 IOP clocks. Both replays check the real IDP DMA
+             half count and retain an empty input FIFO. With timed LIRPTL
+             writes, transport 1 also reaches its wait branch at PC
+             0x1c5f2a after 446 initializer instructions and 1,095 IOP
+             clocks. Both programs drive FLAG1 low, branch back with
+             FLAG0 low and enter the VISA foreground at PC 0x1c47d7
+             after supplied FLAG0 assertion. Transport 0 delivers both
+             PCG enable writes from the original code. From the settled
+             18:1 CCLK/CLKIN ratio, the replay measures clock/frame
+             periods of 72/4,608 CCLK for PCG A and 12/4,608 for PCG B.
+             The normal ARM0 launch crosses the LIRPTL mask write at PC
+             0x1c5f1e and runs both original uploads and GPIO releases.
+             The ARM uploader returns to the undeclared continuation at
+             0xc0005440 after 18,431,620 ARM instructions, 28,884,514 base
+             cycles and 4,971,946 MMIO accesses. Both DSPs sample FLAG0
+             high and drive FLAG1 low. Transport 1 is in its original
+             foreground loop at PC 0x1c47d7 after 9,469,958 instructions.
+             Transport 0 is past its wait at PC 0x1c5f69 after 5,376,660
+             instructions. The following original ARM GPIO setup retires
+             166 ARM instructions and completes 18 MMIO accesses before
+             returning to 0xc0005448. Both DSPs have reached 0x1c47d7
+             and sample FLAG0 low. The declared allocator spans cover the
+             reachable unsorted-bin paths. With an owned heap, the
+             original allocator returns the chunk payload and matches
+             independent ARM926 bin and chunk updates for a split after
+             61 instructions and an exact fit after 59. The normal ARM0
+             run reaches a 32-bit write to PRU1 CONTROL (0x01c37800) at
+             PC 0xc0190774 after 18,431,967 instructions, 28,885,014 base
+             cycles and 4,971,964 completed MMIO accesses. Both DSPs
+             remain at 0x1c47d7. A paired replay starts
+             the application DMA fabric from the original rotating-priority
+             setting and supplies the SPORT0/1 group as the first scan position.
+             Transport 1 loads six original SPORT descriptors, including
+             the SPORT3 receiver. Its first selected sample needs PB06.
+             A quiet low input lets the 24,000-CCLK replay compare 237
+             received RAM words per lane in each direction with the
+             peer's transmitted word. The startup words are zero.
+             A scheduled paired replay routes the actual transport 1 SPORT0
+             request to P6 at clock 22,297 and enters vector 0x8c044 three
+             clocks later. The vector jumps into the original VISA handler
+             at 0x1c47da. With both MODE1 contexts prepared, the handler
+             retires through the bank switch and reads the original IDP
+             index 0x13ee1 into secondary R1 at PC 0x1c47ea. With the SHARC
+             Bx writeback corrected, the initializer also sets secondary
+             I0. The paired run reads the consumer cursor 0x93ee1 and
+             takes the empty-ring branch to 0x1c4818. It restores MODE1,
+             then holds the SPORT0 A chain-pointer read for six CCLKs
+             while DMA installs 0x942ac and retires to 0x1c481f. The
+             cursor, branch and next pointer match the independent
+             reference. Full SPORT IRQ service, OS readiness and VM
+             restart remain open in #3.
+             An isolated replay using SHARC 6588471 and a supplied SPI
+             stream reaches the terminal header at PC 0x8c019. It
+             processes all 599 ordinary OS transport 1 records and
+             matches 51,755 final SRAM cells with the original payload.
+             The replay uses 27,679 IOD0 grants and retires 4,878,421
+             DSP instructions. The isolated finalizer continuation checks
+             PX from the terminal header, effective SYSCTL 0x204 and the
+             old-value parallel register move. The backward DO and PCSTK
+             write set LADDR 0x8c004 and PCSTK 0x8c003. The interrupt bit
+             operations then arm the SPI source in IMASK. The original
+             FLUSH CACHE retires and its invalidation settles. The final
+             SPI DMA is armed at address 0x92000 with count 384 and stride
+             1. The isolated replay reaches the delayed jump at PC
+             0x8c08e after 4,878,441 DSP instructions. The isolated
+             continuation receives and compares all 384 vector words at
+             0x92000 through SPI DMA. Its completion wakes the original
+             IDLE. The retained IMASK slot retires and the branch reaches
+             PC 0x8c003 after 4,878,444 instructions and 28,063 total IOD0
+             grants. A replay with SHARC 1d6959b compares the live SPI
+             vector and checks the tagged return above the original loop
+             frame. The original RTI restores PC 0x8c003 after 4,878,445
+             instructions and clears the P1I in-service bit.
+             Live-SRAM replays select a late PM fetch response. They
+             compare all 384 DMA words before foreground execution and
+             check the first pass's 40-bit self-write and delayed SYSCTL
+             update. The second pass retires the actual replacement word
+             and restores the saved SPI vector. Four original instructions
+             reach PC 0x8c005 with an empty loop stack and settled SYSCTL
+             0x4. OS transport 1 reaches this point after 4,878,449
+             instructions. Transport 0 reaches it after 4,892,149
+             instructions, with 607 ordinary records, 51,869 matched
+             SRAM cells and 28,144 IOD0 grants. See sharc-fetch-memory.txt
+             for the response assumption.
              The earlier checked ELF probe runs both original ARM0 entries
              to the first RSTYPE read and compares all RAM with the ARM926
              trace. See a1r-hardware.txt.
@@ -430,11 +610,12 @@ ID  State    Current evidence / remaining work
              PCG frame/bit ratios. The four original DSP streams establish
              transport 0 left-justified stereo (32-bit main, 24-bit TP)
              and transport 1 12-slot TDM on the candidate output pads.
-             A shared-clock reference transfers four 12-slot frames in each
-             direction through the candidate SPORT0/1 links with an explicit
-             DMA starting cursor. The compared startup words are zero.
-             Physical clocks, converter wiring, full guest coupling and
-             host audio remain open. See dsp-roles.txt.
+             Owned tests clock both 24- and 32-bit left-justified transmit
+             lanes through both frame halves and verify their output bits.
+             The VM's paired SPORT0/1 replay with original DSP programs
+             compares 237 startup words per lane and direction. These
+             words are zero. Guest PCM from host MIDI and delivery through
+             the host audio stack remain open. See dsp-roles.txt.
 6   optional Searchable GTK parameter table covers slots A-D. Snapshot checks
              cover missing, invalid and stale state. A firmware-state producer
              and live parameter qualification remain open (parameter-ui.txt).

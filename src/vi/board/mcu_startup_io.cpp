@@ -4,6 +4,8 @@
 #include "vi/board/spi_sharc_bus.hpp"
 #include "vi/board/spi_sharc_link.hpp"
 #include "vi/dsp/memory/sharc_memory_bus.hpp"
+#include "vi/dsp/peripherals/sharc_control.hpp"
+#include "vi/dsp/sharc_startup.hpp"
 #include "vi/mcu/pll_reset_status.hpp"
 #include "vi/mcu/psc.hpp"
 #include "vi/mcu/timer64p.hpp"
@@ -29,18 +31,22 @@ constexpr unsigned int auxclk_event = 1;
 constexpr unsigned int spi_event = 2;
 constexpr unsigned int usb_reset_event = 3;
 constexpr unsigned int usb_phy_lock_event = 4;
-constexpr unsigned int first_boot_dma_event = 5;
+constexpr unsigned int first_spi_dma_event = 5;
 constexpr unsigned int first_sharc_event = 7;
+constexpr unsigned int sharc_serial_event = 9;
 constexpr std::uint64_t auxclk_period = 19;
 // The VM supplies bounded USB startup timing while the virtual cable is absent.
 constexpr std::uint64_t usb_reset_cycles = 16;
 constexpr std::uint64_t usb_phy_lock_cycles = 4 * auxclk_period;
-// One VM-supplied DSP peripheral clock per boot IOD0 word grant.
-constexpr std::uint64_t boot_dma_period = 3;
+// One VM-supplied DSP peripheral clock per IOD0 word grant.
+constexpr std::uint64_t spi_dma_period = 3;
 constexpr unsigned int timer0_source12 = 21;
 constexpr unsigned int timer1_source12 = 23;
 constexpr unsigned int model_gpio_bank = 4;
 constexpr unsigned int dsp_handshake_bank = 3;
+constexpr std::uint32_t flag0_sample = 1U;
+constexpr std::uint32_t flag1_high = 1U << 2;
+constexpr std::uint32_t flag1_output = 1U << 3;
 constexpr std::uint16_t model_gpio_inputs = 0x0040;
 constexpr std::uint16_t all_gpio_inputs = 0xffff;
 constexpr std::uint8_t model_panel_selector = 1;
@@ -65,20 +71,21 @@ constexpr SpiSharcWiring transport1_select{.bank = 2,
 
 }
 
-McuStartupIo::BootDsp::BootDsp() {
+McuStartupIo::Dsp::Dsp() {
   memory.map_2148x_5mbit_ram();
+  memory.map_io({.first_word = sharc_sysctl_word, .words = 1}, control);
 }
 
 McuStartupIo::McuStartupIo(PllResetCause cause)
     : spi_nor_(spi0_, {}, true, flash_id),
       spi_bus_(spi0_,
                gpio_,
-               std::array{SpiSharcEndpoint{.receiver = &boot_dsps_[0].spi,
-                                           .memory = &boot_dsps_[0].memory,
+               std::array{SpiSharcEndpoint{.receiver = &dsp_devices_[0].spi,
+                                           .memory = &dsp_devices_[0].memory,
                                            .wiring = transport0_select,
                                            .held_in_reset = true},
-                          SpiSharcEndpoint{.receiver = &boot_dsps_[1].spi,
-                                           .memory = &boot_dsps_[1].memory,
+                          SpiSharcEndpoint{.receiver = &dsp_devices_[1].spi,
+                                           .memory = &dsp_devices_[1].memory,
                                            .wiring = transport1_select,
                                            .held_in_reset = true}},
                &spi_nor_) {
@@ -141,14 +148,15 @@ void McuStartupIo::dispatch(BoardEvent event) {
     usb0_.complete_reset();
   } else if (event.source == usb_phy_lock_event) {
     syscfg_.complete_usb_phy_lock();
+  } else if (event.source == sharc_serial_event) {
+    dispatch_sharc_serial(event);
+    return;
   } else if (event.source >= first_sharc_event) {
-    const auto transport = event.source - first_sharc_event;
-    auto &dsp = boot_dsps_.at(transport);
-    const auto delay = dsp.startup.advance(dsps_->at(transport), dsp.memory, transport);
-    following = event.timestamp + delay;
-  } else if (event.source >= first_boot_dma_event) {
-    const auto transport = event.source - first_boot_dma_event;
-    if (advance_boot_dma(transport)) { following = event.timestamp + boot_dma_period; }
+    dispatch_sharc(event);
+    return;
+  } else if (event.source >= first_spi_dma_event) {
+    const auto transport = event.source - first_spi_dma_event;
+    if (advance_spi_dma(transport)) { following = event.timestamp + spi_dma_period; }
     if (event_faulted()) { return; }
   } else {
     pulse_timer(timer0_.clock(), timer0_source12);
@@ -158,20 +166,112 @@ void McuStartupIo::dispatch(BoardEvent event) {
   complete_event(event, following);
 }
 
+void McuStartupIo::dispatch_sharc(BoardEvent event) {
+  const auto transport = event.source - first_sharc_event;
+  auto &dsp = dsp_devices_.at(transport);
+  auto &core = dsps_->at(transport);
+  const bool booting = !dsp.startup.started();
+  sample_sharc_handshake(transport, core);
+  const auto following_at = event.timestamp + dsp.startup.advance(core, transport);
+  if (booting) { dsp.spi.acknowledge_interrupt(); }
+
+  std::optional<std::uint64_t> following;
+  if (core.state().execution != sharc::ExecutionState::sleeping ||
+      core.wake_delayed_idle(SharcStartup::spi_interrupt_source)) {
+    following = following_at;
+  }
+  complete_event(event, following);
+  // DSP writes can enable an already buffered receive group on a quiet bus.
+  publish_spi_events({.transport = transport, .cycles = following_at});
+  if (transport == 0 && !scheduler_.state().sources[sharc_serial_event].next &&
+      dsp.application.serial_clock_running()) {
+    // This source follows both DSPs at the same clock boundary.
+    scheduler_.rearm(sharc_serial_event, event.timestamp);
+  }
+}
+
+void McuStartupIo::dispatch_sharc_serial(BoardEvent event) try {
+  auto &[first, second] = dsp_devices_;
+  if (!first.application.has_serial_dma()) {
+    const auto &sources = scheduler_.state().sources;
+    for (unsigned int transport = 0; transport < dsp_devices_.size(); ++transport) {
+      if (sources[first_spi_dma_event + transport].next) {
+        throw std::logic_error("SHARC serial clock started with boot DMA still scheduled");
+      }
+    }
+    for (auto &dsp : dsp_devices_) {
+      dsp.application.start_serial_dma(dsp.control, dsp.spi, dsp.ram_bus.state());
+    }
+  }
+  first.application.advance_serial_with(second.application);
+  complete_event(event, event.timestamp + 1);
+  for (unsigned int transport = 0; transport < dsp_devices_.size(); ++transport) {
+    publish_spi_events({.transport = transport, .cycles = event.timestamp});
+  }
+} catch (...) {
+
+  fault_ = McuIoFault{
+      .operation = "SHARC serial event", .access = {.size = 0}, .cause = std::current_exception()};
+}
+
+void McuStartupIo::sample_sharc_handshake(unsigned int transport, sharc::Core &core) {
+  // Each port has a release output followed by a readiness input in GPIO bank 3.
+  const auto release = static_cast<std::uint16_t>(1U << (transport * 2));
+  const auto readiness = static_cast<std::uint16_t>(release << 1);
+  const auto drive = gpio_.drives()[dsp_handshake_bank];
+  const bool released = (drive.enabled & drive.high & release) != 0;
+  if (released != ((core.state().registers.flags & flag0_sample) != 0)) {
+    auto registers = core.registers();
+    registers.flags = (registers.flags & ~flag0_sample) | (released ? flag0_sample : 0U);
+    core.set_registers(registers);
+  }
+
+  const auto outputs = core.flag_outputs();
+  const bool ready = (outputs & (flag1_output | flag1_high)) == (flag1_output | flag1_high);
+  auto input = gpio_.state().banks[dsp_handshake_bank].input;
+  if (ready != ((input.value & readiness) != 0)) {
+    input.value = static_cast<std::uint16_t>((input.value & ~readiness) | (ready ? readiness : 0U));
+    gpio_.sample(dsp_handshake_bank, input);
+  }
+}
+
 void McuStartupIo::complete_event(BoardEvent event, std::optional<std::uint64_t> following) {
   scheduler_.retire(event);
   scheduler_.complete(event, following);
   if (event.source == psc_event) {
     schedule_spi(event.timestamp);
   } else if (event.source == spi_event) {
-    schedule_boot_dma(event.timestamp);
-  } else if (dsps_ != nullptr && event.source >= first_boot_dma_event &&
-             event.source < first_sharc_event) {
-    const auto transport = event.source - first_boot_dma_event;
-    if (boot_dsps_.at(transport).spi.state().interrupt_pending) {
-      scheduler_.rearm(first_sharc_event + transport, event.timestamp + 1);
+    for (unsigned int transport = 0; transport < dsp_devices_.size(); ++transport) {
+      publish_spi_events({.transport = transport, .cycles = event.timestamp});
     }
+  } else if (event.source >= first_spi_dma_event && event.source < first_sharc_event) {
+    publish_spi_events(
+        {.transport = event.source - first_spi_dma_event, .cycles = event.timestamp});
   }
+}
+
+void McuStartupIo::publish_spi_events(DspBoundary boundary) {
+  const auto [transport, cycles] = boundary;
+  auto &dsp = dsp_devices_.at(transport);
+  const auto dma = first_spi_dma_event + transport;
+  if (!dsp.application.has_serial_dma() && !scheduler_.state().sources[dma].next &&
+      dsp.spi.dma_word_request()) {
+    scheduler_.rearm(dma, cycles + spi_dma_period);
+  }
+  if (dsps_ == nullptr || !dsp.spi.state().interrupt_pending) { return; }
+  if (!dsp.startup.started()) {
+    const auto event = first_sharc_event + transport;
+    if (!scheduler_.state().sources[event].next) { scheduler_.rearm(event, cycles + 1); }
+    return;
+  }
+  auto &core = dsps_->at(transport);
+  const auto source = SharcStartup::spi_interrupt_source;
+  core.latch_interrupt(source);
+  const auto event = first_sharc_event + transport;
+  if (!scheduler_.state().sources[event].next && core.wake_delayed_idle(source)) {
+    scheduler_.rearm(event, cycles + 1);
+  }
+  dsp.spi.acknowledge_interrupt();
 }
 
 void McuStartupIo::schedule_usb(std::uint64_t cycles) {
@@ -192,7 +292,7 @@ void McuStartupIo::schedule_spi(std::uint64_t cycles) try {
   const auto reset = gpio_.drives()[dsp_reset_bank];
   const bool released = (reset.enabled & reset.high & dsp_reset_signal) != 0;
   if (released && !dsp_reset_released_) {
-    for (auto &dsp : boot_dsps_) { spi_bus_.release_receiver(dsp.spi); }
+    for (auto &dsp : dsp_devices_) { spi_bus_.release_receiver(dsp.spi); }
     dsp_reset_released_ = true;
   } else if (!released && dsp_reset_released_) {
     throw std::runtime_error("SHARC reset reasserted during the boot receive sequence");
@@ -214,20 +314,11 @@ void McuStartupIo::schedule_spi(std::uint64_t cycles) try {
                       .cause = std::current_exception()};
 }
 
-void McuStartupIo::schedule_boot_dma(std::uint64_t cycles) {
-  for (unsigned int transport = 0; transport < boot_dsps_.size(); ++transport) {
-    const auto source = first_boot_dma_event + transport;
-    if (!scheduler_.state().sources[source].next && boot_dsps_[transport].spi.dma_request() != 0) {
-      scheduler_.rearm(source, cycles + boot_dma_period);
-    }
-  }
-}
-
-bool McuStartupIo::advance_boot_dma(unsigned int transport) try {
-  auto &dsp = boot_dsps_.at(transport);
+bool McuStartupIo::advance_spi_dma(unsigned int transport) try {
+  auto &dsp = dsp_devices_.at(transport);
   constexpr auto iod0 = SharcMemoryMaster::io0;
   const auto request = dsp.spi.dma_word_request();
-  if (!request) { throw std::logic_error("SHARC boot DMA event without a word request"); }
+  if (!request) { throw std::logic_error("SHARC SPI DMA event without a word request"); }
   dsp.ram_bus.request(iod0, *request);
   dsp.ram_bus.advance();
   // Advance the intervening CCLK gap when the previous grant used the active phase.
@@ -236,7 +327,7 @@ bool McuStartupIo::advance_boot_dma(unsigned int transport) try {
   return dsp.spi.dma_word_request().has_value();
 } catch (...) {
 
-  fault_ = McuIoFault{.operation = "SHARC boot DMA",
+  fault_ = McuIoFault{.operation = "SHARC SPI DMA",
                       .access = {.address = spi0_base, .size = 0},
                       .cause = std::current_exception()};
   return false;

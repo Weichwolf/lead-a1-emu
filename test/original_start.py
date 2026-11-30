@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Check the normal CLI against the independent original ARM0 entry trace."""
+"""Check the normal CLI at the current original-firmware startup boundary."""
 
 from pathlib import Path
 import subprocess
@@ -9,7 +9,7 @@ import sys
 
 def run(emulator, bundle):
     return subprocess.run(
-        [emulator, str(bundle)], capture_output=True, text=True, timeout=360, check=False
+        [emulator, str(bundle)], capture_output=True, text=True, timeout=720, check=False
     )
 
 
@@ -23,16 +23,18 @@ def main(emulator):
     if not bundle.is_file():
         print("SKIP: original reference absent")
         return 77
-    # The SPI upload triggers the original interrupt and clock routine on the
-    # selected SHARC. Its first FLAGS instruction is beyond this prepared span.
+    # Both DSPs remain in the foreground when ARM reaches PRU1 initialization.
     expected = (
-        "Firmware run failed: OS 1.36 SHARC transport 1 at PC 0x8c0b2 after 8287 "
-        "instructions: execution reached an undeclared instruction"
+        "Firmware run failed: OS 1.36 ARM MMIO write (4 bytes) at address 0x1c37800, "
+        "PC 0xc0190774, variant 1074, after 18431967 instructions, 28885014 base cycles "
+        "and 4971964 completed MMIO accesses: unsupported device access\n"
+        "SHARC transport 0 PC 0x1c47d7 after 5376787 instructions, FLAG0=0 FLAG1=0\n"
+        "SHARC transport 1 PC 0x1c47d7 after 9470083 instructions, FLAG0=0 FLAG1=0"
     )
     for _ in range(2):
         result = run(emulator, bundle)
         if result.returncode != 1 or result.stderr.strip() != expected:
-            raise ValueError(f"Unexpected original ARM stop: {result}")
+            raise ValueError(f"Unexpected original firmware stop: {result}")
     return 0
 
 

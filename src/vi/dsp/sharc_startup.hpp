@@ -7,33 +7,80 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <optional>
 #include <sharc/core.hpp>
 #include <sharc/memory.hpp>
+#include <vector>
 
 namespace lead_a1 {
 
+struct SharcAccess;
+class SharcApplicationIo;
+class SharcControl;
 class SharcMemory;
 
 class SharcStartup {
 public:
-  [[nodiscard]] std::uint64_t
-  advance(sharc::Core &core, const SharcMemory &memory, unsigned int transport);
+  static constexpr std::uint8_t spi_interrupt_source = 12;
+
+  SharcStartup(SharcMemory &memory, SharcControl &control, SharcApplicationIo &application)
+      : memory_(memory), control_(control), application_(application) {}
+
+  [[nodiscard]] bool started() const noexcept { return stage_ != Stage::reset; }
+
+  [[nodiscard]] std::uint64_t advance(sharc::Core &core, unsigned int transport);
 
 private:
-  void start(sharc::Core &core, const SharcMemory &memory);
+  enum class Stage : std::uint8_t {
+    reset,
+    boot,
+    loader_setup,
+    loader,
+    finalizer,
+    finalizer_irq,
+    foreground,
+    visa,
+    application
+  };
+  void start(sharc::Core &core);
+  void enter_loader(sharc::Core &core);
+  void prepare_foreground(sharc::Core &core);
+  void prepare_visa(sharc::Core &core, unsigned int transport);
+  void prepare_sport_handler(sharc::Core &core);
+  void prepare_at_pc(sharc::Core &core, unsigned int transport);
+  void bind_memory(sharc::Core &core);
+  [[nodiscard]] std::uint64_t enter_spi_interrupt(sharc::Core &core, unsigned int transport);
+  [[nodiscard]] std::uint64_t service_interrupt(sharc::Core &core, unsigned int transport);
+  [[nodiscard]] std::uint64_t bound_word(std::uint32_t address) const;
+
+  struct InstructionWord {
+    std::uint32_t address;
+    std::uint64_t value;
+  };
+
+  void bind_word(InstructionWord word);
+  void check_bound_data_width(SharcAccess access) const;
   static bool read(void *owner,
                    sharc::MemorySpace space,
                    sharc::MemoryView view,
                    std::uint32_t address,
                    std::uint64_t &value) noexcept;
-  bool write_clock(std::uint64_t value) noexcept;
+  bool write(sharc::MemorySpace space, SharcAccess access, std::uint64_t value) noexcept;
 
   static constexpr std::size_t kernel_bytes = 1536;
+  SharcMemory &memory_;
+  SharcControl &control_;
+  SharcApplicationIo &application_;
   std::array<std::byte, kernel_bytes> code_{};
+  std::vector<std::byte> visa_code_;
   SharcClock clock_{{.configuration = 0, .input_stable = true, .reset_settled = true}};
   std::exception_ptr device_fault_;
-  bool started_{};
+  std::optional<sharc::DeferredArithmeticLoop> foreground_loop_;
+  std::uint32_t application_entry_{};
+  std::uint32_t application_end_{};
+  Stage stage_{Stage::reset};
   bool clock_access_{};
+  bool sport_prepared_{};
 };
 
 }

@@ -58,6 +58,7 @@ public:
   // Explicit candidate geometry, not physical Nord identification or reset.
   void map_2148x_5mbit_ram();
   void map_io(SharcIoMapping mapping, MemoryDevice &device);
+  void rebind_io(SharcIoMapping mapping, const MemoryDevice *current, MemoryDevice &replacement);
   [[nodiscard]] std::uint64_t read(SharcAccess access, AccessKind kind = AccessKind::read) const;
   void write(SharcAccess access, std::uint64_t value);
 

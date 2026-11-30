@@ -25,6 +25,11 @@ void access_shape(MemoryAccess access) {
   }
 }
 
+MemoryAccess fifo_address(MemoryAccess access) {
+  if (access.address != 0) { throw std::out_of_range("Invalid PDAP FIFO port offset"); }
+  return {.address = fifo_offset, .size = access.size};
+}
+
 unsigned int input_index(SharcPdapPort port) {
   switch (port) {
     case SharcPdapPort::dai: return 0;
@@ -261,6 +266,14 @@ void SharcPdap::commit_instruction() noexcept {
 
 void SharcPdap::abort_instruction() noexcept {
   staged_.reset();
+}
+
+std::uint64_t SharcPdapFifoPort::read(MemoryAccess access) {
+  return owner_.read(fifo_address(access));
+}
+
+void SharcPdapFifoPort::write(MemoryAccess access, std::uint64_t value) {
+  owner_.write(fifo_address(access), value);
 }
 
 SharcPdapState &SharcPdap::working() {

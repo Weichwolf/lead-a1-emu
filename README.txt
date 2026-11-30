@@ -2,8 +2,9 @@ Nord Lead A1 firmware VM — development bootstrap
 
 The first firmware behavior reference is the Nord Lead A1R. The VM targets
 unmodified OS 1.36 from its ARM0 entry with a reproducible VM-supplied handoff.
-Original code drives MIDI and audio through the VM's processor and device
-models. The separate GTK4 viewer presents observed parameters for slots A-D.
+The target is MIDI and audio driven by original code through the VM's processor
+and device models. The separate GTK4 viewer presents observed parameters for
+slots A-D.
 See doc/objective.txt for acceptance and doc/coverage.txt for current evidence.
 See doc/architecture.md for processor ownership, communication and preparation.
 See doc/a1r-hardware.txt for the entry contract and physical reference findings.
@@ -17,9 +18,10 @@ transport belongs under src/host.
 Image parsing, verified local references and the GTK snapshot viewer are usable.
 The normal command starts original OS 1.36 at ARM0, runs the original Timer0
 interrupt and callback code, reads the NOR identification over SPI0 and
-configures I2C1, UART1 and the disconnected USB0 controller. SPI DMA delivers
-the first SHARC boot block, and the selected SHARC runs its original interrupt
-and clock routine. DSP readiness, MIDI and audio remain open. See doc/coverage.txt.
+configures I2C1, UART1 and the disconnected USB0 controller. The original
+ARM uploader transfers both SHARC programs over SPI and releases both DSPs
+through GPIO. OS readiness, host MIDI and audio remain open. See
+doc/coverage.txt.
 
 Build and checks (Linux, regular user)
 
@@ -72,9 +74,12 @@ for local analysis. See doc/firmware-format.txt.
   build/strict/lead-a1-emu doc/local/reference/firmware.bin
 
 The normal command verifies the pinned bundle, stages original OS sections and
-runs the prepared ARM and SHARC code. The current build stops at the first
-SHARC FLAGS instruction. Use ctest --preset strict -R original_arm0_start
-to repeat the startup regression with the local bundle.
+runs the prepared ARM and SHARC code. The startup trace covers both original
+DSP releases, subsequent ARM GPIO setup and allocator activity, and stops
+at the first PRU1 control write. Both SHARCs have entered the original VISA
+foreground. Repeat the startup regression with the local bundle.
+
+  ctest --preset strict -R original_arm0_start
 
 Native parameter UI
 

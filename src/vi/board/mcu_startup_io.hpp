@@ -5,9 +5,12 @@
 #include "vi/board/scheduler.hpp"
 #include "vi/board/spi_nor_link.hpp"
 #include "vi/board/spi_sharc_bus.hpp"
+#include "vi/dsp/board/sharc_application_io.hpp"
 #include "vi/dsp/memory/sharc_memory.hpp"
 #include "vi/dsp/memory/sharc_memory_bus.hpp"
+#include "vi/dsp/peripherals/sharc_control.hpp"
 #include "vi/dsp/peripherals/sharc_spi.hpp"
+#include "vi/dsp/peripherals/sharc_spi_port.hpp"
 #include "vi/dsp/sharc_startup.hpp"
 #include "vi/mcu/aintc.hpp"
 #include "vi/mcu/gpio.hpp"
@@ -65,13 +68,21 @@ private:
     MemoryDevice *registers;
   };
 
-  struct BootDsp {
-    BootDsp();
+  struct Dsp {
+    Dsp();
 
-    SharcMemory memory;
+    SharcControl control{true};
     SharcSpi spi{SharcSpiSlaveBootReference{}};
+    SharcSpiPort port{spi};
+    SharcMemory memory;
+    SharcApplicationIo application{memory, port};
     SharcMemoryBus ram_bus{memory, SharcPeripheralPhase::active};
-    SharcStartup startup;
+    SharcStartup startup{memory, control, application};
+  };
+
+  struct DspBoundary {
+    unsigned int transport;
+    std::uint64_t cycles;
   };
 
   static bool
@@ -82,11 +93,14 @@ private:
   swap(void *owner, std::uint32_t address, unsigned int width, std::uint32_t &value) noexcept;
   [[nodiscard]] bool access(MemoryAccess access, bool writing, std::uint32_t &value) noexcept;
   void dispatch(BoardEvent event);
+  void dispatch_sharc(BoardEvent event);
+  void dispatch_sharc_serial(BoardEvent event);
   void complete_event(BoardEvent event, std::optional<std::uint64_t> following);
   void schedule_usb(std::uint64_t cycles);
   void schedule_spi(std::uint64_t cycles);
-  void schedule_boot_dma(std::uint64_t cycles);
-  [[nodiscard]] bool advance_boot_dma(unsigned int transport);
+  void publish_spi_events(DspBoundary boundary);
+  [[nodiscard]] bool advance_spi_dma(unsigned int transport);
+  void sample_sharc_handshake(unsigned int transport, sharc::Core &core);
   [[nodiscard]] std::optional<unsigned int> advance_spi();
   void pulse_timer(TimerMatches matches, unsigned int source12);
   [[nodiscard]] bool event_faulted() const noexcept;
@@ -116,7 +130,7 @@ private:
   PanelScanPort panel_;
   Spi spi0_{{.chip_selects = 1, .previous_hold = false}};
   SpiNorLink spi_nor_;
-  std::array<BootDsp, 2> boot_dsps_;
+  std::array<Dsp, 2> dsp_devices_;
   SpiSharcBus spi_bus_;
   bool dsp_reset_released_{};
   I2c i2c1_{{.scl = true, .sda = true}};
@@ -136,7 +150,7 @@ private:
                                    {.base = i2c1_base, .size = 0x1000, .registers = &i2c1_},
                                    {.base = gpio_base, .size = 0x1000, .registers = &gpio_},
                                    {.base = panel_base, .size = 8, .registers = &panel_}}};
-  static constexpr unsigned int event_sources = 9;
+  static constexpr unsigned int event_sources = 10;
   BoardScheduler scheduler_{BoardScheduleState{.sources = std::vector<BoardSource>(event_sources)}};
   armv5::Core *mcu_{};
   std::array<sharc::Core, 2> *dsps_{};

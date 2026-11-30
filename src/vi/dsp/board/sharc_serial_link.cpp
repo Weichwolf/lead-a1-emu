@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#include "vi/dsp/board/sharc_application_io.hpp"
+#include "vi/dsp/board/sharc_dma_fabric.hpp"
+#include "vi/dsp/memory/sharc_memory_bus.hpp"
+#include "vi/dsp/peripherals/sharc_control.hpp"
+#include "vi/dsp/peripherals/sharc_dai_data.hpp"
+#include "vi/dsp/peripherals/sharc_dai_pin.hpp"
+#include "vi/dsp/peripherals/sharc_dai_timing.hpp"
+#include "vi/dsp/peripherals/sharc_power.hpp"
+#include "vi/dsp/peripherals/sharc_spi.hpp"
+#include "vi/dsp/peripherals/sharc_sport.hpp"
+
+#include <array>
+#include <cstddef>
+#include <exception>
+#include <optional>
+#include <stdexcept>
+#include <string>
+
+namespace lead_a1 {
+namespace {
+
+// DAI PB01/02 and PB09/10 are the two data pairs. PB03/04 carry PCG B.
+constexpr std::array linked_pads{0U, 1U, 2U, 3U, 8U, 9U};
+constexpr unsigned int transport1_pb06 = 5;
+constexpr unsigned int pcg_timing_source = 28;
+constexpr unsigned int pcg_pin_clock_source = 0x38;
+constexpr unsigned int pcg_pin_frame_source = 0x3a;
+constexpr unsigned int sport_data_source = 0x14;
+constexpr unsigned int sport_enable_source = 0x0a;
+
+std::optional<bool> pin_level(SharcDaiPinDrive first, SharcDaiPinDrive second, unsigned int pin) {
+  const auto mask = 1U << pin;
+  const bool high = ((first.high | second.high) & mask) != 0;
+  const bool low = ((first.low | second.low) & mask) != 0;
+  if (((first.unresolved | second.unresolved) & mask) != 0 || high == low) { return {}; }
+  return high;
+}
+
+}
+
+bool SharcApplicationIo::serial_clock_running() const {
+  return source_clock_ && power_.enabled(SharcClockGate::dai) && pcg_.signals(1).clock.has_value();
+}
+
+void SharcApplicationIo::start_serial_dma(SharcControl &control,
+                                          SharcSpi &spi,
+                                          const SharcMemoryBusState &bus) {
+  if (serial_dma_ || spi.dma_word_request()) {
+    throw std::logic_error("SHARC serial DMA requires an idle boot DMA handoff");
+  }
+  std::array<SharcSport *, sport_count> ports{};
+  for (unsigned int port = 0; port < ports.size(); ++port) { ports[port] = &sports_[port]; }
+  // The firmware sets rotation. Start the VM's first scan at SPORT01.
+  const SharcDmaFabricState initial{.memory_bus = bus,
+                                    .arbiter = {.heads = 1, .mode = control.dma_rotation()}};
+  serial_dma_.emplace(control, memory_, spi, pdap_, ports, initial);
+}
+
+void SharcApplicationIo::route_pcg_outputs() {
+  for (const auto unit : {0U, 1U}) {
+    const auto [clock, frame] = pcg_.signals(unit);
+    dai_clock_.source(pcg_timing_source + unit, clock);
+    dai_frame_.source(pcg_timing_source + unit, frame);
+    dai_pin_.source(pcg_pin_clock_source + unit, clock);
+    dai_pin_.source(pcg_pin_frame_source + unit, frame);
+  }
+}
+
+void SharcApplicationIo::route_sport_outputs() {
+  for (const auto &sport : sports_) {
+    const auto port = sport.number();
+    const auto signals = sport.clock_enabled() ? sport.signals() : SharcSportSignals{};
+    for (unsigned int lane = 0; lane < signals.data.size(); ++lane) {
+      const auto data = sport_data_source + (2 * port) + lane;
+      dai_pin_.source(data, signals.data[lane]);
+      dai_data_.source(data, signals.data[lane]);
+      dai_enable_.source(sport_enable_source + (4 * port) + lane, signals.enable[lane]);
+    }
+  }
+}
+
+void SharcApplicationIo::sample_pad(unsigned int pin, std::optional<bool> level) {
+  dai_clock_.source(pin, level);
+  dai_frame_.source(pin, level);
+  dai_pin_.source(pin, level);
+  dai_data_.source(pin, level);
+}
+
+void SharcApplicationIo::sample_serial_pads(SharcApplicationIo &peer) {
+  const auto first = dai_pin_.drives(dai_enable_);
+  const auto second = peer.dai_pin_.drives(peer.dai_enable_);
+  for (const auto pin : linked_pads) {
+    const auto value = pin_level(first, second, pin);
+    sample_pad(pin, value);
+    peer.sample_pad(pin, value);
+  }
+  // The Transport 1 SPORT3 input uses a quiet external source in this VM.
+  // The firmware's SRU settings identify the pad. Its physical source is unresolved.
+  const bool listening = (second.high_impedance & (1U << transport1_pb06)) != 0;
+  const auto pb06 = listening ? std::optional{false} : pin_level(second, {}, transport1_pb06);
+  peer.sample_pad(transport1_pb06, pb06);
+}
+
+void SharcApplicationIo::sample_sport_clocks() {
+  for (auto &sport : sports_) {
+    const auto port = sport.number();
+    if (!sport.clock_enabled()) { continue; }
+    const SharcDaiTimingTap tap{.word = 0, .field = port};
+    auto &lines = sport_lines_[port];
+    lines.clock = dai_clock_.output(tap);
+    lines.frame = dai_frame_.output(tap);
+    if (sport.serial_clock_level() == false && lines.clock == true) { sport.advance_sclk(1); }
+  }
+}
+
+void SharcApplicationIo::observe_sports(bool transmitting) {
+  const auto data = dai_data_.outputs();
+  for (auto &sport : sports_) {
+    const auto port = sport.number();
+    if (!sport.clock_enabled() || sport.transmits() != transmitting) { continue; }
+    auto &lines = sport_lines_[port];
+    const auto lane_a = 2 * std::size_t{port};
+    lines.data = {data[lane_a], data[lane_a + 1]};
+    try {
+      sport.observe(lines);
+    } catch (const std::exception &error) {
+      throw std::runtime_error("SHARC SPORT" + std::to_string(port) + ": " + error.what());
+    }
+  }
+}
+
+void SharcApplicationIo::advance_serial_with(SharcApplicationIo &peer) {
+  if (!serial_dma_ || !peer.serial_dma_) {
+    throw std::logic_error("Both SHARC serial DMA fabrics must be active");
+  }
+  auto &first_dma = *serial_dma_;
+  auto &second_dma = *peer.serial_dma_;
+  route_pcg_outputs();
+  peer.route_pcg_outputs();
+  sample_serial_pads(peer);
+  sample_sport_clocks();
+  peer.sample_sport_clocks();
+
+  observe_sports(true);
+  peer.observe_sports(true);
+  route_sport_outputs();
+  peer.route_sport_outputs();
+  sample_serial_pads(peer);
+  observe_sports(false);
+  peer.observe_sports(false);
+
+  first_dma.tick();
+  second_dma.tick();
+  // The shared serial event owns the source clocks after the DMA handoff.
+  advance_source_clock(power_.enabled(SharcClockGate::dai));
+  peer.advance_source_clock(peer.power_.enabled(SharcClockGate::dai));
+}
+
+}

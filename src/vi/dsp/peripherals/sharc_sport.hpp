@@ -73,7 +73,13 @@ public:
 
   [[nodiscard]] unsigned int number() const { return number_; }
 
+  [[nodiscard]] bool clock_enabled() const { return power_.enabled(gate_); }
+
   [[nodiscard]] SharcSportSnapshot snapshot() const;
+  [[nodiscard]] bool transmits() const;
+
+  [[nodiscard]] std::optional<bool> serial_clock_level() const { return current_.lines.clock; }
+
   [[nodiscard]] SharcSportSignals signals() const;
   [[nodiscard]] SharcSportDma &dma(SharcSportChannel channel);
   [[nodiscard]] std::uint32_t dma_status() const;

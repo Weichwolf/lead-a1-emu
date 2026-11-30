@@ -8,6 +8,8 @@
 
 namespace lead_a1 {
 
+inline constexpr std::uint32_t sharc_pmctl1_word = 0x2001;
+
 enum class SharcClockGate : std::uint32_t {
   uart = 0x1,
   twi = 0x2,

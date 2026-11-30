@@ -232,12 +232,19 @@ TP reaches a FLAG1 output toggle whose timing remains guarded. See
 sharc-idp-dma.txt, sharc-sport-dma.txt and sharc-flags.txt. These are model
 observations on the candidate links with the PDAP input unsupplied.
 
-The pinned LLVM core rejects lowering the original VISA foreground loop
+An earlier pinned LLVM core rejects lowering the original VISA foreground loop
 at 0x1c47d7 in OS or 0x1c0592 in TP and requires a classic foreground for
 interrupt entry. A separate control with an authored classic foreground
 accepts P6 with NESTM enabled and retires the original native vector.
 Handler return, PCB continuity, electrical phases and fitted clock
 sources remain open for the complete board model.
+
+The current LLVM integration enters P6 from the unmodified VISA foreground
+in a scheduled paired replay. It preserves the saved short-word PC, retires
+the native vector and runs the original handler through its MODE1 load at
+0x1c47e4. The separately prepared runtime variant admits both mode contexts.
+The handler then reads the real IDP index into secondary R1. See coverage.txt
+for the current boundary.
 
 The ARM pauses between select windows while the SHARC reference processes each
 captured window. This establishes data and control order with supplied GPIO,
@@ -258,13 +265,12 @@ reset levels are open.
 
 The legacy single-peer fixture supplies explicit known-low inputs on unconnected
 bank3 pads (mask fff3); the paired reference removes its four wire endpoints
-from that mask (fff0). The production link supplies none. ARM currently requires every
-requested GPIO-read bit to be known, even if later code masks it; the fixture
-does not establish Nord pull levels or partial-bit ARM propagation. In the
-legacy fixture the ARM waits at the diagnosed missing-input boundary until the
-kernel produces a known drive. Separate scheduled references interleave the
-original first wait and kernel initialization under explicit latch/cadence
-inputs. See board-scheduler.txt for their retained unknown-input frontier.
+from that mask (fff0). ARM GPIO reads require every requested bit to be known,
+including bits masked by a later instruction. The VM startup profile supplies
+low levels on undriven handshake inputs and samples the four software-derived
+wire endpoints at DSP boundaries. The normal run publishes transport 1's high
+FLAG1 after its SRAM initialization. Physical pull levels remain open.
+See board-scheduler.txt for the separate unknown-input fixture.
 
   cmake --build --preset strict
   ctest --preset strict -R '^(processor_gpio_sharc_links|gpio_mmio_cpu|sharc_flags|original_arm_spi_uploader(_pulls)?_[01])$' --output-on-failure

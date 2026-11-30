@@ -19,15 +19,19 @@ valid data. A later CPU fault rolls back token consumption, preserving an
 already completed external read without replaying its side effects.
 
 The owner advances one elapsed CCLK with tick. At delivery, backend accesses
-have the issuing PC and normal word-address/operation diagnostics. A failed
+have the issuing PC and normal word-address/operation diagnostics. The owner
+can hold a due read of one busy target word for each elapsed CCLK. The Lead A1
+VM uses this for the SPORT0 A chain pointer while DMA loads a descriptor.
+The bridge captures the target value once the load completes. A failed
 transfer aborts its target transaction, retains the elapsed clock and due
 request, and rejects further clocks until retry_due succeeds. Already retired
 core instructions are not rolled back for a later posted-store failure.
 retry_due adds no elapsed time. Foreign transactions cannot be stolen.
 
 The fixed four-entry array is a storage bound, not an asserted silicon FIFO
-depth. Snapshots retain posted values, original PCs, timestamps, read start
-and any captured response; backend/core snapshots remain separately owned.
+depth. Snapshots retain posted values, original PCs, timestamps, read start,
+hold duration and any captured response. Backend and core snapshots remain
+separately owned.
 Restore checks request pairing, queue continuity, timing and history. Clock
 events, issue and snapshots reject active transactions. Normal queue/clock
 operations use fixed state and do not allocate.
@@ -61,7 +65,7 @@ maturing supported delayed CPU/SYSCTL effects. No guest NOP is synthesized.
 The owner advances devices separately; read retirement shares its final
 response clock, while a spaced write still uses its own acceptance clock.
 A failed due transfer needs retry_due, not another core hold. Snapshots retain
-existing CPU, fetch and bridge state without a new hidden wait counter.
+existing CPU, fetch and bridge state, including the response hold duration.
 Native counter-loop callees outside the active body also support these holds.
 The existing native/fetched loop and CALL-frame guards validate the paired
 owners. Count1 four-body startup uses its existing private functional CALL

@@ -366,6 +366,20 @@ void malformed_bus_owner_pair() {
                                 .submitted = true};
   rejected([&] { f.bind(missing); }, "no matching submitted request");
 }
+
+void first_two_sport_pairs_can_own_the_fabric() {
+  Fixture f;
+  const std::array ports{&f.sport(0), &f.sport(1), &f.sport(2), &f.sport(3)};
+  f.fabric.emplace(f.control, f.memory, f.spi, f.pdap, ports, lead_a1::SharcDmaFabricState{});
+  f.owner().tick();
+  require(f.owner().snapshot().memory_bus.clocks == 1);
+
+  auto initial = f.owner().snapshot();
+  initial.arbiter.transfer = lead_a1::SharcDmaTransfer{
+      .candidate = {.group = Group::sport45, .request = {.access = {.address = sport_address}}}};
+  rejected([&] { f.fabric.emplace(f.control, f.memory, f.spi, f.pdap, ports, initial); },
+           "unbound producer");
+}
 }
 
 int main() try {
@@ -375,6 +389,7 @@ int main() try {
   tcb_waits_for_an_already_launched_iod1_carry();
   failed_tcb_word_restores_and_retries_without_time();
   malformed_bus_owner_pair();
+  first_two_sport_pairs_can_own_the_fabric();
   std::cout << "Real SPI/PDAP/SPORT arbitration, RAM/IRQ/order/fault/restore expectations pass\n";
   return 0;
 } catch (const std::exception &error) {

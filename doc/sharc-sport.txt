@@ -23,6 +23,11 @@ receive,0..15 TDM frame delay and128 slots with sparse CS masks. Unselected
 slots consume clocks without consuming buffers or requiring data. FSED1 waits
 for a known inactive-to-active frame edge; an active level at enable is not
 an invented edge. Pending frame delay can overlap the preceding frame.
+External left-justified stereo uses each known frame transition as a word
+boundary. Both lanes put the MSB on the wire in the first bit interval and
+sample on rising SCLK. The programmed word length consumes one buffer per
+lane and half-frame. Extra clocks in a longer half-frame consume no buffers.
+The reference leaves the transmit pad level after the last data bit unknown.
 
 Late-frame external TX drives its first bit on the actual FS event, before
 another SCLK edge. Subsequent bits drive opposite the sampling edge. The
@@ -33,10 +38,12 @@ Data and output-enable knowledge are separate; unknown is no pull-up/down.
 Disabled/RX outputs are non-driving. Standard TX can be driving unknown initial
 data. TDM outside an observed frame retains unresolved output-enable knowledge.
 
-An unknown FS during standard framed or TDM transfer rejects: a new frame
-cannot be ruled out. Only an already-active continuous standard stream ignores
-later FS. Both lanes preflight before buffer changes; missing selected input or an
-unavailable second TX/RX buffer cannot partially consume the first lane.
+Edge-framed TDM and left-justified ports establish a known frame baseline
+while SCLK clocks their control and DMA setup. Their first known FS level
+establishes history. The model rejects unknown FS during a framed transfer.
+An active continuous standard stream ignores later FS. Both lanes preflight
+before buffer changes, so a missing input or unavailable second buffer
+preserves ownership of the first.
 Core buffer reads/writes participate in instruction transactions. BHD empty
 RX reads require an actual previous read latch, not a zero/default value.
 TX buffer and shifter are distinct owners; terminal external DMA completion
@@ -49,6 +56,7 @@ reject. No source clock, external memory or grant is synthesized.
 
 Owned tests include80 literal format cases, dual RX and atomic failure,
 TX two-buffer ownership, early overlapping TX frames, continuous early RX,
+dual-lane 24- and 32-bit left-justified TX across both frame edges,
 TDM delay0/1/15 at slot31/32/127, sparse128-slot dual RX, separate restored
 control/partial-word/frame-delay owners, actual RAM-granted RX/TX DMA,
 last-bit terminal IRQ, one-PCLK pair status, six-CCLK flush, physical selection/

@@ -8,6 +8,9 @@
 
 namespace lead_a1 {
 
+inline constexpr std::uint32_t sharc_spi_first_word = 0x1000;
+inline constexpr std::uint32_t sharc_spi_word_count = 0x85;
+
 // Map once over logical IOP1000..1084. Control/buffers and DMA share the
 // existing peripheral instance and transaction. Unimplemented holes fail.
 // Functional enabled LSB32/mode3 slave reference: TIMOD RX-core or RX-DMA.

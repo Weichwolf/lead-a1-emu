@@ -83,8 +83,10 @@ private:
        {.address = os_arm_local_base, .bytes = local_, .executable = true}}};
 };
 
-[[noreturn]] void fail(const armv5::State &state, std::uint32_t variant, const McuStartupIo &io) {
+[[noreturn]] void
+fail(const NativeProcessors &processors, std::uint32_t variant, const McuStartupIo &io) {
   std::ostringstream message;
+  const auto &state = processors.mcu.state();
   const auto &fault = io.fault();
   message << "OS 1.36 ARM ";
   if (fault) {
@@ -93,12 +95,14 @@ private:
     } else {
       message << fault->operation;
     }
-    message << " at address 0x" << std::hex << fault->access.address;
+    if (fault->access.size != 0 || fault->access.address != 0) {
+      message << " at address 0x" << std::hex << fault->access.address;
+    }
   } else {
     message << "execution stopped at address 0x" << std::hex << state.fault.address;
   }
-  message << ", PC 0x" << state.registers.r.back() << std::dec << ", variant " << variant
-          << ", after " << state.progress.instructions << " instructions, "
+  message << ", PC 0x" << std::hex << state.registers.r.back() << std::dec << ", variant "
+          << variant << ", after " << state.progress.instructions << " instructions, "
           << state.progress.base_cycles << " base cycles and " << io.completed()
           << " completed MMIO accesses: ";
   if (fault && fault->cause) {
@@ -107,6 +111,22 @@ private:
     } catch (const std::exception &error) { message << error.what(); }
   } else {
     message << (fault ? "unsupported device access" : state.fault.reason);
+  }
+  constexpr std::uint32_t flag0 = 1U;
+  constexpr std::uint32_t flag1 = 1U << 2;
+  constexpr std::uint32_t flag1_output = flag1 << 1;
+  for (std::size_t transport = 0; transport < processors.dsps.size(); ++transport) {
+    const auto &dsp = processors.dsps[transport];
+    const auto &dsp_state = dsp.state();
+    const auto outputs = dsp.flag_outputs();
+    message << "\nSHARC transport " << transport << " PC 0x" << std::hex << dsp_state.registers.pc
+            << std::dec << " after " << dsp_state.progress.instructions
+            << " instructions, FLAG0=" << ((dsp_state.registers.flags & flag0) != 0) << " FLAG1=";
+    if ((outputs & flag1_output) != 0) {
+      message << ((outputs & flag1) != 0);
+    } else {
+      message << "Hi-Z";
+    }
   }
   throw std::runtime_error(message.str());
 }
@@ -132,7 +152,7 @@ void run_os(std::span<const char> bundle) {
   while (true) {
     const auto cycles = mcu.state().progress.base_cycles;
     io.arm_boundary(cycles);
-    if (io.fault()) { fail(mcu.state(), variant, io); }
+    if (io.fault()) { fail(processors, variant, io); }
     if (const auto request = io.ready_interrupt()) {
       if (!irq_prepared) {
         // The guest has installed its vector and the SRAM callback code is available.
@@ -153,7 +173,7 @@ void run_os(std::span<const char> bundle) {
     } else if ((result.execution != armv5::ExecutionState::ready &&
                 result.execution != armv5::ExecutionState::yielded) ||
                result.progress.instructions == 0) {
-      fail(mcu.state(), variant, io);
+      fail(processors, variant, io);
     }
   }
 }

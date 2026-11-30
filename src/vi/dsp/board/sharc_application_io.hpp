@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#pragma once
+
+#include "vi/dsp/board/sharc_dma_fabric.hpp"
+#include "vi/dsp/memory/sharc_iop_bridge.hpp"
+#include "vi/dsp/memory/sharc_memory.hpp"
+#include "vi/dsp/peripherals/sharc_clock.hpp"
+#include "vi/dsp/peripherals/sharc_dai_data.hpp"
+#include "vi/dsp/peripherals/sharc_dai_enable.hpp"
+#include "vi/dsp/peripherals/sharc_dai_pin.hpp"
+#include "vi/dsp/peripherals/sharc_dai_timing.hpp"
+#include "vi/dsp/peripherals/sharc_dpi_routing.hpp"
+#include "vi/dsp/peripherals/sharc_pcg.hpp"
+#include "vi/dsp/peripherals/sharc_pdap.hpp"
+#include "vi/dsp/peripherals/sharc_picr.hpp"
+#include "vi/dsp/peripherals/sharc_power.hpp"
+#include "vi/dsp/peripherals/sharc_spi_port.hpp"
+#include "vi/dsp/peripherals/sharc_sport.hpp"
+#include "vi/memory.hpp"
+
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <sharc/core.hpp>
+#include <span>
+#include <vector>
+
+namespace lead_a1 {
+
+class SharcApplicationIo {
+public:
+  enum class Cycle : std::uint8_t { instruction, waiting, read_response };
+
+  SharcApplicationIo(SharcMemory &memory, SharcSpiPort &spi);
+  [[nodiscard]] bool mapped(std::uint32_t address) const noexcept;
+  void add_layout(sharc::VariantLayout &layout, std::uint32_t storage) const;
+  void bind_accesses(std::span<const sharc::AbsoluteDataAccess> accesses);
+  void bind_source_clock(SharcClockRatio core_to_input);
+  [[nodiscard]] Cycle before_instruction(std::uint32_t pc);
+  void advance(std::uint32_t cycles);
+  [[nodiscard]] bool serial_clock_running() const;
+
+  [[nodiscard]] bool has_serial_dma() const { return serial_dma_.has_value(); }
+
+  void start_serial_dma(SharcControl &control, SharcSpi &spi, const SharcMemoryBusState &bus);
+  void advance_serial_with(SharcApplicationIo &peer);
+  [[nodiscard]] bool sport0_p6_pending() const;
+  void acknowledge_sport0();
+
+private:
+  struct Device {
+    Device(SharcIopBridge &bridge, SharcIoMapping mapping, MemoryDevice &target)
+        : range(mapping), registers(target), port(bridge, mapping) {}
+
+    SharcIoMapping range;
+    MemoryDevice &registers;
+    SharcIopPort port;
+  };
+
+  struct SourceClock {
+    SharcClockRatio ratio;
+    std::uint64_t phase{};
+    bool clkin{};
+    bool pclk{};
+  };
+
+  [[nodiscard]] std::optional<AccessKind> issue(std::uint32_t pc);
+  void advance_source_clock(bool enabled);
+  void route_pcg_outputs();
+  void route_sport_outputs();
+  void sample_pad(unsigned int pin, std::optional<bool> level);
+  void sample_serial_pads(SharcApplicationIo &peer);
+  void sample_sport_clocks();
+  void observe_sports(bool transmitting);
+
+  static constexpr SharcIoMapping spi_registers{.first_word = sharc_spi_first_word,
+                                                .words = sharc_spi_word_count};
+  static constexpr SharcIoMapping dpi_pins{.first_word = 0x1c10, .words = 3};
+  static constexpr SharcIoMapping sport23_registers{.first_word = 0x400, .words = 0x68};
+  static constexpr SharcIoMapping sport01_registers{.first_word = 0xc00, .words = 0x68};
+  static constexpr SharcIoMapping pdap_registers{.first_word = 0x24b0, .words = 9};
+  static constexpr SharcIoMapping pcg_registers{.first_word = 0x24c0, .words = 12};
+  static constexpr SharcIoMapping pdap_fifo_register{.first_word = 0x24d0, .words = 1};
+  static constexpr SharcIoMapping window{.first_word = sport23_registers.first_word,
+                                         .words = pdap_fifo_register.first_word +
+                                                  pdap_fifo_register.words -
+                                                  sport23_registers.first_word};
+
+  SharcMemory &memory_;
+  SharcSpiPort &spi_;
+  SharcPower power_;
+  SharcDaiData dai_data_{power_};
+  SharcDaiEnable dai_enable_{power_};
+  SharcDaiPin dai_pin_{power_};
+  SharcDaiTiming dai_clock_{power_, SharcDaiTimingGroup::clock};
+  SharcDaiTiming dai_frame_{power_, SharcDaiTimingGroup::frame};
+  SharcDpiRouting dpi_pin_{SharcDpiGroup::pin};
+  SharcDpiRouting dpi_enable_{SharcDpiGroup::enable};
+  SharcPdap pdap_;
+  SharcPdapFifoPort pdap_fifo_{pdap_};
+  SharcIdpDmaPort idp_dma_{pdap_};
+  SharcPcg pcg_{power_};
+  SharcPicr picr_;
+  static constexpr unsigned int sport_count = 4;
+  std::array<SharcSport, sport_count> sports_;
+  SharcSportPair sport01_{sports_[0], sports_[1]};
+  SharcSportPair sport23_{sports_[2], sports_[3]};
+  SharcMemory peripheral_registers_;
+  SharcIopBridge iop_;
+  SharcIopPort spi_port_{iop_, spi_registers};
+  std::array<Device, 15> devices_;
+  std::vector<sharc::AbsoluteDataAccess> accesses_;
+  std::optional<SourceClock> source_clock_;
+  std::array<SharcSportLines, sport_count> sport_lines_{};
+  std::optional<SharcDmaFabric> serial_dma_;
+};
+
+}

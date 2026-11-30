@@ -25,11 +25,12 @@ constexpr unsigned int maximum_cycles = 8;
 constexpr std::uint32_t peripheral_end = 0x30000;
 constexpr std::uint32_t pc_end = 0x1000000;
 
-std::uint64_t deadline(SharcIopIntent intent, std::uint64_t start) {
-  if (start > std::numeric_limits<std::uint64_t>::max() - intent.delivery_cycles) {
+std::uint64_t deadline(SharcIopIntent intent, std::uint64_t start, std::uint64_t held = 0) {
+  const auto latest_start = std::numeric_limits<std::uint64_t>::max() - intent.delivery_cycles;
+  if (start > latest_start || held > latest_start - start) {
     throw std::overflow_error("SHARC IOP delivery deadline overflow");
   }
-  return start + intent.delivery_cycles;
+  return start + intent.delivery_cycles + held;
 }
 
 bool due(const SharcIopState &state) {
@@ -38,7 +39,7 @@ bool due(const SharcIopState &state) {
     return deadline(first->intent, first->posted_at) <= state.clocks;
   }
   return state.request && state.read && state.read->started_at && !state.read->response &&
-         deadline(*state.request, *state.read->started_at) <= state.clocks;
+         deadline(*state.request, *state.read->started_at, state.read->held_cycles) <= state.clocks;
 }
 
 bool ready(const SharcIopState &state) {
@@ -79,17 +80,18 @@ void validate_read(const SharcIopState &state) {
     throw std::invalid_argument("Orphan SHARC IOP read state");
   }
   if (!state.read->started_at) {
-    if (state.write_count == 0 || state.read->response) {
+    if (state.write_count == 0 || state.read->response || state.read->held_cycles != 0) {
       throw std::invalid_argument("Invalid SHARC IOP waiting read");
     }
     return;
   }
   const auto start = *state.read->started_at;
-  const auto end = deadline(*state.request, start);
+  const auto end = deadline(*state.request, start, state.read->held_cycles);
   if (start > state.clocks || state.write_count != 0 ||
       (!state.read->response && state.last_read && *state.last_read > start) ||
       (state.read->response && state.clocks < end) ||
-      (!state.read->response && state.clocks > end)) {
+      (!state.read->response && state.clocks > end) ||
+      (state.read->held_cycles != 0 && state.clocks < end - 1)) {
     throw std::invalid_argument("Invalid SHARC IOP read response timing");
   }
   if (state.read->response && state.last_read != end) {
@@ -230,13 +232,21 @@ bool SharcIopBridge::bound_to(const SharcMemory &core, std::uint32_t address) co
          region->first_word == port->window_.first_word && region->words == port->window_.words;
 }
 
-void SharcIopBridge::tick() {
+void SharcIopBridge::tick(std::optional<std::uint32_t> busy_read_word) {
   idle();
   if (due(current_)) { throw std::runtime_error("SHARC IOP delivery retry required before clock"); }
   if (current_.clocks == std::numeric_limits<std::uint64_t>::max()) {
     throw std::overflow_error("SHARC IOP core-clock overflow");
   }
   ++current_.clocks;
+  if (busy_read_word && current_.write_count == 0 && current_.read && current_.request &&
+      current_.request->address == busy_read_word && due(current_)) {
+    if (current_.clocks == std::numeric_limits<std::uint64_t>::max()) {
+      throw std::overflow_error("SHARC IOP read hold deadline overflow");
+    }
+    ++current_.read->held_cycles;
+    return;
+  }
   deliver_due();
 }
 

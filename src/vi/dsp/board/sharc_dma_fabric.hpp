@@ -11,6 +11,7 @@
 
 #include <array>
 #include <optional>
+#include <span>
 
 namespace lead_a1 {
 struct SharcDmaChainState {
@@ -34,7 +35,7 @@ public:
                  SharcMemory &memory,
                  SharcSpi &spi,
                  SharcPdap &pdap,
-                 std::array<SharcSport *, 8> sports,
+                 std::span<SharcSport *const> sports,
                  SharcDmaFabricState initial);
   [[nodiscard]] SharcDmaFabricState snapshot() const;
 
@@ -62,7 +63,7 @@ private:
   SharcMemory &memory_;
   SharcSpi &spi_;
   SharcPdap &pdap_;
-  std::array<SharcSport *, 8> sports_;
+  std::array<SharcSport *, 8> sports_{};
   SharcMemoryBus bus_;
   SharcDmaArbiter arbiter_;
   std::optional<SharcDmaChainState> chain_;
