@@ -18,6 +18,7 @@ struct TimerMatches {
 // and delivery of each period match to the interrupt and DMA fabric.
 class Timer64p final : public MemoryDevice {
 public:
+  [[nodiscard]] bool clock_enabled() const noexcept;
   [[nodiscard]] TimerMatches clock();
   [[nodiscard]] std::uint64_t read(MemoryAccess access) override;
   void write(MemoryAccess access, std::uint64_t value) override;
@@ -32,6 +33,9 @@ private:
     std::uint32_t control{};
     std::uint32_t global{};
     bool output12{};
+
+    [[nodiscard]] bool running12() const noexcept;
+    [[nodiscard]] bool running34() const noexcept;
   };
 
   State current_;

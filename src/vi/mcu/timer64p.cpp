@@ -49,13 +49,24 @@ bool advance(std::uint32_t &counter, std::uint32_t period) {
 
 }
 
+bool Timer64p::State::running12() const noexcept {
+  return (control & continuous12) != 0 && (global & release12) != 0;
+}
+
+bool Timer64p::State::running34() const noexcept {
+  return (control & continuous34) != 0 && (global & release34) != 0;
+}
+
+bool Timer64p::clock_enabled() const noexcept {
+  return current_.running12() || current_.running34();
+}
+
 TimerMatches Timer64p::clock() {
   if (pending_) { throw std::logic_error("Timer64P edge during an active instruction"); }
   auto &state = current_;
-  state.output12 = (state.control & continuous12) != 0 && (state.global & release12) != 0 &&
-                   advance(state.counter[0], state.period[0]);
+  state.output12 = state.running12() && advance(state.counter[0], state.period[0]);
   bool match34 = false;
-  if ((state.control & continuous34) != 0 && (state.global & release34) != 0) {
+  if (state.running34()) {
     const auto prescale = (state.global >> prescale_shift) & nibble_mask;
     const auto divider = state.global >> divide_down_shift;
     const auto next = divider == prescale ? 0U : (divider + 1U) & nibble_mask;
