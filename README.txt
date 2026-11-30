@@ -20,9 +20,9 @@ The normal command starts original OS 1.36 at ARM0, runs the original Timer0
 interrupt and callback code, reads the NOR identification over SPI0 and
 configures I2C1, UART1 and the disconnected USB0 controller. SPI DMA delivers
 transport 1's boot block. Transport 1 runs its original interrupt, clock and
-SRAM initialization and raises readiness. The ARM then sends the first loader
-record and the SHARC processes it. The remaining DSP uploads, MIDI and audio
-remain open. See doc/coverage.txt.
+SRAM initialization and raises readiness. It processes the original loader
+records and wakes from IDLE on the final vector DMA completion. DSP application
+startup, host MIDI and audio remain open. See doc/coverage.txt.
 
 Build and checks (Linux, regular user)
 
@@ -77,7 +77,7 @@ for local analysis. See doc/firmware-format.txt.
 The normal command verifies the pinned bundle, stages original OS sections and
 runs the prepared ARM and SHARC code. The current build runs the transport 1
 normal-word loader, resumes the upload after the ARM timer interrupt and
-arms the final vector DMA on transport 1 at SHARC word PC 0x8c08e. Use
+completes the final vector DMA and delayed jump to SHARC word PC 0x8c003. Use
 ctest --preset strict -R original_arm0_start to repeat the startup regression
 with the local bundle.
 

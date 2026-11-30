@@ -60,7 +60,7 @@ constexpr std::array stream_spans{CodeRange{.first = stream_entry, .end = code_b
                                   CodeRange{.first = code_base + 0x31, .end = code_base + 0x3d},
                                   CodeRange{.first = code_base + 0x48, .end = code_base + 0x60},
                                   CodeRange{.first = code_base + 0x7b, .end = code_base + 0x7c}};
-constexpr std::array finalizer_spans{CodeRange{.first = finalizer_entry, .end = code_base + 0x8e}};
+constexpr std::array finalizer_spans{CodeRange{.first = finalizer_entry, .end = clock_entry}};
 
 sharc::CodeSpan code_span(const SharcMemory &memory, CodeRange range) {
   sharc::CodeSpan span{.address = range.first, .parcels = {}};

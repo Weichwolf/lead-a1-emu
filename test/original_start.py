@@ -23,10 +23,10 @@ def main(emulator):
     if not bundle.is_file():
         print("SKIP: original reference absent")
         return 77
-    # The original finalizer flushes the cache and arms the final vector transfer.
+    # The original final vector transfer wakes IDLE and completes the delayed branch.
     expected = (
-        "Firmware run failed: OS 1.36 SHARC transport 1 at PC 0x8c08e after "
-        "5352852 instructions: execution reached an undeclared instruction"
+        "Firmware run failed: OS 1.36 SHARC transport 1 at PC 0x8c003 after "
+        "5352855 instructions: execution reached an undeclared instruction"
     )
     for _ in range(2):
         result = run(emulator, bundle)

@@ -91,6 +91,7 @@ private:
   swap(void *owner, std::uint32_t address, unsigned int width, std::uint32_t &value) noexcept;
   [[nodiscard]] bool access(MemoryAccess access, bool writing, std::uint32_t &value) noexcept;
   void dispatch(BoardEvent event);
+  void dispatch_sharc(BoardEvent event);
   void complete_event(BoardEvent event, std::optional<std::uint64_t> following);
   void schedule_usb(std::uint64_t cycles);
   void schedule_spi(std::uint64_t cycles);

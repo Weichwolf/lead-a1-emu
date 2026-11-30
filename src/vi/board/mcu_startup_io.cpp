@@ -150,14 +150,8 @@ void McuStartupIo::dispatch(BoardEvent event) {
   } else if (event.source == usb_phy_lock_event) {
     syscfg_.complete_usb_phy_lock();
   } else if (event.source >= first_sharc_event) {
-    const auto transport = event.source - first_sharc_event;
-    auto &dsp = dsp_devices_.at(transport);
-    auto &core = dsps_->at(transport);
-    const bool booting = !dsp.startup.started();
-    sample_sharc_handshake(transport, core);
-    const auto delay = dsp.startup.advance(core, transport);
-    if (booting) { dsp.spi.acknowledge_interrupt(); }
-    following = event.timestamp + delay;
+    dispatch_sharc(event);
+    return;
   } else if (event.source >= first_spi_dma_event) {
     const auto transport = event.source - first_spi_dma_event;
     if (advance_spi_dma(transport)) { following = event.timestamp + spi_dma_period; }
@@ -168,6 +162,25 @@ void McuStartupIo::dispatch(BoardEvent event) {
     if (timer_clock_enabled()) { following = event.timestamp + auxclk_period; }
   }
   complete_event(event, following);
+}
+
+void McuStartupIo::dispatch_sharc(BoardEvent event) {
+  const auto transport = event.source - first_sharc_event;
+  auto &dsp = dsp_devices_.at(transport);
+  auto &core = dsps_->at(transport);
+  const bool booting = !dsp.startup.started();
+  sample_sharc_handshake(transport, core);
+  const auto retired_at = event.timestamp + dsp.startup.advance(core, transport);
+  if (booting) { dsp.spi.acknowledge_interrupt(); }
+
+  std::optional<std::uint64_t> following;
+  if (core.state().execution != sharc::ExecutionState::sleeping ||
+      core.wake_delayed_idle(SharcStartup::spi_interrupt_source)) {
+    following = retired_at;
+  }
+  complete_event(event, following);
+  // DSP writes can enable an already buffered receive group on a quiet bus.
+  publish_spi_events({.transport = transport, .cycles = retired_at});
 }
 
 void McuStartupIo::sample_sharc_handshake(unsigned int transport, sharc::Core &core) {
@@ -200,10 +213,7 @@ void McuStartupIo::complete_event(BoardEvent event, std::optional<std::uint64_t>
     for (unsigned int transport = 0; transport < dsp_devices_.size(); ++transport) {
       publish_spi_events({.transport = transport, .cycles = event.timestamp});
     }
-  } else if (event.source >= first_sharc_event && following) {
-    // DSP writes can enable an already buffered receive group on a quiet bus.
-    publish_spi_events({.transport = event.source - first_sharc_event, .cycles = *following});
-  } else if (event.source >= first_spi_dma_event) {
+  } else if (event.source >= first_spi_dma_event && event.source < first_sharc_event) {
     publish_spi_events(
         {.transport = event.source - first_spi_dma_event, .cycles = event.timestamp});
   }
@@ -222,7 +232,13 @@ void McuStartupIo::publish_spi_events(DspBoundary boundary) {
     if (!scheduler_.state().sources[event].next) { scheduler_.rearm(event, cycles + 1); }
     return;
   }
-  dsps_->at(transport).latch_interrupt(SharcStartup::spi_interrupt_source);
+  auto &core = dsps_->at(transport);
+  const auto source = SharcStartup::spi_interrupt_source;
+  core.latch_interrupt(source);
+  const auto event = first_sharc_event + transport;
+  if (!scheduler_.state().sources[event].next && core.wake_delayed_idle(source)) {
+    scheduler_.rearm(event, cycles + 1);
+  }
   dsp.spi.acknowledge_interrupt();
 }
 

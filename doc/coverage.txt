@@ -358,8 +358,11 @@ ID  State    Current evidence / remaining work
              SPI links, DMA, memory and peripheral models have component checks.
              Normal ARM0 startup binds guest RAM, early board time, Timer0
              interrupt routing and SPI0/NOR, I2C1 and UART1 MMIO to the ARM
-             core. DSP memory, GPIO/FLAG wiring, interrupt routing and
-             board-time delivery need binding to the SHARC cores.
+             core. For the SPI loader, the board binds each SHARC's RAM,
+             receiver DMA, interrupt latch and GPIO/FLAG wiring to its
+             independent core and schedules them on the ARM timeline.
+             Application interrupt routing and SPORT still need runtime
+             integration.
              ARM cache/write-buffer support is tracked in armv5 #3.
              Lead A1 #2, #4 and #5 track composition and
              the processor bindings.
@@ -436,8 +439,12 @@ ID  State    Current evidence / remaining work
              launch executes the ordinary transfer, backward DO,
              interrupt setup and FLUSH CACHE on transport 1. It arms
              the final vector DMA and reaches the delayed jump at
-             PC 0x8c08e after 5,352,852 DSP instructions.
-             The remaining uploads, both releases and restart are open in #3.
+             PC 0x8c08e after 5,352,852 DSP instructions. The ARM's SPI
+             transfer completes the DMA and wakes the original IDLE.
+             The retained IMASK slot retires and the branch reaches
+             PC 0x8c003 after 5,352,855 DSP instructions.
+             P1I service, the remaining upload, both releases and restart
+             are open in #3.
              An isolated replay using SHARC 6588471 and a supplied SPI
              stream reaches the terminal header at PC 0x8c019. It
              processes all 599 ordinary OS transport 1 records and
@@ -451,8 +458,13 @@ ID  State    Current evidence / remaining work
              FLUSH CACHE retires and its invalidation settles. The final
              SPI DMA is armed at address 0x92000 with count 384 and stride
              1. The isolated replay reaches the delayed jump at PC
-             0x8c08e after 4,878,441 DSP instructions. Vector reception,
-             wake and the application handoff remain open.
+             0x8c08e after 4,878,441 DSP instructions. The isolated
+             continuation receives and compares all 384 vector words at
+             0x92000 through SPI DMA. Its completion wakes the original
+             IDLE. The retained IMASK slot retires and the branch reaches
+             PC 0x8c003 after 4,878,444 instructions and 28,063 total IOD0
+             grants. Service of the pending P1I and the application
+             handoff remain open in the pinned core integration.
              The earlier checked ELF probe runs both original ARM0 entries
              to the first RSTYPE read and compares all RAM with the ARM926
              trace. See a1r-hardware.txt.
