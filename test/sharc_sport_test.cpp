@@ -616,6 +616,33 @@ void unknown_frame_during_transfer() {
   require(tdm.first.snapshot() == tdm_before);
 }
 
+void tdm_waits_for_the_first_known_frame_edge() {
+  lead_a1::SharcSportSnapshot initial;
+  initial.serial.lines.clock = false;
+  Fixture f(initial);
+  constexpr std::uint32_t tx3 = 0x02001020;
+  constexpr unsigned int transmit_a = 24;
+  f.store(0, tx3);
+  f.store(1, 4);
+  f.store(2, 1);
+  f.store(4, 1);
+  f.first.advance_sclk(3);
+  f.edge(true);
+  f.edge(false);
+  f.frame(true);
+  require(!f.first.snapshot().serial.word_active);
+
+  f.frame(false);
+  f.store(transmit_a, 5);
+  f.frame(true);
+  for (const bool bit : {true, false, true}) {
+    require(f.first.signals().data[0] == bit);
+    f.edge(true);
+    f.edge(false);
+  }
+  require(!f.first.dma(Channel::a).snapshot().transmit_shift);
+}
+
 void physical_pair_registers_and_clock_gate() {
   Fixture f;
   constexpr std::array<unsigned int, 2> select_bases{5, 9};
@@ -668,6 +695,7 @@ int main() try {
   check("early_continuous_receive_and_frame_restore", early_continuous_receive_and_frame_restore);
   check("early_transmit_overlapping_frame", early_transmit_overlapping_frame);
   check("unknown_frame_during_transfer", unknown_frame_during_transfer);
+  check("tdm_waits_for_the_first_known_frame_edge", tdm_waits_for_the_first_known_frame_edge);
   check("physical_pair_registers_and_clock_gate", physical_pair_registers_and_clock_gate);
   std::cout << "SPORT control/linear-wire/DMA/frame/flush expectations pass\n";
   return 0;

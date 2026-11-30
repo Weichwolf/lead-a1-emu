@@ -211,7 +211,7 @@ void McuStartupIo::dispatch_sharc_serial(BoardEvent event) try {
 } catch (...) {
 
   fault_ = McuIoFault{
-      .operation = "SHARC serial event", .access = {}, .cause = std::current_exception()};
+      .operation = "SHARC serial event", .access = {.size = 0}, .cause = std::current_exception()};
 }
 
 void McuStartupIo::sample_sharc_handshake(unsigned int transport, sharc::Core &core) {

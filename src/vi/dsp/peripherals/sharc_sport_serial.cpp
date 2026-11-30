@@ -340,6 +340,11 @@ Actions wire(SharcSportState &state, const SharcSportLines &lines, const DmaStat
   // An unknown FS may contain a new frame even during the current word.
   // Only an already-running FSR0 standard stream ignores subsequent FS.
   const bool stereo = left_justified(state);
+  const bool edge_framed = stereo || (tdm(state) && (control[1] & edge_frame) != 0);
+  if (edge_framed && !before.frame && !lines.frame && !state.frame_active && !state.pending_frame) {
+    // The first known level supplies a baseline for subsequent real edges.
+    return actions;
+  }
   if (stereo || tdm(state) || !state.frame_active || (control[0] & frame_required) != 0) {
     static_cast<void>(frame_level(state));
   }

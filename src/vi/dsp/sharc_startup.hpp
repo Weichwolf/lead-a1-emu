@@ -46,9 +46,11 @@ private:
   void enter_loader(sharc::Core &core);
   void prepare_foreground(sharc::Core &core);
   void prepare_visa(sharc::Core &core, unsigned int transport);
+  void prepare_sport_handler(sharc::Core &core);
   void prepare_at_pc(sharc::Core &core, unsigned int transport);
   void bind_memory(sharc::Core &core);
   [[nodiscard]] std::uint64_t enter_spi_interrupt(sharc::Core &core, unsigned int transport);
+  [[nodiscard]] std::uint64_t service_interrupt(sharc::Core &core, unsigned int transport);
   [[nodiscard]] std::uint64_t bound_word(std::uint32_t address) const;
 
   struct InstructionWord {
@@ -78,6 +80,7 @@ private:
   std::uint32_t application_end_{};
   Stage stage_{Stage::reset};
   bool clock_access_{};
+  bool sport_prepared_{};
 };
 
 }

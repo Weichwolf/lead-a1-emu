@@ -8,6 +8,7 @@
 #include "vi/dsp/peripherals/sharc_pcg.hpp"
 #include "vi/dsp/peripherals/sharc_power.hpp"
 #include "vi/dsp/peripherals/sharc_spi_port.hpp"
+#include "vi/dsp/peripherals/sharc_sport.hpp"
 #include "vi/memory.hpp"
 
 #include <algorithm>
@@ -32,6 +33,7 @@ constexpr SharcIoMapping dai_pin_registers{.first_word = 0x2460, .words = 5};
 constexpr SharcIoMapping dpi_enable_registers{.first_word = 0x1c20, .words = 3};
 constexpr SharcIoMapping idp_dma_registers{.first_word = 0x2400, .words = 0x30};
 constexpr SharcIoMapping picr_registers{.first_word = 0x2200, .words = 4};
+constexpr std::uint32_t sport0a_chain_pointer = 0xc43;
 constexpr unsigned int write_cycles = 5;
 constexpr unsigned int read_cycles = 8;
 
@@ -71,6 +73,17 @@ bool SharcApplicationIo::mapped(std::uint32_t address) const noexcept {
     const auto [first, words] = device.range;
     return address >= first && address - first < words;
   });
+}
+
+bool SharcApplicationIo::sport0_p6_pending() const {
+  constexpr unsigned int sp0i = 6;
+  constexpr unsigned int priority = 6;
+  return serial_dma_ && sports_.front().interrupt_request() &&
+         (picr_.destinations(sp0i) & (1U << priority)) != 0;
+}
+
+void SharcApplicationIo::acknowledge_sport0() {
+  sports_.front().acknowledge_interrupt();
 }
 
 void SharcApplicationIo::add_layout(sharc::VariantLayout &layout, std::uint32_t storage) const {
@@ -162,7 +175,7 @@ void SharcApplicationIo::advance(std::uint32_t cycles) {
       dai_frame_.advance_half_pclk(1);
       pdap_.advance_cclk(1);
     }
-    advance_source_clock(dai_clock);
+    if (!serial_dma_) { advance_source_clock(dai_clock); }
     for (auto &sport : sports_) {
       if (sport.clock_enabled()) {
         sport.advance_cclk(1);
@@ -172,7 +185,11 @@ void SharcApplicationIo::advance(std::uint32_t cycles) {
     dpi_pin_.advance_half_pclk(1);
     dpi_enable_.advance_half_pclk(1);
     power_.advance_half_pclk(1);
-    iop_.tick();
+    // The original P6 handler can read CP while DMA is replacing the TCB.
+    auto &sport0 = sports_.front();
+    const bool loading =
+        sport0.clock_enabled() && sport0.dma(SharcSportChannel::a).locks_iop_buses();
+    iop_.tick(loading ? std::optional{sport0a_chain_pointer} : std::nullopt);
   }
 }
 

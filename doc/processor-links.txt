@@ -232,12 +232,19 @@ TP reaches a FLAG1 output toggle whose timing remains guarded. See
 sharc-idp-dma.txt, sharc-sport-dma.txt and sharc-flags.txt. These are model
 observations on the candidate links with the PDAP input unsupplied.
 
-The pinned LLVM core rejects lowering the original VISA foreground loop
+An earlier pinned LLVM core rejects lowering the original VISA foreground loop
 at 0x1c47d7 in OS or 0x1c0592 in TP and requires a classic foreground for
 interrupt entry. A separate control with an authored classic foreground
 accepts P6 with NESTM enabled and retires the original native vector.
 Handler return, PCB continuity, electrical phases and fitted clock
 sources remain open for the complete board model.
+
+The current LLVM integration enters P6 from the unmodified VISA foreground
+in a scheduled paired replay. It preserves the saved short-word PC, retires
+the native vector and runs the original handler through its MODE1 load at
+0x1c47e4. The separately prepared runtime variant admits both mode contexts.
+The handler then reads the real IDP index into secondary R1. See coverage.txt
+for the current boundary.
 
 The ARM pauses between select windows while the SHARC reference processes each
 captured window. This establishes data and control order with supplied GPIO,

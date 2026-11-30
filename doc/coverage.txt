@@ -287,7 +287,11 @@ ID  State    Current evidence / remaining work
              interrupt frame accepts transport 1 P6 with NESTM set. The
              handler reads the live IDP index, skips an empty command ring
              and restores MODE1. The OS SPORT0 A chain-pointer read overlaps
-             a pending TCB load. TP reaches a guarded FLAG1 output toggle.
+             a pending TCB load at 21 of 26 CCLK. A phase control after
+             the load reads the installed pointer 0x942ac. The VM assumes
+             the read holds until the new descriptor is installed. An
+             owned IOP test checks deferred capture and snapshot restore.
+             TP reaches a guarded FLAG1 output toggle.
              The pinned core accepts classic P6 in a separate control but
              stops at the original VISA loop in a preparation probe. Full
              IRQ scheduling, physical wiring, reset and actual clock phases
@@ -523,15 +527,28 @@ ID  State    Current evidence / remaining work
              instructions. The following original ARM GPIO setup retires
              166 ARM instructions and completes 18 MMIO accesses before
              returning to 0xc0005448. Both DSPs have reached 0x1c47d7
-             and sample FLAG0 low. A paired replay starts the application
-             DMA fabric from the original rotating-priority setting and
+             and sample FLAG0 low. With the return transition declared,
+             ARM runs to 0xc019bc34 after 18,431,840 instructions,
+             28,884,831 base cycles and 4,971,964 completed MMIO accesses.
+             Both DSPs remain at 0x1c47d7. A paired replay starts the
+             application DMA fabric from the original rotating-priority setting and
              supplies the SPORT0/1 group as the first scan position.
              Transport 1 loads six original SPORT descriptors, including
              the SPORT3 receiver. Its first selected sample needs PB06.
              A quiet low input lets the 24,000-CCLK replay compare 237
              received RAM words per lane in each direction with the
-             peer's transmitted word. The startup words are zero. OS
-             readiness, SPORT IRQ service and VM restart remain open in #3.
+             peer's transmitted word. The startup words are zero.
+             A scheduled paired replay routes the actual transport 1 SPORT0
+             request to P6 at clock 22,297 and enters vector 0x8c044 three
+             clocks later. The vector jumps into the original VISA handler
+             at 0x1c47da. With both MODE1 contexts prepared, the handler
+             retires through the bank switch and reads the original IDP
+             index 0x13ee1 into secondary R1 at PC 0x1c47ea. The paired
+             run next reaches undeclared 0x1c47fa, the fallthrough of the
+             conditional jump at 0x1c47f7. The independent empty-ring
+             replay takes the jump to 0x1c4818. The cursor and condition
+             difference, full SPORT IRQ service, OS readiness and VM
+             restart remain open in #3.
              An isolated replay using SHARC 6588471 and a supplied SPI
              stream reaches the terminal header at PC 0x8c019. It
              processes all 599 ordinary OS transport 1 records and

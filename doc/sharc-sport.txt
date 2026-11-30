@@ -38,10 +38,12 @@ Data and output-enable knowledge are separate; unknown is no pull-up/down.
 Disabled/RX outputs are non-driving. Standard TX can be driving unknown initial
 data. TDM outside an observed frame retains unresolved output-enable knowledge.
 
-The model rejects unknown FS during standard framed, left-justified or TDM
-transfer because a new frame remains possible. An active continuous standard
-stream ignores later FS. Both lanes preflight before buffer changes, so a
-missing input or unavailable second buffer preserves ownership of the first.
+Edge-framed TDM and left-justified ports establish a known frame baseline
+while SCLK clocks their control and DMA setup. Their first known FS level
+establishes history. The model rejects unknown FS during a framed transfer.
+An active continuous standard stream ignores later FS. Both lanes preflight
+before buffer changes, so a missing input or unavailable second buffer
+preserves ownership of the first.
 Core buffer reads/writes participate in instruction transactions. BHD empty
 RX reads require an actual previous read latch, not a zero/default value.
 TX buffer and shifter are distinct owners; terminal external DMA completion

@@ -23,13 +23,13 @@ def main(emulator):
     if not bundle.is_file():
         print("SKIP: original reference absent")
         return 77
-    # Both DSPs enter the foreground before the following ARM GPIO setup returns.
+    # Both DSPs remain in the foreground as ARM enters the next initialization stage.
     expected = (
-        "Firmware run failed: OS 1.36 ARM execution stopped at address 0xc0005448, "
-        "PC 0xc0005448, variant 1070, after 18431786 instructions, 28884746 base cycles "
+        "Firmware run failed: OS 1.36 ARM execution stopped at address 0xc019bc34, "
+        "PC 0xc019bc34, variant 1075, after 18431840 instructions, 28884831 base cycles "
         "and 4971964 completed MMIO accesses: undeclared instruction target\n"
-        "SHARC transport 0 PC 0x1c47d7 after 5376720 instructions, FLAG0=0 FLAG1=0\n"
-        "SHARC transport 1 PC 0x1c47d7 after 9470016 instructions, FLAG0=0 FLAG1=0"
+        "SHARC transport 0 PC 0x1c47d7 after 5376741 instructions, FLAG0=0 FLAG1=0\n"
+        "SHARC transport 1 PC 0x1c47d7 after 9470038 instructions, FLAG0=0 FLAG1=0"
     )
     for _ in range(2):
         result = run(emulator, bundle)

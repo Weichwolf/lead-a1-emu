@@ -58,11 +58,8 @@ void SharcApplicationIo::start_serial_dma(SharcControl &control,
 }
 
 void SharcApplicationIo::route_pcg_outputs() {
-  for (unsigned int unit = 0; unit < pcg_frame_observed_.size(); ++unit) {
-    auto [clock, frame] = pcg_.signals(unit);
-    if (frame) { pcg_frame_observed_[unit] = true; }
-    // The VM starts with frame sync inactive until the first complete PCG frame.
-    if (clock && !pcg_frame_observed_[unit]) { frame = false; }
+  for (const auto unit : {0U, 1U}) {
+    const auto [clock, frame] = pcg_.signals(unit);
     dai_clock_.source(pcg_timing_source + unit, clock);
     dai_frame_.source(pcg_timing_source + unit, frame);
     dai_pin_.source(pcg_pin_clock_source + unit, clock);
@@ -155,6 +152,9 @@ void SharcApplicationIo::advance_serial_with(SharcApplicationIo &peer) {
 
   first_dma.tick();
   second_dma.tick();
+  // The shared serial event owns the source clocks after the DMA handoff.
+  advance_source_clock(power_.enabled(SharcClockGate::dai));
+  peer.advance_source_clock(peer.power_.enabled(SharcClockGate::dai));
 }
 
 }

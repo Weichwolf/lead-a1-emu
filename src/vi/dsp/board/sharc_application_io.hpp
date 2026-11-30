@@ -44,6 +44,8 @@ public:
 
   void start_serial_dma(SharcControl &control, SharcSpi &spi, const SharcMemoryBusState &bus);
   void advance_serial_with(SharcApplicationIo &peer);
+  [[nodiscard]] bool sport0_p6_pending() const;
+  void acknowledge_sport0();
 
 private:
   struct Device {
@@ -109,7 +111,6 @@ private:
   std::array<Device, 15> devices_;
   std::vector<sharc::AbsoluteDataAccess> accesses_;
   std::optional<SourceClock> source_clock_;
-  std::array<bool, 2> pcg_frame_observed_{};
   std::array<SharcSportLines, sport_count> sport_lines_{};
   std::optional<SharcDmaFabric> serial_dma_;
 };
