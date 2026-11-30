@@ -447,9 +447,16 @@ ID  State    Current evidence / remaining work
              original RTI returns to PC 0x8c003 after 5,352,856 DSP
              instructions. The normal launch executes the two restored
              foreground passes and reaches the native-to-VISA jump at
-             PC 0x8c005 after 5,352,860 DSP instructions. Executing the
-             jump, the remaining upload, both releases and restart are
-             open in #3.
+             PC 0x8c005 after 5,352,860 DSP instructions. The core
+             executes that jump into uploaded short-word code, calls
+             the common clock routine and returns through compact RTS.
+             Normal ARM0 launch stops at the second CALL at short-word
+             PC 0x1c47d4, after 5,361,146 DSP instructions. Both isolated
+             OS stream replays verify 8,286 additional instructions,
+             six waits of 16/4096/16/4096/16/16 NOPs, a settled divider
+             of 0x40000 with PMCTL 0x40012, and an empty PC stack after
+             RTS. The application initializer, remaining upload, both
+             releases and VM restart are open in #3.
              An isolated replay using SHARC 6588471 and a supplied SPI
              stream reaches the terminal header at PC 0x8c019. It
              processes all 599 ordinary OS transport 1 records and

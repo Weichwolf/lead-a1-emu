@@ -10,6 +10,7 @@
 #include <optional>
 #include <sharc/core.hpp>
 #include <sharc/memory.hpp>
+#include <vector>
 
 namespace lead_a1 {
 
@@ -35,12 +36,15 @@ private:
     loader,
     finalizer,
     finalizer_irq,
-    foreground
+    foreground,
+    visa
   };
   void start(sharc::Core &core);
   void enter_loader(sharc::Core &core);
   void prepare_foreground(sharc::Core &core);
+  void prepare_visa(sharc::Core &core);
   void prepare_at_pc(sharc::Core &core);
+  void bind_memory(sharc::Core &core);
   [[nodiscard]] std::uint64_t enter_spi_interrupt(sharc::Core &core, unsigned int transport);
   [[nodiscard]] std::uint64_t bound_word(std::uint32_t address) const;
 
@@ -50,7 +54,7 @@ private:
   };
 
   void bind_word(InstructionWord word);
-  void check_foreground_width(SharcAccess access) const;
+  void check_bound_data_width(SharcAccess access) const;
   static bool read(void *owner,
                    sharc::MemorySpace space,
                    sharc::MemoryView view,
@@ -62,6 +66,7 @@ private:
   SharcMemory &memory_;
   SharcControl &control_;
   std::array<std::byte, kernel_bytes> code_{};
+  std::vector<std::byte> visa_code_;
   SharcClock clock_{{.configuration = 0, .input_stable = true, .reset_settled = true}};
   std::exception_ptr device_fault_;
   std::optional<sharc::DeferredArithmeticLoop> foreground_loop_;

@@ -78,8 +78,9 @@ for local analysis. See doc/firmware-format.txt.
 The normal command verifies the pinned bundle, stages original OS sections and
 runs the prepared ARM and SHARC code. The current build runs the transport 1
 normal-word loader, resumes the upload after the ARM timer interrupt and
-finishes the restored arithmetic loop at the native-to-VISA jump, SHARC word
-PC 0x8c005. Repeat the startup regression with the local bundle using
+executes the restored arithmetic loop. The uploaded SHARC code switches to
+VISA, runs its clock routine and reaches the second CALL at short-word PC
+0x1c47d4. Repeat the startup regression with the local bundle using
 ctest --preset strict -R original_arm0_start.
 
 Native parameter UI
