@@ -62,13 +62,25 @@ fails in the historical fetch/I/O model with Decode suppression from the
 following jump. The already posted A write remains pending and delivers
 after four more owner clocks with the core held at the B store.
 
-With a supplied CLKIN baseline before delivery and explicit subsequent
-CLKIN edges, the actual A configuration produces rising edges every 4
-and 256 source cycles for clock and frame. The committed original routes
-carry these to SPORT2's clock/frame inputs and PB07/08. PB03/04 remain
-unresolved at that boundary. This measures local logical ratios with the
-core held and does not establish a clock frequency or a peer SPORT transfer.
-See processor-links.txt for the paired release and the pinned-core limit.
+With a supplied CLKIN baseline before A delivery and explicit subsequent
+CLKIN edges, clock and frame rise every 4 and 256 source cycles. The
+committed original routes carry these to SPORT2 and PB07/08.
+
+A separate historical-core continuation starts at the same rejected B
+preview. It checks the exact captured Execute store, the pending A write,
+the following jump and the absence of pending architectural effects. The
+owner issues the B intent through the real bridge and holds the CPU and
+fetch state for one CCLK, until the bridge permits the second post. The
+original store executes normally and posts two CCLK after A. Both writes
+deliver 0xc0000100 and the original jump reaches its loop. The normal
+historical fetch guard still rejects the original combined schedule.
+
+Explicit CLKIN and PCLK inputs supply periods of 18 and 2 CCLK. Under
+those inputs the B clock rises every 12 CCLK (PCLK/6), and the B frame
+every 4,608 CCLK (CLKIN/256). Original selectors 0x39 and 0x3b drive
+PB03 and PB04. This supplies relative logical timing for the one-way
+SPORT0 reference in processor-links.txt. Initial physical phase, PCB
+continuity and clock frequency remain open.
 
 Remaining: trigger/strobe, startup-phase measurement, full DAI/DPI/SPORT/core
 clock coupling, source-domain scheduling and physical board/timing evidence.

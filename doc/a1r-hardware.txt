@@ -1562,10 +1562,13 @@ Processors, addresses, signals and clocks
   and the two FLAG0 release stores. Each original SHARC wait repeats with
   FLAG0 held low and falls through on its ARM-driven release. Transport 0
   posts the PCG A enable. With supplied CLKIN edges, the delivered setting
-  drives PB07/08 and the local SPORT2 timing routes. PCG B delivery and the
-  first clock/frame transfer to transport 1 remain open. The first physical
-  FLAG samples still require package pinmux, continuity and idle levels on
-  the fitted board. See processor-links.txt and sharc-pcg.txt.
+  drives PB07/08 and the local SPORT2 timing routes. A bounded owner-clock
+  schedule also delivers the original PCG B store. With supplied CLKIN and
+  PCLK edges and the candidate PB03/04 wiring, transport 1 SPORT0 requests
+  its first DMA descriptor read. The former fabric stops at the TCB bus
+  lock. The first physical FLAG and DAI samples still require package
+  pinmux, continuity and idle levels on the fitted board. See
+  processor-links.txt and sharc-pcg.txt.
 - All four hash-verified SHARC streams share the same boot kernel. Its two
   bypass intervals and six wait loops match the transition order specified
   by ADI anomaly 15000020. As programmed, the final VCO is 36 × CLKIN and

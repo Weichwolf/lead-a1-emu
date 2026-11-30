@@ -223,9 +223,13 @@ ID  State    Current evidence / remaining work
              actual posted PCG A write and supplied CLKIN edges produce
              clock/frame drives for its local SPORT2 route and PB07/08.
              The former core rejects the PCG B write during branch Decode
-             suppression. Transport 1 self-loops with SP0I/P6 enabled.
-             Pinned-core PMCTL access, PCG B delivery, physical wiring,
-             reset and a shared clock schedule remain open.
+             suppression. A separate held-core owner schedule delivers its
+             original store. Transport 1 self-loops with SP0I/P6 enabled.
+             On the candidate PB03/04 link, the B bit clock reaches SPORT0.
+             Its first DMA descriptor read stops at the historical fabric's
+             TCB bus lock while frame is still unresolved. Pinned-core PMCTL
+             access, serial data, physical wiring, reset and concurrent clocks
+             remain open.
              TI's AIS generator corroborates the PSC and pinmux command
              encodings. The handoff state and its producer remain open.
              Both parts' SRAM and ARM0 destinations fall wholly inside the
@@ -314,6 +318,8 @@ ID  State    Current evidence / remaining work
              PCG frame/bit ratios. The four original DSP streams establish
              transport 0 left-justified stereo (32-bit main, 24-bit TP)
              and transport 1 12-slot TDM on the candidate output pads.
+             In a one-way reference, transport 0's clock drives transport 1
+             SPORT0 as far as its first DMA descriptor request.
              Physical clocks, converter wiring, full guest coupling and
              host audio remain open. See dsp-roles.txt.
 6   partial  Searchable GTK parameter table covers slots A-D. Snapshot checks
