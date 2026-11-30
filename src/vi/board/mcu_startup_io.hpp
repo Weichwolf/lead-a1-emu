@@ -5,12 +5,10 @@
 #include "vi/board/scheduler.hpp"
 #include "vi/board/spi_nor_link.hpp"
 #include "vi/board/spi_sharc_bus.hpp"
-#include "vi/dsp/memory/sharc_iop_bridge.hpp"
+#include "vi/dsp/board/sharc_application_io.hpp"
 #include "vi/dsp/memory/sharc_memory.hpp"
 #include "vi/dsp/memory/sharc_memory_bus.hpp"
 #include "vi/dsp/peripherals/sharc_control.hpp"
-#include "vi/dsp/peripherals/sharc_dai_enable.hpp"
-#include "vi/dsp/peripherals/sharc_power.hpp"
 #include "vi/dsp/peripherals/sharc_spi.hpp"
 #include "vi/dsp/peripherals/sharc_spi_port.hpp"
 #include "vi/dsp/sharc_startup.hpp"
@@ -73,25 +71,13 @@ private:
   struct Dsp {
     Dsp();
 
-    static constexpr SharcIoMapping power_mapping{.first_word = sharc_pmctl1_word, .words = 1};
-    static constexpr SharcIoMapping dai_enable_mapping{.first_word = sharc_dai_enable_first_word,
-                                                       .words = sharc_dai_enable_word_count};
-    static constexpr SharcIoMapping iop_window{.first_word = power_mapping.first_word,
-                                               .words = dai_enable_mapping.first_word +
-                                                        dai_enable_mapping.words -
-                                                        power_mapping.first_word};
     SharcControl control{true};
     SharcSpi spi{SharcSpiSlaveBootReference{}};
     SharcSpiPort port{spi};
-    SharcPower power;
-    SharcDaiEnable dai_enable{power};
     SharcMemory memory;
-    SharcMemory peripheral_registers;
-    SharcIopBridge iop{memory, peripheral_registers, iop_window};
-    SharcIopPort power_port{iop, power_mapping};
-    SharcIopPort dai_enable_port{iop, dai_enable_mapping};
+    SharcApplicationIo application{memory};
     SharcMemoryBus ram_bus{memory, SharcPeripheralPhase::active};
-    SharcStartup startup{memory, control, iop, power, dai_enable};
+    SharcStartup startup{memory, control, application};
   };
 
   struct DspBoundary {

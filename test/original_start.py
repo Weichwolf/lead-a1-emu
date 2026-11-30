@@ -23,10 +23,10 @@ def main(emulator):
     if not bundle.is_file():
         print("SKIP: original reference absent")
         return 77
-    # Transport 1 executes the original pin enables and reaches the DAI clock setup.
+    # Transport 1 configures the routing registers before switching SPI out of boot DMA mode.
     expected = (
-        "Firmware run failed: OS 1.36 SHARC transport 1 at PC 0x1c5ba2 after "
-        "5361212 instructions: execution reached an undeclared instruction"
+        "Firmware run failed: OS 1.36 SHARC transport 1 at PC 0x1c5be4 after "
+        "5361241 instructions: execution reached an undeclared instruction"
     )
     for _ in range(2):
         result = run(emulator, bundle)

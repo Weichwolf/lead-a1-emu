@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "vi/dsp/sharc_startup.hpp"
 
-#include "vi/dsp/memory/sharc_iop_bridge.hpp"
+#include "vi/dsp/board/sharc_application_io.hpp"
 #include "vi/dsp/memory/sharc_memory.hpp"
 #include "vi/dsp/memory/sharc_memory_view.hpp"
 #include "vi/dsp/peripherals/sharc_clock.hpp"
 #include "vi/dsp/peripherals/sharc_control.hpp"
-#include "vi/dsp/peripherals/sharc_dai_enable.hpp"
-#include "vi/dsp/peripherals/sharc_power.hpp"
 #include "vi/dsp/peripherals/sharc_spi_port.hpp"
 #include "vi/memory.hpp"
 
@@ -57,9 +55,7 @@ constexpr MemoryAccess clock_register{.address = 0, .size = 4};
 constexpr std::uint32_t visa_second_call = 0x1c47d4;
 constexpr std::uint32_t visa_application_call_end = 0x1c47d7;
 constexpr std::array<std::uint32_t, 2> visa_application_entry{0x1c5b8d, 0x1c5b15};
-constexpr std::uint32_t application_enable_end = 141;
-constexpr unsigned int iop_write_cycles = 5;
-constexpr unsigned int iop_read_cycles = 8;
+constexpr std::uint32_t application_spi_setup = 207;
 // The startup profile uses eight ARM cycles per CLKIN cycle during PLL bypass.
 constexpr unsigned int arm_cycles_per_clkin = 8;
 
@@ -85,7 +81,7 @@ constexpr std::array visa_spans{CodeRange{.first = 0x1c47d1, .end = visa_second_
 
 auto visa_application_spans(std::uint32_t entry) {
   return std::array{CodeRange{.first = visa_second_call, .end = visa_application_call_end},
-                    CodeRange{.first = entry, .end = entry + application_enable_end}};
+                    CodeRange{.first = entry, .end = entry + application_spi_setup}};
 }
 
 sharc::CodeSpan code_span(const SharcMemory &memory, CodeRange range) {
@@ -179,8 +175,10 @@ bool normal_ram_address(std::uint32_t address) {
   return address >= normal_ram_first && address < normal_ram_end;
 }
 
-std::optional<SharcAccess>
-startup_access(sharc::MemorySpace space, sharc::MemoryView view, std::uint32_t address) {
+std::optional<SharcAccess> startup_access(const SharcApplicationIo &application,
+                                          sharc::MemorySpace space,
+                                          sharc::MemoryView view,
+                                          std::uint32_t address) {
   if (view == sharc::MemoryView::packed_48 && space == sharc::MemorySpace::program &&
       normal_ram_address(address)) {
     return SharcAccess{.address = address, .width = SharcWidth::wide48};
@@ -192,17 +190,16 @@ startup_access(sharc::MemorySpace space, sharc::MemoryView view, std::uint32_t a
       address >= normal_ram_end && address < short_ram_end) {
     return SharcAccess{.address = address, .width = SharcWidth::short16};
   }
-  const bool spi_port =
-      address >= sharc_spi_first_word && address - sharc_spi_first_word < sharc_spi_word_count;
-  const bool dai_enable = address >= sharc_dai_enable_first_word &&
-                          address - sharc_dai_enable_first_word < sharc_dai_enable_word_count;
-  const bool io =
-      space == sharc::MemorySpace::data && (address == pmctl || address == sharc_pmctl1_word ||
-                                            address == sharc_sysctl_word || spi_port || dai_enable);
-  if (view == sharc::MemoryView::normal_word && (io || normal_ram_address(address))) {
-    return SharcAccess{.address = address, .width = SharcWidth::normal32};
+  if (view != sharc::MemoryView::normal_word) { return {}; }
+  if (!normal_ram_address(address)) {
+    const bool spi_port =
+        address >= sharc_spi_first_word && address - sharc_spi_first_word < sharc_spi_word_count;
+    if (space != sharc::MemorySpace::data || (address != pmctl && address != sharc_sysctl_word &&
+                                              !spi_port && !application.mapped(address))) {
+      return {};
+    }
   }
-  return {};
+  return SharcAccess{.address = address, .width = SharcWidth::normal32};
 }
 
 void check_code_alias(SharcAccess access, bool visa, std::uint32_t application_entry) {
@@ -260,9 +257,9 @@ void SharcStartup::bind_memory(sharc::Core &core) {
                                  sharc::MemoryView view,
                                  auto address,
                                  auto value) noexcept {
-                       const auto access = startup_access(space, view, address);
-                       return access &&
-                              static_cast<SharcStartup *>(owner)->write(space, *access, value);
+                       auto &dsp = *static_cast<SharcStartup *>(owner);
+                       const auto access = startup_access(dsp.application_, space, view, address);
+                       return access && dsp.write(space, *access, value);
                      }};
   core.set_memory({.regions = {{.storage_id = code_storage, .bytes = code_},
                                {.storage_id = visa_storage, .bytes = visa_code_}},
@@ -384,12 +381,7 @@ void SharcStartup::prepare_visa(sharc::Core &core, unsigned int transport) {
                              .interrupt_vectors = {},
                              .layout = foreground_layout(code_.size() / bytes_per_word, control_)};
   if (application) {
-    variant.layout.regions.push_back(
-        {.first = sharc_pmctl1_word, .count = 1, .storage_id = io_storage, .byte_stride = 4});
-    variant.layout.regions.push_back({.first = sharc_dai_enable_first_word,
-                                      .count = sharc_dai_enable_word_count,
-                                      .storage_id = io_storage,
-                                      .byte_stride = 4});
+    application_.add_layout(variant.layout, io_storage);
   } else {
     variant.spans.push_back(code_span(memory_, visa_jump));
   }
@@ -418,11 +410,8 @@ void SharcStartup::prepare_visa(sharc::Core &core, unsigned int transport) {
   const auto image =
       sharc::Core::compile({.variants = {variant}, .transitions = {}},
                            {.callbacks = {}, .mode1_context = core.state().registers.mode1});
-  std::vector<sharc::AbsoluteDataAccess> application_accesses;
   if (application) {
-    for (const auto access : image.absolute_data_accesses()) {
-      if (iop_.bound_to(memory_, access.address)) { application_accesses.push_back(access); }
-    }
+    application_.bind_accesses(image.absolute_data_accesses());
   } else {
     bind_word(
         {.address = pc,
@@ -431,7 +420,6 @@ void SharcStartup::prepare_visa(sharc::Core &core, unsigned int transport) {
   visa_code_ = std::move(parcels);
   bind_memory(core);
   static_cast<void>(core.install(image, variant.id));
-  application_accesses_ = std::move(application_accesses);
   application_entry_ = application_entry;
   stage_ = application ? Stage::application : Stage::visa;
 }
@@ -453,40 +441,6 @@ void SharcStartup::prepare_at_pc(sharc::Core &core, unsigned int transport) {
   }
 }
 
-std::optional<AccessKind> SharcStartup::issue_application_access(std::uint32_t pc) {
-  if (const auto pending = iop_.state().request) {
-    if (pending->pc != pc) { throw std::logic_error("SHARC PC changed during a held IOP access"); }
-    return pending->operation;
-  }
-  const auto access = std::ranges::find(application_accesses_, pc, &sharc::AbsoluteDataAccess::pc);
-  if (access == application_accesses_.end()) { return {}; }
-  const auto operation = access->write ? AccessKind::write : AccessKind::read;
-  iop_.issue({.pc = pc,
-              .address = access->address,
-              .operation = operation,
-              .delivery_cycles = access->write ? iop_write_cycles : iop_read_cycles});
-  return operation;
-}
-
-void SharcStartup::advance_application_devices(std::uint32_t cycles) {
-  for (std::uint32_t cycle = 0; cycle < cycles; ++cycle) {
-    // The elapsed interval ages a previous delivery. A write arriving on
-    // the following edge starts with its full PCLK effect delay.
-    if (power_.enabled(SharcClockGate::dai)) { dai_enable_.advance_half_pclk(1); }
-    power_.advance_half_pclk(1);
-    iop_.tick();
-  }
-}
-
-SharcStartup::ApplicationIo SharcStartup::advance_application_access(std::uint32_t pc) {
-  const auto operation = issue_application_access(pc);
-  if (!operation || !iop_.waiting()) { return ApplicationIo::instruction; }
-  advance_application_devices(1);
-  // A read retires on its response clock. A write still takes its own issue clock.
-  return *operation == AccessKind::read && iop_.ready() ? ApplicationIo::read_response
-                                                        : ApplicationIo::waiting;
-}
-
 std::uint64_t SharcStartup::advance(sharc::Core &core, unsigned int transport) try {
   prepare_at_pc(core, transport);
   if (stage_ == Stage::finalizer && core.interrupt_latched(spi_interrupt.source) &&
@@ -499,9 +453,9 @@ std::uint64_t SharcStartup::advance(sharc::Core &core, unsigned int transport) t
   const auto pc = core.state().registers.pc;
   memory_.set_pc(pc);
   const auto arm_cycles_per_dsp_cycle = bypassed ? arm_cycles_per_clkin : 1U;
-  const auto application_io =
-      stage_ == Stage::application ? advance_application_access(pc) : ApplicationIo::instruction;
-  if (application_io == ApplicationIo::waiting) {
+  const auto application_io = stage_ == Stage::application ? application_.before_instruction(pc)
+                                                           : SharcApplicationIo::Cycle::instruction;
+  if (application_io == SharcApplicationIo::Cycle::waiting) {
     clock_.advance({.core_cycles = 1, .clkin_cycles = bypassed ? 1U : 0U});
     return arm_cycles_per_dsp_cycle;
   }
@@ -530,8 +484,8 @@ std::uint64_t SharcStartup::advance(sharc::Core &core, unsigned int transport) t
     clock_.advance({.core_cycles = clocks, .clkin_cycles = bypassed ? clocks : 0});
   }
   if (stage_ == Stage::application) {
-    advance_application_devices(
-        clocks - static_cast<unsigned int>(application_io == ApplicationIo::read_response));
+    application_.advance(clocks - static_cast<unsigned int>(
+                                      application_io == SharcApplicationIo::Cycle::read_response));
   }
   return result.progress.base_cycles * arm_cycles_per_dsp_cycle;
 } catch (...) {
@@ -547,9 +501,9 @@ bool SharcStartup::read(void *owner,
                         sharc::MemoryView view,
                         std::uint32_t address,
                         std::uint64_t &value) noexcept {
-  const auto access = startup_access(space, view, address);
-  if (!access) { return false; }
   auto &dsp = *static_cast<SharcStartup *>(owner);
+  const auto access = startup_access(dsp.application_, space, view, address);
+  if (!access) { return false; }
   try {
     if (pmctl_access(space, address)) {
       value = dsp.clock_.read(clock_register);

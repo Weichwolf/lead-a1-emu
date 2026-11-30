@@ -1,0 +1,112 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#include "vi/dsp/board/sharc_application_io.hpp"
+
+#include "vi/dsp/memory/sharc_iop_bridge.hpp"
+#include "vi/dsp/memory/sharc_memory.hpp"
+#include "vi/dsp/peripherals/sharc_dai_enable.hpp"
+#include "vi/dsp/peripherals/sharc_power.hpp"
+#include "vi/memory.hpp"
+
+#include <algorithm>
+#include <cstdint>
+#include <optional>
+#include <sharc/core.hpp>
+#include <span>
+#include <stdexcept>
+#include <utility>
+#include <vector>
+
+namespace lead_a1 {
+namespace {
+
+constexpr SharcIoMapping power_register{.first_word = sharc_pmctl1_word, .words = 1};
+constexpr SharcIoMapping dai_enable_registers{.first_word = sharc_dai_enable_first_word,
+                                              .words = sharc_dai_enable_word_count};
+constexpr SharcIoMapping dai_clock_registers{.first_word = 0x2430, .words = 6};
+constexpr SharcIoMapping dai_frame_registers{.first_word = 0x2450, .words = 5};
+constexpr SharcIoMapping dpi_enable_registers{.first_word = 0x1c20, .words = 3};
+constexpr unsigned int write_cycles = 5;
+constexpr unsigned int read_cycles = 8;
+
+}
+
+SharcApplicationIo::SharcApplicationIo(SharcMemory &memory)
+    : pdap_(power_, memory),
+      iop_(memory, peripheral_registers_, window),
+      devices_{{{iop_, power_register, power_},
+                {iop_, dai_enable_registers, dai_enable_},
+                {iop_, dai_clock_registers, dai_clock_},
+                {iop_, dai_frame_registers, dai_frame_},
+                {iop_, dpi_pins, dpi_pin_},
+                {iop_, dpi_enable_registers, dpi_enable_},
+                {iop_, pdap_registers, pdap_}}} {
+  for (auto &device : devices_) {
+    memory.map_io(device.range, device.port);
+    peripheral_registers_.map_io(device.range, device.registers);
+  }
+}
+
+bool SharcApplicationIo::mapped(std::uint32_t address) const noexcept {
+  return std::ranges::any_of(devices_, [address](const auto &device) {
+    const auto [first, words] = device.range;
+    return address >= first && address - first < words;
+  });
+}
+
+void SharcApplicationIo::add_layout(sharc::VariantLayout &layout, std::uint32_t storage) const {
+  for (const auto &device : devices_) {
+    layout.regions.push_back({.first = device.range.first_word,
+                              .count = device.range.words,
+                              .storage_id = storage,
+                              .byte_stride = sizeof(std::uint32_t)});
+  }
+}
+
+void SharcApplicationIo::bind_accesses(std::span<const sharc::AbsoluteDataAccess> accesses) {
+  std::vector<sharc::AbsoluteDataAccess> mapped_accesses;
+  for (const auto access : accesses) {
+    if (mapped(access.address)) { mapped_accesses.push_back(access); }
+  }
+  accesses_ = std::move(mapped_accesses);
+}
+
+std::optional<AccessKind> SharcApplicationIo::issue(std::uint32_t pc) {
+  if (const auto pending = iop_.state().request) {
+    if (pending->pc != pc) { throw std::logic_error("SHARC PC changed during a held IOP access"); }
+    return pending->operation;
+  }
+  const auto access = std::ranges::find(accesses_, pc, &sharc::AbsoluteDataAccess::pc);
+  if (access == accesses_.end()) { return {}; }
+  const auto operation = access->write ? AccessKind::write : AccessKind::read;
+  iop_.issue({.pc = pc,
+              .address = access->address,
+              .operation = operation,
+              .delivery_cycles = access->write ? write_cycles : read_cycles});
+  return operation;
+}
+
+SharcApplicationIo::Cycle SharcApplicationIo::before_instruction(std::uint32_t pc) {
+  const auto operation = issue(pc);
+  if (!operation || !iop_.waiting()) { return Cycle::instruction; }
+  advance(1);
+  // A read retires on its response clock. A write still takes its own issue clock.
+  return *operation == AccessKind::read && iop_.ready() ? Cycle::read_response : Cycle::waiting;
+}
+
+void SharcApplicationIo::advance(std::uint32_t cycles) {
+  for (std::uint32_t cycle = 0; cycle < cycles; ++cycle) {
+    // Age effects before each delivery. The new value starts with its full delay.
+    if (power_.enabled(SharcClockGate::dai)) {
+      dai_enable_.advance_half_pclk(1);
+      dai_clock_.advance_half_pclk(1);
+      dai_frame_.advance_half_pclk(1);
+      pdap_.advance_cclk(1);
+    }
+    dpi_pin_.advance_half_pclk(1);
+    dpi_enable_.advance_half_pclk(1);
+    power_.advance_half_pclk(1);
+    iop_.tick();
+  }
+}
+
+}

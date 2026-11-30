@@ -75,10 +75,6 @@ McuStartupIo::Dsp::Dsp() {
   memory.map_2148x_5mbit_ram();
   memory.map_io({.first_word = sharc_sysctl_word, .words = 1}, control);
   memory.map_io({.first_word = sharc_spi_first_word, .words = sharc_spi_word_count}, port);
-  memory.map_io(power_mapping, power_port);
-  memory.map_io(dai_enable_mapping, dai_enable_port);
-  peripheral_registers.map_io(power_mapping, power);
-  peripheral_registers.map_io(dai_enable_mapping, dai_enable);
 }
 
 McuStartupIo::McuStartupIo(PllResetCause cause)
