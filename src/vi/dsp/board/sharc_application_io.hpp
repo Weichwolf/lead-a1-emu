@@ -11,6 +11,7 @@
 #include "vi/dsp/peripherals/sharc_pdap.hpp"
 #include "vi/dsp/peripherals/sharc_power.hpp"
 #include "vi/dsp/peripherals/sharc_spi_port.hpp"
+#include "vi/dsp/peripherals/sharc_sport.hpp"
 #include "vi/memory.hpp"
 
 #include <array>
@@ -48,10 +49,12 @@ private:
   static constexpr SharcIoMapping spi_registers{.first_word = sharc_spi_first_word,
                                                 .words = sharc_spi_word_count};
   static constexpr SharcIoMapping dpi_pins{.first_word = 0x1c10, .words = 3};
+  static constexpr SharcIoMapping sport23_registers{.first_word = 0x400, .words = 0x68};
+  static constexpr SharcIoMapping sport01_registers{.first_word = 0xc00, .words = 0x68};
   static constexpr SharcIoMapping pdap_registers{.first_word = 0x24b0, .words = 0x21};
-  static constexpr SharcIoMapping window{.first_word = spi_registers.first_word,
+  static constexpr SharcIoMapping window{.first_word = sport23_registers.first_word,
                                          .words = pdap_registers.first_word + pdap_registers.words -
-                                                  spi_registers.first_word};
+                                                  sport23_registers.first_word};
 
   SharcMemory &memory_;
   SharcSpiPort &spi_;
@@ -64,10 +67,13 @@ private:
   SharcDpiRouting dpi_pin_{SharcDpiGroup::pin};
   SharcDpiRouting dpi_enable_{SharcDpiGroup::enable};
   SharcPdap pdap_;
+  std::array<SharcSport, 4> sports_;
+  SharcSportPair sport01_{sports_[0], sports_[1]};
+  SharcSportPair sport23_{sports_[2], sports_[3]};
   SharcMemory peripheral_registers_;
   SharcIopBridge iop_;
   SharcIopPort spi_port_{iop_, spi_registers};
-  std::array<Device, 9> devices_;
+  std::array<Device, 11> devices_;
   std::vector<sharc::AbsoluteDataAccess> accesses_;
 };
 

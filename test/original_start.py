@@ -23,10 +23,10 @@ def main(emulator):
     if not bundle.is_file():
         print("SKIP: original reference absent")
         return 77
-    # Transport 1 switches SPI out of boot DMA and reaches the first SPORT read.
+    # Transport 1 configures SPORT before reading the interrupt router.
     expected = (
-        "Firmware run failed: OS 1.36 SHARC transport 1 at PC 0x1c5da0 after "
-        "5361448 instructions: execution reached an undeclared instruction"
+        "Firmware run failed: OS 1.36 SHARC transport 1 at PC 0x1c5eac after "
+        "5361544 instructions: memory space 1, address 8704: access denied or no prepared data binding"
     )
     for _ in range(2):
         result = run(emulator, bundle)

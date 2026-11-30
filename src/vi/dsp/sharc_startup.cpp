@@ -53,7 +53,7 @@ constexpr std::uint32_t io_storage = 1;
 constexpr std::uint32_t visa_storage = 2;
 constexpr MemoryAccess clock_register{.address = 0, .size = 4};
 constexpr std::uint32_t visa_second_call = 0x1c47d4;
-constexpr std::uint32_t visa_application_call_end = 0x1c47d7;
+constexpr std::uint32_t visa_application_call_end = 0x1c47da;
 // The startup profile uses eight ARM cycles per CLKIN cycle during PLL bypass.
 constexpr unsigned int arm_cycles_per_clkin = 8;
 
@@ -62,8 +62,8 @@ struct CodeRange {
   std::uint32_t end;
 };
 
-constexpr std::array visa_application_code{CodeRange{.first = 0x1c5b8d, .end = 0x1c5de6},
-                                           CodeRange{.first = 0x1c5b15, .end = 0x1c5da0}};
+constexpr std::array visa_application_code{CodeRange{.first = 0x1c5b8d, .end = 0x1c5ebb},
+                                           CodeRange{.first = 0x1c5b15, .end = 0x1c5eb8}};
 constexpr CodeRange visa_jump{.first = foreground_end, .end = foreground_end + 1};
 constexpr std::array boot_spans{
     CodeRange{.first = boot_idle_successor, .end = loader_entry},

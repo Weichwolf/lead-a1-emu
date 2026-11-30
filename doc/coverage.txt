@@ -486,8 +486,18 @@ ID  State    Current evidence / remaining work
              and 0x1c5de6 after 278 instructions and 750 IOP clocks on
              transport 0. The normal ARM0 launch crosses the same SPI
              transition and reaches the SPORT read at PC 0x1c5da0 after
-             5,361,448 DSP instructions. No source clock is supplied to
-             the routes. Both releases and VM restart are open in #3.
+             5,361,448 DSP instructions. The normal launch configures
+             SPORT and reaches the first PICR0 read at PC 0x1c5eac after
+             5,361,544 DSP instructions. Isolated replays compare six
+             DMA parameter sets per DSP, both TCBs for each channel and
+             the raw SPORT control, slot and multichannel words. With
+             PICR bound, transport 1 reaches MODE1 at PC 0x1c5eb8 after
+             402 initializer instructions and 1,017 IOP clocks.
+             Transport 0 reaches its first immediate shift at PC
+             0x1c5ebb after 355 instructions and 872 IOP clocks. Source
+             clock inputs are missing, so the SPORT blocks have no
+             sampled frames or DMA requests. Both releases and VM
+             restart are open in #3.
              An isolated replay using SHARC 6588471 and a supplied SPI
              stream reaches the terminal header at PC 0x8c019. It
              processes all 599 ordinary OS transport 1 records and

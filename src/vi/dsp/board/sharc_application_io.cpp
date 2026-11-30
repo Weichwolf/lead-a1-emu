@@ -37,6 +37,7 @@ SharcApplicationIo::SharcApplicationIo(SharcMemory &memory, SharcSpiPort &spi)
     : memory_(memory),
       spi_(spi),
       pdap_(power_, memory),
+      sports_{{{power_, memory, 0}, {power_, memory, 1}, {power_, memory, 2}, {power_, memory, 3}}},
       iop_(memory, peripheral_registers_, window),
       devices_{{{iop_, power_register, power_},
                 {iop_, dai_enable_registers, dai_enable_},
@@ -46,7 +47,9 @@ SharcApplicationIo::SharcApplicationIo(SharcMemory &memory, SharcSpiPort &spi)
                 {iop_, dai_pin_registers, dai_pin_},
                 {iop_, dpi_pins, dpi_pin_},
                 {iop_, dpi_enable_registers, dpi_enable_},
-                {iop_, pdap_registers, pdap_}}} {
+                {iop_, pdap_registers, pdap_},
+                {iop_, sport01_registers, sport01_},
+                {iop_, sport23_registers, sport23_}}} {
   memory.map_io(spi_registers, spi_);
   peripheral_registers_.map_io(spi_registers, spi_);
   for (auto &device : devices_) {
@@ -118,6 +121,13 @@ void SharcApplicationIo::advance(std::uint32_t cycles) {
       dai_clock_.advance_half_pclk(1);
       dai_frame_.advance_half_pclk(1);
       pdap_.advance_cclk(1);
+    }
+    for (auto &sport : sports_) {
+      const auto gate = sport.number() < 2 ? SharcClockGate::sport01 : SharcClockGate::sport23;
+      if (power_.enabled(gate)) {
+        sport.advance_cclk(1);
+        sport.advance_half_pclk(1);
+      }
     }
     dpi_pin_.advance_half_pclk(1);
     dpi_enable_.advance_half_pclk(1);
