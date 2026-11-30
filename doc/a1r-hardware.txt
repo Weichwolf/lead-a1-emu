@@ -98,6 +98,32 @@ Board reset / ARM release
   as the candidate reader after ARM release. The fitted A1R's ROM and
   transaction ordering remain open. See reference/ti-family.json.
 
+  TI's DA830/OMAP-L137 PSP 2.20 example provides a separate, observable
+  vector producer after its DSP ROM has already loaded a DSP user loader.
+  The archived loader source reads the 16 KiB ARM user loader from SPI
+  offset 0x2000 into shared RAM at 0x80000000. Its ARM release routine
+  enables PSC0 modules 7 and 13, installs seven PRU0 instructions at
+  0x01c38000 and waits for PRU0.STATUS (0x01c37004) to reach word index 6.
+  It then resets PRU0, writes 1 to HOST0CFG and enables/releases PSC0
+  module 14. The same PRU and ARM templates are in the shipped DSP AIS.
+  The PRU model runs those seven words with the loader's address fixups.
+  It copies 48 bytes into 0xffff0000, including a word immediately beyond
+  the 44-byte vector and trampoline template. Supplying only the template
+  stops at the initial PRU burst read. The AM1705 data sheet identifies
+  the matching PRU0 registers and ARM-local RAM aperture
+  (SPRS657F Tables 3-2 and 6-93/94). See reference/ti-family.json.
+
+  An ARM926 instruction probe follows the copied reset vector through
+  0xffff0024 to the packaged ARM program at 0x80000000. That program's
+  first instruction pushes LR using the incoming Supervisor SP, before it
+  establishes its own stack. With a supplied mapped SP, the run reaches
+  its first PSC0.MDCTL15 read. The DA830 example uses that module for DSP
+  shutdown, while AM1705 SPRUH93D Table 8-1 leaves module 15 unused.
+  An owned variant of the same vector literal can reach a first fetch at
+  the documented ARM ROM base. That probe requires actual ROM bytes at
+  that fetch. The fitted A1R vector producer, target and incoming ARM
+  state remain open at ARM release.
+
   AM1705 JTAG PTP signals are TRST at 150, TMS at 152, TDI at 153, TCK at
   155, TDO at 156 and RTCK at 157. The ICEPick-C router exposes the ARM926
   and embedded trace buffer at ports 18 and 19 (SPRS657F Tables 3-3 and
