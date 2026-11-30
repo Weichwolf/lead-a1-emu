@@ -253,6 +253,41 @@ void independent_linear_formats() {
   require(cases == expected);
 }
 
+void external_left_justified_stereo_transmit() {
+  constexpr unsigned int transmit_a = 24;
+  constexpr unsigned int transmit_b = 26;
+  constexpr unsigned int half_frame_bits = 32;
+  constexpr std::uint32_t stereo_control = 0x03020801;
+  constexpr std::array sample_widths{24U, 32U};
+  constexpr std::array words_by_half{std::array{0x80d2e5a1U, 0x406d7a16U},
+                                     std::array{0x9fa5bd31U, 0x762aa9ceU}};
+  for (const auto width : sample_widths) {
+    Fixture f;
+    f.configure(stereo_control | ((width - 1) << 4));
+    for (const bool left : {true, false}) {
+      const auto &samples = words_by_half[left ? 0 : 1];
+      f.store(transmit_a, samples[0]);
+      f.store(transmit_b, samples[1]);
+      f.frame(left);
+      for (auto bit = width; bit > 0; --bit) {
+        const auto signals = f.first.signals();
+        const auto mask = 1U << (bit - 1);
+        require(signals.enable[0] == true && signals.data[0] == ((samples[0] & mask) != 0));
+        require(signals.enable[1] == true && signals.data[1] == ((samples[1] & mask) != 0));
+        f.edge(true);
+        f.edge(false);
+      }
+      for (auto bit = width; bit < half_frame_bits; ++bit) {
+        f.edge(true);
+        f.edge(false);
+        require(!f.first.snapshot().serial.word_active);
+      }
+      require(!f.first.dma(Channel::a).snapshot().transmit_shift &&
+              !f.first.dma(Channel::b).snapshot().transmit_shift);
+    }
+  }
+}
+
 void async_transmit_first_bit_and_buffers() {
   Fixture f;
   f.configure(late_tx8);
@@ -621,6 +656,7 @@ int main() try {
   check("raw_controls_effect_and_readiness", raw_controls_effect_and_readiness);
   check("dual_receive_readback_and_abort", dual_receive_readback_and_abort);
   check("independent_linear_formats", independent_linear_formats);
+  check("external_left_justified_stereo_transmit", external_left_justified_stereo_transmit);
   check("async_transmit_first_bit_and_buffers", async_transmit_first_bit_and_buffers);
   check("actual_serial_dma_and_delayed_status", actual_serial_dma_and_delayed_status);
   check("clock_disable_flush_and_atomic_faults", clock_disable_flush_and_atomic_faults);
