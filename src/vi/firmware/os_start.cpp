@@ -27,8 +27,6 @@ namespace lead_a1 {
 namespace {
 
 constexpr auto bundle_sha256 = "16909837b32768833ceca047a2207f9bf8d9e303037cebc9c95a2cdaed99c9ec";
-constexpr std::uint32_t shared_base = 0x80000000;
-constexpr std::uint32_t local_base = 0xffff0000;
 constexpr std::size_t shared_size = 0x20000;
 constexpr std::size_t code_size = 0x1000000;
 constexpr std::size_t local_size = 0x2000;
@@ -56,8 +54,12 @@ public:
 
   [[nodiscard]] std::span<const std::byte> code() const { return code_; }
 
+  [[nodiscard]] OsArmMemoryView arm_memory() const {
+    return {.code = code_, .local = local_, .shared = shared_};
+  }
+
   [[nodiscard]] std::span<const std::byte> arm0() const {
-    return std::span(local_).subspan(os_arm0_entry - local_base);
+    return std::span(local_).subspan(os_arm0_entry - os_arm_local_base);
   }
 
 private:
@@ -76,9 +78,9 @@ private:
   std::vector<std::byte> code_ = std::vector<std::byte>(code_size);
   std::vector<std::byte> local_ = std::vector<std::byte>(local_size);
   std::array<armv5::Memory::Region, 3> regions_{
-      {{.address = shared_base, .bytes = shared_},
+      {{.address = os_arm_shared_base, .bytes = shared_, .executable = true},
        {.address = os_code_base, .bytes = code_, .executable = true},
-       {.address = local_base, .bytes = local_, .executable = true}}};
+       {.address = os_arm_local_base, .bytes = local_, .executable = true}}};
 };
 
 [[noreturn]] void fail(const armv5::State &state, std::uint32_t variant, const McuStartupIo &io) {
@@ -109,7 +111,7 @@ private:
 
 void run_os(std::span<const char> bundle) {
   const OsRam ram(load_os(bundle));
-  const auto image = prepare_os_arm(ram.code(), ram.arm0());
+  auto image = prepare_os_arm(ram.code(), ram.arm0());
   McuStartupIo io(PllResetCause::power_on);
   NativeProcessors processors(ram.memory(), io.callbacks(), {});
   auto &mcu = processors.mcu;
@@ -120,12 +122,21 @@ void run_os(std::span<const char> bundle) {
   mcu.set_registers(registers);
   std::uint32_t variant = 0;
   static_cast<void>(mcu.install(image, variant));
+  bool irq_prepared = false;
   constexpr std::uint64_t quantum = 100'000;
   while (true) {
     const auto cycles = mcu.state().progress.base_cycles;
     io.arm_boundary(cycles);
-    // Exception entry can advance ARM time before the next guest instruction.
-    if (mcu.state().progress.base_cycles != cycles) { continue; }
+    if (const auto request = io.ready_interrupt()) {
+      if (!irq_prepared) {
+        // The guest has installed its vector and copied the timer callback.
+        image = prepare_os_irq(ram.arm_memory());
+        static_cast<void>(mcu.install(image, variant));
+        irq_prepared = true;
+      }
+      mcu.interrupt(*request);
+      continue;
+    }
     const auto deadline = io.next_event_cycle();
     const bool irq_line = io.interrupt_pending();
     const auto result =

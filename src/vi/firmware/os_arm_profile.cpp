@@ -42,6 +42,17 @@ constexpr std::uint32_t icache_enable = 0x1000;
 constexpr std::uint32_t firmware_mmu_control = 0x7;
 constexpr std::uint32_t firmware_domains = 3;
 constexpr std::uint32_t instruction_bytes = 4;
+constexpr std::uint32_t irq_vector = 0xffff0018;
+constexpr std::uint32_t irq_wrapper = 0xffff008c;
+constexpr std::uint32_t irq_system = 0xffff00d4;
+constexpr std::uint32_t irq_epilogue = 0xffff0110;
+constexpr std::uint32_t irq_wrapper_end = 0xffff0128;
+constexpr std::uint32_t timer_callback = 0x80001298;
+constexpr std::uint32_t timer_callback_end = 0x800012b8;
+constexpr armv5::Registers::System::Mapping os_runtime_mapping{
+    .control = os_arm0_control | icache_enable | firmware_mmu_control,
+    .translation_table = table_base,
+    .domains = firmware_domains};
 constexpr std::uint32_t runtime_base_variant = 5;
 constexpr std::uint32_t mmu_base_variant = 1024;
 constexpr unsigned int runtime_group_shift = 15;
@@ -116,34 +127,50 @@ constexpr auto runtime_ranges = std::to_array<ArmRange>({
 });
 
 constexpr auto mmu_ranges = std::to_array<ArmRange>({
-    {.start = 0xc0005ac8, .end = 0xc0005b28}, {.start = 0xc00065f4, .end = 0xc0006718},
-    {.start = 0xc000673c, .end = 0xc0006754}, {.start = 0xc00067f8, .end = 0xc0006988},
-    {.start = 0xc0006a2c, .end = 0xc0006a94}, {.start = 0xc0159650, .end = 0xc0159790},
-    {.start = 0xc0159fd0, .end = 0xc015a004}, {.start = 0xc0172198, .end = 0xc01721cc},
-    {.start = 0xc0172390, .end = 0xc01723b0}, {.start = 0xc017245c, .end = 0xc01724f0},
-    {.start = 0xc01724f4, .end = 0xc0172500}, {.start = 0xc0172504, .end = 0xc0172574},
-    {.start = 0xc0172584, .end = 0xc017258c}, {.start = 0xc01725c4, .end = 0xc017263c},
-    {.start = 0xc0172640, .end = 0xc0172654}, {.start = 0xc0172690, .end = 0xc01726ac},
-    {.start = 0xc0172a3c, .end = 0xc0172a54}, {.start = 0xc0172a84, .end = 0xc0172b40},
-    {.start = 0xc0172b94, .end = 0xc0172d08}, {.start = 0xc0172e10, .end = 0xc0172e24},
-    {.start = 0xc0173c48, .end = 0xc0173c58}, {.start = 0xc018bb68, .end = 0xc018bb6c},
+    {.start = 0xc00054fc, .end = 0xc0005520}, {.start = 0xc0005ac8, .end = 0xc0005b28},
+    {.start = 0xc00065f4, .end = 0xc0006718}, {.start = 0xc000673c, .end = 0xc0006754},
+    {.start = 0xc00067f8, .end = 0xc0006988}, {.start = 0xc0006a2c, .end = 0xc0006a94},
+    {.start = 0xc015889c, .end = 0xc01588ec}, {.start = 0xc01588fc, .end = 0xc0158934},
+    {.start = 0xc01589a0, .end = 0xc0158abc}, {.start = 0xc0158cb4, .end = 0xc0158cd4},
+    {.start = 0xc0158d00, .end = 0xc0158d08}, {.start = 0xc0158d1c, .end = 0xc0158d30},
+    {.start = 0xc0158d44, .end = 0xc0158d90}, {.start = 0xc0158da0, .end = 0xc0158db8},
+    {.start = 0xc0158dcc, .end = 0xc0158ddc}, {.start = 0xc0158de0, .end = 0xc0158df0},
+    {.start = 0xc0158dfc, .end = 0xc0158e2c}, {.start = 0xc0158e70, .end = 0xc0158e78},
+    {.start = 0xc0159344, .end = 0xc0159364}, {.start = 0xc015958c, .end = 0xc0159594},
+    {.start = 0xc0159610, .end = 0xc015963c}, {.start = 0xc0159640, .end = 0xc015964c},
+    {.start = 0xc0159650, .end = 0xc0159920}, {.start = 0xc0159fd0, .end = 0xc015a110},
+    {.start = 0xc015a130, .end = 0xc015a148}, {.start = 0xc015a14c, .end = 0xc015a164},
+    {.start = 0xc015a168, .end = 0xc015a180}, {.start = 0xc015a1c0, .end = 0xc015a264},
+    {.start = 0xc0172198, .end = 0xc01721cc}, {.start = 0xc0172390, .end = 0xc01723b0},
+    {.start = 0xc017245c, .end = 0xc01724f0}, {.start = 0xc01724f4, .end = 0xc0172500},
+    {.start = 0xc0172504, .end = 0xc0172574}, {.start = 0xc0172584, .end = 0xc017258c},
+    {.start = 0xc01725c4, .end = 0xc017263c}, {.start = 0xc0172640, .end = 0xc0172654},
+    {.start = 0xc0172690, .end = 0xc01726ac}, {.start = 0xc0172a3c, .end = 0xc0172a54},
+    {.start = 0xc0172a84, .end = 0xc0172b40}, {.start = 0xc0172b94, .end = 0xc0172d08},
+    {.start = 0xc0172d20, .end = 0xc0172d34}, {.start = 0xc0172e10, .end = 0xc0172e2c},
+    {.start = 0xc0173494, .end = 0xc01734ac}, {.start = 0xc01734f8, .end = 0xc017350c},
+    {.start = 0xc0173c48, .end = 0xc0173c58}, {.start = 0xc0186510, .end = 0xc0186574},
+    {.start = 0xc01866b8, .end = 0xc018675c}, {.start = 0xc01867f0, .end = 0xc018684c},
+    {.start = 0xc0186a1c, .end = 0xc0186a28}, {.start = 0xc018bb68, .end = 0xc018bb6c},
     {.start = 0xc018bd6c, .end = 0xc018bd90}, {.start = 0xc018bda4, .end = 0xc018be30},
     {.start = 0xc018bf00, .end = 0xc018bf34}, {.start = 0xc018bfc8, .end = 0xc018c004},
     {.start = 0xc018c038, .end = 0xc018c050}, {.start = 0xc018c068, .end = 0xc018c088},
-    {.start = 0xc018ccb8, .end = 0xc018ccc8}, {.start = 0xc018cce4, .end = 0xc018cd40},
-    {.start = 0xc018efbc, .end = 0xc018efc8}, {.start = 0xc018efcc, .end = 0xc018efdc},
-    {.start = 0xc01908dc, .end = 0xc0190984}, {.start = 0xc0192260, .end = 0xc0192300},
-    {.start = 0xc01945d4, .end = 0xc01945e4}, {.start = 0xc0194600, .end = 0xc0194614},
-    {.start = 0xc0194618, .end = 0xc0194688}, {.start = 0xc0194698, .end = 0xc01946b0},
-    {.start = 0xc01946b4, .end = 0xc01946c4}, {.start = 0xc01946c8, .end = 0xc01946d4},
-    {.start = 0xc019bb18, .end = 0xc019bb84}, {.start = 0xc019bbb8, .end = 0xc019bbf4},
-    {.start = 0xc019bc20, .end = 0xc019bc34}, {.start = 0xc019bd5c, .end = 0xc019bd94},
-    {.start = 0xc019be80, .end = 0xc019bf24}, {.start = 0xc019bfe0, .end = 0xc019c030},
-    {.start = 0xc019c070, .end = 0xc019c098}, {.start = 0xc019c0e4, .end = 0xc019c0f8},
-    {.start = 0xc019c1d0, .end = 0xc019c1ec}, {.start = 0xc019c328, .end = 0xc019c330},
-    {.start = 0xc019d0b8, .end = 0xc019d0e4}, {.start = 0xc01a54ec, .end = 0xc01a550c},
-    {.start = 0xc01a5544, .end = 0xc01a554c}, {.start = 0xc01a5584, .end = 0xc01a5594},
-    {.start = 0xc01ba3cc, .end = 0xc01ba3e8},
+    {.start = 0xc018c998, .end = 0xc018c9a4}, {.start = 0xc018ca58, .end = 0xc018ca78},
+    {.start = 0xc018ca80, .end = 0xc018caa0}, {.start = 0xc018ccb8, .end = 0xc018ccc8},
+    {.start = 0xc018cce4, .end = 0xc018cd40}, {.start = 0xc018efbc, .end = 0xc018efc8},
+    {.start = 0xc018efcc, .end = 0xc018efdc}, {.start = 0xc01908dc, .end = 0xc0190984},
+    {.start = 0xc0192260, .end = 0xc0192300}, {.start = 0xc01945d4, .end = 0xc01945e4},
+    {.start = 0xc0194600, .end = 0xc0194614}, {.start = 0xc0194618, .end = 0xc0194688},
+    {.start = 0xc0194698, .end = 0xc01946b0}, {.start = 0xc01946b4, .end = 0xc01946c4},
+    {.start = 0xc01946c8, .end = 0xc01946d4}, {.start = 0xc019bb18, .end = 0xc019bb84},
+    {.start = 0xc019bbb8, .end = 0xc019bbf4}, {.start = 0xc019bc20, .end = 0xc019bc34},
+    {.start = 0xc019bd5c, .end = 0xc019bd94}, {.start = 0xc019be80, .end = 0xc019bf24},
+    {.start = 0xc019bfe0, .end = 0xc019c030}, {.start = 0xc019c070, .end = 0xc019c098},
+    {.start = 0xc019c0e4, .end = 0xc019c0f8}, {.start = 0xc019c1d0, .end = 0xc019c1ec},
+    {.start = 0xc019c328, .end = 0xc019c330}, {.start = 0xc019d0b8, .end = 0xc019d0e4},
+    {.start = 0xc01a54ec, .end = 0xc01a550c}, {.start = 0xc01a5544, .end = 0xc01a554c},
+    {.start = 0xc01a5584, .end = 0xc01a5594}, {.start = 0xc01a55a0, .end = 0xc01a55d0},
+    {.start = 0xc01a560c, .end = 0xc01a5618}, {.start = 0xc01ba3cc, .end = 0xc01ba3e8},
 });
 
 struct RuntimeJump {
@@ -370,10 +397,19 @@ constexpr auto mmu_jumps = std::to_array<RuntimeJump>({
     {.source_group = 0xc0000000, .target = 0xc0172460},
     {.source_group = 0xc0000000, .target = 0xc01724c8},
     {.source_group = 0xc0000000, .target = 0xc0172cf8},
+    {.source_group = 0xc0000000, .target = 0xc0173494},
     {.source_group = 0xc0000000, .target = 0xc01a54ec},
+    {.source_group = 0xc0158000, .target = 0xc0172e24},
+    {.source_group = 0xc0158000, .target = 0xc0186510},
+    {.source_group = 0xc0158000, .target = 0xc01866b8},
+    {.source_group = 0xc0158000, .target = 0xc01867f0},
+    {.source_group = 0xc0158000, .target = 0xc0186a1c},
     {.source_group = 0xc0158000, .target = 0xc01945d4},
     {.source_group = 0xc0158000, .target = 0xc01a54ec},
     {.source_group = 0xc0158000, .target = 0xc01a5584},
+    {.source_group = 0xc0158000, .target = 0xc01a55a0},
+    {.source_group = 0xc0158000, .target = 0xc01a560c},
+    {.source_group = 0xc0170000, .target = 0xc00054fc},
     {.source_group = 0xc0170000, .target = 0xc0005ac8},
     {.source_group = 0xc0170000, .target = 0xc0005ae4},
     {.source_group = 0xc0170000, .target = 0xc0006610},
@@ -393,6 +429,7 @@ constexpr auto mmu_jumps = std::to_array<RuntimeJump>({
     {.source_group = 0xc0170000, .target = 0xc018bfdc},
     {.source_group = 0xc0170000, .target = 0xc018bff0},
     {.source_group = 0xc0170000, .target = 0xc018c038},
+    {.source_group = 0xc0170000, .target = 0xc018ca58},
     {.source_group = 0xc0170000, .target = 0xc018ccb8},
     {.source_group = 0xc0170000, .target = 0xc018cce4},
     {.source_group = 0xc0170000, .target = 0xc018efbc},
@@ -400,6 +437,19 @@ constexpr auto mmu_jumps = std::to_array<RuntimeJump>({
     {.source_group = 0xc0170000, .target = 0xc01908dc},
     {.source_group = 0xc0170000, .target = 0xc019d0d4},
     {.source_group = 0xc0170000, .target = 0xc01a54ec},
+    {.source_group = 0xc0180000, .target = 0xc015a018},
+    {.source_group = 0xc0180000, .target = 0xc015a030},
+    {.source_group = 0xc0180000, .target = 0xc015a04c},
+    {.source_group = 0xc0180000, .target = 0xc015a064},
+    {.source_group = 0xc0180000, .target = 0xc015a07c},
+    {.source_group = 0xc0180000, .target = 0xc015a094},
+    {.source_group = 0xc0180000, .target = 0xc015a0ac},
+    {.source_group = 0xc0180000, .target = 0xc015a0c4},
+    {.source_group = 0xc0180000, .target = 0xc015a0d8},
+    {.source_group = 0xc0180000, .target = 0xc015a0e4},
+    {.source_group = 0xc0180000, .target = 0xc015a0f0},
+    {.source_group = 0xc0180000, .target = 0xc015a0fc},
+    {.source_group = 0xc0180000, .target = 0xc015a108},
     {.source_group = 0xc0188000, .target = 0xc01724f4},
     {.source_group = 0xc0188000, .target = 0xc01725fc},
     {.source_group = 0xc0188000, .target = 0xc0172640},
@@ -415,6 +465,12 @@ constexpr auto mmu_jumps = std::to_array<RuntimeJump>({
     {.source_group = 0xc0190000, .target = 0xc01596ac},
     {.source_group = 0xc0190000, .target = 0xc01596f8},
     {.source_group = 0xc0190000, .target = 0xc0159744},
+    {.source_group = 0xc0190000, .target = 0xc0159790},
+    {.source_group = 0xc0190000, .target = 0xc01597dc},
+    {.source_group = 0xc0190000, .target = 0xc0159828},
+    {.source_group = 0xc0190000, .target = 0xc0159874},
+    {.source_group = 0xc0190000, .target = 0xc01598c0},
+    {.source_group = 0xc0190000, .target = 0xc0159910},
     {.source_group = 0xc0190000, .target = 0xc0172c08},
     {.source_group = 0xc0190000, .target = 0xc018be28},
     {.source_group = 0xc0198000, .target = 0xc0172198},
@@ -422,6 +478,10 @@ constexpr auto mmu_jumps = std::to_array<RuntimeJump>({
     {.source_group = 0xc01a0000, .target = 0xc0006604},
     {.source_group = 0xc01a0000, .target = 0xc000661c},
     {.source_group = 0xc01a0000, .target = 0xc0006634},
+    {.source_group = 0xc01a0000, .target = 0xc01589b0},
+    {.source_group = 0xc01a0000, .target = 0xc01589e8},
+    {.source_group = 0xc01a0000, .target = 0xc0158a8c},
+    {.source_group = 0xc01a0000, .target = 0xc0158d64},
     {.source_group = 0xc01a0000, .target = 0xc0159660},
     {.source_group = 0xc01a0000, .target = 0xc015968c},
     {.source_group = 0xc01a0000, .target = 0xc01596c0},
@@ -430,12 +490,35 @@ constexpr auto mmu_jumps = std::to_array<RuntimeJump>({
     {.source_group = 0xc01a0000, .target = 0xc0159724},
     {.source_group = 0xc01a0000, .target = 0xc0159758},
     {.source_group = 0xc01a0000, .target = 0xc0159770},
+    {.source_group = 0xc01a0000, .target = 0xc01597a4},
+    {.source_group = 0xc01a0000, .target = 0xc01597bc},
+    {.source_group = 0xc01a0000, .target = 0xc01597f0},
+    {.source_group = 0xc01a0000, .target = 0xc0159808},
+    {.source_group = 0xc01a0000, .target = 0xc015983c},
+    {.source_group = 0xc01a0000, .target = 0xc0159854},
+    {.source_group = 0xc01a0000, .target = 0xc0159888},
+    {.source_group = 0xc01a0000, .target = 0xc01598a0},
+    {.source_group = 0xc01a0000, .target = 0xc01598d4},
+    {.source_group = 0xc01a0000, .target = 0xc01598f0},
+    {.source_group = 0xc01a0000, .target = 0xc015a00c},
+    {.source_group = 0xc01a0000, .target = 0xc015a024},
+    {.source_group = 0xc01a0000, .target = 0xc015a03c},
+    {.source_group = 0xc01a0000, .target = 0xc015a058},
+    {.source_group = 0xc01a0000, .target = 0xc015a070},
+    {.source_group = 0xc01a0000, .target = 0xc015a088},
+    {.source_group = 0xc01a0000, .target = 0xc015a0a0},
+    {.source_group = 0xc01a0000, .target = 0xc015a0b8},
+    {.source_group = 0xc01a0000, .target = 0xc015a0cc},
+    {.source_group = 0xc01a0000, .target = 0xc015a1ec},
+    {.source_group = 0xc01a0000, .target = 0xc015a22c},
+    {.source_group = 0xc01a0000, .target = 0xc015a260},
     {.source_group = 0xc01a0000, .target = 0xc0172bc0},
     {.source_group = 0xc01a0000, .target = 0xc0172be4},
     {.source_group = 0xc01a0000, .target = 0xc0172c00},
     {.source_group = 0xc01a0000, .target = 0xc0172c3c},
     {.source_group = 0xc01a0000, .target = 0xc0172c68},
     {.source_group = 0xc01a0000, .target = 0xc0172e18},
+    {.source_group = 0xc01a0000, .target = 0xc0173500},
     {.source_group = 0xc01a0000, .target = 0xc01ba3cc},
     {.source_group = 0xc01b8000, .target = 0xc019bb18},
     {.source_group = 0xc01b8000, .target = 0xc01a5504},
@@ -542,8 +625,6 @@ armv5::NativeImage prepare_os_arm(std::span<const std::byte> code,
   ttbr_mapping.translation_table = table_base;
   auto domain_mapping = ttbr_mapping;
   domain_mapping.domains = firmware_domains;
-  auto mmu_mapping = domain_mapping;
-  mmu_mapping.control |= firmware_mmu_control;
   std::vector variants{
       armv5::CodeVariant{.spans = initial, .entries = initial_entries, .mapping = entry_mapping},
       armv5::CodeVariant{.id = 1, .spans = bss, .entries = bss_entries, .mapping = cache_mapping},
@@ -573,13 +654,47 @@ armv5::NativeImage prepare_os_arm(std::span<const std::byte> code,
   }
   for (const auto &[id, group] : post_groups) {
     variants.push_back(
-        {.id = id, .spans = group.spans, .entries = group.entries, .mapping = mmu_mapping});
+        {.id = id, .spans = group.spans, .entries = group.entries, .mapping = os_runtime_mapping});
   }
   return prepare_arm({.identity = "lead-a1-os-1.36-arm0",
                       .variants = variants,
                       .layouts = {},
                       .transitions = transitions,
                       .interrupt_vectors = {}});
+}
+
+armv5::NativeImage prepare_os_irq(const OsArmMemoryView &memory) {
+  auto groups = runtime_groups(memory.code, post_mmu);
+  std::vector<armv5::CodeTransition> transitions;
+  add_runtime_jumps(groups, post_mmu, transitions);
+  const auto local = [&memory](ArmRange range, const std::uint32_t &mode) {
+    return armv5::CodeSpan{
+        .address = range.start,
+        .bytes = memory.local.subspan(range.start - os_arm_local_base, range.end - range.start),
+        .processor_modes = std::span(&mode, 1)};
+  };
+  const std::array handler{
+      local({.start = irq_vector, .end = irq_vector + instruction_bytes}, irq),
+      local({.start = irq_wrapper, .end = irq_system}, irq),
+      local({.start = irq_system, .end = irq_epilogue}, system),
+      local({.start = irq_epilogue, .end = irq_wrapper_end}, irq),
+      armv5::CodeSpan{.address = timer_callback,
+                      .bytes = memory.shared.subspan(timer_callback - os_arm_shared_base,
+                                                     timer_callback_end - timer_callback),
+                      .processor_modes = std::span(&system, 1)}};
+  std::vector<armv5::CodeVariant> variants;
+  variants.reserve(groups.size());
+  for (auto &[id, group] : groups) {
+    group.spans.insert(group.spans.end(), handler.begin(), handler.end());
+    variants.push_back(
+        {.id = id, .spans = group.spans, .entries = group.entries, .mapping = os_runtime_mapping});
+  }
+  const std::array vectors{irq_vector};
+  return prepare_arm({.identity = "lead-a1-os-1.36-runtime",
+                      .variants = variants,
+                      .layouts = {},
+                      .transitions = transitions,
+                      .interrupt_vectors = vectors});
 }
 
 }

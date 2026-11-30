@@ -37,6 +37,7 @@ public:
   void arm_boundary(std::uint64_t cycles);
   [[nodiscard]] std::optional<std::uint64_t> next_event_cycle() const;
   [[nodiscard]] bool interrupt_pending() const;
+  [[nodiscard]] std::optional<armv5::InterruptRequest> ready_interrupt() const;
 
   [[nodiscard]] const std::optional<McuIoFault> &fault() const noexcept { return fault_; }
 
@@ -58,7 +59,6 @@ private:
   [[nodiscard]] bool access(MemoryAccess access, bool writing, std::uint32_t &value) noexcept;
   void dispatch(BoardEvent event);
   void pulse_timer(TimerMatches matches, unsigned int source12);
-  void deliver_interrupt();
   [[nodiscard]] bool timer_clock_enabled() const noexcept;
 
   static constexpr std::uint32_t pll_base = 0x01c11000;

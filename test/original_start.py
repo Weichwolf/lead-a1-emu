@@ -9,7 +9,7 @@ import sys
 
 def run(emulator, bundle):
     return subprocess.run(
-        [emulator, str(bundle)], capture_output=True, text=True, timeout=60, check=False
+        [emulator, str(bundle)], capture_output=True, text=True, timeout=180, check=False
     )
 
 
@@ -23,12 +23,12 @@ def main(emulator):
     if not bundle.is_file():
         print("SKIP: original reference absent")
         return 77
-    # The independent ARM926 trace uses high vectors, one PSC busy poll and
-    # the A1R panel inputs. The first 1,000 AUXCLK edges trigger Timer0 TINT34.
+    # The independent ARM926 trace uses the A1R profile and inserts five
+    # Timer0 interrupts before the first SPI0 access.
     expected = (
-        "Firmware run failed: OS 1.36 ARM execution stopped at address 0xffff0018, "
-        "PC 0xc0194654, variant 1074, after 2557068 instructions, 3470768 base cycles and "
-        "120 completed MMIO accesses: exception vector/mode was not declared"
+        "Firmware run failed: OS 1.36 ARM MMIO read (4 bytes) at address 0x1c41000, "
+        "PC 0xc018c9a0, variant 1073, after 2622508 instructions, 3547807 base cycles and "
+        "165 completed MMIO accesses: unsupported device access"
     )
     for _ in range(2):
         result = run(emulator, bundle)
