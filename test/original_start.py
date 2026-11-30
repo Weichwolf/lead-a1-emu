@@ -23,10 +23,10 @@ def main(emulator):
     if not bundle.is_file():
         print("SKIP: original reference absent")
         return 77
-    # The second uploaded CALL initializes peripheral clocks and DAG modifiers.
+    # Transport 1 executes the original pin enables and reaches the DAI clock setup.
     expected = (
-        "Firmware run failed: OS 1.36 SHARC transport 1 at PC 0x1c5b3c after "
-        "5361164 instructions: execution reached an undeclared instruction"
+        "Firmware run failed: OS 1.36 SHARC transport 1 at PC 0x1c5ba2 after "
+        "5361212 instructions: execution reached an undeclared instruction"
     )
     for _ in range(2):
         result = run(emulator, bundle)

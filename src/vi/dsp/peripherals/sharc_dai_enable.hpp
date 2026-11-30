@@ -10,6 +10,8 @@
 
 namespace lead_a1 {
 
+inline constexpr std::uint32_t sharc_dai_enable_first_word = 0x2478;
+inline constexpr std::uint32_t sharc_dai_enable_word_count = 4;
 inline constexpr unsigned int sharc_dai_enable_pins = 20;
 inline constexpr unsigned int sharc_dai_enable_dynamic_sources = 46;
 using SharcDaiEnableOutputs = std::array<std::optional<bool>, sharc_dai_enable_pins>;

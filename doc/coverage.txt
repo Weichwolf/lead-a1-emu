@@ -461,8 +461,16 @@ ID  State    Current evidence / remaining work
              SRU_PBEN2 read at PC 0x1c5b3c after 5,361,164 DSP
              instructions. Both isolated replays check the posted
              PMCTL1 write, settled clock gates, modifier values and
-             the short-word return frame. DAI routing, the remaining
-             upload, both releases and VM restart are open in #3.
+             the short-word return frame. The isolated continuations
+             execute eight PBEN read/modify/write groups and reach
+             SRU_CLK2 at PC 0x1c5ba2 on transport 1 and 0x1c5c1a on
+             transport 0. Both retire 66 instructions from the second
+             CALL in 153 IOP clocks. Each replay checks the held read
+             PCs and all eight posted values. The normal ARM0 path
+             also executes all eight groups and reaches SRU_CLK2 on
+             transport 1 at PC 0x1c5ba2 after 5,361,212 DSP instructions.
+             The remaining upload, both releases and VM restart are open
+             in #3.
              An isolated replay using SHARC 6588471 and a supplied SPI
              stream reaches the terminal header at PC 0x8c019. It
              processes all 599 ordinary OS transport 1 records and

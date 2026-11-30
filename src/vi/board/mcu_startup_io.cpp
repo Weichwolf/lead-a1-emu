@@ -5,7 +5,6 @@
 #include "vi/board/spi_sharc_link.hpp"
 #include "vi/dsp/memory/sharc_memory_bus.hpp"
 #include "vi/dsp/peripherals/sharc_control.hpp"
-#include "vi/dsp/peripherals/sharc_power.hpp"
 #include "vi/dsp/peripherals/sharc_spi_port.hpp"
 #include "vi/dsp/sharc_startup.hpp"
 #include "vi/mcu/pll_reset_status.hpp"
@@ -76,8 +75,10 @@ McuStartupIo::Dsp::Dsp() {
   memory.map_2148x_5mbit_ram();
   memory.map_io({.first_word = sharc_sysctl_word, .words = 1}, control);
   memory.map_io({.first_word = sharc_spi_first_word, .words = sharc_spi_word_count}, port);
-  memory.map_io({.first_word = sharc_pmctl1_word, .words = 1}, iop);
-  peripheral_registers.map_io({.first_word = sharc_pmctl1_word, .words = 1}, power);
+  memory.map_io(power_mapping, power_port);
+  memory.map_io(dai_enable_mapping, dai_enable_port);
+  peripheral_registers.map_io(power_mapping, power);
+  peripheral_registers.map_io(dai_enable_mapping, dai_enable);
 }
 
 McuStartupIo::McuStartupIo(PllResetCause cause)
@@ -173,17 +174,17 @@ void McuStartupIo::dispatch_sharc(BoardEvent event) {
   auto &core = dsps_->at(transport);
   const bool booting = !dsp.startup.started();
   sample_sharc_handshake(transport, core);
-  const auto retired_at = event.timestamp + dsp.startup.advance(core, transport);
+  const auto following_at = event.timestamp + dsp.startup.advance(core, transport);
   if (booting) { dsp.spi.acknowledge_interrupt(); }
 
   std::optional<std::uint64_t> following;
   if (core.state().execution != sharc::ExecutionState::sleeping ||
       core.wake_delayed_idle(SharcStartup::spi_interrupt_source)) {
-    following = retired_at;
+    following = following_at;
   }
   complete_event(event, following);
   // DSP writes can enable an already buffered receive group on a quiet bus.
-  publish_spi_events({.transport = transport, .cycles = retired_at});
+  publish_spi_events({.transport = transport, .cycles = following_at});
 }
 
 void McuStartupIo::sample_sharc_handshake(unsigned int transport, sharc::Core &core) {
