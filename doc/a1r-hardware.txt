@@ -1289,12 +1289,25 @@ Both ranges extend beyond the decoded CODE section. The loader reads the
 odd-sized stored CODE rounded up to an even byte count and checksums the
 unpadded bytes. A changed padding byte still allows the test program to load.
 A changed payload byte stops before decoding and ARM0 installation, with the
-earlier SRAM copy already committed. In the reverse comparison, the test
-program stages the OS payload and begins decoding it. The output reaches the
-currently active section loader's code at 0xc003e300, where the probe stops.
-A working path must keep the loader's live instructions and data available
-while writing these ranges. Which loader and mappings provide that on an
-A1R remain open. See private lead-a1-src issue #1 for the probe boundaries.
+earlier SRAM copy already committed.
+
+In the reverse direction, the original test-program loader reads the OS
+slot from the unchanged CAB and starts decoding at 0xc004c374. In the flat
+ARM926 fixture with caches disabled, its output first writes into the active
+section loader at 0xc003e300. The decoder keeps running until an upcoming
+instruction in the decoder itself has been replaced by OS bytes. The probe
+stops before that instruction at 0xc004c3b4. The decoder has yet to return
+and the loader has yet to install OS ARM0.
+
+In a separate reference, the same original 2,008-byte decoder executes
+unchanged from shared SRAM at 0x80004000. With the original compressed
+input already staged at the address above, both the pinned armv5::core
+and an independent ARM926 model produce all 3,147,088 original OS CODE
+bytes and return successfully. The supplied address is outside TI's
+documented non-NAND shared-RAM workspace. This demonstrates one way to
+keep the decoder live. The actual A1R loader, its code and data placement,
+cache and mapping state, and first CODE writer remain open. See private
+lead-a1-src issue #1 for the probe inputs and boundaries.
 
 With their own slot selected in the pinned CAB, both original runtime readers
 begin loading their current image. In a flat ARM926 fixture with MMU and
