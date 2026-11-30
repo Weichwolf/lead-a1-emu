@@ -36,7 +36,7 @@
       "title": "ADSP-21483/21486/21487/21488/21489 Data Sheet, Revision I, February 2024",
       "official_url": "https://www.analog.com/media/en/technical-documentation/data-sheets/ADSP-21483_21486_21487_21488_21489.pdf",
       "provenance": "Official document consulted directly; local byte identity not yet pinned.",
-      "sections": "Table5 5-Mbit RAM geometry for ADSP-21486/21487/21489; Table10 176-lead boot straps; Figure3 and Tables19–21 PLL relations, clock-input limits and reset timing; Table36/Figure21 page39 external late-FS/MCE MFD0 first data and enable timed from FS, subsequent serial drive/sample timing; Table63/Figure51 ADSP-21489 176-lead package endpoints and orientation; p71 ordering guide for KSWZ-4B, 400 MHz and SW-176-2. No fitted board timing or continuity."
+      "sections": "Table5 5-Mbit RAM geometry for ADSP-21486/21487/21489; Table10 176-lead boot straps; Figure3 and Tables12,18–21 startup ratios, PLL relations, clock-input limits and reset timing; Table36/Figure21 page39 external late-FS/MCE MFD0 first data and enable timed from FS, subsequent serial drive/sample timing; Table51/Figure35 SPI-slave period and select/data timing; Table63/Figure51 ADSP-21489 176-lead package endpoints and orientation; p71 ordering guide for KSWZ-4B, 400 MHz and SW-176-2. No fitted board timing or continuity."
     },
     {
       "author": "Analog Devices",

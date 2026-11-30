@@ -1302,6 +1302,19 @@ Processors, addresses, signals and clocks
   IDCODE 0x200c00cb and 418 boundary cells. Its input cell indices for
   BOOT_CFG[2:0] are 284/38/20 and for CLK_CFG[1:0] are 11/53.
   A live pad sample and PMCTL.CRAT report different observation points.
+  The HWR Rev 1.1 default SPI routing puts MOSI, MISO, SPICLK and SPI_DS
+  on DPI[1..4], package leads 38/39/40/43. SPI slave boot disables MISO.
+  On the photographed CLA29B replacement board, the numbered U26 lead 38
+  appears to reach the adjacent end of R19 by a surface trace. The other
+  end of R19 and continuity to U27 are unresolved. See the crop and lead
+  coordinates in reference/hardware-images.json.
+  The HWR requires SPI_DS to remain high until that DSP's RESETOUT
+  deasserts. Data Sheet Rev I Table 19 specifies 4096 CLKIN periods plus
+  two CCLK periods from RESET release to core reset release, with a
+  possible extra CLKIN period if reset setup is missed. The original
+  uploader sends each kernel before it samples that transport's
+  readiness FLAG. Its software handshake therefore provides no
+  pre-select RESETOUT qualification.
   A1R strap levels, package reset timing, select-to-package binding, FLAG
   nets and their idle bias remain missing at DSP reset or the first
   respective transfer/read. See reference/sharc.json,
@@ -1317,10 +1330,30 @@ Processors, addresses, signals and clocks
   32 limits CLKIN to 12.5 MHz at the initial 800 MHz VCO ceiling. With
   CLK_CFG=10, the first bypass exit requires at least 12.5 MHz at the
   200 MHz VCO minimum. These are partial frequency bounds for a constant
-  reference within the rated VCO range. The fitted straps, clock source and
-  frequency remain open at DSP reset and the first PLL programming step.
-  See sharc-clock.txt for original instruction evidence and the current
-  native-core boundary.
+  reference within the rated VCO range.
+  The MCU uses SPI0 format 1, internal master mode and a divide by six
+  for both kernels (processor-links.txt and TI SPRUH93D Tables 25-10
+  and 25-26). Under the two conditional MCU clock tuples below, that is
+  38 or 31 MHz SCLK. The first kernel arrives at reset clocks before
+  the kernel can change PMCTL. ADI Rev I Tables 12, 18 and 51 require
+  a minimum SPI period of 4*tPCLK - 2 ns, with PCLK = CCLK/2.
+  The minimum reset PCLK from that requirement alone is 141.26 or
+  116.76 MHz respectively. CLK_CFG=10 then needs at least 17.66 or
+  14.60 MHz CLKIN respectively, above its VCO-only lower bound.
+  For CLK_CFG=01 the SPI-only lower bounds are 8.83 and 7.30 MHz.
+  They are below the 10 MHz input-period minimum frequency in
+  Table 20 for that strap. Table 20 also limits high and low CLKIN
+  widths. SPI high/low widths, select setup and data timing remain
+  separate requirements at the DSP pins.
+  If the Table 20 10 ns maximum CCLK period is applied to the first
+  non-bypass wait after the kernel exits bypass, CLK_CFG=01 requires
+  CLKIN >= 12.5 MHz because CCLK there is 8*CLKIN. This meets the
+  initial VCO upper bound at one nominal point with no margin.
+  The CLK_CFG=10 case gives CCLK = 4*CLKIN in that wait and cannot
+  reach 100 MHz within its final CLKIN ceiling. This is a timing
+  constraint to reconcile with the fitted clock and PLL transition,
+  with no board frequency assigned. See sharc-clock.txt for the
+  original instruction evidence and current native-core boundary.
 - Both images configure transport 0 as the source of the clock/frame pair on
   DAI PB03/04 and transport 1 to receive on those pins. The complementary data
   directions on PB01/02 and PB09/10 suggest bidirectional transport. These

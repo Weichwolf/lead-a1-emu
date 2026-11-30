@@ -88,7 +88,7 @@ The same original LDRH/TST/BEQ reaches the first remainder-send setup. The idle
 core changes only its observed inputs. These optional reference pulls are not
 measured Nord resistors and do not qualify hardware startup or the full uploader.
 
-Static continuation contract (not executed by these uploader cases)
+Uploader continuation contract
 Independent PC-relative literal decoding of both hash-checked CODE sections
 agrees with reference/sharc-source-equivalence.json. Counts are 32-bit words;
 the original uploader sends 384 kernel words, then count-384 from source+1536.
@@ -104,7 +104,31 @@ are c0134998/c00052ac (bank 3 mask 2 HIGH), then transport 0's remainder follows
 Final reads wait for mask 2 LOW at c01349cc/c00052e0 and mask 8 LOW at
 c01349d8/c00052ec. Only then do actual SET halfword stores release mask 4
 followed by mask 1 at c01349f0/4 and c0005304/8. These instruction/operand facts
-constrain future coupled execution; no current test claims those later phases.
+constrain future coupled execution.
+
+A separate offline ARM-only trace ran the unmodified factory and entire
+uploader for both hash-checked CODE images with explicit SPI socket and
+GPIO poll inputs. It compared all 113,950 and 9,056 transmitted halfwords
+against the respective input streams. It checked both active-low selects'
+kernel and remainder windows in the observed order, both outcomes of each
+of the four waits and the final releases. The controller was already in
+internal master mode with SPIFMT1 = 0x14120510 (16 bits, LSB first, clock idle
+high, TI phase 0, divide by six). The uploader did not rewrite the format
+or clock control. No RESETOUT input was sampled before either kernel
+transfer. This establishes the software sequence and prescaler. The
+fixture GPIO replies and immediate SPI status do not establish paired DSP
+execution, physical SPI timing or electrical wiring. Detailed checks are
+recorded in private lead-a1-src issue #1.
+
+On the candidate AM1705, SPRS657F Table 3-15 places GP3[0..3] on PTP leads
+111/112/113/115. SPRUH93D Table 10-32 requires 8 in the four PINMUX10
+fields at bits [19:4] for GPIO operation. The standalone uploader does
+not write those fields. Their effective settings are required at the first
+release output and readiness sample. The software-derived FLAG0 (release)
+and FLAG1 (status) pairs are GP3[0]/GP3[1] for transport 0 and GP3[2]/GP3[3]
+for transport 1. ADI Table 63 gives SHARC FLAG0/FLAG1 leads 134/135.
+Both package maps locate the candidate endpoints. Their continuity and
+reset levels are open.
 
 The legacy single-peer fixture supplies explicit known-low inputs on unconnected
 bank3 pads (mask fff3); the paired reference removes its four wire endpoints
