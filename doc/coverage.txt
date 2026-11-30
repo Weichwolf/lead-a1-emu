@@ -164,6 +164,12 @@ ID  State    Current evidence / remaining work
              controller with the GPIO-selected SHARC paths. A continuous
              ARM0 trace under supplied panel/GPIO inputs reaches SPI0 and
              I2C1 with inherited PSC, clock and package mux requirements.
+             Both original ARM0 images continue through UART1 to USB0
+             under supplied serial inputs, with both PSC1 gates inherited.
+             I2C1 low-line recovery requests nine GPIO clock pulses and
+             reaches UART with IRS clear once both inputs are high.
+             USB wrapper reset completion gates the first PHY setup.
+             Actual pin timing and the gate-state producer remain open.
              TI's AIS generator corroborates the PSC and pinmux command
              encodings. The handoff state and its producer remain open.
              Both parts' SRAM and ARM0 destinations fall wholly inside the

@@ -1033,6 +1033,29 @@ the I2C1 line sample. Its one changed MMIO write value is the relocated
 default interrupt vector. See private lead-a1-src issue #1 for PCs,
 alternate paths and fixture inputs.
 
+With the I2C1 lines supplied high, both original ARM0 runs continue to
+UART1. Their first UART access writes zero to PWREMU_MGMT at 0x01d0c030.
+The nine UART setup writes are followed by a single discarded RBR read.
+The firmware then enables the Timer0 TINT34 and USB0 sources at the AINTC
+and reads USB0.CTRLR at 0x01e00004. Both continuous traces reach that
+read after 290 successful MMIO accesses under the supplied inputs.
+There are no PSC1 or SYSCFG accesses before it. For the AM1705, UART1
+and USB0 are PSC1 modules 12 and 1 and default to SwRstDisable (SPRUH93D
+Table 8-2). Effective enable is required at the first UART1 write and
+first USB0 read. Candidate status addresses are 0x01e27830 and 0x01e27804.
+UART1's external TX/RX requires PINMUX11[15:8]=0x11 on the candidate
+package (Table 10-33). The gate and pad configuration producers remain
+open. HexAIS 1.27 emits the matching PSC and PINMUX records in an owned
+SPI AIS input. Actual application of those records on the A1R is open.
+
+After the USB0.CTRLR read, both images set RESET and poll it for
+completion before writing the SYSCFG KICK key pair. Holding RESET set in
+the fixture leaves execution in that poll. A supplied completion
+allows both images to reach the separate CFGCHIP2.USB0PHYCLKGD poll,
+with no intervening PSC1 accesses. See SPRUH93D Table 28-32 for the
+self-clearing wrapper RESET. Actual reset completion, clock-good
+timing and asynchronous interrupts were outside this startup probe.
+
 Both original 1.36 images complete the same first exchange with the SPI
 controller and NOR connected at their modeled pins. The fixture supplies
 the three identification bytes separately from the flash array, a high idle
@@ -1078,6 +1101,18 @@ hardware pages. The OS selects cached access and the test program selects
 direct access. The constructor first samples SCL/SDA with a 32-bit read from
 I2C1.PDIN at 0x01e28050 during bus recovery. Actual line levels and initial
 controller state are open at the recovery read and preceding setup.
+Continuous ARM0 probes verify that both images test SCL first and SDA only
+if SCL was high. Any low line first requires I2C1.PDIR readback. With that
+input supplied, both images preload their output latches, clear ICMDR.IRS
+and select GPIO in I2C1.PFUNC. They request nine SCL pulses bracketed by
+START-like and STOP-like latch sequences. With both lines later supplied
+high they restore PFUNC to I2C and continue to UART1 with ICMDR.IRS still
+clear. With both lines high from the start they reach UART1 with IRS set.
+The fixture checks register order and supplies line samples separately.
+Electrical drive, pull levels and pulse widths remain open. PFUNC acts
+inside the I2C controller (SPRUH93D §§22.2.10 and 22.3.16–22.3.21).
+The required package PINMUX8 selection is inherited even for this GPIO
+recovery sequence.
 Original direct-read probes encode the high two address bits as I2C addresses
 0x50 through 0x53, send the low 16 bits high byte first, then switch to receive.
 The probes verify separate transfers across a page and bank boundary using
