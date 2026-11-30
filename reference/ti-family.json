@@ -19,6 +19,14 @@
     },
     {
       "author": "Texas Instruments",
+      "title": "AM1707 ARM Microprocessor Data Sheet, SPRS637E",
+      "url": "https://www.ti.com/lit/gpn/AM1707",
+      "bytes": 1661407,
+      "sha256": "86441d0065e94257724cdd3e99e05a841a3ddfd7ec49c59852445c73138739a5",
+      "sections": "Table 3-1 and Figure 3-1 specify the 256-ball ZKB package. This excludes AM1707 as the photographed 176-lead CLA29B U27."
+    },
+    {
+      "author": "Texas Instruments",
       "title": "AM1705 Sitara ARM Microprocessor Technical Reference Manual, SPRUH93D",
       "url": "https://www.ti.com/lit/pdf/SPRUH93",
       "bytes": 7403096,
@@ -256,7 +264,7 @@
   },
   "am1705_candidate": {
     "part_number_candidate": "AM1705DPTP4",
-    "evidence": "The CLA29B U27 package, adjacent SDR SDRAM and original firmware operands fit the AM1705. Nord service host part 25655 covers NLA1 and NP4. The exact TI marking is observed on NP4 Main v 0.72 only. See reference/hardware-images.json.",
+    "evidence": "The CLA29B U27 package, AM marking prefix, adjacent SDR SDRAM and original firmware operands fit the AM1705. The 256-ball AM1707 is excluded by the package. Nord service host part 25655 covers NLA1 and NP4. The full TI marking is observed on NP4 Main v 0.72. See reference/hardware-images.json.",
     "silicon_revision_if_confirmed": "3.0",
     "speed_grade_mhz_if_confirmed": 456,
     "revision_checks": {

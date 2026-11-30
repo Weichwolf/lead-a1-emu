@@ -35,14 +35,17 @@ describe the original bundle independently of which board or loader selects it.
 Boundary                 Evidence, scope and first missing input
 
 Board reset / ARM release
-  Inferred for CLA29B U27: AM1705DPTP4. Its 176-lead package and EMIFB SDR
-  SDRAM fit the CLA29B photo and the firmware addresses. Nord service host
-  part 25655 covers both NLA1 and NP4, and AM1705DPTP4 is visible on the mounted
-  host in a first-hand photo of NP4 Main v 0.72. SPRS657F Figure 7-1 identifies
-  revision 3.0 and the 456 MHz speed grade. Read the A1R marking to establish
-  the fitted part. For this candidate, DEVIDR0 at 0x01c14018 reads 0x9b7df02f
-  on revisions 2.0 through 3.0, and CHIPREVID at 0x01c14024 has low nibble 4
-  for 3.0. See reference/hardware-images.json and reference/ti-family.json.
+  Inferred for CLA29B U27: AM1705DPTP4. The angled CLA29B photo shows the AM
+  prefix and the starts of two further marking lines. The 176-lead package
+  and EMIFB SDR SDRAM fit the AM1705 and the firmware addresses. The AM1707
+  uses a 256-ball ZKB package (SPRS637E Table 3-1). Nord service host part
+  25655 covers both NLA1 and NP4, and the full AM1705DPTP4 marking is visible
+  on a mounted NP4 Main v 0.72 host with the same exposed line starts.
+  SPRS657F Figure 7-1 decodes D and 4 as revision 3.0 and the 456 MHz speed
+  grade. Both characters are obscured on CLA29B. Read the A1R marking to
+  establish the fitted part. For this candidate, DEVIDR0 at 0x01c14018 reads
+  0x9b7df02f on revisions 2.0 through 3.0, and CHIPREVID at 0x01c14024 has low
+  nibble 4 for 3.0. See reference/hardware-images.json and reference/ti-family.json.
   Retain the full CHIPREVID word. The TI AM1707 UBL's device-type helper
   reads the same address and decodes bits [5:4]. Its paired source names
   values 0 through 3 DSP-only, ARM-only, DSP boot and ARM boot respectively.
@@ -59,7 +62,10 @@ Board reset / ARM release
   P1 at that edge is the candidate power input. The fitted A1R supply revision,
   cable contact assignments and rail arrival times remain open. The first
   affected step is power-on sequencing before U27 RESET release. The photos
-  establish the labeled supply rails. The downstream generation and timing of
+  establish the labeled supply rails. A surface trace appears to join the
+  U27-facing end of C134 to lead 10 on the replacement mainboard. Lead 10 is
+  CVDD in the candidate pinout (SPRS657F Figure 3-1), making that pad a point
+  to check for the core rail. Continuity, the regulators and the timing of
   U27's core and 1.8 V supplies remain open. See reference/hardware-images.json.
 
   For the candidate package, SPRS657F Tables 3-3/4 place RESET at pin 146,
@@ -240,7 +246,9 @@ Boot selection / first medium access
   OMAP-L137 EVM uses switched pull-ups on these shared boot/SPI signals
   and a bus switch to its flash (drawing 511342-0001 sheets 4, 14 and 16).
   The pictured CLA29B shows a trace leaving U27 pin 11 between C134 and
-  C135. Its destination, external bias and the A1R strap levels are open.
+  C135. A round pad between C135 and RN13 lies beside pin 16, a candidate
+  BOOT[7]/SPI1_CLK access point. Its continuity, the destination of pin 11,
+  external bias and the A1R strap levels remain open.
 
   Both SPI flash modes start with command 03h and a 24-bit address at
   offset zero on CS0. The SPI EEPROM modes use a 16-bit address. In the

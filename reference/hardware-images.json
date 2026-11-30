@@ -129,7 +129,12 @@
       "observation": "Approximate original-image rows for RESETOUT and default SPI DPI[1..4] (leads 36/38/39/40/43) are 1119/1130/1135/1141/1158 at U26 and 1506/1517/1523/1528/1545 at U25. A surface trace appears to connect U26 lead 38 to the adjacent end of R19.",
       "scope": "Lead numbering and visible surface routing on the replacement CLA29B only. R19's other endpoint, electrical continuity, select binding, boot straps and reset levels remain unresolved."
     },
-    "U27": "The top photo redelivery shows 44 leads on each side, consistent with a 176-pin package. The label obstructs the exact TI part marking.",
+    "U27": "The top photo redelivery shows 44 leads on each side, consistent with a 176-pin package. The angled photo shows the start of three marking lines beside the sticker.",
+    "U27_marking_area": {
+      "source": "Angled original rotated 180 degrees, crop 195x87+1995+1618, then rotate 253 degrees. Top photo redelivery rotated 180 degrees, crop 296x92+1885+1365, then rotate 270 degrees.",
+      "observation": "The angled view shows AM on the first line. YF- and 3 are visible on the following lines. The NP4 host photograph shows the same visible starts on the same three lines of an AM1705DPTP4 package.",
+      "scope": "Partial markings on the replacement CLA29B. The sticker obscures the part number after the AM prefix. Neither the speed grade nor the silicon revision follows from the visible characters."
+    },
     "P1": {
       "source": "Top photo redelivery, crop 590x465+530+1510 rotated 180 degrees.",
       "observation": "P1 is the small shrouded header next to C22 and the pedal-jack end of the mainboard. Its location and form make it the candidate supply input.",
@@ -152,10 +157,10 @@
       "scope": "Photographic estimate for the shared CLA29B replacement sample. Pinout and correspondence to any debugger connector remain unverified."
     },
     "U27_boot_area": {
-      "source": "Top photo redelivery rotated 180 degrees, then crop 160x143+1785+1368.",
-      "observation": "Counting from the pin-1 mark, a top-layer trace leaves lead 11 toward the area between C134 and C135.",
-      "inference": "PTP lead 11 is BOOT[2] at reset and may be SPI0_CLK after pin multiplexing (SPRS657F Figure 3-1 and Tables 3-7 and 3-11).",
-      "scope": "Photographed CLA29B replacement board. No trace endpoint, pull network, fitted A1R pin level or boot mode established."
+      "source": "Top photo redelivery rotated 180 degrees, then crop 315x260+1660+1285. Angled original rotated 180 degrees, then crop 180x180+1867+1557.",
+      "observation": "Counting from the pin-1 mark, a surface trace appears to join lead 10 to the C134 pad facing U27 via the small round pad immediately beside that lead. The separate trace at lead 11 leaves between C134 and C135. Another small round pad lies immediately beside lead 16, between C135 and RN13.",
+      "inference": "On the candidate PTP device, lead 10 is CVDD, lead 11 is BOOT[2]/SPI0_CLK and lead 16 is BOOT[7]/SPI1_CLK (SPRS657F Figure 3-1 and Tables 3-7 and 3-11). The C134 pad and the round pad beside lead 16 are candidate access points for core power and BOOT[7] respectively.",
+      "scope": "Photographed CLA29B replacement board. Continuity, the pull network and the fitted A1R levels remain unresolved."
     },
     "U27_usb_area": {
       "source": "Top photo redelivery, crop 890x610+1350+1140 rotated 180 degrees. The angled original identifies the J8 connector as USB Type B.",
