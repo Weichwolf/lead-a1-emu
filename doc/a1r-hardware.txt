@@ -465,9 +465,22 @@ First original instruction and inherited state
   through that write. These offsets are verified by decoding both hash-pinned
   original CODE sections. Existing BSS and high-vector comparisons use explicit
   reference states (arm-reference.txt, board-scheduler.txt).
+  SPRUH93D §2.1 specifies little-endian memory format for the AM1705.
   The first cache operation discards dirty lines before the write-buffer drain
   (ARM DDI 0198E Tables 2-17 and 2-18). Required loader writes must already
   survive cache invalidation. Capture RAM along with the CP15 state.
+
+  Both original entry paths set CPSR.I and CPSR.F together on the third
+  CODE instruction at 0xc0000008. The two ARM0 trampoline
+  instructions preserve both incoming masks. An independent ARM926 trace
+  checks all four incoming mask combinations. With an explicit interrupt
+  request in a pinned armv5::core probe before that write, each unmasked
+  request requires the selected IRQ or FIQ vector at base +0x18 or +0x1c
+  (ARM DDI 0222B Table 2-5 and DDI 0198E §2.3.6). Missing vector bytes stop
+  that case. Owned vectors verify exception entry and the banked return
+  state. A masked request leaves CPU state untouched. If an interrupt is
+  already pending at entry, the inherited mask, active vector base and bytes
+  are needed at that first instruction boundary.
 
   Both CODE images fetch at 0xc0000000 and first read an in-image data literal
   at 0xc0000034 (address 0xc00000ac). Their first stack write is at PC
@@ -543,6 +556,19 @@ Early startup after entry
   and an exception needs the selected handler. The cold entry path and
   the source of each initial RAM value remain open on the A1R. See
   private lead-a1-src issue #1 for the original read sites and test inputs.
+
+  Continuous ARM926 traces from ARM0 check both incoming CP15 c1.V values
+  with FCSE PID zero and fresh translations. Both images write all eight
+  high vectors, write 1 to AINTC.GER (0xfffee010) and then unmask IRQ before
+  FIQ. They preserve the incoming c1.V through both unmask instructions.
+  The installed high IRQ and FIQ vectors lead to handlers in the loaded
+  ARM0 section. With c1.V clear, the firmware-built tables translate the low
+  vector addresses identically. SPRS657F Table 3-2 lists no ARM storage at
+  those physical addresses. With a pending request, the first CPU unmask
+  can therefore expose a missing high-vector selection or handler even when
+  a run without interrupts proceeds. The installed A1R vector selection,
+  retained AINTC state and physical interrupt levels remain open. See
+  aintc.txt and private lead-a1-src issue #1.
 
   Both original images install the high vectors, build the page tables and
   enable the MMU. A continuous native run from ARM0 reaches the first device

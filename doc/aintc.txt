@@ -128,7 +128,10 @@ three complete words. Tests deliberately retain bits 91..100 or 96..100 in the
 101-source reference respectively. This is observed mask behavior, not evidence
 that the exact Nord chip has 91, 96 or 101 sources. It does not reset channel
 maps, GNLR/HINLR or all dispatch slots. The later board call supplies override
-100, then enables hosts/global and finally ARM IRQ/FIQ; the full caller chain,
-retained state and physical reset remain unqualified. Reproduce:
+100, then enables hosts/global and finally ARM IRQ/FIQ. Separate continuous
+ARM926 traces from both original ARM0 entries observe all eight vector stores,
+the GER write and CPU unmask order with supplied board inputs. The inherited
+vector selection and first possible interrupt are described in a1r-hardware.txt.
+The retained controller state and physical reset remain open. Reproduce:
 
   build/strict/lead-a1-original-aintc-test build/strict/share/ARM5_le.sla doc/local/images

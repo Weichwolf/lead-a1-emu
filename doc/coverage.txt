@@ -86,6 +86,11 @@ ID  State    Current evidence / remaining work
              at the first device read. An original MMU sequence probe
              shows inherited translations can redirect that read or raise
              a domain fault. The actual handoff TLB state remains open.
+             Both entry paths mask IRQ/FIQ on the third CODE instruction.
+             Both images preserve incoming c1.V through their first IRQ and
+             FIQ unmask, after installing high vectors and enabling AINTC.
+             The first delivered interrupt depends on inherited vector
+             selection and loaded handler bytes. Fitted A1R state is open.
              Both images consume a preloaded scheduler phase and packed
              status halfwords from their SRAM
              section. Direct CODE entry reaches the first I2C1 line sample
