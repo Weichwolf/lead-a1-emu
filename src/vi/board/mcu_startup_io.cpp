@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "vi/board/mcu_startup_io.hpp"
 
+#include "vi/board/spi_sharc_bus.hpp"
+#include "vi/board/spi_sharc_link.hpp"
+#include "vi/dsp/memory/sharc_memory_bus.hpp"
 #include "vi/mcu/pll_reset_status.hpp"
 #include "vi/mcu/psc.hpp"
 #include "vi/mcu/timer64p.hpp"
@@ -23,7 +26,15 @@ namespace {
 constexpr unsigned int psc_event = 0;
 constexpr unsigned int auxclk_event = 1;
 constexpr unsigned int spi_event = 2;
+constexpr unsigned int usb_reset_event = 3;
+constexpr unsigned int usb_phy_lock_event = 4;
+constexpr unsigned int first_boot_dma_event = 5;
 constexpr std::uint64_t auxclk_period = 19;
+// The VM supplies bounded USB startup timing while the virtual cable is absent.
+constexpr std::uint64_t usb_reset_cycles = 16;
+constexpr std::uint64_t usb_phy_lock_cycles = 4 * auxclk_period;
+// One VM-supplied DSP peripheral clock per boot IOD0 word grant.
+constexpr std::uint64_t boot_dma_period = 3;
 constexpr unsigned int timer0_source12 = 21;
 constexpr unsigned int timer1_source12 = 23;
 constexpr unsigned int model_gpio_bank = 4;
@@ -32,10 +43,42 @@ constexpr std::uint16_t model_gpio_known = 0xffff;
 constexpr std::uint8_t model_panel_selector = 1;
 constexpr std::uint8_t model_panel_inputs = 0x3f;
 constexpr std::array flash_id{std::byte{0x20}, std::byte{0xba}, std::byte{0x16}};
+constexpr unsigned int dsp_reset_bank = 4;
+constexpr std::uint16_t dsp_reset_signal = 0x2000;
+constexpr SpiSharcWiring transport0_select{.bank = 2,
+                                           .select_pin = 11,
+                                           .clock_pin = 9,
+                                           .mosi_pin = 10,
+                                           .active_low = true,
+                                           .clock_pull = true,
+                                           .select_pull = true};
+constexpr SpiSharcWiring transport1_select{.bank = 2,
+                                           .select_pin = 12,
+                                           .clock_pin = 9,
+                                           .mosi_pin = 10,
+                                           .active_low = true,
+                                           .clock_pull = true,
+                                           .select_pull = true};
 
 }
 
-McuStartupIo::McuStartupIo(PllResetCause cause) : spi_nor_(spi0_, {}, true, flash_id) {
+McuStartupIo::BootDsp::BootDsp() {
+  memory.map_2148x_5mbit_ram();
+}
+
+McuStartupIo::McuStartupIo(PllResetCause cause)
+    : spi_nor_(spi0_, {}, true, flash_id),
+      spi_bus_(spi0_,
+               gpio_,
+               std::array{SpiSharcEndpoint{.receiver = &boot_dsps_[0].spi,
+                                           .memory = &boot_dsps_[0].memory,
+                                           .wiring = transport0_select,
+                                           .held_in_reset = true},
+                          SpiSharcEndpoint{.receiver = &boot_dsps_[1].spi,
+                                           .memory = &boot_dsps_[1].memory,
+                                           .wiring = transport1_select,
+                                           .held_in_reset = true}},
+               &spi_nor_) {
   pll_.latch(cause);
   gpio_.sample(model_gpio_bank, {.value = model_gpio_inputs, .known = model_gpio_known});
   panel_.sample(model_panel_selector, model_panel_inputs);
@@ -60,12 +103,14 @@ void McuStartupIo::arm_boundary(std::uint64_t cycles) {
     scheduler_.rearm(auxclk_event, cycles + (auxclk_period - (cycles % auxclk_period)));
   }
   schedule_spi(cycles);
+  if (event_faulted()) { return; }
+  schedule_usb(cycles);
   while (const auto next = scheduler_.next()) {
     if (next->timestamp > cycles) { break; }
     const auto pending = scheduler_.claim();
     if (!pending) { throw std::logic_error("Board event disappeared"); }
     dispatch(pending->event);
-    if (next->source == spi_event && fault_) { return; }
+    if (event_faulted()) { return; }
   }
 }
 
@@ -82,7 +127,16 @@ void McuStartupIo::dispatch(BoardEvent event) {
          .reset_asserted = spi == ModuleState::reset_disabled || spi == ModuleState::sync_reset});
   } else if (event.source == spi_event) {
     if (const auto delay = advance_spi()) { following = event.timestamp + *delay; }
-    if (fault_) { return; }
+    if (event_faulted()) { return; }
+  } else if (event.source == usb_reset_event) {
+    usb0_.complete_reset();
+  } else if (event.source == usb_phy_lock_event) {
+    syscfg_.complete_usb_phy_lock();
+  } else if (event.source >= first_boot_dma_event) {
+    if (advance_boot_dma(event.source - first_boot_dma_event)) {
+      following = event.timestamp + boot_dma_period;
+    }
+    if (event_faulted()) { return; }
   } else {
     pulse_timer(timer0_.clock(), timer0_source12);
     pulse_timer(timer1_.clock(), timer1_source12);
@@ -91,19 +145,75 @@ void McuStartupIo::dispatch(BoardEvent event) {
   scheduler_.retire(event);
   scheduler_.complete(event, following);
   if (event.source == psc_event) { schedule_spi(event.timestamp); }
+  if (event.source == spi_event) { schedule_boot_dma(event.timestamp); }
 }
 
-void McuStartupIo::schedule_spi(std::uint64_t cycles) {
+void McuStartupIo::schedule_usb(std::uint64_t cycles) {
+  const auto &sources = scheduler_.state().sources;
+  if (usb0_.resetting() && !sources[usb_reset_event].next) {
+    scheduler_.rearm(usb_reset_event, cycles + usb_reset_cycles);
+  }
+  if (syscfg_.usb_phy_can_lock() && !syscfg_.usb_phy_locked()) {
+    if (!sources[usb_phy_lock_event].next) {
+      scheduler_.rearm(usb_phy_lock_event, cycles + usb_phy_lock_cycles);
+    }
+  } else if (sources[usb_phy_lock_event].next) {
+    scheduler_.park(usb_phy_lock_event);
+  }
+}
+
+void McuStartupIo::schedule_spi(std::uint64_t cycles) try {
+  const auto reset = gpio_.drives()[dsp_reset_bank];
+  const bool released = (reset.enabled & reset.high & dsp_reset_signal) != 0;
+  if (released && !dsp_reset_released_) {
+    for (auto &dsp : boot_dsps_) { spi_bus_.release_receiver(dsp.spi); }
+    dsp_reset_released_ = true;
+  } else if (!released && dsp_reset_released_) {
+    throw std::runtime_error("SHARC reset reasserted during the boot receive sequence");
+  }
   const auto delay = spi0_.next_event();
   if (!delay) {
     if (scheduler_.state().sources[spi_event].next) { scheduler_.park(spi_event); }
     // Observe CS changes caused by an idle controller or reset.
-    if (spi_nor_.selected()) { spi_bus_.observe(); }
+    if (spi_nor_.selected() || dsp_reset_released_) { spi_bus_.observe(); }
   } else if (!scheduler_.state().sources[spi_event].next) {
     // The VM profile uses SYSCLK2 at ARM/2, so each SPI half-module period
     // occupies one ARM base cycle.
     scheduler_.rearm(spi_event, cycles + *delay);
   }
+} catch (...) {
+
+  fault_ = McuIoFault{.operation = "SPI pin update",
+                      .access = {.address = spi0_base, .size = 0},
+                      .cause = std::current_exception()};
+}
+
+void McuStartupIo::schedule_boot_dma(std::uint64_t cycles) {
+  for (unsigned int transport = 0; transport < boot_dsps_.size(); ++transport) {
+    const auto source = first_boot_dma_event + transport;
+    if (!scheduler_.state().sources[source].next && boot_dsps_[transport].spi.dma_request() != 0) {
+      scheduler_.rearm(source, cycles + boot_dma_period);
+    }
+  }
+}
+
+bool McuStartupIo::advance_boot_dma(unsigned int transport) try {
+  auto &dsp = boot_dsps_.at(transport);
+  constexpr auto iod0 = SharcMemoryMaster::io0;
+  const auto request = dsp.spi.dma_word_request();
+  if (!request) { throw std::logic_error("SHARC boot DMA event without a word request"); }
+  dsp.ram_bus.request(iod0, *request);
+  dsp.ram_bus.advance();
+  // Advance the intervening CCLK gap when the previous grant used the active phase.
+  if (!dsp.ram_bus.grant(iod0)) { dsp.ram_bus.advance(); }
+  dsp.spi.service_dma_word(dsp.ram_bus);
+  return dsp.spi.dma_word_request().has_value();
+} catch (...) {
+
+  fault_ = McuIoFault{.operation = "SHARC boot DMA",
+                      .access = {.address = spi0_base, .size = 0},
+                      .cause = std::current_exception()};
+  return false;
 }
 
 std::optional<unsigned int> McuStartupIo::advance_spi() {
@@ -126,6 +236,10 @@ std::optional<unsigned int> McuStartupIo::advance_spi() {
 
 bool McuStartupIo::timer_clock_enabled() const noexcept {
   return timer0_.clock_enabled() || timer1_.clock_enabled();
+}
+
+bool McuStartupIo::event_faulted() const noexcept {
+  return fault_ && fault_->access.size == 0;
 }
 
 void McuStartupIo::pulse_timer(TimerMatches matches, unsigned int source12) {
@@ -194,7 +308,8 @@ bool McuStartupIo::access(MemoryAccess access, bool writing, std::uint32_t &valu
         registers.write(offset, value);
         if (mcu_ != nullptr &&
             (&registers == &psc_ || &registers == &aintc_ || &registers == &timer0_ ||
-             &registers == &timer1_ || &registers == &spi0_)) {
+             &registers == &timer1_ || &registers == &spi0_ || &registers == &syscfg_ ||
+             &registers == &usb0_ || &registers == &gpio_)) {
           mcu_->request_yield();
         }
       } else {

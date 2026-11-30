@@ -94,6 +94,7 @@ add_library(lead_a1_hardware STATIC
   src/vi/mcu/syscfg.cpp
   src/vi/mcu/timer64p.cpp
   src/vi/mcu/uart.cpp
+  src/vi/mcu/usb.cpp
   src/vi/memory.cpp
 )
 target_include_directories(lead_a1_hardware PUBLIC src)

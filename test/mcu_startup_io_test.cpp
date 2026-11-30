@@ -14,6 +14,7 @@ constexpr std::uint32_t rstype = 0x01c110e4;
 constexpr std::uint32_t aintc_control = 0xfffee004;
 constexpr std::uint32_t spi_control = 0x01c41000;
 constexpr std::uint32_t usb_control = 0x01e00004;
+constexpr std::uint32_t unmapped_psc1 = 0x01e27000;
 constexpr unsigned int word_bytes = 4;
 
 void require(bool condition, const char *message) {
@@ -34,14 +35,106 @@ void check_startup_bus() {
           "Rejected write changed AINTC state");
   require(io.read(io.owner, spi_control, word_bytes, value) && value == 0,
           "SPI0 module missing or outside its register reset state");
-  require(!io.write(io.owner, usb_control, word_bytes, 0),
-          "Missing USB controller accepted a write");
+  require(!io.write(io.owner, unmapped_psc1, word_bytes, 0), "Unmapped device accepted a write");
   const auto missing_write = board.fault();
   require(missing_write && missing_write->operation == "write" &&
-              missing_write->access.address == usb_control &&
+              missing_write->access.address == unmapped_psc1 &&
               missing_write->access.size == word_bytes && !missing_write->cause,
-          "Missing USB controller did not preserve the failing write");
+          "Unmapped device did not preserve the failing write");
   require(board.completed() == 4, "Rejected access counted as completed");
+}
+
+void check_usb_reset_and_phy() {
+  constexpr std::uint32_t kick0 = 0x01c14038;
+  constexpr std::uint32_t kick1 = 0x01c1403c;
+  constexpr std::uint32_t cfgchip2 = 0x01c14184;
+  constexpr std::uint32_t unlock0 = 0x83e70b13;
+  constexpr std::uint32_t unlock1 = 0x95a4f1e0;
+  constexpr std::uint32_t reset_config = 0xef00;
+  constexpr std::uint32_t active_phy = 0x4b42;
+  constexpr std::uint32_t powered_down_phy = 0x4f42;
+  constexpr std::uint32_t clock_good = 0x20000;
+  constexpr std::uint64_t reset_start = 100;
+  constexpr std::uint64_t reset_done = 116;
+  constexpr std::uint64_t first_lock = 200;
+  constexpr std::uint64_t cancel_lock = 250;
+  constexpr std::uint64_t second_lock = 300;
+  constexpr std::uint64_t lock_done = 376;
+  lead_a1::McuStartupIo board(lead_a1::PllResetCause::power_on);
+  const auto io = board.callbacks();
+  std::uint32_t value = 0;
+  require(io.read(io.owner, usb_control, word_bytes, value) && value == 0 &&
+              io.write(io.owner, usb_control, word_bytes, 1),
+          "USB0 lost its reset request");
+  board.arm_boundary(reset_start);
+  require(board.next_event_cycle() == reset_done, "USB0 reset completion deadline mismatch");
+  board.arm_boundary(reset_done - 1);
+  require(io.read(io.owner, usb_control, word_bytes, value) && value == 1,
+          "USB0 released reset early");
+  board.arm_boundary(reset_done);
+  require(io.read(io.owner, usb_control, word_bytes, value) && value == 0 &&
+              !board.next_event_cycle(),
+          "USB0 reset did not self-clear");
+
+  require(io.read(io.owner, cfgchip2, word_bytes, value) && value == reset_config &&
+              !io.write(io.owner, cfgchip2, word_bytes, active_phy),
+          "USB PHY reset state or KICK protection missing");
+  require(io.write(io.owner, kick0, word_bytes, unlock0) &&
+              io.write(io.owner, kick1, word_bytes, unlock1) &&
+              io.write(io.owner, cfgchip2, word_bytes, active_phy | clock_good),
+          "USB PHY configuration rejected");
+  board.arm_boundary(first_lock);
+  require(board.next_event_cycle().has_value() && io.read(io.owner, cfgchip2, word_bytes, value) &&
+              value == active_phy,
+          "USB PHY accepted a software write to clock-good");
+  require(io.write(io.owner, cfgchip2, word_bytes, powered_down_phy),
+          "USB PHY power-down rejected");
+  board.arm_boundary(cancel_lock);
+  require(!board.next_event_cycle(), "USB PHY power-down left a pending lock");
+  require(io.write(io.owner, cfgchip2, word_bytes, active_phy), "USB PHY restart rejected");
+  board.arm_boundary(second_lock);
+  require(board.next_event_cycle() == lock_done, "USB PHY lock deadline mismatch");
+  board.arm_boundary(lock_done);
+  require(io.read(io.owner, cfgchip2, word_bytes, value) && value == (active_phy | clock_good),
+          "USB PHY did not publish the lock");
+}
+
+void check_usb_endpoints() {
+  constexpr std::uint32_t index = 0x01e0040e;
+  constexpr std::uint32_t tx_size = 0x01e00462;
+  constexpr std::uint32_t tx_address = 0x01e00464;
+  constexpr std::uint32_t tx_maximum = 0x01e00410;
+  constexpr std::uint32_t ep2_csr = 0x01e00522;
+  constexpr std::uint32_t irq_mask = 0x01e0002c;
+  constexpr std::uint32_t set_mask = 0x01e00030;
+  constexpr std::uint32_t clear_mask = 0x01e00034;
+  constexpr std::uint32_t packet_bytes = 64;
+  constexpr std::uint32_t double_banked_64 = 0x13;
+  constexpr std::uint32_t fifo_start = 8;
+  constexpr std::uint32_t index_with_upper_source_bits = 0xffffff02;
+  constexpr unsigned int halfword_bytes = 2;
+  lead_a1::McuStartupIo board(lead_a1::PllResetCause::power_on);
+  const auto io = board.callbacks();
+  std::uint32_t value = 0;
+  require(io.write(io.owner, index, 1, index_with_upper_source_bits) &&
+              io.write(io.owner, tx_size, 1, double_banked_64) &&
+              io.write(io.owner, tx_address, halfword_bytes, fifo_start) &&
+              io.write(io.owner, tx_maximum, halfword_bytes, packet_bytes) &&
+              io.write(io.owner, index, 1, 1) &&
+              io.read(io.owner, tx_address, halfword_bytes, value) && value == 0,
+          "USB0 endpoint setup leaked across INDEX");
+  require(io.write(io.owner, index, 1, 2) && io.read(io.owner, tx_size, 1, value) &&
+              value == double_banked_64 && io.read(io.owner, tx_address, halfword_bytes, value) &&
+              value == fifo_start && io.read(io.owner, tx_maximum, halfword_bytes, value) &&
+              value == packet_bytes,
+          "USB0 lost the programmed endpoint configuration");
+  require(io.write(io.owner, set_mask, word_bytes, 3) &&
+              io.write(io.owner, clear_mask, word_bytes, 1) &&
+              io.read(io.owner, irq_mask, word_bytes, value) && value == 2,
+          "USB0 endpoint IRQ mask set/clear mismatch");
+  require(io.read(io.owner, ep2_csr, halfword_bytes, value) && value == 0 &&
+              !io.write(io.owner, ep2_csr, halfword_bytes, 1),
+          "USB0 detached endpoint accepted a packet transfer");
 }
 
 void check_i2c_handoff() {
@@ -298,6 +391,8 @@ void check_a1r_inputs() {
 int main() {
   try {
     check_startup_bus();
+    check_usb_reset_and_phy();
+    check_usb_endpoints();
     check_i2c_handoff();
     check_uart_handoff();
     check_spi_handoff();

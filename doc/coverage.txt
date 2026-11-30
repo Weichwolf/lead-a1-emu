@@ -388,13 +388,20 @@ ID  State    Current evidence / remaining work
              OS programs the I2C1 clock and reads both line levels. It
              initializes UART1 for divisor 456 and 8N1 and discards the
              initial RBR read. The OS then restarts Timer0 and selects
-             its second original callback. The first unresolved operation
-             is the 32-bit USB0.CTRLR read at 0x01e00004 (PC 0xc018e4ec)
-             after 31 Timer0 deliveries, 2,985,358 ARM instructions,
-             4,058,689 base cycles and 632 successful MMIO accesses.
-             ARM926 replay at the observed deadlines matches ordered MMIO
-             and all three RAM regions. The regression checks two normal
-             launches. USB0, later startup, DSP release and VM restart
+             its second original callback. ARM926 replay at the observed
+             deadlines matches ordered MMIO and all three RAM regions
+             through the earlier serial initialization.
+             USB0 startup uses a disconnected cable, bounded controller
+             reset and bounded PHY lock. The ordered USB0, SYSCFG, SPI0
+             and GPIO writes match the ARM926 replay. The VM models the
+             shared DSP reset and SPI chip selects as software-visible signals.
+             The original ARM writes 768 SPI halfwords. Transport 1 receives
+             384 DMA words matching the original CODE section, raises a
+             completion interrupt and leaves transport 0 untouched.
+             The normal CLI stops at GPIO 0x01e2604a (PC 0xc0134948)
+             after 3,216,408 ARM instructions, 4,364,648 base cycles and
+             33,651 completed MMIO accesses. The synchronized DSP reply
+             is unresolved. Later startup, DSP execution and VM restart
              remain open in Lead A1 #3.
              The earlier checked ELF probe runs both original ARM0 entries
              to the first RSTYPE read and compares all RAM with the ARM926
@@ -402,8 +409,10 @@ ID  State    Current evidence / remaining work
              Earlier software-entry, handoff, SPI bootstrap and application
              traces used explicit inputs and the former local cores. Reconnect
              those regression oracles to the external core bindings.
-             Pinned sharc::core preparation stops at the first original
-             PMCTL read at word PC 0x8c091 (Type 14a lowering).
+             Pinned sharc::core preparation of the original SPI boot
+             vector and delayed call stops at the IMASK immediate write
+             at word PC 0x8c006 (Type 17a). The isolated clock routine
+             also needs the absolute PMCTL read at 0x8c091 (Type 14a).
              Bounded original-code Note Trig probes cover raw CS2 button
              changes through the panel event queue and model-dependent
              dispatch. Separate logical-event probes cover press, release

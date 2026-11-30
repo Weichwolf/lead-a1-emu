@@ -16,8 +16,9 @@ transport belongs under src/host.
 Image parsing, verified local references and the GTK snapshot viewer are usable.
 The normal command starts original OS 1.36 at ARM0, runs the original Timer0
 interrupt and callback code, reads the NOR identification over SPI0 and
-configures I2C1 and UART1. USB0 setup, DSP startup, MIDI and audio remain open.
-See doc/coverage.txt.
+configures I2C1, UART1 and the disconnected USB0 controller. It sends the first
+SHARC boot block over SPI into DSP RAM. DSP execution, MIDI and audio remain
+open. See doc/coverage.txt.
 
 Build and checks (Linux, regular user)
 
@@ -70,10 +71,9 @@ for local analysis. See doc/firmware-format.txt.
   build/strict/lead-a1-emu doc/local/reference/firmware.bin
 
 The normal command verifies the pinned bundle, stages original OS sections and
-runs the prepared ARM code. The current build reports the first USB0
-control register read as unresolved. Use
-ctest --preset strict -R original_arm0_start to repeat the startup regression
-with the local bundle.
+runs the prepared ARM code. The current build stops at the GPIO read for the
+first DSP readiness reply. Use ctest --preset strict -R original_arm0_start
+to repeat the startup regression with the local bundle.
 
 Native parameter UI
 
