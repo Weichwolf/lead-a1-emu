@@ -219,9 +219,13 @@ ID  State    Current evidence / remaining work
              select windows into two persistent former-core SHARC instances
              for OS and TP. Both original DSP loaders finish their records
              and vector DMA, drive FLAG1 low and reach their FLAG0 wait.
-             Both ARM paths issue the two release writes. The replay stops
-             before propagating them to the DSPs. Pinned-core PMCTL access,
-             physical wiring, reset and a shared clock schedule remain open.
+             The original ARM releases both original waits. Transport 0's
+             actual posted PCG A write and supplied CLKIN edges produce
+             clock/frame drives for its local SPORT2 route and PB07/08.
+             The former core rejects the PCG B write during branch Decode
+             suppression. Transport 1 self-loops with SP0I/P6 enabled.
+             Pinned-core PMCTL access, PCG B delivery, physical wiring,
+             reset and a shared clock schedule remain open.
              TI's AIS generator corroborates the PSC and pinmux command
              encodings. The handoff state and its producer remain open.
              Both parts' SRAM and ARM0 destinations fall wholly inside the
