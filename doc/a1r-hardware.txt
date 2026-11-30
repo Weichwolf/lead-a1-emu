@@ -253,6 +253,28 @@ Boot selection / first medium access
   In the documented SPI Flash AIS path, sampling is on rising SCLK edges.
   Each initial byte read sends a fresh 03h and 24-bit address.
 
+  A candidate U38 left in single-bit XIP FAST READ consumes address bits
+  immediately. For each of the documented initial ROM reads at offsets
+  zero through three, it instead sees address 0x030000. The next bit is
+  the highest bit of the last ROM address byte, which is zero and keeps
+  XIP active. Each read therefore samples the same data window at the
+  same alignment. With a stable array and bus idle level, this cannot
+  supply the four distinct AIS magic bytes. An owned offline edge probe
+  checks this against standard READ for all 15 nonzero dummy counts and
+  both idle input levels. See SPRABA4C §§4.8 and 9 and Micron Rev J
+  Figure 30 and Tables 10, 27 and 28.
+
+  An enabled flash RESET# restores the state defined by NVCR. A pulse
+  can recover volatile XIP if NVCR selects standard extended SPI. A
+  configuration that starts in XIP can reapply it on reset. Table 30
+  specifies at least 50 ns reset pulse width and up to 40 ns recovery in
+  standby, XIP or read. Reset during an array operation has a separate
+  bound. The original software-reset fixture below reaches the PLLC0
+  request without an SPI transaction on its tested path. Optional service
+  callbacks, RESET# wiring and the effective flash mode remain open at
+  the first ROM select. This distinguishes the required cold and retained
+  warm flash state for the candidate, with no A1R waveform yet measured.
+
   Both I2C EEPROM modes look for AIS at offset zero at 7-bit address 0x50.
   The documented first address phase is START, write address byte 0xa0,
   pointer bytes 0x00 0x00, repeated START, and read address byte 0xa1. The
