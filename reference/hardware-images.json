@@ -106,6 +106,31 @@
     "observation": "The powered instrument's panel shows NOTE TRIG below the upper reverb button and above the separate On/Like button.",
     "scope": "External controls of the pictured A1R. The firmware version, panel scan coordinates and internal board revision are unresolved."
   },
+  "rack_chassis_observation": {
+    "model": "Nord Lead A1R",
+    "source_page": "https://auctions.yahoo.co.jp/jp/auction/c1133204904",
+    "source_note": "Seller's photo set for one A1R, April 2024.",
+    "retrieved": "2026-11-30",
+    "front": {
+      "url": "https://auctions.c.yimg.jp/images.auctions.yahoo.co.jp/image/dr000/auc0504/users/d081a9723175860f8888f0448868da12465f1ef2/i-img1200x900-1713489765cquqf257352.jpg",
+      "bytes": 118968,
+      "sha256": "1e860a2bf51f5340e618c4f5a54c8568dcff06e36eca1eb872215b7eb23ff1c0",
+      "observation": "Front model legend reads Nord Lead A1R. The small printed legend beside the reverb section ends in v1.3 (crop 65x191+1090+230, rotated clockwise for reading)."
+    },
+    "rear": {
+      "url": "https://auctions.c.yimg.jp/images.auctions.yahoo.co.jp/image/dr000/auc0504/users/d081a9723175860f8888f0448868da12465f1ef2/i-img1200x900-1713489774pzb0jt52173.jpg",
+      "bytes": 75885,
+      "sha256": "9c8124a4aa6f4546ce5ae304579bb924d96bad6834bd37492729aa37e58cc867",
+      "observation": "Rear model legend reads Nord Lead A1R, with v1.1 at the lower right (crop 60x40+1085+415). Control pedal, sustain pedal, USB, MIDI OUT, MIDI IN, outputs 4 through 1 and phones appear in that order from the rear."
+    },
+    "rear_label": {
+      "url": "https://auctions.c.yimg.jp/images.auctions.yahoo.co.jp/image/dr000/auc0504/users/d081a9723175860f8888f0448868da12465f1ef2/i-img1200x900-1713489803davegr51479.jpg",
+      "bytes": 81481,
+      "sha256": "a87c93095af4036edb2b59b0a1a5b381cee8be810d46d6e6d0732d0e9b4b1210",
+      "observation": "Rear label has serial NL10328 and a 110 V, 25 W, 50/60 Hz mains rating (crop 280x200+670+385)."
+    },
+    "scope": "Exterior of the pictured A1R. No installed PCB markings, updater HW value or test-program serial readout are visible. Their relationship to the front print and rear serial remains open."
+  },
   "observations": {
     "photo_sha256": "dbecec76b3ea4d59c833b11fa7b3b33a970c32230e47fda0dfcff6240bc569ae",
     "angled_photo_sha256": "a941e7103d17130b4db0a65f09a7baf872ba656aed344cce9d666381e721add5",
@@ -117,6 +142,7 @@
     },
     "board": "CLA29B, Nord Lead 1 Main Vers 1.0",
     "assembly_label": "Moderkort NLA1 1.02",
+    "inspection_label": "The angled photo shows an OK Dumpad 2017 V 43 sticker across the audio jacks. Its relationship to programmed contents or the updater HW field is unresolved.",
     "scope": "Retailer sample of the shared replacement mainboard. Its installation and variant configuration on a serial-linked A1R are unresolved.",
     "U25": "Analog Devices ADSP-21489KSWZ-4B with revision mark 0.2, read from the angled photograph. Logical DSP channel unresolved.",
     "U26": "Analog Devices ADSP-21489KSWZ-4B with revision mark 0.2, read from the top and angled photographs. Logical DSP channel unresolved.",

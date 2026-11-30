@@ -15,6 +15,14 @@ replacement sample shows two exposed P6 pins beside U38 with no shunt fitted
 and the silk label NordRack Jumper. The P6 nets and its fitted state on a
 serial-linked A1R remain open, along with that instrument's board revisions.
 
+A seller's front and rear photos identify one A1R with chassis serial
+NL10328, v1.3 printed on the front overlay beside the reverb section, and
+v1.1 on the rear enclosure. The rear connector order corroborates the layout
+of the shared replacement board. That replacement sample separately has an
+OK Dumpad 2017 V 43 sticker across its audio jacks. The installed PCB
+revisions for NL10328 and the relationship of these markings to updater HW
+readings remain open. See reference/hardware-images.json.
+
 Nord's OS history introduces A1R Note Trig in v1.24. The manual (pp. 5–6,
 26) documents the keyboard model's keys, Pitch Stick and Mod Wheel, and
 the A1R's Shift + Note Trig behavior. The manual and a finished A1R panel
@@ -1432,6 +1440,15 @@ CRC-16 (polynomial 0x1021, seed 0xffff). The fixture distinguishes NACK from
 CRC failure. A separate original writer issues the same six-byte format at
 offset zero and follows it with an ACK probe. Its invocation on a stock unit
 is unverified.
+
+An original formatter probe passes the getter's result to the diagnostic's
+display callback. It renders the high and low unsigned halves as separate
+decimal fields with minimum widths four and five, joined by a hyphen. The
+same low half renders as 10328 with either 0000 or 4660 in the high field
+when those records are supplied. Read and CRC failures produce separate
+error strings. The probe observes the row buffers at the display interface.
+The correspondence between either EEPROM half and chassis serial NL10328
+remains open without a readout or EEPROM data from that unit.
 
 For the documented AM17xx ROM, the AIS magic at those same offsets would
 require serial-record CRC 0xee6c. Bytes 4 and 5 of each documented AIS

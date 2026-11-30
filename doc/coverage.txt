@@ -300,8 +300,11 @@ ID  State    Current evidence / remaining work
              recovery line sample. The original OS scheduler reads all
              256 KiB in 2048 transfers with supplied readiness and data.
              The test program validates a six-byte serial-number record at
-             I2C1 offset zero. Its CRC conflicts with a documented AIS
-             header if reset and runtime read the same bytes.
+             I2C1 offset zero and displays the two halves as decimal fields.
+             Its CRC conflicts with a documented AIS header if reset and
+             runtime read the same bytes. Exterior photos link one A1R's
+             front and rear version legends and chassis serial. Its PCB revisions,
+             diagnostic serial record and updater HW value remain open.
              Its separate checksum diagnostic reads the SPI suffix from
              0x080000 and most I2C1 bytes, then compares their combined sum
              with the record at I2C1 offset 0x03fffc in the owned fixture.
