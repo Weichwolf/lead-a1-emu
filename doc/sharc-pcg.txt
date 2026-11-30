@@ -79,8 +79,8 @@ Explicit CLKIN and PCLK inputs supply periods of 18 and 2 CCLK. Under
 those inputs the B clock rises every 12 CCLK (PCLK/6), and the B frame
 every 4,608 CCLK (CLKIN/256). Original selectors 0x39 and 0x3b drive
 PB03 and PB04. This supplies relative logical timing for the one-way
-SPORT0 reference in processor-links.txt. Initial physical phase, PCB
-continuity and clock frequency remain open.
+SPORT0 through SPORT3 reference in processor-links.txt. Initial physical
+phase, PCB continuity and clock frequency remain open.
 
 Remaining: trigger/strobe, startup-phase measurement, full DAI/DPI/SPORT/core
 clock coupling, source-domain scheduling and physical board/timing evidence.

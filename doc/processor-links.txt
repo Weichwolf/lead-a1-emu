@@ -173,12 +173,27 @@ CCLK of wait, then resumes the original jump. See sharc-pcg.txt.
 
 On the candidate DAI link, a recorded sequence of transport 0 PB03/04
 levels drives transport 1 PB03/04. The receiver's original SRU selectors
-carry these to SPORT0 CLK0 and FS0. The first pending SPORT0 A DMA
-transfer-control-block read follows the second observed bit-clock rise
-while the frame level is still unresolved. The access is at word address
-0x942ac in OS or 0x923cb in TP, with the core held in its self-loop. The DMA
-fabric rejects the TCB bus lock and dual-bus coupling before granting that
-read. The one-way replay supplies only clock and frame levels.
+carry these to the timing inputs of SPORT0 through SPORT3. On the second
+observed bit-clock rise, six channels request their first DMA control block
+while the frame level is still unresolved. SPORT0 A/B and SPORT2 A are
+transmit channels. SPORT1 A/B and SPORT3 A are receive channels. All six
+blocks found in each image use a stride of one and 48 words. The historical
+fabric reports SPORT0 A (0x942ac in OS, 0x923cb in TP) during its scan and
+rejects the bus lock before arbitration. This diagnostic order does not
+establish the bus winner. The one-way replay holds the core at its self-loop
+and supplies only clock and frame levels.
+
+The committed SYSCTL selects rotating group priority. HWR rev 1.1 Table
+3-29 gives fixed priority within each SPORT pair, so SPORT1 A wins its
+pair and SPORT3 A wins the other. The modeled rotating cursor still has
+all 14 positions possible. Replaying the six actual candidates separately
+for each position picks SPORT3 A only if its group heads the rotation;
+otherwise it picks SPORT1 A. For each possible winner, a separate held
+receiver schedule grants four descending IOD0 reads from its original RAM
+and publishes the descriptor after the documented 26-CCLK component load.
+This schedule has no competing bus traffic during the load. Hardware
+cursor state, per-word grant timing and complete dual-bus ownership remain
+open. See sharc-dma-arbitration.txt.
 
 The ARM pauses between select windows while the SHARC reference processes each
 captured window. This establishes data and control order with supplied GPIO,
