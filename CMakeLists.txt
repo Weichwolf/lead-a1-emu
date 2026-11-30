@@ -91,6 +91,7 @@ add_library(lead_a1_hardware STATIC
   src/vi/mcu/i2c.cpp
   src/vi/mcu/pll_reset_status.cpp
   src/vi/mcu/pru_control.cpp
+  src/vi/mcu/pru_ram.cpp
   src/vi/mcu/pruss_intc.cpp
   src/vi/mcu/psc.cpp
   src/vi/mcu/spi.cpp

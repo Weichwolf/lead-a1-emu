@@ -17,6 +17,7 @@
 #include "vi/mcu/i2c.hpp"
 #include "vi/mcu/pll_reset_status.hpp"
 #include "vi/mcu/pru_control.hpp"
+#include "vi/mcu/pru_ram.hpp"
 #include "vi/mcu/pruss_intc.hpp"
 #include "vi/mcu/psc.hpp"
 #include "vi/mcu/spi.hpp"
@@ -115,8 +116,14 @@ private:
   static constexpr std::uint32_t psc_base = 0x01c10000;
   static constexpr std::uint32_t syscfg_base = 0x01c14000;
   static constexpr std::uint32_t pruss_base = 0x01c34000;
+  static constexpr std::uint32_t pru0_data_base = 0x01c30000;
+  static constexpr std::uint32_t pru1_data_base = 0x01c32000;
   static constexpr std::uint32_t pru0_control_base = 0x01c37000;
   static constexpr std::uint32_t pru1_control_base = 0x01c37800;
+  static constexpr std::uint32_t pru0_instruction_base = 0x01c38000;
+  static constexpr std::uint32_t pru1_instruction_base = 0x01c3c000;
+  static constexpr std::uint32_t pru_data_bytes = 0x200;
+  static constexpr std::uint32_t pru_instruction_bytes = 0x1000;
   static constexpr std::uint32_t timer0_base = 0x01c20000;
   static constexpr std::uint32_t timer1_base = 0x01c21000;
   static constexpr std::uint32_t spi0_base = 0x01c41000;
@@ -125,12 +132,17 @@ private:
   static constexpr std::uint32_t i2c1_base = 0x01e28000;
   static constexpr std::uint32_t gpio_base = 0x01e26000;
   static constexpr std::uint32_t panel_base = 0x60000000;
+  static constexpr std::size_t device_count = 19;
   static constexpr unsigned int gpio_register_pins = 144;
   PllResetStatus pll_;
   Aintc aintc_{Aintc::reset_reference()};
   Psc psc_{PscInstance::psc0, 0, {.spi = ModuleState::enabled}};
   PrussIntc pruss_{ModuleState::reset_disabled};
   std::array<PruControl, 2> pru_controls_;
+  PruRam pru0_data_{psc_, pru_data_bytes};
+  PruRam pru1_data_{psc_, pru_data_bytes};
+  PruRam pru0_instructions_{psc_, pru_instruction_bytes};
+  PruRam pru1_instructions_{psc_, pru_instruction_bytes};
   Timer64p timer0_;
   Timer64p timer1_;
   Gpio gpio_{Gpio::reset_reference(gpio_register_pins)};
@@ -144,12 +156,14 @@ private:
   Uart uart1_;
   Syscfg syscfg_;
   Usb usb0_;
-  std::array<Device, 15> devices_{
+  std::array<Device, device_count> devices_{
       {{.base = pll_base, .size = 0x1000, .registers = &pll_},
        {.base = aintc_base, .size = 0x2000, .registers = &aintc_, .yield_after_write = true},
        {.base = psc_base, .size = 0x1000, .registers = &psc_, .yield_after_write = true},
        {.base = syscfg_base, .size = 0x1000, .registers = &syscfg_, .yield_after_write = true},
        {.base = pruss_base, .size = 0x1000, .registers = &pruss_},
+       {.base = pru0_data_base, .size = pru_data_bytes, .registers = &pru0_data_},
+       {.base = pru1_data_base, .size = pru_data_bytes, .registers = &pru1_data_},
        {.base = pru0_control_base,
         .size = 8,
         .registers = pru_controls_.data(),
@@ -158,6 +172,12 @@ private:
         .size = 8,
         .registers = &pru_controls_.back(),
         .yield_after_write = true},
+       {.base = pru0_instruction_base,
+        .size = pru_instruction_bytes,
+        .registers = &pru0_instructions_},
+       {.base = pru1_instruction_base,
+        .size = pru_instruction_bytes,
+        .registers = &pru1_instructions_},
        {.base = timer0_base, .size = 0x1000, .registers = &timer0_, .yield_after_write = true},
        {.base = timer1_base, .size = 0x1000, .registers = &timer1_, .yield_after_write = true},
        {.base = spi0_base, .size = 0x1000, .registers = &spi0_, .yield_after_write = true},

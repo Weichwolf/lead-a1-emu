@@ -347,6 +347,51 @@ void check_psc_transition() {
           "Rejected PRU control or status write changed control state");
 }
 
+void check_pru_memory() {
+  constexpr std::uint32_t psc_command = 0x01c10120;
+  constexpr std::uint32_t psc_pru_control = 0x01c10a34;
+  constexpr std::uint32_t pru1_control = 0x01c37800;
+  constexpr std::uint32_t pru0_data = 0x01c30000;
+  constexpr std::uint32_t pru1_data = 0x01c32000;
+  constexpr std::uint32_t pru0_instructions = 0x01c38000;
+  constexpr std::uint32_t pru1_instructions = 0x01c3c000;
+  constexpr std::uint32_t data_bytes = 0x200;
+  constexpr std::uint32_t instruction_bytes = 0x1000;
+  constexpr std::uint32_t instruction_word = 0x12345678;
+  lead_a1::McuStartupIo board(lead_a1::PllResetCause::power_on);
+  const auto io = board.callbacks();
+  std::uint32_t value = 0;
+  require(!io.write(io.owner, pru1_data, word_bytes, 0) &&
+              !io.write(io.owner, pru1_instructions, word_bytes, instruction_word),
+          "ARM reached PRU RAM while PSC held it in reset");
+  require(io.write(io.owner, psc_pru_control, word_bytes, 3) &&
+              io.write(io.owner, psc_command, word_bytes, 1),
+          "PSC did not accept the PRU RAM fixture's enable request");
+  board.arm_boundary(1);
+  board.arm_boundary(2);
+  require(!io.read(io.owner, pru1_data, word_bytes, value) &&
+              !io.read(io.owner, pru1_instructions, word_bytes, value),
+          "Unwritten PRU RAM became known when the clock started");
+  require(io.write(io.owner, pru1_data, word_bytes, 0) &&
+              io.write(io.owner, pru1_data + word_bytes, word_bytes, 0) &&
+              io.write(io.owner, pru1_instructions, word_bytes, instruction_word) &&
+              io.read(io.owner, pru1_data, word_bytes, value) && value == 0 &&
+              io.read(io.owner, pru1_data + word_bytes, word_bytes, value) && value == 0,
+          "PRU1 lost the original client initialization writes");
+  require(!io.read(io.owner, pru0_data, word_bytes, value) &&
+              !io.read(io.owner, pru0_instructions, word_bytes, value) &&
+              !io.write(io.owner, pru1_data + data_bytes, word_bytes, 0) &&
+              !io.write(io.owner, pru1_instructions + instruction_bytes, word_bytes, 0) &&
+              !io.write(io.owner, pru1_instructions, 1, 0),
+          "PRU RAM apertures overlap or accepted an unsupported access size");
+  require(io.write(io.owner, pru1_control, word_bytes, 0), "PRU1 software reset rejected");
+  board.arm_boundary(3);
+  board.arm_boundary(4);
+  require(io.read(io.owner, pru1_instructions, word_bytes, value) && value == instruction_word &&
+              io.read(io.owner, pru1_data + word_bytes, word_bytes, value) && value == 0,
+          "PRU1 software reset discarded uploaded RAM");
+}
+
 void check_separate_timer_registers() {
   constexpr std::uint32_t timer0_period34 = 0x01c2001c;
   constexpr std::uint32_t timer1_period34 = 0x01c2101c;
@@ -423,6 +468,7 @@ int main() {
     check_uart_handoff();
     check_spi_handoff();
     check_psc_transition();
+    check_pru_memory();
     check_separate_timer_registers();
     check_timer_edges();
     check_a1r_inputs();
