@@ -1362,12 +1362,29 @@ reaches the proper reader, which then reads the SPI backend object's own
 overwritten table pointer. Neither case reaches the first OS ARM0 SPI
 read. The original TP ARM0 bytes remain in local RAM.
 
-The tested flat placement therefore requires keeping both live code and
-data accessible until the ARM0 load. Retaining instruction bytes alone
-leaves the two data dependencies unresolved. This is a software-path
-probe with separately supplied fetches, with no physical cache or bus
-timing result. The fitted A1R's loader placement, address translations
-and first CODE writer remain open. See private lead-a1-src issue #1.
+The tested flat placement therefore requires keeping live code and data
+accessible through the ARM0 load. A separate reference supplies original TP
+instruction fetches and retains the live loader data in separate backing
+pages. The original SPI reader completes the 616-byte ARM0 load in three
+reads of 256, 256 and 104 bytes. A control case keeps its temporary command
+word in the new OS CODE range. The three original halfword stores then
+change two OS bytes despite a successful ARM0 load. Isolating that scratch
+page preserves all of OS CODE as well as the installed ARM0.
+
+With supplied board and controller objects, the original TP dispatcher
+continues through its quiesce path and branches directly to OS CODE at
+0xc0000000. The replay checks both retained marker words, 31 ordered
+shutdown operations and masked Supervisor entry with the inherited
+vector selection preserved. At the transfer boundary it exposes the
+new OS backing to instruction fetches. The original OS clears its BSS,
+installs its own translation table and reaches the first RSTYPE read at
+0x01c110e4 with either supplied vector selection. The replay stops with
+that reset-state input missing.
+
+These are software-path results with explicitly switched reference mappings
+and supplied peripheral states. The A1R's first CODE writer, fitted loader
+placement, physical cache behavior and transfer mapping remain open. See
+private lead-a1-src issue #1 for the observed accesses and input lists.
 
 With their own slot selected in the pinned CAB, both original runtime readers
 begin loading their current image. In a flat ARM926 fixture with MMU and
