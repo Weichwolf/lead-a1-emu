@@ -164,6 +164,11 @@
       "source": "Top photo redelivery, crop 1080x780+2150+780, or angled original for corroboration.",
       "observation": "U45 and U46 have 10 leads per side. They are next to four repeated networks U1 through U4 and the signal jacks. Top-layer trace segments are visible between the area beneath U46 and the DSP area.",
       "scope": "Photographed CLA29B replacement board only. Part markings and exact pad endpoints cannot be established from these images. Converter identity and fitted A1R wiring are unresolved."
+    },
+    "Y2_area": {
+      "source": "Angled original rotated 180 degrees, crop 255x205+845+1685. Top photo redelivery rotated 180 degrees, crop 370x210+920+1810.",
+      "observation": "The angled view shows Y2 beside a metal-can package next to U36 and F1 at the analog edge. The top-view can is obscured by glare.",
+      "scope": "Replacement sample. Resonator frequency, U36 identity, DSP CLKIN/codec connections and fitted A1R population are unresolved."
     }
   },
   "sdram_reference": {
