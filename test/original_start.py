@@ -23,12 +23,12 @@ def main(emulator):
     if not bundle.is_file():
         print("SKIP: original reference absent")
         return 77
-    # The independent ARM926 trace supplies power-on RSTYPE, zero retained
-    # startup markers and reset device state. PSC0 reports one busy poll.
+    # The independent ARM926 trace uses high vectors, one PSC busy poll and
+    # the A1R panel inputs. The first 1,000 AUXCLK edges trigger Timer0 TINT34.
     expected = (
-        "Firmware run failed: OS 1.36 ARM MMIO write (2 bytes) at address 0x1e2606c, "
-        "PC 0xc0172c88, variant 4, after 2540219 instructions and "
-        "75 completed MMIO accesses: unsupported device access"
+        "Firmware run failed: OS 1.36 ARM execution stopped at address 0xffff0018, "
+        "PC 0xc0194654, variant 1074, after 2557068 instructions, 3470768 base cycles and "
+        "120 completed MMIO accesses: exception vector/mode was not declared"
     )
     for _ in range(2):
         result = run(emulator, bundle)

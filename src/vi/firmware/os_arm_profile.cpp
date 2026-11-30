@@ -43,6 +43,7 @@ constexpr std::uint32_t firmware_mmu_control = 0x7;
 constexpr std::uint32_t firmware_domains = 3;
 constexpr std::uint32_t instruction_bytes = 4;
 constexpr std::uint32_t runtime_base_variant = 5;
+constexpr std::uint32_t mmu_base_variant = 1024;
 constexpr unsigned int runtime_group_shift = 15;
 constexpr std::uint32_t runtime_group_size = 1U << runtime_group_shift;
 
@@ -115,21 +116,34 @@ constexpr auto runtime_ranges = std::to_array<ArmRange>({
 });
 
 constexpr auto mmu_ranges = std::to_array<ArmRange>({
-    {.start = 0xc0172460, .end = 0xc01724c8}, {.start = 0xc01724f4, .end = 0xc0172500},
-    {.start = 0xc0172504, .end = 0xc0172574}, {.start = 0xc01725fc, .end = 0xc017263c},
-    {.start = 0xc0172640, .end = 0xc0172654}, {.start = 0xc0172a3c, .end = 0xc0172a54},
-    {.start = 0xc0172a84, .end = 0xc0172b40}, {.start = 0xc0172b94, .end = 0xc0172c8c},
+    {.start = 0xc0005ac8, .end = 0xc0005b28}, {.start = 0xc00065f4, .end = 0xc0006718},
+    {.start = 0xc000673c, .end = 0xc0006754}, {.start = 0xc00067f8, .end = 0xc0006988},
+    {.start = 0xc0006a2c, .end = 0xc0006a94}, {.start = 0xc0159650, .end = 0xc0159790},
+    {.start = 0xc0159fd0, .end = 0xc015a004}, {.start = 0xc0172198, .end = 0xc01721cc},
+    {.start = 0xc0172390, .end = 0xc01723b0}, {.start = 0xc017245c, .end = 0xc01724f0},
+    {.start = 0xc01724f4, .end = 0xc0172500}, {.start = 0xc0172504, .end = 0xc0172574},
+    {.start = 0xc0172584, .end = 0xc017258c}, {.start = 0xc01725c4, .end = 0xc017263c},
+    {.start = 0xc0172640, .end = 0xc0172654}, {.start = 0xc0172690, .end = 0xc01726ac},
+    {.start = 0xc0172a3c, .end = 0xc0172a54}, {.start = 0xc0172a84, .end = 0xc0172b40},
+    {.start = 0xc0172b94, .end = 0xc0172d08}, {.start = 0xc0172e10, .end = 0xc0172e24},
     {.start = 0xc0173c48, .end = 0xc0173c58}, {.start = 0xc018bb68, .end = 0xc018bb6c},
     {.start = 0xc018bd6c, .end = 0xc018bd90}, {.start = 0xc018bda4, .end = 0xc018be30},
     {.start = 0xc018bf00, .end = 0xc018bf34}, {.start = 0xc018bfc8, .end = 0xc018c004},
+    {.start = 0xc018c038, .end = 0xc018c050}, {.start = 0xc018c068, .end = 0xc018c088},
     {.start = 0xc018ccb8, .end = 0xc018ccc8}, {.start = 0xc018cce4, .end = 0xc018cd40},
     {.start = 0xc018efbc, .end = 0xc018efc8}, {.start = 0xc018efcc, .end = 0xc018efdc},
     {.start = 0xc01908dc, .end = 0xc0190984}, {.start = 0xc0192260, .end = 0xc0192300},
-    {.start = 0xc019bb18, .end = 0xc019bb84}, {.start = 0xc019bbb8, .end = 0xc019bbc8},
-    {.start = 0xc019bc24, .end = 0xc019bc34}, {.start = 0xc019be80, .end = 0xc019bec4},
+    {.start = 0xc01945d4, .end = 0xc01945e4}, {.start = 0xc0194600, .end = 0xc0194614},
+    {.start = 0xc0194618, .end = 0xc0194688}, {.start = 0xc0194698, .end = 0xc01946b0},
+    {.start = 0xc01946b4, .end = 0xc01946c4}, {.start = 0xc01946c8, .end = 0xc01946d4},
+    {.start = 0xc019bb18, .end = 0xc019bb84}, {.start = 0xc019bbb8, .end = 0xc019bbf4},
+    {.start = 0xc019bc20, .end = 0xc019bc34}, {.start = 0xc019bd5c, .end = 0xc019bd94},
+    {.start = 0xc019be80, .end = 0xc019bf24}, {.start = 0xc019bfe0, .end = 0xc019c030},
     {.start = 0xc019c070, .end = 0xc019c098}, {.start = 0xc019c0e4, .end = 0xc019c0f8},
-    {.start = 0xc019c328, .end = 0xc019c330}, {.start = 0xc01a54ec, .end = 0xc01a550c},
-    {.start = 0xc01a5544, .end = 0xc01a554c}, {.start = 0xc01ba3cc, .end = 0xc01ba3e8},
+    {.start = 0xc019c1d0, .end = 0xc019c1ec}, {.start = 0xc019c328, .end = 0xc019c330},
+    {.start = 0xc019d0b8, .end = 0xc019d0e4}, {.start = 0xc01a54ec, .end = 0xc01a550c},
+    {.start = 0xc01a5544, .end = 0xc01a554c}, {.start = 0xc01a5584, .end = 0xc01a5594},
+    {.start = 0xc01ba3cc, .end = 0xc01ba3e8},
 });
 
 struct RuntimeJump {
@@ -352,25 +366,108 @@ constexpr auto runtime_jumps = std::to_array<RuntimeJump>({
     {.source_group = 0xc01b8000, .target = 0xc01a5504},
 });
 
+constexpr auto mmu_jumps = std::to_array<RuntimeJump>({
+    {.source_group = 0xc0000000, .target = 0xc0172460},
+    {.source_group = 0xc0000000, .target = 0xc01724c8},
+    {.source_group = 0xc0000000, .target = 0xc0172cf8},
+    {.source_group = 0xc0000000, .target = 0xc01a54ec},
+    {.source_group = 0xc0158000, .target = 0xc01945d4},
+    {.source_group = 0xc0158000, .target = 0xc01a54ec},
+    {.source_group = 0xc0158000, .target = 0xc01a5584},
+    {.source_group = 0xc0170000, .target = 0xc0005ac8},
+    {.source_group = 0xc0170000, .target = 0xc0005ae4},
+    {.source_group = 0xc0170000, .target = 0xc0006610},
+    {.source_group = 0xc0170000, .target = 0xc0006628},
+    {.source_group = 0xc0170000, .target = 0xc0006644},
+    {.source_group = 0xc0170000, .target = 0xc0006694},
+    {.source_group = 0xc0170000, .target = 0xc00066a4},
+    {.source_group = 0xc0170000, .target = 0xc00066b4},
+    {.source_group = 0xc0170000, .target = 0xc00066c4},
+    {.source_group = 0xc0170000, .target = 0xc00066d4},
+    {.source_group = 0xc0170000, .target = 0xc00066e4},
+    {.source_group = 0xc0170000, .target = 0xc00066f4},
+    {.source_group = 0xc0170000, .target = 0xc0006704},
+    {.source_group = 0xc0170000, .target = 0xc0159fd0},
+    {.source_group = 0xc0170000, .target = 0xc018bd6c},
+    {.source_group = 0xc0170000, .target = 0xc018bfc8},
+    {.source_group = 0xc0170000, .target = 0xc018bfdc},
+    {.source_group = 0xc0170000, .target = 0xc018bff0},
+    {.source_group = 0xc0170000, .target = 0xc018c038},
+    {.source_group = 0xc0170000, .target = 0xc018ccb8},
+    {.source_group = 0xc0170000, .target = 0xc018cce4},
+    {.source_group = 0xc0170000, .target = 0xc018efbc},
+    {.source_group = 0xc0170000, .target = 0xc018efcc},
+    {.source_group = 0xc0170000, .target = 0xc01908dc},
+    {.source_group = 0xc0170000, .target = 0xc019d0d4},
+    {.source_group = 0xc0170000, .target = 0xc01a54ec},
+    {.source_group = 0xc0188000, .target = 0xc01724f4},
+    {.source_group = 0xc0188000, .target = 0xc01725fc},
+    {.source_group = 0xc0188000, .target = 0xc0172640},
+    {.source_group = 0xc0188000, .target = 0xc0172a3c},
+    {.source_group = 0xc0188000, .target = 0xc0172a44},
+    {.source_group = 0xc0188000, .target = 0xc0172a4c},
+    {.source_group = 0xc0188000, .target = 0xc0172bec},
+    {.source_group = 0xc0188000, .target = 0xc0172bf8},
+    {.source_group = 0xc0188000, .target = 0xc0172c20},
+    {.source_group = 0xc0188000, .target = 0xc0172c4c},
+    {.source_group = 0xc0188000, .target = 0xc0172ce4},
+    {.source_group = 0xc0188000, .target = 0xc0192260},
+    {.source_group = 0xc0190000, .target = 0xc01596ac},
+    {.source_group = 0xc0190000, .target = 0xc01596f8},
+    {.source_group = 0xc0190000, .target = 0xc0159744},
+    {.source_group = 0xc0190000, .target = 0xc0172c08},
+    {.source_group = 0xc0190000, .target = 0xc018be28},
+    {.source_group = 0xc0198000, .target = 0xc0172198},
+    {.source_group = 0xc0198000, .target = 0xc01ba3e0},
+    {.source_group = 0xc01a0000, .target = 0xc0006604},
+    {.source_group = 0xc01a0000, .target = 0xc000661c},
+    {.source_group = 0xc01a0000, .target = 0xc0006634},
+    {.source_group = 0xc01a0000, .target = 0xc0159660},
+    {.source_group = 0xc01a0000, .target = 0xc015968c},
+    {.source_group = 0xc01a0000, .target = 0xc01596c0},
+    {.source_group = 0xc01a0000, .target = 0xc01596d8},
+    {.source_group = 0xc01a0000, .target = 0xc015970c},
+    {.source_group = 0xc01a0000, .target = 0xc0159724},
+    {.source_group = 0xc01a0000, .target = 0xc0159758},
+    {.source_group = 0xc01a0000, .target = 0xc0159770},
+    {.source_group = 0xc01a0000, .target = 0xc0172bc0},
+    {.source_group = 0xc01a0000, .target = 0xc0172be4},
+    {.source_group = 0xc01a0000, .target = 0xc0172c00},
+    {.source_group = 0xc01a0000, .target = 0xc0172c3c},
+    {.source_group = 0xc01a0000, .target = 0xc0172c68},
+    {.source_group = 0xc01a0000, .target = 0xc0172e18},
+    {.source_group = 0xc01a0000, .target = 0xc01ba3cc},
+    {.source_group = 0xc01b8000, .target = 0xc019bb18},
+    {.source_group = 0xc01b8000, .target = 0xc01a5504},
+});
+
+struct RuntimePartition {
+  std::uint32_t base;
+  std::uint32_t entry;
+  std::span<const ArmRange> ranges;
+  std::span<const RuntimeJump> jumps;
+
+  [[nodiscard]] constexpr std::uint32_t variant(std::uint32_t address) const {
+    return base + ((address - os_code_base) >> runtime_group_shift);
+  }
+};
+
+constexpr RuntimePartition pre_mmu{.base = runtime_base_variant,
+                                   .entry = runtime_entry,
+                                   .ranges = runtime_ranges,
+                                   .jumps = runtime_jumps};
+constexpr RuntimePartition post_mmu{
+    .base = mmu_base_variant, .entry = mmu_enable_return, .ranges = mmu_ranges, .jumps = mmu_jumps};
+
 struct RuntimeGroup {
   std::vector<armv5::CodeSpan> spans;
   std::vector<std::uint32_t> entries;
 };
 
-std::uint32_t runtime_variant(std::uint32_t address) {
-  return runtime_base_variant + ((address - os_code_base) >> runtime_group_shift);
-}
-
 armv5::CodeSpan span(std::span<const std::byte> code, ArmRange range, const std::uint32_t &mode) {
   return {.address = range.start,
           .bytes = code.subspan(range.start - os_code_base, range.end - range.start),
           .processor_modes = std::span(&mode, 1)};
-}
-
-void append_system_spans(std::vector<armv5::CodeSpan> &spans,
-                         std::span<const std::byte> code,
-                         std::span<const ArmRange> ranges) {
-  for (const auto range : ranges) { spans.push_back(span(code, range, system)); }
 }
 
 std::array<armv5::CodeSpan, 8> stack_and_bss(std::span<const std::byte> code) {
@@ -384,14 +481,15 @@ std::array<armv5::CodeSpan, 8> stack_and_bss(std::span<const std::byte> code) {
           span(code, {.start = region_helper, .end = region_helper + instruction_bytes}, system)};
 }
 
-std::map<std::uint32_t, RuntimeGroup> runtime_groups(std::span<const std::byte> code) {
+std::map<std::uint32_t, RuntimeGroup> runtime_groups(std::span<const std::byte> code,
+                                                     const RuntimePartition &partition) {
   std::map<std::uint32_t, RuntimeGroup> groups;
-  for (const auto range : runtime_ranges) {
+  for (const auto range : partition.ranges) {
     auto start = range.start;
     while (start < range.end) {
       const auto group_end = (start & ~(runtime_group_size - 1U)) + runtime_group_size;
       const auto end = std::min(range.end, group_end);
-      groups[runtime_variant(start)].spans.push_back(
+      groups[partition.variant(start)].spans.push_back(
           span(code, {.start = start, .end = end}, system));
       start = end;
     }
@@ -400,12 +498,13 @@ std::map<std::uint32_t, RuntimeGroup> runtime_groups(std::span<const std::byte> 
 }
 
 void add_runtime_jumps(std::map<std::uint32_t, RuntimeGroup> &groups,
+                       const RuntimePartition &partition,
                        std::vector<armv5::CodeTransition> &transitions) {
-  groups.at(runtime_variant(runtime_entry)).entries.push_back(runtime_entry);
-  for (const auto jump : runtime_jumps) {
-    const auto destination = runtime_variant(jump.target);
+  groups.at(partition.variant(partition.entry)).entries.push_back(partition.entry);
+  for (const auto jump : partition.jumps) {
+    const auto destination = partition.variant(jump.target);
     groups.at(destination).entries.push_back(jump.target);
-    transitions.push_back({.source_variant = runtime_variant(jump.source_group),
+    transitions.push_back({.source_variant = partition.variant(jump.source_group),
                            .destination_variant = destination,
                            .address = jump.target});
   }
@@ -426,20 +525,18 @@ armv5::NativeImage prepare_os_arm(std::span<const std::byte> code,
       armv5::CodeSpan{
           .address = os_arm0_entry, .bytes = arm0.first(trampoline_bytes), .processor_modes = {}}};
   const auto bss = stack_and_bss(code);
-  auto groups = runtime_groups(code);
+  auto pre_groups = runtime_groups(code, pre_mmu);
+  auto post_groups = runtime_groups(code, post_mmu);
   const std::array ttbr{span(code, {.start = ttbr_return, .end = domains_return}, system)};
   const std::array domains{span(code, {.start = domains_return, .end = mmu_enable_return}, system)};
-  std::vector<armv5::CodeSpan> mmu;
-  mmu.reserve(mmu_ranges.size());
-  append_system_spans(mmu, code, mmu_ranges);
 
   const std::array initial_entries{os_arm0_entry, os_code_base, cache_invalidate_return};
   const std::array bss_entries{cache_enable_return, stack_return, bss_init, region_helper};
   const std::array ttbr_entries{ttbr_return};
   const std::array domains_entries{domains_return, tlb_return};
-  const std::array mmu_entries{mmu_enable_return};
 
-  armv5::Registers::System::Mapping cache_mapping;
+  const armv5::Registers::System::Mapping entry_mapping{.control = os_arm0_control};
+  auto cache_mapping = entry_mapping;
   cache_mapping.control |= icache_enable;
   auto ttbr_mapping = cache_mapping;
   ttbr_mapping.translation_table = table_base;
@@ -448,30 +545,35 @@ armv5::NativeImage prepare_os_arm(std::span<const std::byte> code,
   auto mmu_mapping = domain_mapping;
   mmu_mapping.control |= firmware_mmu_control;
   std::vector variants{
-      armv5::CodeVariant{.spans = initial, .entries = initial_entries},
+      armv5::CodeVariant{.spans = initial, .entries = initial_entries, .mapping = entry_mapping},
       armv5::CodeVariant{.id = 1, .spans = bss, .entries = bss_entries, .mapping = cache_mapping},
       armv5::CodeVariant{.id = 2, .spans = ttbr, .entries = ttbr_entries, .mapping = ttbr_mapping},
       armv5::CodeVariant{
-          .id = 3, .spans = domains, .entries = domains_entries, .mapping = domain_mapping},
-      armv5::CodeVariant{.id = 4, .spans = mmu, .entries = mmu_entries, .mapping = mmu_mapping}};
+          .id = 3, .spans = domains, .entries = domains_entries, .mapping = domain_mapping}};
   std::vector transitions{
       armv5::CodeTransition{.address = cache_invalidate_return},
       armv5::CodeTransition{.destination_variant = 1, .address = cache_enable_return},
       armv5::CodeTransition{.source_variant = 1,
-                            .destination_variant = runtime_variant(runtime_entry),
+                            .destination_variant = pre_mmu.variant(runtime_entry),
                             .address = runtime_entry},
-      armv5::CodeTransition{.source_variant = runtime_variant(ttbr_return - instruction_bytes),
+      armv5::CodeTransition{.source_variant = pre_mmu.variant(ttbr_return - instruction_bytes),
                             .destination_variant = 2,
                             .address = ttbr_return},
       armv5::CodeTransition{
           .source_variant = 2, .destination_variant = 3, .address = domains_return},
       armv5::CodeTransition{.source_variant = 3, .destination_variant = 3, .address = tlb_return},
-      armv5::CodeTransition{
-          .source_variant = 3, .destination_variant = 4, .address = mmu_enable_return}};
-  add_runtime_jumps(groups, transitions);
-  for (const auto &[id, group] : groups) {
+      armv5::CodeTransition{.source_variant = 3,
+                            .destination_variant = post_mmu.variant(mmu_enable_return),
+                            .address = mmu_enable_return}};
+  add_runtime_jumps(pre_groups, pre_mmu, transitions);
+  add_runtime_jumps(post_groups, post_mmu, transitions);
+  for (const auto &[id, group] : pre_groups) {
     variants.push_back(
         {.id = id, .spans = group.spans, .entries = group.entries, .mapping = cache_mapping});
+  }
+  for (const auto &[id, group] : post_groups) {
+    variants.push_back(
+        {.id = id, .spans = group.spans, .entries = group.entries, .mapping = mmu_mapping});
   }
   return prepare_arm({.identity = "lead-a1-os-1.36-arm0",
                       .variants = variants,

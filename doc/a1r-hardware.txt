@@ -9,13 +9,14 @@ region beginning at 0xffff0000. Preserve the decoded bytes at their load
 addresses and make the CODE RAM writable for the original initialization.
 
 Start in little-endian ARM Supervisor mode with IRQ/FIQ masked, CP15 control
-0x00050078, and a zero initial TTBR, domain register and FCSE PID. This
+0x00052078, and a zero initial TTBR, domain register and FCSE PID. The high
+vector selection matches the vector table the OS writes during runtime. This
 supplied state defines the VM profile. The original code initializes its
 stacks, BSS, vectors and page tables. The independent early-runtime trace
 finds no reads of unspecified shared or external RAM between BSS initialization
 and the first device access. That access is the 32-bit PLLC0.RSTYPE read at
-0x01c110e4, PC 0xc018efd0, after 2,539,283 retired instructions. Bind the
-existing PllResetStatus model to the VM's startup cause for this access.
+0x01c110e4, PC 0xc018efd0, after 2,539,283 retired instructions. The VM
+supplies its power-on cause through PllResetStatus at this access.
 See First original instruction and inherited state and Early startup after
 entry below for evidence and additional input requirements.
 

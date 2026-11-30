@@ -92,7 +92,8 @@ private:
     message << "execution stopped at address 0x" << std::hex << state.fault.address;
   }
   message << ", PC 0x" << state.registers.r.back() << std::dec << ", variant " << variant
-          << ", after " << state.progress.instructions << " instructions and " << io.completed()
+          << ", after " << state.progress.instructions << " instructions, "
+          << state.progress.base_cycles << " base cycles and " << io.completed()
           << " completed MMIO accesses: ";
   if (fault && fault->cause) {
     try {
@@ -114,14 +115,21 @@ void run_os(std::span<const char> bundle) {
   auto &mcu = processors.mcu;
   io.bind_core(mcu);
   mcu.reset(os_arm0_entry);
+  auto registers = mcu.registers();
+  registers.system.mapping.control = os_arm0_control;
+  mcu.set_registers(registers);
   std::uint32_t variant = 0;
   static_cast<void>(mcu.install(image, variant));
   constexpr std::uint64_t quantum = 100'000;
-  std::uint64_t cycles = 0;
   while (true) {
+    const auto cycles = mcu.state().progress.base_cycles;
+    io.arm_boundary(cycles);
+    // Exception entry can advance ARM time before the next guest instruction.
+    if (mcu.state().progress.base_cycles != cycles) { continue; }
     const auto deadline = io.next_event_cycle();
-    const auto result = deadline ? mcu.run_until(*deadline) : mcu.run(quantum);
-    cycles += result.progress.base_cycles;
+    const bool irq_line = io.interrupt_pending();
+    const auto result =
+        !irq_line && deadline ? mcu.run_until(*deadline) : mcu.run(irq_line ? 1 : quantum);
     if (result.execution == armv5::ExecutionState::transfer) {
       variant = mcu.state().transition.destination_variant;
       static_cast<void>(mcu.install(image, variant));
@@ -130,7 +138,6 @@ void run_os(std::span<const char> bundle) {
                result.progress.instructions == 0) {
       fail(mcu.state(), variant, io);
     }
-    io.arm_boundary(cycles);
   }
 }
 

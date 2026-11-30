@@ -11,7 +11,7 @@ namespace {
 
 constexpr std::uint32_t rstype = 0x01c110e4;
 constexpr std::uint32_t aintc_control = 0xfffee004;
-constexpr std::uint32_t gpio_clear = 0x01e2606c;
+constexpr std::uint32_t spi_control = 0x01c41000;
 constexpr unsigned int word_bytes = 4;
 
 void require(bool condition, const char *message) {
@@ -30,12 +30,13 @@ void check_startup_bus() {
           "Reserved AINTC control bits did not preserve the device error");
   require(io.read(io.owner, aintc_control, word_bytes, value) && value == 4 && !board.fault(),
           "Rejected write changed AINTC state");
-  require(!io.read(io.owner, gpio_clear, word_bytes, value), "Missing GPIO accepted a read");
+  require(!io.read(io.owner, spi_control, word_bytes, value),
+          "Missing SPI controller accepted a read");
   const auto missing_read = board.fault();
   require(missing_read && missing_read->operation == "read" &&
-              missing_read->access.address == gpio_clear &&
+              missing_read->access.address == spi_control &&
               missing_read->access.size == word_bytes && !missing_read->cause,
-          "Missing GPIO did not preserve the failing read");
+          "Missing SPI controller did not preserve the failing read");
   require(board.completed() == 3, "Rejected access counted as completed");
 }
 
@@ -84,6 +85,55 @@ void check_separate_timer_registers() {
           "The two timer instances share register state");
 }
 
+void check_timer_edges() {
+  constexpr std::uint32_t timer0_counter34 = 0x01c20014;
+  constexpr std::uint32_t timer0_period34 = 0x01c2001c;
+  constexpr std::uint32_t timer0_control = 0x01c20020;
+  constexpr std::uint32_t timer0_global = 0x01c20024;
+  constexpr std::uint32_t timer34_continuous = 1U << 23;
+  constexpr std::uint32_t aintc_pending = 0xfffee200;
+  constexpr std::uint32_t timer0_interrupt34 = 1U << 22;
+  constexpr std::uint64_t first_edge = 19;
+  constexpr std::uint64_t second_edge = 38;
+  lead_a1::McuStartupIo board(lead_a1::PllResetCause::power_on);
+  const auto io = board.callbacks();
+  std::uint32_t value = 0;
+  require(io.write(io.owner, timer0_global, word_bytes, 6) &&
+              io.write(io.owner, timer0_period34, word_bytes, 2) &&
+              io.write(io.owner, timer0_control, word_bytes, timer34_continuous),
+          "Timer channel did not start");
+  board.arm_boundary(2);
+  require(board.next_event_cycle() == first_edge, "Timer AUXCLK phase changed");
+  board.arm_boundary(first_edge - 1);
+  require(io.read(io.owner, timer0_counter34, word_bytes, value) && value == 0,
+          "Timer advanced before its first edge");
+  board.arm_boundary(first_edge);
+  require(io.read(io.owner, timer0_counter34, word_bytes, value) && value == 1 &&
+              io.read(io.owner, aintc_pending, word_bytes, value) && value == 0,
+          "Timer matched before reaching its period");
+  board.arm_boundary(second_edge);
+  require(io.read(io.owner, timer0_counter34, word_bytes, value) && value == 2 &&
+              io.read(io.owner, aintc_pending, word_bytes, value) && value == timer0_interrupt34,
+          "Timer match did not pulse its AINTC source");
+}
+
+void check_a1r_inputs() {
+  constexpr std::uint32_t gpio_inputs = 0x01e26070;
+  constexpr std::uint32_t panel_sample = 0x60000000;
+  constexpr std::uint32_t panel_selector = 0x60000007;
+  constexpr std::uint32_t rack_pin = 0x0040;
+  constexpr std::uint32_t panel_bits = 0x3f;
+  lead_a1::McuStartupIo board(lead_a1::PllResetCause::power_on);
+  const auto io = board.callbacks();
+  std::uint32_t value = 0;
+  require(io.read(io.owner, gpio_inputs, 2, value) && value == rack_pin,
+          "A1R GPIO model input changed");
+  require(!io.read(io.owner, panel_sample, 1, value), "Panel accepted an unknown selector");
+  require(io.write(io.owner, panel_selector, 1, 1) && io.read(io.owner, panel_sample, 1, value) &&
+              value == panel_bits,
+          "Panel sample did not follow the selected A1R profile");
+}
+
 }
 
 int main() {
@@ -91,6 +141,8 @@ int main() {
     check_startup_bus();
     check_psc_transition();
     check_separate_timer_registers();
+    check_timer_edges();
+    check_a1r_inputs();
   } catch (const std::exception &error) {
     std::cerr << error.what() << '\n';
     return 1;
