@@ -182,6 +182,12 @@
       "inference": "Lead 146 is RESET on the candidate AM1705 PTP package (SPRS657F Figure 3-1 and Table 3-3). R42 is a candidate point to check for continuity to that lead.",
       "scope": "Photographed replacement CLA29B. The R42 connection, the other pad, the source of reset and the fitted A1R timing remain unverified."
     },
+    "U27_oscillator_trace": {
+      "source": "Top photo redelivery rotated 180 degrees, crop 280x245+2002+1155. Inspect the lead escapes in crop 168x123+2060+1240 in the same rotated image.",
+      "observation": "Lead 143 is near column 2099 when counted back from the right-hand end of the 44-lead row. A visible trace runs diagonally toward the C162 side of C5 and turns toward the R114 legend. The continuation is unclear around that legend.",
+      "inference": "Lead 143 is OSCIN on the candidate AM1705 PTP package (SPRS657F Table 3-4).",
+      "scope": "Photographed replacement CLA29B. Continuity to Y1, the OSCOUT circuit, oscillator type and fitted A1R frequency are unresolved."
+    },
     "TP5_pitch": {
       "source": "Top photo redelivery rotated 180 degrees, then crop 730x410+1490+1040.",
       "observation": "Two rows of ten plated pads with a square pad at one end. Center-to-center spans are about 203 and 204 pixels over nine intervals and about 23 pixels between rows. U27's first-to-last leads on the adjacent edge span about 244 pixels over 43 intervals. U38's first-to-last leads span about 43 pixels over three intervals.",
@@ -194,9 +200,9 @@
       "scope": "The visible group locates a span to check on the replacement CLA29B. Individual TP5-to-U27 nets, including TRST, are unresolved."
     },
     "U27_boot_area": {
-      "source": "Top photo redelivery rotated 180 degrees, then crop 315x260+1660+1285. Angled original rotated 180 degrees, then crop 180x180+1867+1557.",
-      "observation": "Counting from the pin-1 mark, a surface trace appears to join lead 10 to the C134 pad facing U27 via the small round pad immediately beside that lead. The separate trace at lead 11 leaves between C134 and C135. Another small round pad lies immediately beside lead 16, between C135 and RN13.",
-      "inference": "On the candidate PTP device, lead 10 is CVDD, lead 11 is BOOT[2]/SPI0_CLK and lead 16 is BOOT[7]/SPI1_CLK (SPRS657F Figure 3-1 and Tables 3-7 and 3-11). The C134 pad and the round pad beside lead 16 are candidate access points for core power and BOOT[7] respectively.",
+      "source": "Top photo redelivery rotated 180 degrees, then crop 315x260+1660+1285. Inspect crops 95x114+1807+1356 and 120x112+1814+1448 in the same rotated image. Angled original rotated 180 degrees, then crop 180x180+1867+1557.",
+      "observation": "Counting from the pin-1 mark, a surface trace appears to join lead 10 to the C134 pad facing U27 via the small round pad immediately beside that lead. The separate trace at lead 11 leaves between C134 and C135 and appears to turn toward the round pad at about (1834, 1366), beside the C29/C134 legends. A separate trace from lead 8 reaches a round pad around (1851, 1362) near the U27 legend. Another small round pad lies immediately beside lead 16 at about (1876, 1465), between C135 and RN13. Coordinates refer to the full rotated top photo.",
+      "inference": "On the candidate PTP device, lead 10 is CVDD, lead 11 is BOOT[2]/SPI0_CLK, lead 8 can be SPI1_SCS[0] and lead 16 is BOOT[7]/SPI1_CLK (SPRS657F Figure 3-1 and Tables 3-7 and 3-11). These points are candidates for continuity and reset-time capture.",
       "scope": "Photographed CLA29B replacement board. Continuity, the pull network and the fitted A1R levels remain unresolved."
     },
     "U27_usb_area": {

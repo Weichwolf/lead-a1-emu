@@ -95,7 +95,7 @@
       "url": "https://www.ti.com/lit/zip/sprm490",
       "bytes": 5507,
       "sha256": "8714bca813f44fcfe6cb981a253cf042b25185000c2436688784fe7aa63d27d6",
-      "sections": "Preliminary revision 1.0 model. Its 304-bit boundary register corroborates the five BOOT pad assignments and their bidirectional sample cells. The IDCODE model encodes 0x0b7df02f. Use the data sheet for later revision IDCODE fields. The compliance pattern requires RESET released, so a later pad sample is separate from the BOOTCFG latch."
+      "sections": "Preliminary revision 1.0 model. Its 304-bit boundary register corroborates the five BOOT pad assignments and the bidirectional sample cells for both SPI ports, including CS0. OSCIN and OSCOUT are linkage ports with no sample cells. The IDCODE model encodes 0x0b7df02f. Use the data sheet for later revision IDCODE fields. The compliance pattern requires RESET released, so a later pad sample is separate from the BOOTCFG latch."
     },
     {
       "author": "Texas Instruments",

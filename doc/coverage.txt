@@ -59,7 +59,8 @@ ID  State    Current evidence / remaining work
              input. C134 has a candidate CVDD pad. A1R cable contacts and
              local rail timing remain open. R42 has a candidate RESET pad
              on the replacement mainboard. Its continuity and reset source
-             remain open.
+             remain open. The candidate OSCIN lead has a visible trace
+             toward R114. The route to Y1 and the fitted clock remain open.
              TI sources distinguish the ARM PSC reset gate from BOOTRDY and
              give conflicting BOOTRDY defaults and bit positions. The
              AM1707 EVM attach writes bit 0. Its attach hook
@@ -86,6 +87,10 @@ ID  State    Current evidence / remaining work
              The pictured TP5 has approximately 2.0 mm pitch in both axes.
              Pinout and electrical access remain open.
              Both SPI flash modes require external high levels on two pads.
+             Photos locate candidate pad access for the two SPI clocks
+             and SPI1 CS0 on CLA29B. The TI BSDL corroborates both ports'
+             sample-cell indices. The fitted select and clock wiring remain
+             open at the first physical read.
              The 16-bit SPI EEPROM framing cannot read the first byte from
              the candidate NOR in extended SPI mode. An owned edge test
              checks this distinction. Actual A1R bias and mode remain open.
