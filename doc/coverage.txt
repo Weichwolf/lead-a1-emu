@@ -232,9 +232,13 @@ ID  State    Current evidence / remaining work
              first group supplied, all six descriptors load and the three TX
              lanes fetch original RAM data. A paired run through the candidate
              PB01/02 and PB09/10 links completes four frames in each direction.
-             SPORT3 still needs PB06 data. Transport 1 SP0I latches P6, where
-             the former core stops with NESTM enabled. Pinned-core PMCTL access,
-             physical wiring, reset and actual clock phases remain open.
+             SPORT3 still needs PB06 data. A reference with one active
+             interrupt frame accepts transport 1 P6 with NESTM set. It executes
+             the original vector and handler prefix up to the IDP MMIO read.
+             The pinned core accepts classic P6 in a separate control but
+             stops at the original VISA loop in a preparation probe. Earlier
+             pinned-core PMCTL access, full IRQ scheduling, physical wiring,
+             reset and actual clock phases remain open.
              TI's AIS generator corroborates the PSC and pinmux command
              encodings. The handoff state and its producer remain open.
              Both parts' SRAM and ARM0 destinations fall wholly inside the
