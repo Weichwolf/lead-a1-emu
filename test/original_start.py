@@ -23,12 +23,11 @@ def main(emulator):
     if not bundle.is_file():
         print("SKIP: original reference absent")
         return 77
-    # The ARM926 trace checks USB setup and the original SPI upload. The next
-    # ARM GPIO read observes an acknowledgement from the receiving DSP.
+    # The SPI upload triggers the original interrupt and clock routine on the
+    # selected SHARC. Its first FLAGS instruction is beyond this prepared span.
     expected = (
-        "Firmware run failed: OS 1.36 ARM MMIO read (2 bytes) at address 0x1e2604a, "
-        "PC 0xc0134948, variant 1062, after 3216408 instructions, 4364648 base cycles and "
-        "33651 completed MMIO accesses: Unknown GPIO synchronized input pins"
+        "Firmware run failed: OS 1.36 SHARC transport 1 at PC 0x8c0b2 after 8287 "
+        "instructions: execution reached an undeclared instruction"
     )
     for _ in range(2):
         result = run(emulator, bundle)

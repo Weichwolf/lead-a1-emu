@@ -242,9 +242,9 @@ sources remain open for the complete board model.
 The ARM pauses between select windows while the SHARC reference processes each
 captured window. This establishes data and control order with supplied GPIO,
 receive-completion and clock inputs. Fitted-board wiring, strap levels, SPI
-timing and concurrent execution remain open. The pinned sharc::core still
-stops at the earlier PMCTL read described in sharc-clock.txt. Detailed probe
-inputs and results are recorded in private lead-a1-src issue #1.
+timing and concurrent execution remain open. The normal VM executes the
+transport 1 SHARC clock routine as described in sharc-clock.txt.
+Detailed probe inputs and results are recorded in private lead-a1-src issue #1.
 
 On the candidate AM1705, SPRS657F Table 3-15 places GP3[0..3] on PTP leads
 111/112/113/115. SPRUH93D Table 10-32 requires 8 in the four PINMUX10

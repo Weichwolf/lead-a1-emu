@@ -93,10 +93,14 @@ candidate CLKIN and CLK_CFG values in a1r-hardware.txt.
 
 All four current pinned streams were hash-checked and their 1536-byte
 kernels matched. The private source-only assembly of that kernel also
-matched the original bytes. A local preparation probe on pinned
-sharc::core stops at 0x8c091, the first absolute PMCTL read, because it
-lacks lowering for the Type 14a memory transfer. The historical tests above
-ran with the former local core. See private lead-a1-src issue #1.
+matched the original bytes. The VM starts the selected core after SPI DMA
+completion and supplies the boot interrupt enables at the handoff. The
+original RTI, delayed CALL and Type 14a accesses execute through sharc::core.
+Transport 1 reaches the first FLAGS instruction at 0x8c0b2 after 8,287
+instructions. The original clock routine makes five PMCTL reads and six
+writes and finishes at control 0x40012 in the isolated comparison. The VM
+uses nominal SHARC clocks at one ARM cycle each outside PLL bypass and
+eight ARM cycles per CLKIN clock in bypass. See private lead-a1-src issue #1.
 
 sharc_clock independently checks three reset-pin profiles, unknown pins, shadow
 and active dividers, multiplier 0/63 encodings, fractional ratios, absent time,
