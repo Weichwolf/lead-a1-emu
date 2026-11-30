@@ -43,6 +43,7 @@ ID  State    Current evidence / remaining work
              The 16-bit SPI EEPROM framing cannot read the first byte from
              the candidate NOR in extended SPI mode. An owned edge test
              checks this distinction. Actual A1R bias and mode remain open.
+             Candidate SPI1 shares its data pads with runtime I2C1.
              The I2C1 candidate starts at the address used by the original
              OS cache fill. The internal pulls alone select I2C0 slave,
              which waits for a master. TI's host parser verifies a UART
@@ -112,9 +113,12 @@ ID  State    Current evidence / remaining work
              mapping remain open.
              Original instruction probes verify reset-marker consumption and
              two independent board inputs, EMIFA CS2 selector 1 and GP4[6].
-             Continuous ARM0 traces reach CS2 with inherited EMIFA power,
-             mux and timing requirements. The package pins for the first
-             transactions are mapped for the AM1705 candidate.
+             Independent missing-module probes pin the first GPIO, EMIFA,
+             SPI0 and I2C1 accesses after ARM0. Both images clear GP4[14]
+             before setting its direction. Later OS and TP writes select
+             different levels before the first CS2 access. Candidate
+             GPIO/EMIFA pad selections and first CS2 timing dependencies
+             are mapped. The fitted mux, levels and endpoints remain open.
              Both images set GP4[6] to input before sampling and publish it
              as the macOS updater's USB model property. Replacement-board
              P6 is labelled NordRack Jumper, with open pins in the photo.
