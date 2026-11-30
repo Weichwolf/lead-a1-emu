@@ -880,6 +880,11 @@ Early startup after entry
   into Update mode. The installed selector that must choose the Update-mode
   configuration before this marker-consumption path remains missing. See
   private lead-a1-src issue #1.
+  A supplied mode-5 startup configuration on either A1 image follows the
+  ordinary marker-clear path and preserves the incoming identity and version
+  pair. The result holds with POR set and with a supplied software-reset
+  indication. This test identifies the behavior of the published A1 images
+  at that branch. The installed Boot and Update configurations remain open.
   Memory/peripheral and cache fixture choices later in the historical traces
   remain explicit. A matched software-entry trace cannot supply reset inputs.
 
@@ -1221,6 +1226,28 @@ inputs. Both A1 images on the reference A1R fixture path reach SPI0 and
 I2C1. The Lead 4 results are bounded by the supplied A1 states. Its fitted
 board behavior and the A1R loader remain open. See private lead-a1-src
 issue #1 for the checked image identities, inputs and instruction addresses.
+
+The official Nord Piano 4 OS 2.66 and Nord Grand OS 1.68 updaters also
+contain two three-section images at the same destinations. Both Piano 4
+images and the Grand test program first write CE2CFG = 0x08640180. The
+Grand OS first writes the SYSCFG unlock keys. All four write those keys,
+set EDMA3TC0/1 and PRU0/1 priorities to 0/1 and 0/1 in MSTPRI1 with
+individual read/modify/write operations, then write zero to both KICK
+registers. Both A1 images first read RSTYPE and reach their serial setup
+without those writes in the matched fixture. See SPRUH93D §§10.5.5,
+10.5.9.2 and 19.4.5 for the registers.
+
+All four related images read and clear both restart markers before their
+first observed GPIO write. The trace contains no RSTYPE read in that
+interval. With an explicitly supplied configuration, their mode-5 branch
+writes the incoming identity and version/build fields to the same SRAM
+locations that A1's supplied mode-4 path writes. Stock configurations
+and supplied mode 4 preserve those fields in the comparison images.
+This establishes two distinct handoff contracts within the shared
+platform. The comparison fixtures start at the supplied ARM0 entry.
+The A1R's cold producer of those SRAM values and its pre-entry bus state
+remain open. See reference/historical-firmware.json and private lead-a1-src
+issue #1.
 
 Offline execution of the original macOS x86-64 updater follows the bundle
 through its image-transfer protocol. On the CAB path, the updater reads the

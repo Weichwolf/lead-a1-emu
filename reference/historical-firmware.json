@@ -103,5 +103,59 @@
       "sha256": "42bbad955e315f2294a5c846f42005abec75d8d5715066004135afd71ed16819"
     },
     "scope": "Cross-model software reference only. Nord's service list identifies a shared host part. The Lead 4 updater supplies two application images and the Windows host USB driver. The installed first stage and reset inputs remain open for both products."
-  }
+  },
+  "shared_platform_entry_comparisons": [
+    {
+      "product": "Nord Piano 4",
+      "source_page": "https://www.nordkeyboards.com/legacy-products/nord-piano-4/downloads/",
+      "retrieved": "2026-11-30",
+      "os_version": "2.66",
+      "os_build": 350,
+      "test_version": "2.04",
+      "test_build": 48,
+      "windows_archive": {
+        "url": "https://www.nordkeyboards.com/wt/documents/847/Update%20Nord%20Piano%204%20OS%20v2.66.zip",
+        "bytes": 5968374,
+        "sha256": "8f9bbac9e1282829f21004e88c75673852fdcf56de2758d518e14d2e5f83e672",
+        "bundle_resource": ".rsrc/BIN/101"
+      },
+      "macos_archive": {
+        "url": "https://www.nordkeyboards.com/wt/documents/846/Update%20Nord%20Piano%204%20OS%20v2.66.dmg",
+        "bytes": 12072026,
+        "sha256": "4856a7778870c79a9d5421f2fecb63ec491cac83f7bba310b28d7b4f9bf50152",
+        "bundle_member": "Contents/Resources/os.cab"
+      },
+      "bundle": {
+        "bytes": 2609958,
+        "sha256": "841e6ed0e652f45a5fd5466ebdd3a371f68a25029231bc38a5b03df48a8ea05f"
+      },
+      "scope": "Original application and test-program entry traces with explicit input state. No installed first-stage bytes or A1R restore inputs."
+    },
+    {
+      "product": "Nord Grand",
+      "source_page": "https://www.nordkeyboards.com/legacy-products/nord-grand/downloads/",
+      "retrieved": "2026-11-30",
+      "os_version": "1.68",
+      "os_build": 372,
+      "test_version": "2.12",
+      "test_build": 50,
+      "windows_archive": {
+        "url": "https://www.nordkeyboards.com/wt/documents/770/Update%20Nord%20Grand%20OS%20v1.68.zip",
+        "bytes": 6008206,
+        "sha256": "42e018df21214f009d0b735250e66d821b23f84f5235ace258f6994aee79f37b",
+        "bundle_resource": ".rsrc/BIN/101"
+      },
+      "macos_archive": {
+        "url": "https://www.nordkeyboards.com/wt/documents/769/Update%20Nord%20Grand%20OS%20v1.68.dmg",
+        "bytes": 11935192,
+        "sha256": "5104861d2180016567c925eb7988e53aaeaa8459fb37236a390798b8a2a5aa9c",
+        "bundle_member": "Contents/Resources/os.cab"
+      },
+      "bundle": {
+        "bytes": 2657660,
+        "sha256": "d53624b429b63f130e25ee0467f4624d7ab5220417ca4147b79a0e02c2b13333"
+      },
+      "scope": "Original application and test-program entry traces. The related platform's SPI boot PROM placement is supported by the Nord Grand service guide. No installed first-stage bytes or A1R restore inputs."
+    }
+  ]
 }

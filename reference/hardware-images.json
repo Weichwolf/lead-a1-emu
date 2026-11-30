@@ -44,7 +44,7 @@
       "retrieved": "2026-11-29",
       "bytes": 1222843,
       "sha256": "1fe6d947f5a29e2a76feba23019e454f58a40b41fbff36036a55a553c61a48ef",
-      "observation": "Pages 2, 5 and 7 identify Nord Grand mainboard 60307, describe its shared ARM/SHARC platform with Nord Piano 4 and place the boot PROM, OS and test program in the same SPI flash IC. This storage observation is specific to the Nord Grand."
+      "observation": "Pages 2, 5 and 7 identify Nord Grand mainboard 60307, describe its shared ARM/SHARC platform with Nord Piano 4 and place the boot PROM, OS and test program in the same SPI flash IC. Page 6 describes a power-on display of the hardware revision and boot PROM version. These storage and panel observations are specific to the Nord Grand."
     }
   ],
   "power_board_observation": {
