@@ -112,6 +112,21 @@ void SharcMemory::map_io(SharcIoMapping mapping, MemoryDevice &device) {
   io_.push_back({.first_word = first_word, .words = words, .device = &device, .joined = false});
 }
 
+void SharcMemory::rebind_io(SharcIoMapping mapping,
+                            const MemoryDevice *current,
+                            MemoryDevice &replacement) {
+  if (active_) { throw std::logic_error("SHARC IOP rebind during active instruction"); }
+  const auto slot = std::ranges::find_if(io_, [&](const auto &entry) {
+    return entry.first_word == mapping.first_word && entry.words == mapping.words &&
+           entry.device == current;
+  });
+  if (slot == io_.end()) { throw std::invalid_argument("Missing previous SHARC IOP mapping"); }
+  if (std::ranges::any_of(io_, [&](const auto &entry) { return entry.device == &replacement; })) {
+    throw std::invalid_argument("Repeated replacement SHARC IOP device");
+  }
+  slot->device = &replacement;
+}
+
 const SharcMemory::IoRegion *SharcMemory::io(SharcAccess access) const {
   if (access.address >= long_base) { return nullptr; }
   if (access.width != SharcWidth::normal32) {

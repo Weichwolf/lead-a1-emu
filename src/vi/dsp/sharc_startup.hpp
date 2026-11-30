@@ -75,6 +75,7 @@ private:
   std::exception_ptr device_fault_;
   std::optional<sharc::DeferredArithmeticLoop> foreground_loop_;
   std::uint32_t application_entry_{};
+  std::uint32_t application_end_{};
   Stage stage_{Stage::reset};
   bool clock_access_{};
 };

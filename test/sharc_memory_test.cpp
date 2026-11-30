@@ -205,6 +205,32 @@ void transactions_and_iop() {
   rejected([&] { static_cast<void>(read(memory, 0x1000, SharcWidth::normal32)); }, "Oversized");
 }
 
+void io_rebinding() {
+  Register direct;
+  Register bridged;
+  Register adjacent;
+  lead_a1::SharcMemory memory;
+  constexpr lead_a1::SharcIoMapping spi{.first_word = 0x1000, .words = 7};
+  constexpr lead_a1::SharcIoMapping next{.first_word = spi.first_word + spi.words, .words = 1};
+  constexpr std::uint32_t txspi = spi.first_word + 3;
+  memory.map_io(spi, direct);
+  memory.map_io(next, adjacent);
+  memory.write({.address = txspi}, 1);
+  memory.begin_instruction();
+  memory.write({.address = txspi}, 2);
+  rejected([&] { memory.rebind_io(spi, &direct, bridged); }, "active instruction");
+  memory.abort_instruction();
+  rejected([&] { memory.rebind_io(spi, &direct, adjacent); }, "Repeated replacement");
+  require(read(memory, txspi, SharcWidth::normal32) == 1);
+  memory.rebind_io(spi, &direct, bridged);
+  rejected([&] { memory.rebind_io(spi, &direct, bridged); }, "Missing previous");
+  memory.begin_instruction();
+  memory.write({.address = txspi}, 3);
+  memory.commit_instruction();
+  require(bridged.value == 3 && bridged.offset == 12 && bridged.begins == 1);
+  require(direct.value == 1 && adjacent.begins == 0);
+}
+
 void mapping_guards() {
   lead_a1::SharcMemory memory;
   constexpr std::array<lead_a1::SharcCell, 2> initial{
@@ -255,6 +281,7 @@ int main() {
     extended_knowledge_and_rotations();
     geometry();
     transactions_and_iop();
+    io_rebinding();
     mapping_guards();
   } catch (const std::exception &error) {
     std::cerr << error.what() << '\n';

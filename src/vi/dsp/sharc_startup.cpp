@@ -54,8 +54,6 @@ constexpr std::uint32_t visa_storage = 2;
 constexpr MemoryAccess clock_register{.address = 0, .size = 4};
 constexpr std::uint32_t visa_second_call = 0x1c47d4;
 constexpr std::uint32_t visa_application_call_end = 0x1c47d7;
-constexpr std::array<std::uint32_t, 2> visa_application_entry{0x1c5b8d, 0x1c5b15};
-constexpr std::uint32_t application_spi_setup = 207;
 // The startup profile uses eight ARM cycles per CLKIN cycle during PLL bypass.
 constexpr unsigned int arm_cycles_per_clkin = 8;
 
@@ -64,6 +62,8 @@ struct CodeRange {
   std::uint32_t end;
 };
 
+constexpr std::array visa_application_code{CodeRange{.first = 0x1c5b8d, .end = 0x1c5de6},
+                                           CodeRange{.first = 0x1c5b15, .end = 0x1c5da0}};
 constexpr CodeRange visa_jump{.first = foreground_end, .end = foreground_end + 1};
 constexpr std::array boot_spans{
     CodeRange{.first = boot_idle_successor, .end = loader_entry},
@@ -79,9 +79,8 @@ constexpr std::array finalizer_spans{boot_spans[1],
 constexpr std::array visa_spans{CodeRange{.first = 0x1c47d1, .end = visa_second_call},
                                 CodeRange{.first = 0x1c0528, .end = 0x1c058c}};
 
-auto visa_application_spans(std::uint32_t entry) {
-  return std::array{CodeRange{.first = visa_second_call, .end = visa_application_call_end},
-                    CodeRange{.first = entry, .end = entry + application_spi_setup}};
+auto visa_application_spans(CodeRange body) {
+  return std::array{CodeRange{.first = visa_second_call, .end = visa_application_call_end}, body};
 }
 
 sharc::CodeSpan code_span(const SharcMemory &memory, CodeRange range) {
@@ -202,7 +201,7 @@ std::optional<SharcAccess> startup_access(const SharcApplicationIo &application,
   return SharcAccess{.address = address, .width = SharcWidth::normal32};
 }
 
-void check_code_alias(SharcAccess access, bool visa, std::uint32_t application_entry) {
+void check_code_alias(SharcAccess access, bool visa, CodeRange application) {
   const auto target = sharc_memory_view(access);
   const auto overlaps = [target](CodeRange range, SharcWidth width) {
     const auto first = sharc_memory_view({.address = range.first, .width = width});
@@ -215,8 +214,8 @@ void check_code_alias(SharcAccess access, bool visa, std::uint32_t application_e
     return overlaps(range, SharcWidth::short16);
   };
   const bool aliased = [&] {
-    if (application_entry != 0) {
-      return std::ranges::any_of(visa_application_spans(application_entry), short_word);
+    if (application.first != 0) {
+      return std::ranges::any_of(visa_application_spans(application), short_word);
     }
     if (visa) { return native(visa_jump) || std::ranges::any_of(visa_spans, short_word); }
     return std::ranges::any_of(boot_spans, native) || std::ranges::any_of(setup_spans, native) ||
@@ -373,7 +372,7 @@ void SharcStartup::prepare_foreground(sharc::Core &core) {
 
 void SharcStartup::prepare_visa(sharc::Core &core, unsigned int transport) {
   const bool application = stage_ == Stage::visa;
-  const auto application_entry = application ? visa_application_entry.at(transport) : 0;
+  const auto application_code = application ? visa_application_code.at(transport) : CodeRange{};
   const auto pc = core.state().registers.pc;
   memory_.set_pc(pc);
   sharc::CodeVariant variant{.spans = {},
@@ -386,7 +385,7 @@ void SharcStartup::prepare_visa(sharc::Core &core, unsigned int transport) {
     variant.spans.push_back(code_span(memory_, visa_jump));
   }
   std::vector<std::byte> parcels;
-  const auto ranges = application ? visa_application_spans(application_entry) : visa_spans;
+  const auto ranges = application ? visa_application_spans(application_code) : visa_spans;
   for (const auto range : ranges) {
     auto &span = variant.spans.emplace_back(
         range.first, sharc::InstructionSet::visa, std::vector<std::uint16_t>{});
@@ -410,9 +409,7 @@ void SharcStartup::prepare_visa(sharc::Core &core, unsigned int transport) {
   const auto image =
       sharc::Core::compile({.variants = {variant}, .transitions = {}},
                            {.callbacks = {}, .mode1_context = core.state().registers.mode1});
-  if (application) {
-    application_.bind_accesses(image.absolute_data_accesses());
-  } else {
+  if (!application) {
     bind_word(
         {.address = pc,
          .value = memory_.read({.address = pc, .width = SharcWidth::wide48}, AccessKind::fetch)});
@@ -420,7 +417,9 @@ void SharcStartup::prepare_visa(sharc::Core &core, unsigned int transport) {
   visa_code_ = std::move(parcels);
   bind_memory(core);
   static_cast<void>(core.install(image, variant.id));
-  application_entry_ = application_entry;
+  if (application) { application_.bind_accesses(image.absolute_data_accesses()); }
+  application_entry_ = application_code.first;
+  application_end_ = application_code.end;
   stage_ = application ? Stage::application : Stage::visa;
 }
 
@@ -529,7 +528,8 @@ bool SharcStartup::write(sharc::MemorySpace space,
       return true;
     }
     if (stage_ != Stage::foreground && access.address >= normal_ram_first) {
-      check_code_alias(access, stage_ == Stage::visa, application_entry_);
+      check_code_alias(
+          access, stage_ == Stage::visa, {.first = application_entry_, .end = application_end_});
     }
     check_bound_data_width(access);
     memory_.write(access, value);

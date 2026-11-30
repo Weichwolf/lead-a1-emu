@@ -75,7 +75,7 @@ private:
     SharcSpi spi{SharcSpiSlaveBootReference{}};
     SharcSpiPort port{spi};
     SharcMemory memory;
-    SharcApplicationIo application{memory};
+    SharcApplicationIo application{memory, port};
     SharcMemoryBus ram_bus{memory, SharcPeripheralPhase::active};
     SharcStartup startup{memory, control, application};
   };

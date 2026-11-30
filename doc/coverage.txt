@@ -477,9 +477,17 @@ ID  State    Current evidence / remaining work
              They check each held read and posted value, the settled
              DAI/DPI routes and PDAP control. The normal ARM0 launch
              reaches the same write at 0x1c5be4 after 5,361,241 DSP
-             instructions. No source levels are supplied to the new
-             routes. The remaining upload, both releases and VM restart
-             are open in #3.
+             instructions. Separate continuations post SPIDMAC=0 and
+             SPICTL=0x4d14 to the same receiver used by the upload.
+             They verify the posted source words, retained DMA cursor and
+             the DAI timing, pin, data and enable route words. The first
+             SPORT secondary-control read is at PC 0x1c5da0 after 302
+             initializer instructions and 818 IOP clocks on transport 1,
+             and 0x1c5de6 after 278 instructions and 750 IOP clocks on
+             transport 0. The normal ARM0 launch crosses the same SPI
+             transition and reaches the SPORT read at PC 0x1c5da0 after
+             5,361,448 DSP instructions. No source clock is supplied to
+             the routes. Both releases and VM restart are open in #3.
              An isolated replay using SHARC 6588471 and a supplied SPI
              stream reaches the terminal header at PC 0x8c019. It
              processes all 599 ordinary OS transport 1 records and
