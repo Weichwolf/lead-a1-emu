@@ -31,6 +31,9 @@ ID  State    Current evidence / remaining work
              and VCO limits constrain candidate CLKIN and CLK_CFG values.
              An ARM-only run verifies both SPI kernel sends and the original
              prescaler through both uploads with supplied responses.
+             A later replay of both full uploads observes the original DSP
+             FLAG1 high/low drives and ARM release writes under the
+             candidate FLAG wiring. See processor-links.txt.
              The first SPI period constrains reset PCLK. A surface trace
              appears to join U26's boot MOSI lead to R19 on the replacement
              sample. The fitted A1R's reset-to-select timing, straps,
@@ -196,11 +199,13 @@ ID  State    Current evidence / remaining work
              withheld. Candidate source data timing allows 5.16/8.16 ns
              setup/hold skew at 38 MHz or 8.13/11.13 ns at 31 MHz before
              board delays. Fitted timing and the Y2 clock net remain open.
-             An event-ordered reference routes the first ARM0 SPI upload
-             into the former SHARC model's boot DMA. Its original kernel
-             drives FLAG1 high. Both original ARM paths then send the first
-             remainder halfword under candidate wiring and supplied GPIO,
-             reset and clock inputs. Remainder reception remains open.
+             An event-ordered replay feeds the exact bytes from each of four
+             select windows into two persistent former-core SHARC instances
+             for OS and TP. Both original DSP loaders finish their records
+             and vector DMA, drive FLAG1 low and reach their FLAG0 wait.
+             Both ARM paths issue the two release writes. The replay stops
+             before propagating them to the DSPs. Pinned-core PMCTL access,
+             physical wiring, reset and a shared clock schedule remain open.
              TI's AIS generator corroborates the PSC and pinmux command
              encodings. The handoff state and its producer remain open.
              Both parts' SRAM and ARM0 destinations fall wholly inside the
