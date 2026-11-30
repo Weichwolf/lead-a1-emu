@@ -123,9 +123,23 @@ Board reset / ARM release
   the DSP waiting for the PRU acknowledgement before boot-medium activity
   begins. The advisory mentions RESETOUT, while SPRS657F Figure 3-1 and
   Table 3-3 assign no such pin in the AM1705 PTP package. Locate an actual
-  board reset signal before combining MCU and SHARC release timing. SPRABA4C
-  attributes the 2.1 fix to the PRU code. Exact on-chip DSP and PRU contents,
-  initial vector bytes and the 3.0 release sequence still require evidence.
+  board reset signal before combining MCU and SHARC release timing.
+  The matching OMAP-L137 advisory in SPRZ291I Figures 5–8 supplies the
+  referenced diagrams. Figure 7 places completion of internal power-on
+  reset 6192 oscillator cycles after external RESET goes high, followed by
+  roughly 15,000 cycles for the DSP ROM and PRU to reach the fetch relevant
+  to second-reset recovery. This gives the advisory's approximate 883 us
+  interval at 24 MHz for affected silicon. AM1707 SPRS637E Table 6-1 also
+  distinguishes 6192 cycles for power-on reset and 4096 for warm reset.
+  The AM1705 timing table gives the external RESET/TRST pulse width and
+  BOOT setup/hold times. These are separate from internal reset timing.
+  The fitted A1R clock, reset source and
+  time to the first boot-medium transaction remain open. SPRABA4C
+  attributes the AM1705 revision 2.1 fix to the PRU code. The related
+  advisory describes IRAM readback, a combined PRU reset and enable
+  register write, and leading noncritical instructions in the corrected
+  DSP ROM flow. Exact on-chip DSP and PRU contents, initial vector bytes
+  and the fitted A1R release sequence still require evidence.
   TI's OMAP-L1x boot overview p. 3 places an ARM ROM boot-medium read after
   the on-chip DSP's PRU-assisted vector setup and ARM release. TI's AM17x
   EVM example uses an ARM-entry AIS and the OMAP-L137 example uses a DSP
@@ -141,6 +155,11 @@ Board reset / ARM release
   0x01c38000 and waits for PRU0.STATUS (0x01c37004) to reach word index 6.
   It then resets PRU0, writes 1 to HOST0CFG and enables/releases PSC0
   module 14. The same PRU and ARM templates are in the shipped DSP AIS.
+  Its archived source writes PRU0.CONTROL zero before loading IRAM, then
+  sets bits 3 and 1 through separate read-modify-writes. It performs no
+  IRAM readback before enabling PRU0. The first template instruction
+  contributes to the destination address. The example gives no evidence
+  of the three safeguards described for the corrected silicon ROM.
   The PRU model runs those seven words with the loader's address fixups.
   It copies 48 bytes into 0xffff0000, including a word immediately beyond
   the 44-byte vector and trampoline template. Supplying only the template

@@ -67,7 +67,10 @@ ID  State    Current evidence / remaining work
              remain open. The candidate OSCIN lead has a visible trace
              toward R114. The route to Y1 and the fitted clock remain open.
              TI sources distinguish the ARM PSC reset gate from BOOTRDY and
-             give conflicting BOOTRDY defaults and bit positions. The
+             give conflicting BOOTRDY defaults and bit positions. Related
+             TI documentation places internal POR completion before the
+             old-silicon PRU recovery interval and describes three changes
+             in the corrected ROM. A1R reset timing remains open. The
              AM1707 EVM attach writes bit 0. Its attach hook
              also writes idle vectors before releasing the ARM. Both Nord
              images independently install their own eight vectors after
