@@ -368,6 +368,31 @@ Boot selection / first medium access
   from the later original 9fh runtime exchange. Fitted clocks, the
   actual boot stream and clock state after ROM close remain open.
 
+  The related DA830 PSP DSP loader has a distinct signature once the
+  DSP ROM transfers control. Its SPI0 setup drives CS0 as a GPIO via
+  SPIPC4/5 and writes SPIFMT0 = 0x00020008 (eight bits, high idle).
+  A source-built ARM926 probe with explicit receive completion records
+  READ at address zero, JEDEC ID, then READ at 0x2000 for the entire
+  16 KiB ARM loader. The first two windows carry five and four bytes
+  respectively. A single
+  READ window at zero could be the first ROM transaction. The following
+  JEDEC ID and bulk read distinguish this tested loader sequence from the
+  documented consecutive ROM reads. The original Nord runtime signature
+  below begins with JEDEC ID after its own controller setup.
+
+  The byte fixture requires high idle data during the address phase to
+  reproduce the 24-bit probe result. With low idle and the same flash
+  width, the software detects eight bits, reads from the wrong offset
+  and still reports success. With receive completion withheld, it holds
+  its first status poll and copies nothing. An exact register replay on
+  the qualified AM1705 model stops at the full SPIDAT1 write before the
+  controller is enabled. A control supplies only its upper byte and
+  reaches the first SPIDAT0 write, which stops at prescaler 0. SPRUH93D
+  Tables 25-21 and 25-25 require enable for TXDATA and a master prescale
+  of at least 2. The byte results establish program order with explicit
+  inputs. The older hardware's handling of those writes and the A1R's
+  first bus owner and pad levels remain open. See reference/ti-family.json.
+
   In parallel NOR mode the documented ROM first reads a configuration word
   through 8-bit EMIFA CS2 at 0x60000000 (SPRABA4C §3.1). Legacy mode copies
   1–16 KiB from that address into RAM and enters at 0x80000004. Direct mode
