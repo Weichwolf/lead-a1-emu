@@ -62,8 +62,10 @@ struct CodeRange {
   std::uint32_t end;
 };
 
-constexpr std::array visa_application_code{CodeRange{.first = 0x1c5b8d, .end = 0x1c5ebb},
-                                           CodeRange{.first = 0x1c5b15, .end = 0x1c5eb8}};
+constexpr std::array visa_application_code{CodeRange{.first = 0x1c5b8d, .end = 0x1c5f76},
+                                           CodeRange{.first = 0x1c5b15, .end = 0x1c5f1e}};
+constexpr std::array application_mode_entries{std::array{0x1c5ef9U, 0x1c5f0fU},
+                                              std::array{0x1c5ec3U, 0x1c5ed9U}};
 constexpr CodeRange visa_jump{.first = foreground_end, .end = foreground_end + 1};
 constexpr std::array boot_spans{
     CodeRange{.first = boot_idle_successor, .end = loader_entry},
@@ -371,7 +373,7 @@ void SharcStartup::prepare_foreground(sharc::Core &core) {
 }
 
 void SharcStartup::prepare_visa(sharc::Core &core, unsigned int transport) {
-  const bool application = stage_ == Stage::visa;
+  const bool application = stage_ >= Stage::visa;
   const auto application_code = application ? visa_application_code.at(transport) : CodeRange{};
   const auto pc = core.state().registers.pc;
   memory_.set_pc(pc);
@@ -380,6 +382,8 @@ void SharcStartup::prepare_visa(sharc::Core &core, unsigned int transport) {
                              .interrupt_vectors = {},
                              .layout = foreground_layout(code_.size() / bytes_per_word, control_)};
   if (application) {
+    constexpr std::uint32_t application_return = 0x1c47d7;
+    variant.entries.push_back(application_return);
     application_.add_layout(variant.layout, io_storage);
   } else {
     variant.spans.push_back(code_span(memory_, visa_jump));
@@ -435,7 +439,9 @@ void SharcStartup::prepare_at_pc(sharc::Core &core, unsigned int transport) {
              entry >= foreground_entry && entry < foreground_end) {
     prepare_foreground(core);
   } else if ((stage_ == Stage::foreground && entry == foreground_end) ||
-             (stage_ == Stage::visa && entry == visa_second_call)) {
+             (stage_ == Stage::visa && entry == visa_second_call) ||
+             (stage_ == Stage::application &&
+              std::ranges::contains(application_mode_entries.at(transport), entry))) {
     prepare_visa(core, transport);
   }
 }

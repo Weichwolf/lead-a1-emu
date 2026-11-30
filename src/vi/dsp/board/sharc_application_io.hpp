@@ -8,7 +8,9 @@
 #include "vi/dsp/peripherals/sharc_dai_pin.hpp"
 #include "vi/dsp/peripherals/sharc_dai_timing.hpp"
 #include "vi/dsp/peripherals/sharc_dpi_routing.hpp"
+#include "vi/dsp/peripherals/sharc_pcg.hpp"
 #include "vi/dsp/peripherals/sharc_pdap.hpp"
+#include "vi/dsp/peripherals/sharc_picr.hpp"
 #include "vi/dsp/peripherals/sharc_power.hpp"
 #include "vi/dsp/peripherals/sharc_spi_port.hpp"
 #include "vi/dsp/peripherals/sharc_sport.hpp"
@@ -51,9 +53,12 @@ private:
   static constexpr SharcIoMapping dpi_pins{.first_word = 0x1c10, .words = 3};
   static constexpr SharcIoMapping sport23_registers{.first_word = 0x400, .words = 0x68};
   static constexpr SharcIoMapping sport01_registers{.first_word = 0xc00, .words = 0x68};
-  static constexpr SharcIoMapping pdap_registers{.first_word = 0x24b0, .words = 0x21};
+  static constexpr SharcIoMapping pdap_registers{.first_word = 0x24b0, .words = 9};
+  static constexpr SharcIoMapping pcg_registers{.first_word = 0x24c0, .words = 12};
+  static constexpr SharcIoMapping pdap_fifo_register{.first_word = 0x24d0, .words = 1};
   static constexpr SharcIoMapping window{.first_word = sport23_registers.first_word,
-                                         .words = pdap_registers.first_word + pdap_registers.words -
+                                         .words = pdap_fifo_register.first_word +
+                                                  pdap_fifo_register.words -
                                                   sport23_registers.first_word};
 
   SharcMemory &memory_;
@@ -67,13 +72,17 @@ private:
   SharcDpiRouting dpi_pin_{SharcDpiGroup::pin};
   SharcDpiRouting dpi_enable_{SharcDpiGroup::enable};
   SharcPdap pdap_;
+  SharcPdapFifoPort pdap_fifo_{pdap_};
+  SharcIdpDmaPort idp_dma_{pdap_};
+  SharcPcg pcg_{power_};
+  SharcPicr picr_;
   std::array<SharcSport, 4> sports_;
   SharcSportPair sport01_{sports_[0], sports_[1]};
   SharcSportPair sport23_{sports_[2], sports_[3]};
   SharcMemory peripheral_registers_;
   SharcIopBridge iop_;
   SharcIopPort spi_port_{iop_, spi_registers};
-  std::array<Device, 11> devices_;
+  std::array<Device, 15> devices_;
   std::vector<sharc::AbsoluteDataAccess> accesses_;
 };
 

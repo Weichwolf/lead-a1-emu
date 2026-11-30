@@ -23,10 +23,10 @@ def main(emulator):
     if not bundle.is_file():
         print("SKIP: original reference absent")
         return 77
-    # Transport 1 configures SPORT before reading the interrupt router.
+    # Transport 1 configures SPORT, PICR and IDP before arming the LIRPTL mask.
     expected = (
-        "Firmware run failed: OS 1.36 SHARC transport 1 at PC 0x1c5eac after "
-        "5361544 instructions: memory space 1, address 8704: access denied or no prepared data binding"
+        "Firmware run failed: OS 1.36 SHARC transport 1 at PC 0x1c5f1e after "
+        "5361588 instructions: execution reached an undeclared instruction"
     )
     for _ in range(2):
         result = run(emulator, bundle)

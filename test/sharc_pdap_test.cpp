@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "vi/dsp/peripherals/sharc_pdap.hpp"
 #include "vi/dsp/peripherals/sharc_power.hpp"
+#include "vi/memory.hpp"
 
 #include <array>
 #include <cstdint>
@@ -254,8 +255,10 @@ void restore_partial_and_ownership() {
   }
   require(pdap.snapshot() == restored.snapshot());
   const auto full = pdap.snapshot();
-  pdap.begin_instruction();
-  require(read(pdap, fifo) == packed_bytes && pdap.state().count == 0);
+  lead_a1::SharcPdapFifoPort fifo_port(pdap);
+  constexpr lead_a1::MemoryAccess fifo_access{.address = 0, .size = 4};
+  fifo_port.begin_instruction();
+  require(fifo_port.read(fifo_access) == packed_bytes && pdap.state().count == 0);
   require(pdap.interrupts().threshold); // Committed state, no tentative IRQ changes.
   rejected([&] { pdap.begin_instruction(); }, "Nested");
   rejected([&] { pdap.observe(SharcPdapPort::dai, {}); }, "active instruction");
@@ -263,12 +266,14 @@ void restore_partial_and_ownership() {
   rejected([&] { pdap.advance_sclk(1); }, "active instruction");
   rejected([&] { pdap.acknowledge_overflow(); }, "active instruction");
   rejected([&] { static_cast<void>(pdap.snapshot()); }, "active instruction");
-  pdap.abort_instruction();
+  fifo_port.abort_instruction();
   require(pdap.snapshot() == full);
   pdap.begin_instruction();
   require(read(pdap, fifo) == packed_bytes);
   pdap.commit_instruction();
   require(!pdap.interrupts().threshold);
+  fifo_port.write(fifo_access, packed_bytes);
+  require(read(pdap, fifo) == packed_bytes);
 }
 
 void malformed_state_and_accesses() {

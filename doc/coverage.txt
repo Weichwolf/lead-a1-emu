@@ -496,7 +496,16 @@ ID  State    Current evidence / remaining work
              Transport 0 reaches its first immediate shift at PC
              0x1c5ebb after 355 instructions and 872 IOP clocks. Source
              clock inputs are missing, so the SPORT blocks have no
-             sampled frames or DMA requests. Both releases and VM
+             sampled frames or DMA requests. Later isolated continuations
+             run through PICR, MODE1 bank selection and IDP configuration.
+             Transport 1 reaches the LIRPTL mask write at PC 0x1c5f1e
+             after 442 initializer instructions and 1,090 IOP clocks.
+             Transport 0 configures the PCG, clears FLAG1 and reaches
+             the FLAG0 wait branch at PC 0x1c5f66 after 421 instructions
+             and 1,000 IOP clocks. Both replays check the real IDP DMA
+             half count and retain an empty input FIFO. The normal ARM0
+             launch also reaches the LIRPTL mask write at PC 0x1c5f1e
+             after 5,361,588 DSP instructions. Both releases and VM
              restart are open in #3.
              An isolated replay using SHARC 6588471 and a supplied SPI
              stream reaches the terminal header at PC 0x8c019. It

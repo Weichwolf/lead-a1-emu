@@ -48,7 +48,8 @@ struct SharcPdapInterrupts {
 };
 
 // PDAP acquisition and core FIFO reference, HWR12-8..16/23..34,A-174..182.
-// Map IOP24b0..24d0; unused holes/DAI_STAT1 still reject. A bound RAM owner
+// Control and status use IOP24b0..24b8. The FIFO view can be mapped separately
+// at 24d0 when other devices occupy the intervening addresses. A bound RAM owner
 // enables real PDAP DMA; SIP acquisition remains explicitly unsupported.
 class SharcPdap final : public MemoryDevice {
 public:
@@ -106,6 +107,23 @@ public:
   [[nodiscard]] std::uint64_t read(MemoryAccess access) override { return owner_.dma_read(access); }
 
   void write(MemoryAccess access, std::uint64_t value) override { owner_.dma_write(access, value); }
+
+  void begin_instruction() override { owner_.begin_instruction(); }
+
+  void commit_instruction() noexcept override { owner_.commit_instruction(); }
+
+  void abort_instruction() noexcept override { owner_.abort_instruction(); }
+
+private:
+  SharcPdap &owner_;
+};
+
+class SharcPdapFifoPort final : public MemoryDevice {
+public:
+  explicit SharcPdapFifoPort(SharcPdap &owner) : owner_(owner) {}
+
+  [[nodiscard]] std::uint64_t read(MemoryAccess access) override;
+  void write(MemoryAccess access, std::uint64_t value) override;
 
   void begin_instruction() override { owner_.begin_instruction(); }
 
