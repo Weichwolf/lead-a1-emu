@@ -75,8 +75,11 @@ ID  State    Current evidence / remaining work
              reaches BSS completion and faults after the firmware writes its
              own TTBR. Both images preserve inherited FCSE PID. With their
              page tables and no cached remap, only PID zero reaches PLLC0
-             at the first device read. Both images consume a preloaded
-             scheduler phase and packed status halfwords from their SRAM
+             at the first device read. An original MMU sequence probe
+             shows inherited translations can redirect that read or raise
+             a domain fault. The actual handoff TLB state remains open.
+             Both images consume a preloaded scheduler phase and packed
+             status halfwords from their SRAM
              section. Direct CODE entry reaches the first I2C1 line sample
              in an ARM926 fixture with local RAM mapped and ARM0 bytes
              unpopulated. The original entry route, RAM contents and
