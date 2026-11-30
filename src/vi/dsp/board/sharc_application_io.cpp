@@ -3,7 +3,9 @@
 
 #include "vi/dsp/memory/sharc_iop_bridge.hpp"
 #include "vi/dsp/memory/sharc_memory.hpp"
+#include "vi/dsp/peripherals/sharc_clock.hpp"
 #include "vi/dsp/peripherals/sharc_dai_enable.hpp"
+#include "vi/dsp/peripherals/sharc_pcg.hpp"
 #include "vi/dsp/peripherals/sharc_power.hpp"
 #include "vi/dsp/peripherals/sharc_spi_port.hpp"
 #include "vi/memory.hpp"
@@ -94,6 +96,37 @@ void SharcApplicationIo::bind_accesses(std::span<const sharc::AbsoluteDataAccess
   accesses_ = std::move(mapped_accesses);
 }
 
+void SharcApplicationIo::bind_source_clock(SharcClockRatio core_to_input) {
+  const auto [core, input] = core_to_input;
+  if (source_clock_ || input == 0 || 2 * std::uint64_t{input} > core) {
+    throw std::logic_error("SHARC PCG source clock requires a settled CCLK/CLKIN ratio");
+  }
+  // Anchor both source levels at the application handoff. Later code bindings
+  // retain the elapsed source phase.
+  pcg_.observe(SharcPcgInput::clkin, false);
+  pcg_.observe(SharcPcgInput::pclk, false);
+  source_clock_ = SourceClock{.ratio = core_to_input};
+}
+
+void SharcApplicationIo::advance_source_clock(bool enabled) {
+  if (!source_clock_) { return; }
+  auto &clock = *source_clock_;
+  clock.pclk = !clock.pclk;
+  clock.phase += 2 * std::uint64_t{clock.ratio.denominator};
+  const bool input_edge = clock.phase >= clock.ratio.numerator;
+  if (input_edge) {
+    clock.phase -= clock.ratio.numerator;
+    clock.clkin = !clock.clkin;
+  }
+  if (!enabled) { return; }
+  pcg_.advance_half_periods(SharcPcgInput::pclk, 1);
+  pcg_.observe(SharcPcgInput::pclk, clock.pclk);
+  if (input_edge) {
+    pcg_.advance_half_periods(SharcPcgInput::clkin, 1);
+    pcg_.observe(SharcPcgInput::clkin, clock.clkin);
+  }
+}
+
 std::optional<AccessKind> SharcApplicationIo::issue(std::uint32_t pc) {
   if (const auto pending = iop_.state().request) {
     if (pending->pc != pc) { throw std::logic_error("SHARC PC changed during a held IOP access"); }
@@ -120,7 +153,8 @@ SharcApplicationIo::Cycle SharcApplicationIo::before_instruction(std::uint32_t p
 void SharcApplicationIo::advance(std::uint32_t cycles) {
   for (std::uint32_t cycle = 0; cycle < cycles; ++cycle) {
     // Age effects before each delivery. The new value starts with its full delay.
-    if (power_.enabled(SharcClockGate::dai)) {
+    const bool dai_clock = power_.enabled(SharcClockGate::dai);
+    if (dai_clock) {
       dai_data_.advance_half_pclk(1);
       dai_enable_.advance_half_pclk(1);
       dai_pin_.advance_half_pclk(1);
@@ -128,6 +162,7 @@ void SharcApplicationIo::advance(std::uint32_t cycles) {
       dai_frame_.advance_half_pclk(1);
       pdap_.advance_cclk(1);
     }
+    advance_source_clock(dai_clock);
     for (auto &sport : sports_) {
       const auto gate = sport.number() < 2 ? SharcClockGate::sport01 : SharcClockGate::sport23;
       if (power_.enabled(gate)) {

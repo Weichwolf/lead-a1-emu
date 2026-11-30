@@ -18,12 +18,10 @@ transport belongs under src/host.
 Image parsing, verified local references and the GTK snapshot viewer are usable.
 The normal command starts original OS 1.36 at ARM0, runs the original Timer0
 interrupt and callback code, reads the NOR identification over SPI0 and
-configures I2C1, UART1 and the disconnected USB0 controller. SPI DMA delivers
-transport 1's boot block. Transport 1 runs its original interrupt, clock and
-SRAM initialization and raises readiness. It processes the original loader
-records, wakes from IDLE on the final vector DMA completion, and restores its
-SPI vector through the original foreground loop. DSP application startup, host
-MIDI and audio remain open. See doc/coverage.txt.
+configures I2C1, UART1 and the disconnected USB0 controller. The original
+ARM uploader transfers both SHARC programs over SPI and releases both DSPs
+through GPIO. OS readiness, host MIDI and audio remain open. See
+doc/coverage.txt.
 
 Build and checks (Linux, regular user)
 
@@ -76,13 +74,11 @@ for local analysis. See doc/firmware-format.txt.
   build/strict/lead-a1-emu doc/local/reference/firmware.bin
 
 The normal command verifies the pinned bundle, stages original OS sections and
-runs the prepared ARM and SHARC code. The current build runs the transport 1
-normal-word loader, resumes the upload after the ARM timer interrupt and
-executes the restored arithmetic loop. The uploaded SHARC code switches to
-VISA, runs its clock routine, and executes the second CALL through PMCTL1
-and the DAG modifier setup. The next guest instruction reads SRU_PBEN2 at
-short-word PC 0x1c5b3c. Repeat the startup regression with the local bundle using
-ctest --preset strict -R original_arm0_start.
+runs the prepared ARM and SHARC code. The startup trace reaches the ARM uploader
+return at 0xc0005440, with FLAG0 high and FLAG1 low on both SHARCs. Repeat the
+startup regression with the local bundle.
+
+  ctest --preset strict -R original_arm0_start
 
 Native parameter UI
 

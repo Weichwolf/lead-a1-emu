@@ -63,7 +63,7 @@ struct CodeRange {
 };
 
 constexpr std::array visa_application_code{CodeRange{.first = 0x1c5b8d, .end = 0x1c5f76},
-                                           CodeRange{.first = 0x1c5b15, .end = 0x1c5f1e}};
+                                           CodeRange{.first = 0x1c5b15, .end = 0x1c5f2e}};
 constexpr std::array application_mode_entries{std::array{0x1c5ef9U, 0x1c5f0fU},
                                               std::array{0x1c5ec3U, 0x1c5ed9U}};
 constexpr CodeRange visa_jump{.first = foreground_end, .end = foreground_end + 1};
@@ -422,6 +422,11 @@ void SharcStartup::prepare_visa(sharc::Core &core, unsigned int transport) {
   bind_memory(core);
   static_cast<void>(core.install(image, variant.id));
   if (application) { application_.bind_accesses(image.absolute_data_accesses()); }
+  if (stage_ == Stage::visa) {
+    const auto rates = clock_.rates();
+    if (!rates.core) { throw std::runtime_error("SHARC application clocks are unsettled"); }
+    application_.bind_source_clock(*rates.core);
+  }
   application_entry_ = application_code.first;
   application_end_ = application_code.end;
   stage_ = application ? Stage::application : Stage::visa;

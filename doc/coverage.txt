@@ -503,10 +503,24 @@ ID  State    Current evidence / remaining work
              Transport 0 configures the PCG, clears FLAG1 and reaches
              the FLAG0 wait branch at PC 0x1c5f66 after 421 instructions
              and 1,000 IOP clocks. Both replays check the real IDP DMA
-             half count and retain an empty input FIFO. The normal ARM0
-             launch also reaches the LIRPTL mask write at PC 0x1c5f1e
-             after 5,361,588 DSP instructions. Both releases and VM
-             restart are open in #3.
+             half count and retain an empty input FIFO. With timed LIRPTL
+             writes, transport 1 also reaches its wait branch at PC
+             0x1c5f2a after 446 initializer instructions and 1,095 IOP
+             clocks. Both programs drive FLAG1 low, branch back with
+             FLAG0 low and enter the VISA foreground at PC 0x1c47d7
+             after supplied FLAG0 assertion. Transport 0 delivers both
+             PCG enable writes from the original code. From the settled
+             18:1 CCLK/CLKIN ratio, the replay measures clock/frame
+             periods of 72/4,608 CCLK for PCG A and 12/4,608 for PCG B.
+             The normal ARM0 launch crosses the LIRPTL mask write at PC
+             0x1c5f1e and runs both original uploads and GPIO releases.
+             The ARM uploader returns to the undeclared continuation at
+             0xc0005440 after 18,431,620 ARM instructions, 28,884,514 base
+             cycles and 4,971,946 MMIO accesses. Both DSPs sample FLAG0
+             high and drive FLAG1 low. Transport 1 is in its original
+             foreground loop at PC 0x1c47d7 after 9,469,958 instructions.
+             Transport 0 is past its wait at PC 0x1c5f69 after 5,376,660
+             instructions. OS readiness and VM restart remain open in #3.
              An isolated replay using SHARC 6588471 and a supplied SPI
              stream reaches the terminal header at PC 0x8c019. It
              processes all 599 ordinary OS transport 1 records and

@@ -3,6 +3,7 @@
 
 #include "vi/dsp/memory/sharc_iop_bridge.hpp"
 #include "vi/dsp/memory/sharc_memory.hpp"
+#include "vi/dsp/peripherals/sharc_clock.hpp"
 #include "vi/dsp/peripherals/sharc_dai_data.hpp"
 #include "vi/dsp/peripherals/sharc_dai_enable.hpp"
 #include "vi/dsp/peripherals/sharc_dai_pin.hpp"
@@ -33,6 +34,7 @@ public:
   [[nodiscard]] bool mapped(std::uint32_t address) const noexcept;
   void add_layout(sharc::VariantLayout &layout, std::uint32_t storage) const;
   void bind_accesses(std::span<const sharc::AbsoluteDataAccess> accesses);
+  void bind_source_clock(SharcClockRatio core_to_input);
   [[nodiscard]] Cycle before_instruction(std::uint32_t pc);
   void advance(std::uint32_t cycles);
 
@@ -46,7 +48,15 @@ private:
     SharcIopPort port;
   };
 
+  struct SourceClock {
+    SharcClockRatio ratio;
+    std::uint64_t phase{};
+    bool clkin{};
+    bool pclk{};
+  };
+
   [[nodiscard]] std::optional<AccessKind> issue(std::uint32_t pc);
+  void advance_source_clock(bool enabled);
 
   static constexpr SharcIoMapping spi_registers{.first_word = sharc_spi_first_word,
                                                 .words = sharc_spi_word_count};
@@ -84,6 +94,7 @@ private:
   SharcIopPort spi_port_{iop_, spi_registers};
   std::array<Device, 15> devices_;
   std::vector<sharc::AbsoluteDataAccess> accesses_;
+  std::optional<SourceClock> source_clock_;
 };
 
 }

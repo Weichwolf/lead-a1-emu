@@ -23,10 +23,13 @@ def main(emulator):
     if not bundle.is_file():
         print("SKIP: original reference absent")
         return 77
-    # Transport 1 configures SPORT, PICR and IDP before arming the LIRPTL mask.
+    # The original uploader releases both DSPs before returning to its caller.
     expected = (
-        "Firmware run failed: OS 1.36 SHARC transport 1 at PC 0x1c5f1e after "
-        "5361588 instructions: execution reached an undeclared instruction"
+        "Firmware run failed: OS 1.36 ARM execution stopped at address 0xc0005440, "
+        "PC 0xc0005440, variant 1062, after 18431620 instructions, 28884514 base cycles "
+        "and 4971946 completed MMIO accesses: undeclared instruction target\n"
+        "SHARC transport 0 PC 0x1c5f69 after 5376660 instructions, FLAG0=1 FLAG1=0\n"
+        "SHARC transport 1 PC 0x1c47d7 after 9469958 instructions, FLAG0=1 FLAG1=0"
     )
     for _ in range(2):
         result = run(emulator, bundle)
