@@ -29,6 +29,7 @@ constexpr std::uint32_t code_base = 0x8c000;
 constexpr auto boot_idle_successor = code_base + 5;
 constexpr auto loader_entry = code_base + 8;
 constexpr auto stream_entry = code_base + 0x15;
+constexpr auto finalizer_entry = code_base + 0x7c;
 constexpr auto clock_entry = code_base + 0x91;
 constexpr auto ram_clear_return = code_base + 0xc3;
 constexpr sharc::InterruptRequest boot_interrupt{.source = SharcStartup::spi_interrupt_source,
@@ -59,6 +60,7 @@ constexpr std::array stream_spans{CodeRange{.first = stream_entry, .end = code_b
                                   CodeRange{.first = code_base + 0x31, .end = code_base + 0x3d},
                                   CodeRange{.first = code_base + 0x48, .end = code_base + 0x60},
                                   CodeRange{.first = code_base + 0x7b, .end = code_base + 0x7c}};
+constexpr std::array finalizer_spans{CodeRange{.first = finalizer_entry, .end = code_base + 0x83}};
 
 sharc::CodeSpan code_span(const SharcMemory &memory, CodeRange range) {
   sharc::CodeSpan span{.address = range.first, .parcels = {}};
@@ -71,40 +73,52 @@ sharc::CodeSpan code_span(const SharcMemory &memory, CodeRange range) {
   return span;
 }
 
-sharc::VariantLayout startup_layout(std::size_t word_count) {
-  return {.regions = {{.space = sharc::MemorySpace::program,
-                       .view = sharc::MemoryView::instruction,
-                       .first = code_base,
-                       .count = word_count,
-                       .storage_id = code_storage,
-                       .byte_stride = bytes_per_word,
-                       .writable = false,
-                       .initialized = true},
-                      {.first = pmctl, .count = 1, .storage_id = io_storage, .byte_stride = 4},
-                      {.first = sharc_sysctl_word,
-                       .count = 1,
-                       .storage_id = io_storage,
-                       .byte_stride = 4,
-                       .writable = false},
-                      {.first = sharc_spi_first_word,
-                       .count = sharc_spi_word_count,
-                       .storage_id = io_storage,
-                       .byte_stride = 4},
-                      {.view = sharc::MemoryView::short_word,
-                       .first = normal_ram_end,
-                       .count = short_ram_end - normal_ram_end,
-                       .storage_id = io_storage,
-                       .byte_stride = 2},
-                      {.first = normal_ram_first,
-                       .count = normal_ram_end - normal_ram_first,
-                       .storage_id = io_storage,
-                       .byte_stride = 4},
-                      {.space = sharc::MemorySpace::program,
-                       .first = normal_ram_first,
-                       .count = normal_ram_end - normal_ram_first,
-                       .storage_id = io_storage,
-                       .byte_stride = 4}},
-          .ordinary_regions = true};
+sharc::VariantLayout startup_layout(std::size_t word_count, bool finalizer = false) {
+  sharc::VariantLayout layout{
+      .regions = {{.space = sharc::MemorySpace::program,
+                   .view = sharc::MemoryView::instruction,
+                   .first = code_base,
+                   .count = word_count,
+                   .storage_id = code_storage,
+                   .byte_stride = bytes_per_word,
+                   .writable = false,
+                   .initialized = true},
+                  {.first = pmctl, .count = 1, .storage_id = io_storage, .byte_stride = 4},
+                  {.first = sharc_sysctl_word,
+                   .count = 1,
+                   .storage_id = io_storage,
+                   .byte_stride = 4,
+                   .writable = finalizer},
+                  {.first = sharc_spi_first_word,
+                   .count = sharc_spi_word_count,
+                   .storage_id = io_storage,
+                   .byte_stride = 4},
+                  {.view = sharc::MemoryView::short_word,
+                   .first = normal_ram_end,
+                   .count = short_ram_end - normal_ram_end,
+                   .storage_id = io_storage,
+                   .byte_stride = 2},
+                  {.first = normal_ram_first,
+                   .count = normal_ram_end - normal_ram_first,
+                   .storage_id = io_storage,
+                   .byte_stride = 4},
+                  {.space = sharc::MemorySpace::program,
+                   .first = normal_ram_first,
+                   .count = normal_ram_end - normal_ram_first,
+                   .storage_id = io_storage,
+                   .byte_stride = 4}},
+      .ordinary_regions = true};
+  if (finalizer) {
+    // The combined PX move reads three columns of live RAM after header DMA.
+    layout.regions.push_back({.space = sharc::MemorySpace::program,
+                              .view = sharc::MemoryView::packed_48,
+                              .first = normal_ram_first,
+                              .count = normal_ram_end - normal_ram_first,
+                              .storage_id = io_storage,
+                              .byte_stride = bytes_per_word,
+                              .writable = false});
+  }
+  return layout;
 }
 
 bool pmctl_access(sharc::MemorySpace space, std::uint32_t address) {
@@ -117,6 +131,10 @@ bool normal_ram_address(std::uint32_t address) {
 
 std::optional<SharcAccess>
 startup_access(sharc::MemorySpace space, sharc::MemoryView view, std::uint32_t address) {
+  if (view == sharc::MemoryView::packed_48 && space == sharc::MemorySpace::program &&
+      normal_ram_address(address)) {
+    return SharcAccess{.address = address, .width = SharcWidth::wide48};
+  }
   if (view == sharc::MemoryView::short_word && space == sharc::MemorySpace::data &&
       address >= normal_ram_end && address < short_ram_end) {
     return SharcAccess{.address = address, .width = SharcWidth::short16};
@@ -140,7 +158,8 @@ void check_code_alias(SharcAccess access) {
            first.cell < target.cell + target.cells;
   };
   if (std::ranges::any_of(boot_spans, overlaps) || std::ranges::any_of(setup_spans, overlaps) ||
-      std::ranges::any_of(stream_spans, overlaps)) {
+      std::ranges::any_of(stream_spans, overlaps) ||
+      std::ranges::any_of(finalizer_spans, overlaps)) {
     std::ostringstream message;
     message << "SHARC RAM write to word 0x" << std::hex << access.address
             << " aliases prepared instructions";
@@ -192,26 +211,37 @@ void SharcStartup::start(sharc::Core &core) {
 }
 
 void SharcStartup::enter_loader(sharc::Core &core) {
-  const bool setup = stage_ == Stage::boot;
-  const std::span<const CodeRange> ranges =
-      setup ? std::span<const CodeRange>{setup_spans} : std::span<const CodeRange>{stream_spans};
-  sharc::CodeVariant loader{.spans = {},
-                            .entries = {core.state().registers.pc},
-                            .interrupt_vectors = {},
-                            .layout = startup_layout(code_.size() / bytes_per_word)};
+  const auto entry = core.state().registers.pc;
+  auto next = Stage::loader;
+  std::span<const CodeRange> ranges = stream_spans;
+  if (entry == loader_entry) {
+    next = Stage::loader_setup;
+    ranges = setup_spans;
+  }
+  if (entry == finalizer_entry) {
+    next = Stage::finalizer;
+    ranges = finalizer_spans;
+  }
+  sharc::CodeVariant loader{
+      .spans = {},
+      .entries = {entry},
+      .interrupt_vectors = {},
+      .layout = startup_layout(code_.size() / bytes_per_word, next == Stage::finalizer)};
   for (const auto range : ranges) { loader.spans.push_back(code_span(memory_, range)); }
   const auto image =
       sharc::Core::compile({.variants = {loader}, .transitions = {}},
                            {.callbacks = {}, .mode1_context = core.state().registers.mode1});
   static_cast<void>(core.install(image, loader.id));
-  stage_ = setup ? Stage::loader_setup : Stage::loader;
+  stage_ = next;
 }
 
 std::uint64_t SharcStartup::advance(sharc::Core &core, unsigned int transport) try {
+  const auto entry = core.state().registers.pc;
   if (stage_ == Stage::reset) {
     start(core);
-  } else if ((stage_ == Stage::boot && core.state().registers.pc == loader_entry) ||
-             (stage_ == Stage::loader_setup && core.state().registers.pc == stream_entry)) {
+  } else if ((stage_ == Stage::boot && entry == loader_entry) ||
+             (stage_ == Stage::loader_setup && entry == stream_entry) ||
+             (stage_ == Stage::loader && entry == finalizer_entry)) {
     enter_loader(core);
   }
   const bool bypassed = (clock_.state().control & pll_bypass) != 0;
@@ -220,6 +250,7 @@ std::uint64_t SharcStartup::advance(sharc::Core &core, unsigned int transport) t
   memory_.set_pc(core.state().registers.pc);
   memory_.begin_instruction();
   clock_.begin_instruction();
+  if (stage_ == Stage::finalizer) { control_.begin_core_instruction(); }
   const auto result = core.run(1);
   if (result.has_fault || result.progress.instructions != 1) {
     std::ostringstream message;
@@ -236,6 +267,7 @@ std::uint64_t SharcStartup::advance(sharc::Core &core, unsigned int transport) t
   }
   memory_.commit_instruction();
   clock_.commit_instruction();
+  if (stage_ == Stage::finalizer) { control_.commit_core_instruction(); }
   if (!clock_access_) {
     const auto clocks = static_cast<std::uint32_t>(result.progress.base_cycles);
     clock_.advance({.core_cycles = clocks, .clkin_cycles = bypassed ? clocks : 0});
@@ -248,6 +280,7 @@ std::uint64_t SharcStartup::advance(sharc::Core &core, unsigned int transport) t
 
   memory_.abort_instruction();
   clock_.abort_instruction();
+  if (stage_ == Stage::finalizer) { control_.abort_core_instruction(); }
   throw;
 }
 
@@ -282,7 +315,6 @@ bool SharcStartup::write(sharc::MemorySpace space,
       clock_access_ = true;
       return true;
     }
-    if (access.address == sharc_sysctl_word) { return false; }
     if (access.address >= normal_ram_first) { check_code_alias(access); }
     memory_.write(access, value);
     return true;

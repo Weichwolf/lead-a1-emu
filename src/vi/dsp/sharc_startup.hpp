@@ -13,20 +13,21 @@
 namespace lead_a1 {
 
 struct SharcAccess;
+class SharcControl;
 class SharcMemory;
 
 class SharcStartup {
 public:
   static constexpr std::uint8_t spi_interrupt_source = 12;
 
-  explicit SharcStartup(SharcMemory &memory) : memory_(memory) {}
+  SharcStartup(SharcMemory &memory, SharcControl &control) : memory_(memory), control_(control) {}
 
   [[nodiscard]] bool started() const noexcept { return stage_ != Stage::reset; }
 
   [[nodiscard]] std::uint64_t advance(sharc::Core &core, unsigned int transport);
 
 private:
-  enum class Stage : std::uint8_t { reset, boot, loader_setup, loader };
+  enum class Stage : std::uint8_t { reset, boot, loader_setup, loader, finalizer };
   void start(sharc::Core &core);
   void enter_loader(sharc::Core &core);
   static bool read(void *owner,
@@ -38,6 +39,7 @@ private:
 
   static constexpr std::size_t kernel_bytes = 1536;
   SharcMemory &memory_;
+  SharcControl &control_;
   std::array<std::byte, kernel_bytes> code_{};
   SharcClock clock_{{.configuration = 0, .input_stable = true, .reset_settled = true}};
   std::exception_ptr device_fault_;

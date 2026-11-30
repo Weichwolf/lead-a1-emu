@@ -68,6 +68,9 @@ constexpr auto timer_callbacks = std::to_array<ArmRange>({
     {.start = 0x800017d0, .end = 0x800017d4},
 });
 constexpr ArmRange timer_runtime_helper{.start = 0xc018658c, .end = 0xc01865b0};
+constexpr ArmRange timer_queue_callback{.start = 0xc0159c68, .end = 0xc0159c84};
+constexpr ArmRange timer_queue_trampoline{.start = 0xc01bab78, .end = 0xc01bab7c};
+constexpr ArmRange timer_queue_poll{.start = 0x8000146c, .end = 0x800014c0};
 
 // Guest address intervals observed in the independent OS 1.36 startup trace.
 // The preparation input takes every instruction byte from the verified CODE section.
@@ -215,6 +218,7 @@ constexpr auto mmu_ranges = std::to_array<ArmRange>({
     {.start = 0xc0159640, .end = 0xc015964c},
     {.start = 0xc0159744, .end = 0xc0159920},
     {.start = 0xc01599d0, .end = 0xc0159a04},
+    timer_queue_callback,
     {.start = 0xc0159f90, .end = 0xc0159f9c},
     {.start = 0xc015a004, .end = 0xc015a110},
     {.start = 0xc015a130, .end = 0xc015a148},
@@ -755,6 +759,7 @@ constexpr auto mmu_jumps = std::to_array<RuntimeJump>({
     {.source_group = 0xc0170000, .target = 0xc0134978},
     {.source_group = 0xc0170000, .target = 0xc0134994},
     {.source_group = 0xc0170000, .target = 0xc01349c8},
+    {.source_group = 0xc0170000, .target = timer_queue_callback.start},
     {.source_group = 0xc0170000, .target = 0xc015add0},
     {.source_group = 0xc0170000, .target = 0xc015ae6c},
     {.source_group = 0xc0170000, .target = 0xc015ae88},
@@ -1156,6 +1161,9 @@ armv5::NativeImage prepare_os_arm(std::span<const std::byte> code,
 
 armv5::NativeImage prepare_os_irq(const OsArmMemoryView &memory) {
   auto groups = runtime_groups(memory.code, post_mmu);
+  auto &timer_queue = groups.at(post_mmu.variant(timer_queue_callback.start));
+  timer_queue.spans.push_back(span(memory.code, timer_queue_trampoline, system));
+  timer_queue.spans.push_back(span(memory.shared, timer_queue_poll, system, os_arm_shared_base));
   std::vector<armv5::CodeTransition> transitions;
   add_runtime_jumps(groups, post_mmu, transitions);
   const auto local = [&memory](ArmRange range, const std::uint32_t &mode) {

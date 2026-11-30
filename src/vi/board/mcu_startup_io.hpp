@@ -75,7 +75,7 @@ private:
     SharcSpiPort port{spi};
     SharcMemory memory;
     SharcMemoryBus ram_bus{memory, SharcPeripheralPhase::active};
-    SharcStartup startup{memory};
+    SharcStartup startup{memory, control};
   };
 
   struct DspBoundary {

@@ -23,11 +23,11 @@ def main(emulator):
     if not bundle.is_file():
         print("SKIP: original reference absent")
         return 77
-    # The original ARM reaches a later timer callback during the DSP upload.
+    # The timer callback returns to the interrupted SPI receive poll.
     expected = (
-        "Firmware run failed: OS 1.36 ARM execution stopped at address 0xc0159c68, "
-        "PC 0xc0159c68, variant 1070, after 4511485 instructions, 6458434 base cycles "
-        "and 454806 completed MMIO accesses: undeclared instruction target"
+        "Firmware run failed: OS 1.36 ARM execution stopped at address 0xc0175ae4, "
+        "PC 0xc0175ae4, variant 1067, after 4511519 instructions, 6458528 base cycles "
+        "and 454807 completed MMIO accesses: undeclared instruction target"
     )
     for _ in range(2):
         result = run(emulator, bundle)
