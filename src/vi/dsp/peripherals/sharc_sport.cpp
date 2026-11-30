@@ -194,7 +194,6 @@ void SharcSport::advance_sclk(std::uint32_t periods) {
 void SharcSport::advance_cclk(std::uint32_t clocks) {
   idle();
   require_clock();
-  for (auto &channel : dma_) { channel.advance_cclk(clocks); }
   for (unsigned int channel = 0; channel < current_.flush.size(); ++channel) {
     auto &remaining = current_.flush[channel];
     if (remaining == 0) { continue; }

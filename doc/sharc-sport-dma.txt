@@ -32,9 +32,10 @@ Requests consume exact IO0 grants from the bound SharcMemoryBus. A failed RAM
 operation retains DMA, grant, cursor, count and buffer ownership for same-clock
 repair/retry. No status read supplies memory bandwidth. TCB captures retain
 individually granted words; parameters publish only after all four reads AND
-26 actual elapsed CCLK (HWR3-50). This is an explicit internal-load reference,
-not a qualified per-word bus schedule. The owner must honor locks_iop_buses(),
-channel priority and real grant timing. Control changes overlapping outstanding
+26 actual elapsed CCLK (HWR3-50). The DMA fabric clocks only the selected
+load and holds both I/O buses during it. The SPORT serial-side CCLK step
+continues to age its disable flush. The fabric's per-word intervals remain
+reference timing. Control changes overlapping outstanding
 requests still need board arbitration; service rejects a changed request.
 External TCB accesses reject through
 the unavailable external-memory path. Mid-load parameter observation remains
