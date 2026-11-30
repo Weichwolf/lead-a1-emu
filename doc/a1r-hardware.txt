@@ -561,6 +561,24 @@ Early startup after entry
   loader map, TLB contents and transition timing remain open at the first
   translated fetch after the table switch. See private lead-a1-src issue #1.
 
+  Both original MMU enable sequences replace TTBR and set domain access
+  to 3 without invalidating the TLB. In a pinned armv5::core probe starting
+  at those writes, a fresh translation sends the first 32-bit RSTYPE read
+  to 0x01c110e4. With an inherited ordinary or locked translation, the
+  same original instruction reads the supplied alias at 0x085110e4.
+  A locked alias in domain 1 instead raises a section domain fault with
+  DFSR 0x19 and FAR 0x01c110e4. With high vectors selected in the fixture,
+  the original high vector branches to the data-abort handler.
+
+  In the fixture, a global TLB invalidate clears the ordinary alias and
+  preserves the locked alias. An invalidate for the alias's modified
+  virtual address clears the locked entry. The original software quiesce
+  uses the global form described below.
+  ARM DDI 0198E §§2.3.9, 2.3.11 and 3.7 describe this distinction. Ordinary
+  entries can be evicted, so their observed retention is specific to the
+  bounded probe. At the first MMIO read, the installed A1R loader's TLB
+  contents and effective access to PLLC0 remain open.
+
   If POR is clear, both images check the complementary marker at 0x8001fff4.
   They check the independent marker at 0x8001fff6 in either case, save the
   decoded values and validity flags, and clear the two SRAM halfwords in
