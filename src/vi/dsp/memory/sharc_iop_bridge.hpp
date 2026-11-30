@@ -28,6 +28,7 @@ struct SharcIopWrite {
 struct SharcIopRead {
   std::optional<std::uint64_t> started_at{std::nullopt};
   std::optional<std::uint32_t> response{std::nullopt};
+  std::uint64_t held_cycles{};
   bool operator==(const SharcIopRead &) const = default;
 };
 
@@ -62,9 +63,9 @@ public:
   // A genuine request wait; a failed due delivery needs retry_due, not time.
   [[nodiscard]] bool waiting() const;
   [[nodiscard]] bool bound_to(const SharcMemory &core, std::uint32_t address) const;
-  // One elapsed CCLK. A failed delivery retains its due request at this
-  // clock; repair/retry_due supplies no extra time or second core operation.
-  void tick();
+  // One elapsed CCLK. A busy target can hold a read of its word for this cycle.
+  // A failed delivery retains its due request at this clock for retry_due.
+  void tick(std::optional<std::uint32_t> busy_read_word = std::nullopt);
   void retry_due();
   [[nodiscard]] std::uint64_t read(MemoryAccess access) override;
   void write(MemoryAccess access, std::uint64_t value) override;

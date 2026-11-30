@@ -205,6 +205,34 @@ void read_capture_and_retry() {
   }
 }
 
+void busy_target_holds_only_its_read_response() {
+  Fixture fixture;
+  fixture.issue(AccessKind::write, 4);
+  write_word(fixture.memory, address, first_value);
+  fixture.ticks(3);
+  fixture.bus().tick(address);
+  require(fixture.target.current.writes == 1);
+
+  fixture.issue(AccessKind::read, 7);
+  fixture.ticks(5);
+  fixture.bus().tick(address);
+  const auto before_deadline = fixture.bus().snapshot();
+  require(before_deadline.read && before_deadline.read->held_cycles == 0);
+  fixture.bus().tick(address);
+  fixture.bus().tick(address);
+  require(fixture.bus().waiting() && fixture.target.current.reads == 0);
+  const auto held = fixture.bus().snapshot();
+  require(held.clocks == 12 && held.read && held.read->started_at == 4 &&
+          held.read->held_cycles == 2);
+
+  Fixture restored(held);
+  restored.target.current.words[0] = second_value;
+  restored.bus().tick(address + 1);
+  require(restored.bus().ready() && restored.bus().snapshot().last_read == 13);
+  require(read_word(restored.memory, address) == second_value);
+  require(restored.target.current.reads == 1);
+}
+
 void atomic_write_read_bounds() {
   for (const unsigned int write_cycles : {4U, 5U}) {
     for (const unsigned int read_cycles : {7U, 8U}) {
@@ -410,6 +438,9 @@ void malformed_read_snapshots() {
   state.clocks = 8;
   rejected(invalid, "response timing");
   state = started;
+  state.read = lead_a1::SharcIopRead{.started_at = 0, .held_cycles = 1};
+  rejected(invalid, "response timing");
+  state = started;
   state.clocks = 3;
   state.last_read = 2;
   rejected(invalid, "response timing");
@@ -547,6 +578,7 @@ int main() try {
   posted_write_and_no_ticket();
   pipelined_write_spacing();
   read_capture_and_retry();
+  busy_target_holds_only_its_read_response();
   atomic_write_read_bounds();
   delivery_failure_and_exact_retry();
   snapshots_preserve_external_effects();
