@@ -140,6 +140,10 @@ SharcSportSnapshot SharcSport::snapshot() const {
   return {.serial = current_, .dma = {dma_[0].snapshot(), dma_[1].snapshot()}};
 }
 
+bool SharcSport::transmits() const {
+  return (sport_detail::effective(current_)[0] & sport_detail::transmit_bit) != 0;
+}
+
 SharcSportSignals SharcSport::signals() const {
   require_clock();
   return sport_detail::outputs(current_);

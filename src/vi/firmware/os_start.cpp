@@ -95,12 +95,14 @@ fail(const NativeProcessors &processors, std::uint32_t variant, const McuStartup
     } else {
       message << fault->operation;
     }
-    message << " at address 0x" << std::hex << fault->access.address;
+    if (fault->access.size != 0 || fault->access.address != 0) {
+      message << " at address 0x" << std::hex << fault->access.address;
+    }
   } else {
     message << "execution stopped at address 0x" << std::hex << state.fault.address;
   }
-  message << ", PC 0x" << state.registers.r.back() << std::dec << ", variant " << variant
-          << ", after " << state.progress.instructions << " instructions, "
+  message << ", PC 0x" << std::hex << state.registers.r.back() << std::dec << ", variant "
+          << variant << ", after " << state.progress.instructions << " instructions, "
           << state.progress.base_cycles << " base cycles and " << io.completed()
           << " completed MMIO accesses: ";
   if (fault && fault->cause) {

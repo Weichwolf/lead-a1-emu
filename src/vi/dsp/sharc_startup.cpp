@@ -22,6 +22,7 @@
 #include <span>
 #include <sstream>
 #include <stdexcept>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -174,6 +175,23 @@ bool pmctl_access(sharc::MemorySpace space, std::uint32_t address) {
 
 bool normal_ram_address(std::uint32_t address) {
   return address >= normal_ram_first && address < normal_ram_end;
+}
+
+[[noreturn]] void fail_execution(unsigned int transport,
+                                 const sharc::State &state,
+                                 std::string_view detail,
+                                 const std::exception_ptr &device_fault) {
+  std::ostringstream message;
+  message << "OS 1.36 SHARC transport " << transport << " at PC 0x" << std::hex
+          << state.registers.pc << std::dec << " after " << state.progress.instructions
+          << " instructions";
+  if (!detail.empty()) { message << ": " << detail; }
+  if (device_fault) {
+    try {
+      std::rethrow_exception(device_fault);
+    } catch (const std::exception &error) { message << ": " << error.what(); }
+  }
+  throw std::runtime_error(message.str());
 }
 
 std::optional<SharcAccess> startup_access(const SharcApplicationIo &application,
@@ -334,6 +352,7 @@ std::uint64_t SharcStartup::enter_spi_interrupt(sharc::Core &core, unsigned int 
   const auto clocks = static_cast<std::uint32_t>(core.state().progress.base_cycles - previous);
   clock_.advance({.core_cycles = clocks});
   control_.advance_internal_clocks(clocks);
+  control_.advance_half_pclk(clocks);
   stage_ = Stage::finalizer_irq;
   return clocks;
 }
@@ -467,6 +486,7 @@ std::uint64_t SharcStartup::advance(sharc::Core &core, unsigned int transport) t
                                                            : SharcApplicationIo::Cycle::instruction;
   if (application_io == SharcApplicationIo::Cycle::waiting) {
     clock_.advance({.core_cycles = 1, .clkin_cycles = bypassed ? 1U : 0U});
+    if (!application_.has_serial_dma()) { control_.advance_half_pclk(1); }
     return arm_cycles_per_dsp_cycle;
   }
   memory_.begin_instruction();
@@ -474,17 +494,7 @@ std::uint64_t SharcStartup::advance(sharc::Core &core, unsigned int transport) t
   if (stage_ >= Stage::finalizer) { control_.begin_core_instruction(); }
   const auto result = core.run(1);
   if (result.has_fault || result.progress.instructions != 1) {
-    std::ostringstream message;
-    message << "OS 1.36 SHARC transport " << transport << " at PC 0x" << std::hex
-            << core.registers().pc << std::dec << " after " << core.state().progress.instructions
-            << " instructions";
-    if (!result.fault.detail.empty()) { message << ": " << result.fault.detail; }
-    if (device_fault_) {
-      try {
-        std::rethrow_exception(device_fault_);
-      } catch (const std::exception &error) { message << ": " << error.what(); }
-    }
-    throw std::runtime_error(message.str());
+    fail_execution(transport, core.state(), result.fault.detail, device_fault_);
   }
   memory_.commit_instruction();
   clock_.commit_instruction();
@@ -492,6 +502,9 @@ std::uint64_t SharcStartup::advance(sharc::Core &core, unsigned int transport) t
   const auto clocks = static_cast<std::uint32_t>(result.progress.base_cycles);
   if (!clock_access_) {
     clock_.advance({.core_cycles = clocks, .clkin_cycles = bypassed ? clocks : 0});
+  }
+  if (stage_ >= Stage::finalizer && !application_.has_serial_dma()) {
+    control_.advance_half_pclk(clocks);
   }
   if (stage_ == Stage::application) {
     application_.advance(clocks - static_cast<unsigned int>(

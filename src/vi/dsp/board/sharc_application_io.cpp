@@ -164,8 +164,7 @@ void SharcApplicationIo::advance(std::uint32_t cycles) {
     }
     advance_source_clock(dai_clock);
     for (auto &sport : sports_) {
-      const auto gate = sport.number() < 2 ? SharcClockGate::sport01 : SharcClockGate::sport23;
-      if (power_.enabled(gate)) {
+      if (sport.clock_enabled()) {
         sport.advance_cclk(1);
         sport.advance_half_pclk(1);
       }

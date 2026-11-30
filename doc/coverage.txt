@@ -523,8 +523,15 @@ ID  State    Current evidence / remaining work
              instructions. The following original ARM GPIO setup retires
              166 ARM instructions and completes 18 MMIO accesses before
              returning to 0xc0005448. Both DSPs have reached 0x1c47d7
-             and sample FLAG0 low. OS readiness
-             and VM restart remain open in #3.
+             and sample FLAG0 low. A paired replay starts the application
+             DMA fabric from the original rotating-priority setting and
+             supplies the SPORT0/1 group as the first scan position.
+             Transport 1 loads six original SPORT descriptors, including
+             the SPORT3 receiver. Its first selected sample needs PB06.
+             A quiet low input lets the 24,000-CCLK replay compare 237
+             received RAM words per lane in each direction with the
+             peer's transmitted word. The startup words are zero. OS
+             readiness, SPORT IRQ service and VM restart remain open in #3.
              An isolated replay using SHARC 6588471 and a supplied SPI
              stream reaches the terminal header at PC 0x8c019. It
              processes all 599 ordinary OS transport 1 records and
@@ -578,11 +585,12 @@ ID  State    Current evidence / remaining work
              PCG frame/bit ratios. The four original DSP streams establish
              transport 0 left-justified stereo (32-bit main, 24-bit TP)
              and transport 1 12-slot TDM on the candidate output pads.
-             A shared-clock reference transfers four 12-slot frames in each
-             direction through the candidate SPORT0/1 links with an explicit
-             DMA starting cursor. The compared startup words are zero.
-             Physical clocks, converter wiring, full guest coupling and
-             host audio remain open. See dsp-roles.txt.
+             Owned tests clock both 24- and 32-bit left-justified transmit
+             lanes through both frame halves and verify their output bits.
+             The VM's paired SPORT0/1 replay with original DSP programs
+             compares 237 startup words per lane and direction. These
+             words are zero. Guest PCM from host MIDI and delivery through
+             the host audio stack remain open. See dsp-roles.txt.
 6   optional Searchable GTK parameter table covers slots A-D. Snapshot checks
              cover missing, invalid and stale state. A firmware-state producer
              and live parameter qualification remain open (parameter-ui.txt).

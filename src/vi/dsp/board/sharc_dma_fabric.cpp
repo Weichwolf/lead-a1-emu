@@ -25,39 +25,39 @@ constexpr std::array sport_channels{SharcSportChannel::a, SharcSportChannel::b};
 constexpr auto io0 = SharcMemoryMaster::io0;
 constexpr unsigned int chain_read_wait = 3; // Four CCLK per back-to-back IOD0 read (HWR3-49).
 
-bool bound(const SharcDmaCandidate &candidate) {
-  if (candidate.group == SharcDmaGroup::spi || candidate.group == SharcDmaGroup::idp) {
-    return candidate.channel == 0;
-  }
-  return candidate.channel < 4 &&
-         std::ranges::find(sport_groups, candidate.group) != sport_groups.end();
-}
 }
 
 SharcDmaFabric::SharcDmaFabric(SharcControl &control,
                                SharcMemory &memory,
                                SharcSpi &spi,
                                SharcPdap &pdap,
-                               std::array<SharcSport *, 8> sports,
+                               std::span<SharcSport *const> sports,
                                SharcDmaFabricState initial)
     : control_(control),
       memory_(memory),
       spi_(spi),
       pdap_(pdap),
-      sports_(sports),
       bus_(memory, initial.memory_bus),
       arbiter_(control, memory, initial.arbiter),
       chain_(initial.chain) {
-  for (unsigned int index = 0; index < sports_.size(); ++index) {
-    if (sports_[index] == nullptr || sports_[index]->number() != index) {
-      throw std::invalid_argument("DMA fabric requires eight distinct ordered SPORT owners");
+  if (sports.empty() || sports.size() > sports_.size() || sports.size() % 2 != 0) {
+    throw std::invalid_argument("DMA fabric requires complete SPORT pairs starting at SPORT0");
+  }
+  for (unsigned int index = 0; index < sports.size(); ++index) {
+    if (sports[index] == nullptr || sports[index]->number() != index) {
+      throw std::invalid_argument("DMA fabric requires distinct ordered SPORT owners");
     }
   }
+  std::ranges::copy(sports, sports_.begin());
   const auto transfer = initial.arbiter.transfer;
   const auto pending = initial.memory_bus.pending[0];
   const auto grant = initial.memory_bus.granted[0];
-  if (transfer && !bound(transfer->candidate)) {
-    throw std::invalid_argument("DMA fabric snapshot has an unbound producer");
+  if (transfer) {
+    const auto &candidate = transfer->candidate;
+    const bool spi_or_idp =
+        candidate.group == SharcDmaGroup::spi || candidate.group == SharcDmaGroup::idp;
+    const bool bound = (spi_or_idp && candidate.channel == 0) || sport_dma(candidate) != nullptr;
+    if (!bound) { throw std::invalid_argument("DMA fabric snapshot has an unbound producer"); }
   }
   if (chain_) {
     validate_chain(initial, *chain_);
@@ -119,6 +119,7 @@ SharcDmaFabric::Candidates SharcDmaFabric::candidates() const {
   const auto pdap = pdap_.dma_request();
   if (pdap) { result.values[result.count++] = {.group = SharcDmaGroup::idp, .request = *pdap}; }
   for (unsigned int port = 0; port < sports_.size(); ++port) {
+    if (sports_[port] == nullptr) { break; }
     for (unsigned int lane = 0; lane < sport_channels.size(); ++lane) {
       const auto &dma = sports_[port]->dma(sport_channels[lane]);
       const auto request = dma.request();
@@ -137,7 +138,8 @@ SharcSportDma *SharcDmaFabric::sport_dma(const SharcDmaCandidate &candidate) con
   for (unsigned int pair = 0; pair < sport_groups.size(); ++pair) {
     if (candidate.group != sport_groups[pair]) { continue; }
     const auto port = (pair * 2) + (candidate.channel < 2 ? 1U : 0U);
-    return &sports_[port]->dma(sport_channels[candidate.channel % 2]);
+    auto *sport = sports_[port];
+    return sport == nullptr ? nullptr : &sport->dma(sport_channels[candidate.channel % 2]);
   }
   return nullptr;
 }

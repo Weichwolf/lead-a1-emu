@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 
+#include "vi/dsp/board/sharc_dma_fabric.hpp"
 #include "vi/dsp/memory/sharc_iop_bridge.hpp"
 #include "vi/dsp/memory/sharc_memory.hpp"
 #include "vi/dsp/peripherals/sharc_clock.hpp"
@@ -37,6 +38,12 @@ public:
   void bind_source_clock(SharcClockRatio core_to_input);
   [[nodiscard]] Cycle before_instruction(std::uint32_t pc);
   void advance(std::uint32_t cycles);
+  [[nodiscard]] bool serial_clock_running() const;
+
+  [[nodiscard]] bool has_serial_dma() const { return serial_dma_.has_value(); }
+
+  void start_serial_dma(SharcControl &control, SharcSpi &spi, const SharcMemoryBusState &bus);
+  void advance_serial_with(SharcApplicationIo &peer);
 
 private:
   struct Device {
@@ -57,6 +64,12 @@ private:
 
   [[nodiscard]] std::optional<AccessKind> issue(std::uint32_t pc);
   void advance_source_clock(bool enabled);
+  void route_pcg_outputs();
+  void route_sport_outputs();
+  void sample_pad(unsigned int pin, std::optional<bool> level);
+  void sample_serial_pads(SharcApplicationIo &peer);
+  void sample_sport_clocks();
+  void observe_sports(bool transmitting);
 
   static constexpr SharcIoMapping spi_registers{.first_word = sharc_spi_first_word,
                                                 .words = sharc_spi_word_count};
@@ -86,7 +99,8 @@ private:
   SharcIdpDmaPort idp_dma_{pdap_};
   SharcPcg pcg_{power_};
   SharcPicr picr_;
-  std::array<SharcSport, 4> sports_;
+  static constexpr unsigned int sport_count = 4;
+  std::array<SharcSport, sport_count> sports_;
   SharcSportPair sport01_{sports_[0], sports_[1]};
   SharcSportPair sport23_{sports_[2], sports_[3]};
   SharcMemory peripheral_registers_;
@@ -95,6 +109,9 @@ private:
   std::array<Device, 15> devices_;
   std::vector<sharc::AbsoluteDataAccess> accesses_;
   std::optional<SourceClock> source_clock_;
+  std::array<bool, 2> pcg_frame_observed_{};
+  std::array<SharcSportLines, sport_count> sport_lines_{};
+  std::optional<SharcDmaFabric> serial_dma_;
 };
 
 }

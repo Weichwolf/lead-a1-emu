@@ -24,12 +24,12 @@ flowchart LR
     ARM <-->|SPI and GPIO| Board
     Board <-->|SPI, DMA, IRQ and FLAG| DSP0
     Board <-->|SPI, DMA, IRQ and FLAG| DSP1
-    DSP0 -.-|SPORT| DSP1
+    DSP0 ---|SPORT| DSP1
     MIDI[Host MIDI] -.-> ARM
     Board -.-> PCM[Firmware PCM and host audio]
 ```
 
-Solid links show the startup path in the normal VM. Dotted links show the planned runtime integration. Historical SPORT replays with supplied clocks demonstrate candidate inter-DSP framing and ordering for that integration. [Processor links](processor-links.txt) · [DSP roles](dsp-roles.txt)
+Solid links show VM routing. Host MIDI and PCM integration remain open. Paired SPORT replay checks the bidirectional words staged by the original DSP programs. [Processor links](processor-links.txt) · [DSP roles](dsp-roles.txt)
 
 The ARM drives the shared SPI bus through its original GPIO chip selects. Each transport keeps one SPI receiver across the 384-word boot DMA and the later loader transfers. Its registers, receive FIFO, DMA cursor and completion state belong to that receiver. The board schedules IOD0 grants when incoming SPI traffic or guest writes to the receiver registers make a word ready. The final grant commits the DMA write before the board publishes completion. The first completion starts the core through the supplied boot IRQ handoff. Later completions latch the maskable SPI source. During the finalizer's IDLE the scheduler parks the DSP and keeps servicing SPI and DMA. An eligible P1I wakes a parked DSP for its retained delay slot on the next ARM base cycle. The DMA bus and the core's normal-word and short-word views address the same SRAM cells. [SPI slave boot](spi-slave-boot.txt) · [SHARC memory views](sharc.txt)
 
@@ -42,6 +42,8 @@ The second CALL executes the original PMCTL1 write, eight DAG modifier assignmen
 Isolated replays use the two original OS SPI streams with supplied timing. They compare the 384 DMA vector words for each DSP and 51,755 SRAM cells from 599 ordinary records on transport 1 and 51,869 cells from 607 records on transport 0. They check the tagged P1I return above the deferred loop frame, the PM store that overwrites the loop endpoint, and the restored SPI vector after the second pass. Each replay verifies the VISA clock routine and runs through PMCTL1, DAG, SPORT, IDP and interrupt setup. Both programs drive FLAG1 low, take the wait branch with FLAG0 low and reach the original VISA foreground at `0x1c47d7` after the replay supplies FLAG0 high. [VM execution coverage](coverage.txt)
 
 The startup profile uses ARM base cycles for the shared timeline. It models one ARM cycle per nominal DSP core cycle, eight per DSP input clock during PLL bypass, and a three-cycle interval between eligible SPI DMA grants. The application PCG receives CLKIN from the settled PLL ratio and PCLK at half the DSP core rate. The VM starts their logical phases low at the application handoff. In the isolated transport 0 replay, the original release path enables PCG A and B and produces clock/frame periods of 72/4,608 and 12/4,608 DSP core clocks, respectively. [SHARC startup adapter](../src/vi/dsp/sharc_startup.cpp) · [MCU board I/O](../src/vi/board/mcu_startup_io.cpp)
+
+After both DSP events at a shared clock boundary, the board resolves DAI PB03/04 for PCG B timing and PB01/02 and PB09/10 for bidirectional SPORT data. The programmed SRU routes select the inputs. Transmit lanes publish before receive lanes sample at that boundary. The DMA fabric then services actual SPORT, SPI and PDAP requests on each DSP's RAM bus. The VM starts the rotating order at the SPORT0/1 group and supplies inactive frame sync until the PCG produces its first complete frame. It supplies a quiet external low level to transport 1 PB06 while the pin is an input. Transport 0's left-justified SPORT2 path uses PCG A. [Serial link](../src/vi/dsp/board/sharc_serial_link.cpp) · [Processor links](processor-links.txt) · [SPORT](sharc-sport.txt)
 
 Keep the single-owner board schedule as the exact reference. Map processor clocks and host input onto one emulated timeline. Order simultaneous events deterministically and retire a guest action once before publishing its effects. An unresolved input or failed publication retains the affected event at its boundary. Restore the processor, device and input states at the same frontier when replaying. Per-source sequence and reset state must prevent stale events or acknowledgements from affecting a later dispatch. [Board scheduler](board-scheduler.txt)
 

@@ -94,6 +94,7 @@ private:
   [[nodiscard]] bool access(MemoryAccess access, bool writing, std::uint32_t &value) noexcept;
   void dispatch(BoardEvent event);
   void dispatch_sharc(BoardEvent event);
+  void dispatch_sharc_serial(BoardEvent event);
   void complete_event(BoardEvent event, std::optional<std::uint64_t> following);
   void schedule_usb(std::uint64_t cycles);
   void schedule_spi(std::uint64_t cycles);
@@ -149,7 +150,7 @@ private:
                                    {.base = i2c1_base, .size = 0x1000, .registers = &i2c1_},
                                    {.base = gpio_base, .size = 0x1000, .registers = &gpio_},
                                    {.base = panel_base, .size = 8, .registers = &panel_}}};
-  static constexpr unsigned int event_sources = 9;
+  static constexpr unsigned int event_sources = 10;
   BoardScheduler scheduler_{BoardScheduleState{.sources = std::vector<BoardSource>(event_sources)}};
   armv5::Core *mcu_{};
   std::array<sharc::Core, 2> *dsps_{};
