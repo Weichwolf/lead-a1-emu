@@ -47,7 +47,9 @@ for bidirectional data and a clock/frame pair sourced by transport 0. PB05
 and PB07/08 have output enables on both transports. Keep those pads separate
 unless the board wiring is established. PB06 has compatible directions, but
 transport 0 SPORT2 uses PCG A while transport 1 SPORT3 uses the same external
-PB03/04 as its other SPORTs. Treat the PB06 destination as unresolved.
+PB03/04 as its other SPORTs. Their framing differs, so a direct PB06 link
+would not carry the intended SPORT3 stream without a timing or format change.
+The actual PB06 destination is unresolved.
 The package-to-transport mapping and pad-to-pad continuity remain open at
 the first exchange. See a1r-hardware.txt for photographs and scope.
 
@@ -61,6 +63,37 @@ CLKIN period (B). With the prior kernel reference ratio PCLK=9*CLKIN, A has
 32-bit TDM programming of SPORT0/1. This is a conditional frequency ratio.
 Actual CLKIN, bit-to-frame edge phase and codec sample rate remain unknown.
 See sharc-clock.txt and sharc-pcg.txt for the bounds of the execution evidence.
+
+Serial audio format
+
+In both unmodified OS 1.36 bundle images, transport 0 enables two transmit
+data lanes on SPORT2 using external bit and frame clocks from its own PCG A.
+SPCTL2 uses left-justified stereo with the left word in the high frame half
+and the right word in the low half (HWR Figure A-96 and Table A-84,
+pp. 11-19 and 11-21). The main program transmits 32 bits per word. The TP
+program transmits 24 bits. With the programmed clock ratios, each half spans
+32 bit clocks in either image. This gives four logical sample positions on
+PB05/06 per frame. Their mapping to converters, output jacks or slots is open.
+
+In both images, transport 1 programs SPORT2 A to transmit and SPORT3 A to
+receive 12-slot, 32-bit TDM. The selected slots are 0 through 11 on both
+ports, frame delay is zero, and both ports use the PB03/04 clocks and
+falling-edge sampling. This makes transport 1 PB05 a different serial
+source from transport 0 PB05. No replacement-board photo establishes
+where either source terminates.
+
+For PCG A, 44.1 and 48 kHz would require CLKIN of 11.2896 and 12.288 MHz
+respectively, consistent with the conditional CLK_CFG=01 upper bound.
+88.2 and 96 kHz would require 22.5792 and 24.576 MHz respectively, above
+the conditional CLKIN ceiling for the photographed 400 MHz grade. The
+actual A1R reference oscillator and the DAC master clock are still open.
+
+Evidence: the CODE hashes in reference/sections.json, the historical
+original_sharc_clocked_iop register-write checkpoints at 8433837 and direct
+inspection of the same writes in all four hashed streams. HWR Tables
+11-8, A-84 and A-86 and the appendix B register map define the mode, slot
+mask and word-width fields. These results describe guest configuration
+before the first wire transfer.
 
 Preserve both original programs and their causal exchanges in the emulator.
 Choose host SIMD packing or concurrency from observed workloads after exact

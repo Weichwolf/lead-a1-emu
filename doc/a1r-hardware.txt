@@ -1177,9 +1177,14 @@ Processors, addresses, signals and clocks
   sharc-dai-timing.txt and dsp-roles.txt.
 - The replacement CLA29B photographs show 20-lead U45/U46 next to four
   repeated component networks U1..U4 and the jacks. Visible traces run from
-  beneath U46 toward the DSP area. U45/U46 markings, complete continuity,
-  transport binding and the identity and routing of any converter inputs
-  remain open at the first serial audio transfer.
+  beneath U46 toward the DSP area. Nord's manual specifies four audio
+  outputs and 24-bit DACs (reference/manual.json). Transport 0 firmware
+  configures dual left-justified stereo lanes on PB05/06, with 32-bit main
+  words and 24-bit TP words, plus clock and frame on PB07/08. Transport 1
+  PB05 is a 12-slot TDM source in both images. See dsp-roles.txt for the
+  register and clock evidence. U45/U46 markings, complete continuity,
+  actual clocks, transport binding and the converter inputs remain open
+  at the first serial audio transfer.
   See reference/hardware-images.json.
 - Documented silicon clock relationships and observed programming establish
   candidate MCU PLL/peripheral/AUXCLK domains and DSP CLKIN/CCLK/PCLK/PCG
