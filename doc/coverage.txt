@@ -126,6 +126,11 @@ ID  State    Current evidence / remaining work
              an overwritten method word and backend object before the first
              ARM0 SPI read. The fitted loader's code and data placement,
              first CODE writer and state restoration remain open.
+             With separate loader fetch, data and scratch backing, the
+             TP-to-OS reference completes the original ARM0 SPI reads and
+             direct quiesce transfer without altering installed CODE. The
+             original OS clears BSS and reaches its first RSTYPE read.
+             The replay supplies the mapping switch and device responses.
              The original quiesce path orders panel/GPIO, interrupt and CPU
              shutdown, with explicit controller and MMU inputs. The OS
              and test program roles are established for the pinned bundle.
