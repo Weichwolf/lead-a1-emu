@@ -93,5 +93,37 @@
       "bytes": 16195,
       "sha256": "6928ad1f285db55e8b0cc049e07d0b1de62e7bdb9b789d3cd3495b4fff1c5dbc"
     }
-  ]
+  ],
+  "windows_usb_driver": {
+    "source_page": "https://www.nordkeyboards.com/drivers/",
+    "title": "Clavia USB Driver installer v4.08",
+    "url": "https://www.nordkeyboards.com/wt/documents/19/Clavia%20USB%20Driver%20installer%20v4.08.zip",
+    "local": "doc/local/references/clavia-usb-driver-v408.zip",
+    "retrieved": "2026-11-30",
+    "bytes": 553109,
+    "sha256": "731339151392c565493a55a65b53bfd6ae411fe4019df176766387aacc2f819f",
+    "installer_bytes": 589960,
+    "installer_sha256": "b75229bcf1ccabb184b1fd7e21518e71d4c50cc0939c95b4c086821f3e7070b0",
+    "matching_files": [
+      {
+        "path": "$TEMP/Clavia/claviacd/ClaviaCD.inf",
+        "bytes": 4806,
+        "sha256": "9a82a129fa353a3189b51277e695f88d9c99bd5bfb5732a1b9154a8cfb0f4ad8",
+        "match": "VID 0x0ffc, PID 0x0025, composite device"
+      },
+      {
+        "path": "$TEMP/Clavia/claviausb64/Clavia.inf",
+        "bytes": 6941,
+        "sha256": "0b503a69563dbd9dacdcb839a901a42ed48690cd65a9a66628431c3348a546ac",
+        "match": "VID 0x0ffc, PID 0x0025, interface 0, legacy driver"
+      },
+      {
+        "path": "$TEMP/Clavia/claviawinusb/ClaviaWinUSB.inf",
+        "bytes": 2981,
+        "sha256": "0bbb087f63c30d27249928ca60ce675e285b73d6dabdd2fc8763f5d1ab63de3b",
+        "match": "VID 0x0ffc, PID 0x0025, interface 0, WinUSB"
+      }
+    ],
+    "scope": "Offline extraction and hardware matching data only. No driver installation, physical enumeration, or recovery endpoint identity."
+  }
 }
