@@ -60,7 +60,6 @@ void McuStartupIo::arm_boundary(std::uint64_t cycles) {
     if (!pending) { throw std::logic_error("Board event disappeared"); }
     dispatch(pending->event);
   }
-  deliver_interrupt();
 }
 
 void McuStartupIo::dispatch(BoardEvent event) {
@@ -93,16 +92,14 @@ bool McuStartupIo::interrupt_pending() const {
   return fiq || irq;
 }
 
-void McuStartupIo::deliver_interrupt() {
-  if (mcu_ == nullptr) { return; }
+std::optional<armv5::InterruptRequest> McuStartupIo::ready_interrupt() const {
+  if (mcu_ == nullptr) { return {}; }
   const auto [fiq, irq] = aintc_.outputs();
   constexpr armv5::InterruptRequest fast{.kind = armv5::InterruptRequest::Kind::fiq};
   constexpr armv5::InterruptRequest normal{.kind = armv5::InterruptRequest::Kind::irq};
-  if (fiq && mcu_->interrupt_ready(fast)) {
-    mcu_->interrupt(fast);
-  } else if (irq && mcu_->interrupt_ready(normal)) {
-    mcu_->interrupt(normal);
-  }
+  if (fiq && mcu_->interrupt_ready(fast)) { return fast; }
+  if (irq && mcu_->interrupt_ready(normal)) { return normal; }
+  return {};
 }
 
 bool McuStartupIo::read(void *owner,

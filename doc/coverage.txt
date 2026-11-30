@@ -369,15 +369,18 @@ ID  State    Current evidence / remaining work
              retirement and produces one busy poll in startup.
              The VM schedules AUXCLK at 19 ARM base cycles per edge,
              using the nominal 456 MHz to 24 MHz startup ratio. Timer
-             matches pulse the corresponding AINTC sources. The regression
-             checks two launches at the first Timer0 TINT34 request,
-             after 2,557,068 ARM instructions, 3,470,768 base cycles and
-             120 completed MMIO accesses. At that boundary the timer has
-             seen 1,000 edges and AINTC source 22 is pending. The independent
-             ARM926 trace matches the PC, ordered bus prefix and all RAM.
-             The IRQ vector at 0xffff0018
-             still needs preparation for the guest vector writes. Subsequent
-             startup, DSP release and VM restart remain open in Lead A1 #3.
+             matches pulse the corresponding AINTC sources. The IRQ variant
+             is prepared at the first eligible interrupt, using the vector
+             written by the guest and its callback copied into shared SRAM.
+             The OS handles five Timer0 TINT34 requests and reaches the
+             first SPI0.GCR0 read at 0x01c41000 (PC 0xc018c9a0), after
+             2,622,508 ARM instructions, 3,547,807 base cycles and 165
+             completed MMIO accesses. An independent ARM926 run at the
+             same five interrupt boundaries restores CPU state each time
+             and matches the bus sequence, all RAM and the firmware tick
+             counter of five. The regression checks two normal launches.
+             SPI transport, later startup, DSP release and
+             VM restart remain open in Lead A1 #3.
              The earlier checked ELF probe runs both original ARM0 entries
              to the first RSTYPE read and compares all RAM with the ARM926
              trace. See a1r-hardware.txt.
