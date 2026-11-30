@@ -96,4 +96,11 @@ void BoardScheduler::rearm(unsigned int source, std::uint64_t timestamp) {
   state_.sources[source].next = timestamp;
 }
 
+void BoardScheduler::park(unsigned int source) {
+  if (state_.active || source >= state_.sources.size()) {
+    throw std::invalid_argument("Board park requires a valid source and idle scheduler");
+  }
+  state_.sources[source].next.reset();
+}
+
 }

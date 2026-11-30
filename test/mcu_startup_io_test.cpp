@@ -2,6 +2,7 @@
 #include "vi/board/mcu_startup_io.hpp"
 #include "vi/mcu/pll_reset_status.hpp"
 
+#include <array>
 #include <cstdint>
 #include <exception>
 #include <iostream>
@@ -12,6 +13,7 @@ namespace {
 constexpr std::uint32_t rstype = 0x01c110e4;
 constexpr std::uint32_t aintc_control = 0xfffee004;
 constexpr std::uint32_t spi_control = 0x01c41000;
+constexpr std::uint32_t i2c_mode = 0x01e28024;
 constexpr unsigned int word_bytes = 4;
 
 void require(bool condition, const char *message) {
@@ -30,14 +32,87 @@ void check_startup_bus() {
           "Reserved AINTC control bits did not preserve the device error");
   require(io.read(io.owner, aintc_control, word_bytes, value) && value == 4 && !board.fault(),
           "Rejected write changed AINTC state");
-  require(!io.read(io.owner, spi_control, word_bytes, value),
-          "Missing SPI controller accepted a read");
-  const auto missing_read = board.fault();
-  require(missing_read && missing_read->operation == "read" &&
-              missing_read->access.address == spi_control &&
-              missing_read->access.size == word_bytes && !missing_read->cause,
-          "Missing SPI controller did not preserve the failing read");
-  require(board.completed() == 3, "Rejected access counted as completed");
+  require(io.read(io.owner, spi_control, word_bytes, value) && value == 0,
+          "SPI0 module missing or outside its register reset state");
+  require(!io.write(io.owner, i2c_mode, word_bytes, 0), "Missing I2C controller accepted a write");
+  const auto missing_write = board.fault();
+  require(missing_write && missing_write->operation == "write" &&
+              missing_write->access.address == i2c_mode &&
+              missing_write->access.size == word_bytes && !missing_write->cause,
+          "Missing I2C controller did not preserve the failing write");
+  require(board.completed() == 4, "Rejected access counted as completed");
+}
+
+void check_spi_handoff() {
+  constexpr std::uint32_t spi_psc_status = 0x01c10810;
+  constexpr std::uint32_t enabled_status = 0x1f03;
+  constexpr std::uint32_t pin_function = 0x14;
+  constexpr std::uint32_t serial_pads = 0xe01;
+  constexpr std::uint32_t format0 = 0x50;
+  constexpr std::uint32_t flash_format = 0x14010408;
+  constexpr std::uint32_t delay = 0x48;
+  constexpr std::uint32_t flash_delay = 0x01010000;
+  constexpr std::uint32_t gcr1 = 4;
+  constexpr std::uint32_t enabled_master = 0x01000003;
+  constexpr std::uint32_t data0 = 0x38;
+  constexpr std::uint32_t data1 = 0x3c;
+  constexpr std::uint32_t buffer = 0x40;
+  constexpr std::uint32_t rx_empty = 0x80000000;
+  constexpr std::uint32_t id_command = 0x1000009f;
+  constexpr std::uint32_t byte_mask = 0xff;
+  lead_a1::McuStartupIo board(lead_a1::PllResetCause::power_on);
+  const auto io = board.callbacks();
+  const auto write = [&](std::uint32_t offset, std::uint32_t value) {
+    require(io.write(io.owner, spi_control + offset, word_bytes, value), "SPI0 write rejected");
+  };
+  const auto read = [&](std::uint32_t address) {
+    std::uint32_t value = 0;
+    require(io.read(io.owner, address, word_bytes, value), "SPI0 test read rejected");
+    return value;
+  };
+  require(read(spi_psc_status) == enabled_status, "SPI0 handoff PSC state changed");
+  write(0, 1);
+  write(pin_function, serial_pads);
+  write(format0, flash_format);
+  write(delay, flash_delay);
+  write(gcr1, enabled_master);
+
+  struct Exchange {
+    std::uint32_t reg;
+    std::uint32_t transmit;
+    std::uint32_t receive;
+  };
+
+  constexpr std::array exchanges{Exchange{.reg = data1, .transmit = id_command, .receive = 0xff},
+                                 Exchange{.reg = data0, .transmit = 0x7f, .receive = 0x20},
+                                 Exchange{.reg = data0, .transmit = 0x76, .receive = 0xba},
+                                 Exchange{.reg = data1, .transmit = 0xc0, .receive = 0x16}};
+  constexpr std::uint64_t first_edge_delay = 11;
+  constexpr std::uint64_t before_last_sample = 80;
+  constexpr std::uint64_t end_of_command = 100;
+  std::uint64_t retired = 1;
+  for (const auto &exchange : exchanges) {
+    write(exchange.reg, exchange.transmit);
+    board.arm_boundary(retired);
+    if (exchange.transmit == id_command) {
+      require(board.next_event_cycle() == retired + first_edge_delay, "Wrong SPI0 first edge");
+      board.arm_boundary(retired + before_last_sample);
+      require((read(spi_control + buffer) & rx_empty) != 0, "Early SPI0 command completion");
+    }
+    board.arm_boundary(retired + end_of_command);
+    require(!board.fault() && !board.next_event_cycle(), "SPI0 exchange did not drain");
+    const auto response = read(spi_control + buffer);
+    require((response & rx_empty) == 0 && (response & byte_mask) == exchange.receive,
+            "SPI0 NOR readback mismatch");
+    retired += end_of_command + 1;
+  }
+  write(data1, id_command);
+  board.arm_boundary(retired);
+  require(board.next_event_cycle() == retired + first_edge_delay, "SPI0 did not rearm");
+  board.arm_boundary(retired + first_edge_delay);
+  write(0, 0);
+  board.arm_boundary(retired + first_edge_delay + 1);
+  require(!board.next_event_cycle() && !board.fault(), "SPI0 reset left a stale edge");
 }
 
 void check_psc_transition() {
@@ -139,6 +214,7 @@ void check_a1r_inputs() {
 int main() {
   try {
     check_startup_bus();
+    check_spi_handoff();
     check_psc_transition();
     check_separate_timer_registers();
     check_timer_edges();

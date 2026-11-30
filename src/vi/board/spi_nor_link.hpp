@@ -11,8 +11,8 @@
 namespace lead_a1 {
 
 // N25Q032 extended SPI on the TI master's functional CS0, SCLK and data pads.
-// The board supplies the physical attachment, array capture, idle CS level
-// and any observed identification bytes.
+// The board supplies the attachment, idle CS level and any captured array and
+// identification bytes.
 class SpiNorLink final {
 public:
   static constexpr std::size_t capacity = std::size_t{4} * 1024 * 1024;

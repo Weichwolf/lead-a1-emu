@@ -356,10 +356,12 @@ ID  State    Current evidence / remaining work
 2   partial  The executable prepares and runs owned programs using armv5::core
              and two independent sharc::core instances. Board calendar, panel,
              SPI links, DMA, memory and peripheral models have component checks.
-             Guest memory, GPIO/FLAG wiring, interrupt routing and board-time
-             delivery need binding to the external cores. ARM cache/write-buffer
-             support is tracked in armv5 #3. Lead A1 #2, #4 and #5 track
-             composition and the processor bindings.
+             Normal ARM0 startup binds guest RAM, early board time, Timer0
+             interrupt routing and SPI0/NOR MMIO to the ARM core. DSP memory,
+             GPIO/FLAG wiring, interrupt routing and board-time delivery need
+             binding to the SHARC cores. ARM cache/write-buffer support is
+             tracked in armv5 #3. Lead A1 #2, #4 and #5 track composition and
+             the processor bindings.
 3   partial  Normal invocation executes the original OS from ARM0 through
              MMU activation, PRUSS and timer setup, and the A1R model
              input samples. The VM supplies high vectors, power-on status,
@@ -372,15 +374,21 @@ ID  State    Current evidence / remaining work
              matches pulse the corresponding AINTC sources. The IRQ variant
              is prepared at the first eligible interrupt, using the vector
              written by the guest and its callback copied into shared SRAM.
-             The OS handles five Timer0 TINT34 requests and reaches the
-             first SPI0.GCR0 read at 0x01c41000 (PC 0xc018c9a0), after
-             2,622,508 ARM instructions, 3,547,807 base cycles and 165
-             completed MMIO accesses. An independent ARM926 run at the
-             same five interrupt boundaries restores CPU state each time
-             and matches the bus sequence, all RAM and the firmware tick
-             counter of five. The regression checks two normal launches.
-             SPI transport, later startup, DSP release and
-             VM restart remain open in Lead A1 #3.
+             The OS handles five Timer0 TINT34 requests before configuring
+             SPI0 and reading NOR ID 20 ba 16 via CS0. The VM handoff
+             enables SPI0 in PSC0, supplies the functional pad routes and a
+             clear previous CSHOLD input, pulls undriven CS0 and MISO high,
+             and uses SYSCLK2 at ARM/2. The board scheduler delivers each
+             SPI half-module period in one ARM base cycle. NOR array
+             contents require a separate input.
+             The first unresolved operation is the 32-bit I2C1.ICMDR
+             write at 0x01e28024 (PC 0xc018c36c), after 2,626,140 ARM
+             instructions, 3,552,847 base cycles and 342 completed MMIO
+             accesses. An independent ARM926 replay at the observed IRQ
+             and SPI poll boundaries matches the bus order, write values
+             and all three RAM regions. The regression checks two normal
+             launches. I2C1, later startup, DSP release and VM restart
+             remain open in Lead A1 #3.
              The earlier checked ELF probe runs both original ARM0 entries
              to the first RSTYPE read and compares all RAM with the ARM926
              trace. See a1r-hardware.txt.

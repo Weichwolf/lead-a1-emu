@@ -53,6 +53,7 @@ public:
   void complete(BoardEvent event, std::optional<std::uint64_t> next);
   // Rearm only a parked source outside an active dispatch, never in the past.
   void rearm(unsigned int source, std::uint64_t timestamp);
+  void park(unsigned int source);
 
 private:
   void validate() const;
