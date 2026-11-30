@@ -169,7 +169,10 @@ ID  State    Current evidence / remaining work
              start with a valid first marker of 4. Its installed mode
              selector remains open before the startup routines run.
              Both original images publish the identity through EP0 and the
-             control Version reply. Physical revision mapping remains open.
+             control Version reply. The original Windows WinUSB path uses
+             EP0 request 1 for the HW field. Both tested macOS slices leave
+             this field at its default. Physical revision mapping remains
+             open.
              Original standard USB requests distinguish OS and TP by
              bcdDevice and MIDI jack layout. Both share the product ID
              accepted by the updater and Windows drivers. Cold recovery
