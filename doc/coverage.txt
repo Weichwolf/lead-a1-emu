@@ -555,8 +555,11 @@ ID  State    Current evidence / remaining work
              then holds the SPORT0 A chain-pointer read for six CCLKs
              while DMA installs 0x942ac and retires to 0x1c481f. The
              cursor, branch and next pointer match the independent
-             reference. Full SPORT IRQ service, OS readiness and VM
-             restart remain open in #3.
+             reference. With VISA Type 4b execution, the paired replay
+             follows the original read at 0x1c4823. It reads 0x940f5
+             from SRAM at 0x942ac, retains I0 and reaches 0x1c4825.
+             Full SPORT IRQ service, OS readiness and VM restart remain
+             open in #3.
              An isolated replay using SHARC 6588471 and a supplied SPI
              stream reaches the terminal header at PC 0x8c019. It
              processes all 599 ordinary OS transport 1 records and
