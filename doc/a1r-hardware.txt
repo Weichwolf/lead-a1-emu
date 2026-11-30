@@ -1390,6 +1390,13 @@ Processors, addresses, signals and clocks
   SPI data write. With explicit SPI status, both traces verify all 768
   original kernel halfwords for transport 1 and stop at its first
   unsupplied GPIO readiness read.
+  A follow-up offline reference feeds those halfwords to the former
+  SHARC SPI slave boot model and runs the original boot kernel there.
+  Under the candidate FLAG1-to-GP3[3] wiring and explicit fixture levels
+  for the rest of the GPIO sample, both original ARM paths reselect
+  transport 1 and send its first remainder halfword. The reference starts
+  with supplied DSP reset and clock inputs. It leaves the fitted levels,
+  timing and later DSP reception open. See processor-links.txt.
   For the AM1705, GP4[13] is PTP lead 166 in GPIO mode
   (PINMUX12[11:8]=8, SPRUH93D Table 10-34). The tested path makes no
   PINMUX12 write before asserting the output. A surface trace leaves
