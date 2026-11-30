@@ -4,6 +4,10 @@ ID  State    Current evidence / remaining work
 1   partial  reference/1.36.json pins the updater, bundle and both parts.
              Historical official 1.32 and 1.34 matched Mac/Windows CABs
              corroborate a shared TP image and stable pre-entry input gaps.
+             Named installer resources and known raw image signatures
+             reveal no additional loader in these three releases. On a
+             4 MiB U38 with the pinned CAB, a separate full decoded OS CODE
+             copy cannot fit. The actual boot representation is open.
              Optional checks verify all six decoded sections and four DSP
              kernel identities. The manual, update and restore instructions,
              factory restore and ten partial banks are hash-pinned. The
@@ -248,7 +252,11 @@ ID  State    Current evidence / remaining work
              cover quiesce and the reset request
              with explicit controller inputs. With an owned memory reply and
              acknowledgements, the original host transfers the exact bundle
-             through Transfer End. The original macOS reply decoder verifies
+             through Transfer End. The original updater requests an OS
+             reboot after a successful end acknowledgement and confirms
+             reconnect using vendor requests 4 and 5 for version and build.
+             The OS's 136/364 pair passes. The TP pair and independent
+             version or build mismatches fail. The macOS reply decoder verifies
              capability replies from both application USB ports. The original
              OS loader installs the test program from the captured CAB in an
              SPI fixture. It rejects a corrupt CODE payload after the SRAM

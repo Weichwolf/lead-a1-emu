@@ -331,11 +331,18 @@ Loader / image selection and installation
   [0x080000, 0x27b128). The original test program's erase diagnostic starts
   at the same offset in the 4 MiB SPI fixture described below. Capture the
   complete fitted device to check the installed directory and preceding
-  bytes. The first-stage loader, selected slot and reset path into image
-  selection remain open. SPRABA4C §9 reserves [0x80000000, 0x80004000) and
-  [0xffff0000, 0xffff0800) as non-NAND ROM workspaces and directs initialized
-  application sections outside them. The entire SRAM and ARM0 destinations
-  of both Nord parts lie within those windows. HexAIS 1.27 serializes owned
+  bytes. A 4 MiB U38 holding this exact CAB has 2,117,336 bytes outside the
+  CAB. The 3,147,088-byte decoded OS CODE cannot also fit there as a full
+  raw copy. If the installed CAB is the only source for CODE, startup must
+  decode its LZO1X data before entering CODE in SDRAM. TI AIS compressed
+  loads have their own command framing (SPRABA4C §4.9). The actual startup
+  representation and decoder remain open. See reference/1.36.json and
+  reference/sections.json. The first-stage loader, selected slot and reset
+  path into image selection remain open. SPRABA4C §9 reserves
+  [0x80000000, 0x80004000) and [0xffff0000, 0xffff0800) as non-NAND ROM
+  workspaces and directs initialized application sections outside them.
+  The entire SRAM and ARM0 destinations of both Nord parts lie within
+  those windows. HexAIS 1.27 serializes owned
   loads to both windows without an overlap diagnostic. The TI v2.40 AM1707
   SPI UBL is also shipped with two AIS loads in [0x80000000, 0x80001de0)
   and Jump & Close to 0x80000000. The loads match the packaged ARM ELF.
@@ -1206,6 +1213,21 @@ These are bounded tests with supplied connection events and local frames.
 The installed cold/warm recovery path must supply the current mode and
 the memory reply before an erase can be planned. The original recovery
 endpoint and its reply remain open. See private lead-a1-src issue #1.
+
+In the original macOS CAB path with supplied mode-4, protocol-3, memory and
+acknowledgement replies, a successful Transfer End reply sends a control
+reboot to mode 0 and waits for the device to disconnect and reconnect.
+A nonzero End result stops the tested transfer before the reboot. On
+reconnect, the host compares the current version and build from USB
+vendor/device IN requests 4 and 5 (two little-endian bytes each) against
+the numbers it read from the first CAB image. The original ARM handlers
+answer with 136/364 from the OS and 114/82 from the test program. Replaying
+these replies into the host comparison confirms completion for 136/364.
+The test program reply and replays changing either field independently
+take the mismatch path. This establishes the post-reconnect identity
+check at the host. USB delivery, actual reset, installed selection and
+byte identity of the ROM, first-stage loader and installed image remain
+open. See private lead-a1-src issue #1 for details.
 
 An offline probe runs the original macOS updater's request-writing paths and
 feeds the resulting frames to the original USB receive-event handler in each
