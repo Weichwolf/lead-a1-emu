@@ -21,8 +21,9 @@ interrupt and callback code, reads the NOR identification over SPI0 and
 configures I2C1, UART1 and the disconnected USB0 controller. SPI DMA delivers
 transport 1's boot block. Transport 1 runs its original interrupt, clock and
 SRAM initialization and raises readiness. It processes the original loader
-records and wakes from IDLE on the final vector DMA completion. DSP application
-startup, host MIDI and audio remain open. See doc/coverage.txt.
+records, wakes from IDLE on the final vector DMA completion and returns from
+the SPI interrupt. DSP application startup, host MIDI and audio remain open.
+See doc/coverage.txt.
 
 Build and checks (Linux, regular user)
 
@@ -77,7 +78,7 @@ for local analysis. See doc/firmware-format.txt.
 The normal command verifies the pinned bundle, stages original OS sections and
 runs the prepared ARM and SHARC code. The current build runs the transport 1
 normal-word loader, resumes the upload after the ARM timer interrupt and
-completes the final vector DMA and delayed jump to SHARC word PC 0x8c003. Use
+completes the final vector DMA and interrupt return to SHARC word PC 0x8c003. Use
 ctest --preset strict -R original_arm0_start to repeat the startup regression
 with the local bundle.
 

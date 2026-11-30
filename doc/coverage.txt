@@ -443,8 +443,12 @@ ID  State    Current evidence / remaining work
              transfer completes the DMA and wakes the original IDLE.
              The retained IMASK slot retires and the branch reaches
              PC 0x8c003 after 5,352,855 DSP instructions.
-             P1I service, the remaining upload, both releases and restart
-             are open in #3.
+             The scheduler accounts for P1I vector entry separately. The
+             original RTI returns to PC 0x8c003 after 5,352,856 DSP
+             instructions. The installed image stops at the first
+             restored foreground instruction. Foreground execution,
+             the remaining upload, both releases and restart are open
+             in #3.
              An isolated replay using SHARC 6588471 and a supplied SPI
              stream reaches the terminal header at PC 0x8c019. It
              processes all 599 ordinary OS transport 1 records and
@@ -463,8 +467,10 @@ ID  State    Current evidence / remaining work
              0x92000 through SPI DMA. Its completion wakes the original
              IDLE. The retained IMASK slot retires and the branch reaches
              PC 0x8c003 after 4,878,444 instructions and 28,063 total IOD0
-             grants. Service of the pending P1I and the application
-             handoff remain open in the pinned core integration.
+             grants. A replay with SHARC 1d6959b compares the live SPI
+             vector and checks the tagged return above the original loop
+             frame. The original RTI restores PC 0x8c003 after 4,878,445
+             instructions and clears the P1I in-service bit.
              The earlier checked ELF probe runs both original ARM0 entries
              to the first RSTYPE read and compares all RAM with the ARM926
              trace. See a1r-hardware.txt.

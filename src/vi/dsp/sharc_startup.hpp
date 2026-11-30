@@ -30,6 +30,8 @@ private:
   enum class Stage : std::uint8_t { reset, boot, loader_setup, loader, finalizer };
   void start(sharc::Core &core);
   void enter_loader(sharc::Core &core);
+  void prepare_at_pc(sharc::Core &core);
+  [[nodiscard]] std::uint64_t enter_spi_interrupt(sharc::Core &core, unsigned int transport);
   static bool read(void *owner,
                    sharc::MemorySpace space,
                    sharc::MemoryView view,

@@ -32,8 +32,8 @@ constexpr auto stream_entry = code_base + 0x15;
 constexpr auto finalizer_entry = code_base + 0x7c;
 constexpr auto clock_entry = code_base + 0x91;
 constexpr auto ram_clear_return = code_base + 0xc3;
-constexpr sharc::InterruptRequest boot_interrupt{.source = SharcStartup::spi_interrupt_source,
-                                                 .vector = code_base + 0x30};
+constexpr sharc::InterruptRequest spi_interrupt{.source = SharcStartup::spi_interrupt_source,
+                                                .vector = code_base + 0x30};
 constexpr std::uint32_t pmctl = 0x2000;
 constexpr std::uint32_t normal_ram_first = 0x80000;
 constexpr std::uint32_t normal_ram_end = 0x100000;
@@ -53,14 +53,15 @@ struct CodeRange {
 
 constexpr std::array boot_spans{
     CodeRange{.first = boot_idle_successor, .end = loader_entry},
-    CodeRange{.first = boot_interrupt.vector, .end = boot_interrupt.vector + 1},
+    CodeRange{.first = spi_interrupt.vector, .end = spi_interrupt.vector + 1},
     CodeRange{.first = clock_entry, .end = ram_clear_return + 1}};
 constexpr std::array setup_spans{CodeRange{.first = loader_entry, .end = stream_entry}};
 constexpr std::array stream_spans{CodeRange{.first = stream_entry, .end = code_base + 0x30},
                                   CodeRange{.first = code_base + 0x31, .end = code_base + 0x3d},
                                   CodeRange{.first = code_base + 0x48, .end = code_base + 0x60},
                                   CodeRange{.first = code_base + 0x7b, .end = code_base + 0x7c}};
-constexpr std::array finalizer_spans{CodeRange{.first = finalizer_entry, .end = clock_entry}};
+constexpr std::array finalizer_spans{boot_spans[1],
+                                     CodeRange{.first = finalizer_entry, .end = clock_entry}};
 
 sharc::CodeSpan code_span(const SharcMemory &memory, CodeRange range) {
   sharc::CodeSpan span{.address = range.first, .parcels = {}};
@@ -182,7 +183,7 @@ void SharcStartup::start(sharc::Core &core) {
                                           code_span(memory_, boot_spans[1]),
                                           code_span(memory_, boot_spans[2])},
                                 .entries = {boot_idle_successor},
-                                .interrupt_vectors = {boot_interrupt},
+                                .interrupt_vectors = {spi_interrupt},
                                 .layout = startup_layout(code_.size() / bytes_per_word)};
   const auto image = sharc::Core::compile({.variants = {boot}, .transitions = {}},
                                           {.callbacks = {}, .mode1_context = boot_mode1});
@@ -202,11 +203,11 @@ void SharcStartup::start(sharc::Core &core) {
   // The VM supplies the selected boot IRQ enables at the DMA handoff.
   auto registers = core.registers();
   registers.mode1 = boot_mode1;
-  registers.imask |= 1U << boot_interrupt.source;
+  registers.imask |= 1U << spi_interrupt.source;
   core.set_registers(registers);
   static_cast<void>(core.install(image, boot.id));
-  core.latch_interrupt(boot_interrupt.source);
-  core.interrupt(boot_interrupt);
+  core.latch_interrupt(spi_interrupt.source);
+  core.interrupt(spi_interrupt);
   stage_ = Stage::boot;
 }
 
@@ -228,6 +229,7 @@ void SharcStartup::enter_loader(sharc::Core &core) {
       .interrupt_vectors = {},
       .layout = startup_layout(code_.size() / bytes_per_word, next == Stage::finalizer)};
   for (const auto range : ranges) { loader.spans.push_back(code_span(memory_, range)); }
+  if (next == Stage::finalizer) { loader.interrupt_vectors.push_back(spi_interrupt); }
   const auto image =
       sharc::Core::compile({.variants = {loader}, .transitions = {}},
                            {.callbacks = {}, .mode1_context = core.state().registers.mode1});
@@ -235,7 +237,28 @@ void SharcStartup::enter_loader(sharc::Core &core) {
   stage_ = next;
 }
 
-std::uint64_t SharcStartup::advance(sharc::Core &core, unsigned int transport) try {
+std::uint64_t SharcStartup::enter_spi_interrupt(sharc::Core &core, unsigned int transport) {
+  memory_.set_pc(core.state().registers.pc);
+  const auto word = memory_.read({.address = spi_interrupt.vector, .width = SharcWidth::wide48});
+  constexpr auto offset = (spi_interrupt.vector - code_base) * bytes_per_word;
+  for (unsigned int byte = 0; byte < bytes_per_word; ++byte) {
+    if (code_[offset + byte] != static_cast<std::byte>(word >> (byte * bits_per_byte))) {
+      std::ostringstream message;
+      message << "OS 1.36 SHARC transport " << transport << " SPI vector fetch at 0x" << std::hex
+              << spi_interrupt.vector << " from PC 0x" << core.state().registers.pc
+              << " differs from the installed image";
+      throw std::runtime_error(message.str());
+    }
+  }
+  const auto previous = core.state().progress.base_cycles;
+  core.interrupt(spi_interrupt);
+  const auto clocks = static_cast<std::uint32_t>(core.state().progress.base_cycles - previous);
+  clock_.advance({.core_cycles = clocks});
+  control_.advance_internal_clocks(clocks);
+  return clocks;
+}
+
+void SharcStartup::prepare_at_pc(sharc::Core &core) {
   const auto entry = core.state().registers.pc;
   if (stage_ == Stage::reset) {
     start(core);
@@ -243,6 +266,14 @@ std::uint64_t SharcStartup::advance(sharc::Core &core, unsigned int transport) t
              (stage_ == Stage::loader_setup && entry == stream_entry) ||
              (stage_ == Stage::loader && entry == finalizer_entry)) {
     enter_loader(core);
+  }
+}
+
+std::uint64_t SharcStartup::advance(sharc::Core &core, unsigned int transport) try {
+  prepare_at_pc(core);
+  if (stage_ == Stage::finalizer && core.interrupt_latched(spi_interrupt.source) &&
+      core.interrupt_ready(spi_interrupt)) {
+    return enter_spi_interrupt(core, transport);
   }
   const bool bypassed = (clock_.state().control & pll_bypass) != 0;
   clock_access_ = false;
