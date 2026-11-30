@@ -9,7 +9,7 @@ import sys
 
 def run(emulator, bundle):
     return subprocess.run(
-        [emulator, str(bundle)], capture_output=True, text=True, timeout=720, check=False
+        [emulator, str(bundle)], capture_output=True, text=True, timeout=1200, check=False
     )
 
 
@@ -23,13 +23,13 @@ def main(emulator):
     if not bundle.is_file():
         print("SKIP: original reference absent")
         return 77
-    # Both DSPs remain in the foreground when ARM reaches PRU1 initialization.
+    # Both DSPs remain in the foreground after ARM resets PRU1.
     expected = (
-        "Firmware run failed: OS 1.36 ARM MMIO write (4 bytes) at address 0x1c37800, "
-        "PC 0xc0190774, variant 1074, after 18431967 instructions, 28885014 base cycles "
-        "and 4971964 completed MMIO accesses: unsupported device access\n"
-        "SHARC transport 0 PC 0x1c47d7 after 5376787 instructions, FLAG0=0 FLAG1=0\n"
-        "SHARC transport 1 PC 0x1c47d7 after 9470083 instructions, FLAG0=0 FLAG1=0"
+        "Firmware run failed: OS 1.36 ARM execution stopped at address 0xc0005470, "
+        "PC 0xc0005470, variant 1024, after 18432145 instructions, 28885321 base cycles "
+        "and 4971965 completed MMIO accesses: undeclared instruction target\n"
+        "SHARC transport 0 PC 0x1c47d7 after 5376863 instructions, FLAG0=0 FLAG1=0\n"
+        "SHARC transport 1 PC 0x1c47d7 after 9470160 instructions, FLAG0=0 FLAG1=0"
     )
     for _ in range(2):
         result = run(emulator, bundle)

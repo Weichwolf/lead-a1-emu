@@ -531,11 +531,15 @@ ID  State    Current evidence / remaining work
              reachable unsorted-bin paths. With an owned heap, the
              original allocator returns the chunk payload and matches
              independent ARM926 bin and chunk updates for a split after
-             61 instructions and an exact fit after 59. The normal ARM0
-             run reaches a 32-bit write to PRU1 CONTROL (0x01c37800) at
-             PC 0xc0190774 after 18,431,967 instructions, 28,885,014 base
-             cycles and 4,971,964 completed MMIO accesses. Both DSPs
-             remain at 0x1c47d7. A paired replay starts
+             61 instructions and an exact fit after 59. ARM reaches a
+             32-bit zero write to PRU1 CONTROL (0x01c37800) at
+             PC 0xc0190774. With the board-scheduled software reset and
+             updated core pins, the normal CLI continues to the PRU1
+             client call at 0xc0005470 after 18,432,145 instructions,
+             28,885,321 base cycles and 4,971,965 completed MMIO accesses.
+             Both DSPs remain at 0x1c47d7. A separate ARM926 replay of
+             the next client prefix uses an owned heap and confirms the
+             two original initial PRU1 data-RAM writes. A paired replay starts
              the application DMA fabric from the original rotating-priority
              setting and supplies the SPORT0/1 group as the first scan position.
              Transport 1 loads six original SPORT descriptors, including

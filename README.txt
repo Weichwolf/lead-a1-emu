@@ -75,9 +75,9 @@ for local analysis. See doc/firmware-format.txt.
 
 The normal command verifies the pinned bundle, stages original OS sections and
 runs the prepared ARM and SHARC code. The startup trace covers both original
-DSP releases, subsequent ARM GPIO setup and allocator activity, and stops
-at the first PRU1 control write. Both SHARCs have entered the original VISA
-foreground. Repeat the startup regression with the local bundle.
+DSP releases, ARM GPIO setup, allocator activity and PRU1 software reset.
+It reaches the PRU1 client call at 0xc0005470 with both SHARCs in the
+original VISA foreground. Repeat the startup regression with the local bundle.
 
   ctest --preset strict -R original_arm0_start
 
