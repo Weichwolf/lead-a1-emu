@@ -25,7 +25,13 @@
   "updater": {
     "member": "Update Nord Lead A1 OS v1.36.exe",
     "bytes": 10825824,
-    "sha256": "f13b015770336aca4c7ce5a7205850ee147420bd38e1d1a4d8c45545dfb7837f"
+    "sha256": "f13b015770336aca4c7ce5a7205850ee147420bd38e1d1a4d8c45545dfb7837f",
+    "embedded_driver": {
+      "resource": ".rsrc/BIN/105",
+      "bytes": 587736,
+      "sha256": "f50c5bd1feb3e311c95c43e116d4fc6ae8242d111df73cf43fe279fc5e5b67a8",
+      "content_profile": "Windows USB driver installer with three INF files matching VID 0x0ffc, PID 0x0025."
+    }
   },
   "firmware": {
     "resource": ".rsrc/BIN/101",

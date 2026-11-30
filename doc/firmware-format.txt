@@ -93,12 +93,18 @@ revisions 2.0 and earlier. The Lead A1's MCU revision and pre-ARM sequence
 remain unidentified. A reset capture must establish the contents at ARM
 release, before OS instructions replace the vectors.
 The AM17xx boot report's collateral archive lists AIS generation/inspection
-and serial boot-host tools. The Windows updater has an instrument bundle and
-a host installer resource. The macOS disk image's `os.cab` is byte-identical
-to the Windows instrument bundle (`7z x -so` and `cmp`). The known TI AIS
-magic and documented ROM revision IDs are absent from direct scans of both
-host executables, the firmware bundle and all six decoded sections. These
-inventory checks leave the board's actual boot medium unresolved.
+and serial boot-host tools. The Windows installers for 1.32, 1.34 and 1.36
+contain BIN 101, byte-identical to the matching macOS `os.cab`. Each macOS
+app's Resources directory contains that CAB and an icon. Windows 1.36 also
+contains BIN 105, a host USB driver installer extracted and pinned in
+reference/1.36.json. In all six host executables, a direct scan for the known
+AM17xx AIS prefix with a first command and the documented ROM IDs found no
+matches. A scan for checksummed Nord headers with all three known section
+tags and load addresses found only the two CAB headers embedded in each PE.
+Earlier direct scans of the six decoded 1.36 sections also found no AIS
+magic or documented ROM IDs. These signatures cover the known directly
+stored formats. The installed loader's bytes, format and medium remain
+unresolved.
 
 The official legacy OS 1.32 and 1.34 Windows and macOS bundles are pinned in
 reference/historical-firmware.json. Extract the PE resource and the mounted
