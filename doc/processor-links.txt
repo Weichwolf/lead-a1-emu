@@ -165,12 +165,20 @@ same test and branch fall through only after the ARM drives its release high.
 Transport 1 jumps into an unconditional self-loop at word PC 1c47d7 (OS)
 or 1c0592 (TP). With the family PICR reset reference and the original
 configuration writes, SP0I remains routed to P6 and its LIRPTL mask is set.
-The replay supplies no interrupt. Transport 0 posts the PCG A enable and the
-historical fetch model rejects the PCG B enable, at word PC 1c5f72 (OS) or
-1c0b39 (TP), while the following jump's Decode suppression is active.
-Clocking the already posted A write to delivery yields the local PCG A
-routes described in sharc-pcg.txt. The peer clock/frame transfer remains
-open at PCG B delivery.
+Transport 0 posts the PCG A enable. The historical fetch model rejects the
+PCG B enable at word PC 1c5f72 (OS) or 1c0b39 (TP) while the following
+jump's Decode suppression is active. A separate schedule executes the
+captured store through the existing posted-write bridge after one owner
+CCLK of wait, then resumes the original jump. See sharc-pcg.txt.
+
+On the candidate DAI link, a recorded sequence of transport 0 PB03/04
+levels drives transport 1 PB03/04. The receiver's original SRU selectors
+carry these to SPORT0 CLK0 and FS0. The first pending SPORT0 A DMA
+transfer-control-block read follows the second observed bit-clock rise
+while the frame level is still unresolved. The access is at word address
+0x942ac in OS or 0x923cb in TP, with the core held in its self-loop. The DMA
+fabric rejects the TCB bus lock and dual-bus coupling before granting that
+read. The one-way replay supplies only clock and frame levels.
 
 The ARM pauses between select windows while the SHARC reference processes each
 captured window. This establishes data and control order with supplied GPIO,
