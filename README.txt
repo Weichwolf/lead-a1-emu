@@ -77,7 +77,7 @@ for local analysis. See doc/firmware-format.txt.
 The normal command verifies the pinned bundle, stages original OS sections and
 runs the prepared ARM and SHARC code. The current build runs the transport 1
 normal-word loader, resumes the upload after the ARM timer interrupt and
-reaches transport 1's finalizer at SHARC word PC 0x8c083. Use
+reaches FLUSH CACHE in transport 1's finalizer at SHARC word PC 0x8c088. Use
 ctest --preset strict -R original_arm0_start to repeat the startup regression
 with the local bundle.
 

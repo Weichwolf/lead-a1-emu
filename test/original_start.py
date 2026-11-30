@@ -23,10 +23,10 @@ def main(emulator):
     if not bundle.is_file():
         print("SKIP: original reference absent")
         return 77
-    # The ARM returns from its timer callback and reaches the SHARC finalizer.
+    # The original SHARC finalizer sets up its arithmetic frame and SPI interrupt.
     expected = (
-        "Firmware run failed: OS 1.36 SHARC transport 1 at PC 0x8c083 after "
-        "5352841 instructions: execution reached an undeclared instruction"
+        "Firmware run failed: OS 1.36 SHARC transport 1 at PC 0x8c088 after "
+        "5352846 instructions: execution reached an undeclared instruction"
     )
     for _ in range(2):
         result = run(emulator, bundle)

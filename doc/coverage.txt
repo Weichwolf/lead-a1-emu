@@ -433,9 +433,9 @@ ID  State    Current evidence / remaining work
              The callback, its trampoline and its SRAM queue poll share
              the interrupted ARM variant. The original exception return
              resumes the SPI receive poll at 0xc0175ae4. The normal
-             launch executes the ordinary transfer and the finalizer
-             prefix on transport 1 to PC 0x8c083 after 5,352,841 DSP
-             instructions.
+             launch executes the ordinary transfer, backward DO and
+             interrupt setup on transport 1 to FLUSH CACHE at PC
+             0x8c088 after 5,352,846 DSP instructions.
              The remaining uploads, both releases and restart are open in #3.
              An isolated replay using SHARC 6588471 and a supplied SPI
              stream reaches the terminal header at PC 0x8c019. It
