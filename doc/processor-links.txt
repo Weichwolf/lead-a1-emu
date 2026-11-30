@@ -222,16 +222,21 @@ rejects the original NESTM setting. An offline continuation of that core
 accepts a first programmable frame with NESTM still set and guards actual
 higher-priority preemption. With both DSP peripheral clocks continuing,
 the original vector at 0x8c044 jumps to 0x1c47da in OS or 0x1c0595 in TP.
-Eight original instructions retire including the vector and a normal-word
-store of MODE1. The next read of the current IDP DMA index at 0x2400
-stops in the former fetch model's I/O preview. The read PCs are 0x1c47ea
-and 0x1c05a5 respectively. See sharc-picr.txt and sharc-idp-dma.txt.
+The offline continuation holds the active frame across the current IDP DMA
+index read at 0x2400. With the supplied eight-CCLK bridge latency, the real
+IDP device returns the initial producer index. The original handler computes
+zero complete command pairs, takes its skip branch and restores saved MODE1.
+Both images retire 17 instructions including the vector before the next
+guard. OS requests the SPORT0 A chain pointer while its TCB load is pending.
+TP reaches a FLAG1 output toggle whose timing remains guarded. See
+sharc-idp-dma.txt, sharc-sport-dma.txt and sharc-flags.txt. These are model
+observations on the candidate links with the PDAP input unsupplied.
 
 The pinned LLVM core rejects lowering the original VISA foreground loop
 at 0x1c47d7 in OS or 0x1c0592 in TP and requires a classic foreground for
 interrupt entry. A separate control with an authored classic foreground
 accepts P6 with NESTM enabled and retires the original native vector.
-Handler continuation, PCB continuity, electrical phases and fitted clock
+Handler return, PCB continuity, electrical phases and fitted clock
 sources remain open for the complete board model.
 
 The ARM pauses between select windows while the SHARC reference processes each

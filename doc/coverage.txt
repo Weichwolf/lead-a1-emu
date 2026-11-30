@@ -233,8 +233,10 @@ ID  State    Current evidence / remaining work
              lanes fetch original RAM data. A paired run through the candidate
              PB01/02 and PB09/10 links completes four frames in each direction.
              SPORT3 still needs PB06 data. A reference with one active
-             interrupt frame accepts transport 1 P6 with NESTM set. It executes
-             the original vector and handler prefix up to the IDP MMIO read.
+             interrupt frame accepts transport 1 P6 with NESTM set. The
+             handler reads the live IDP index, skips an empty command ring
+             and restores MODE1. The OS SPORT0 A chain-pointer read overlaps
+             a pending TCB load. TP reaches a guarded FLAG1 output toggle.
              The pinned core accepts classic P6 in a separate control but
              stops at the original VISA loop in a preparation probe. Earlier
              pinned-core PMCTL access, full IRQ scheduling, physical wiring,
