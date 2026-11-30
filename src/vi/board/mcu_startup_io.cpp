@@ -8,6 +8,8 @@
 #include <armv5/memory.hpp>
 #include <cstdint>
 #include <exception>
+#include <optional>
+#include <stdexcept>
 #include <string_view>
 
 namespace lead_a1 {
@@ -18,6 +20,30 @@ McuStartupIo::McuStartupIo(PllResetCause cause) {
 
 armv5::Io McuStartupIo::callbacks() {
   return {.owner = this, .read = read, .write = write, .swap = swap};
+}
+
+std::optional<std::uint64_t> McuStartupIo::next_event_cycle() const {
+  const auto event = scheduler_.next();
+  return event ? std::optional{event->timestamp} : std::nullopt;
+}
+
+void McuStartupIo::arm_boundary(std::uint64_t cycles) {
+  if (const auto next = scheduler_.next()) {
+    if (next->timestamp <= cycles) {
+      const auto dispatch = scheduler_.claim();
+      if (!dispatch) { throw std::logic_error("PSC completion disappeared"); }
+      psc_.complete_transition();
+      const auto pru = psc_.pru_state();
+      if (!pru) { throw std::logic_error("PSC0 lacks its PRU module"); }
+      pruss_.set_module_state(*pru);
+      scheduler_.retire(dispatch->event);
+      scheduler_.complete(dispatch->event, std::nullopt);
+    }
+  } else if (psc_.transitioning()) {
+    // The VM startup profile uses a one-base-cycle PSC delay after retirement
+    // of the command write. Deliver completion at the next ARM boundary.
+    scheduler_.rearm(0, cycles + 1);
+  }
 }
 
 bool McuStartupIo::read(void *owner,
@@ -64,6 +90,7 @@ bool McuStartupIo::access(MemoryAccess access, bool writing, std::uint32_t &valu
     try {
       if (writing) {
         registers.write(offset, value);
+        if (&registers == &psc_ && mcu_ != nullptr) { mcu_->request_yield(); }
       } else {
         value = static_cast<std::uint32_t>(registers.read(offset));
       }

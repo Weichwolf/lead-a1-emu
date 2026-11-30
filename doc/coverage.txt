@@ -361,17 +361,21 @@ ID  State    Current evidence / remaining work
              support is tracked in armv5 #3. Lead A1 #2, #4 and #5 track
              composition and the processor bindings.
 3   partial  Normal invocation executes the original OS from ARM0 through
-             stack setup, BSS initialization, MMU activation and initial AINTC
-             configuration. The VM supplies power-on reset status, reset
-             AINTC state and zero RAM outside the loaded sections, including
-             two retained startup halfwords. The independent ARM926 trace
-             verifies the prefix with nonzero RAM sentinels elsewhere.
-             The regression checks two launches at the refused 32-bit
-             PSC0.PTSTAT read (0x01c10128, PC 0xc018cce8), after 2,539,569 ARM
-             instructions and 14 completed MMIO accesses. With equal inputs,
-             all three RAM regions match the independent ARM926 reference
-             byte for byte at that read. Subsequent startup, DSP release and
-             VM restart remain open in Lead A1 #3.
+             MMU activation, AINTC setup, PSC0's PRU enable and PRUSS INTC
+             and timer register configuration. The VM supplies power-on
+             reset status, zero retained startup markers and an idle PSC0
+             command read of zero. Its PSC0 completion deadline is one
+             ARM base cycle after command retirement. The event becomes
+             visible at the following ARM boundary and produces one busy
+             status poll in the tested startup path. Timer edges remain open.
+             The regression checks two launches at the first GPIO write,
+             a halfword at 0x01e2606c (PC 0xc0172c88), after 2,540,219 ARM
+             instructions and 75 completed MMIO accesses. The independent
+             ARM926 trace uses equivalent startup inputs and one busy poll.
+             The ordered MMIO operations, widths, addresses and write values
+             match that trace. All three RAM regions match byte for byte.
+             GPIO, subsequent startup, DSP release and VM restart remain
+             open in Lead A1 #3.
              The earlier checked ELF probe runs both original ARM0 entries
              to the first RSTYPE read and compares all RAM with the ARM926
              trace. See a1r-hardware.txt.

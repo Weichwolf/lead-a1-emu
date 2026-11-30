@@ -24,11 +24,11 @@ def main(emulator):
         print("SKIP: original reference absent")
         return 77
     # The independent ARM926 trace supplies power-on RSTYPE, zero retained
-    # startup markers and reset interrupt-controller state. PSC0 is absent.
+    # startup markers and reset device state. PSC0 reports one busy poll.
     expected = (
-        "Firmware run failed: OS 1.36 ARM MMIO read (4 bytes) at address 0x1c10128, "
-        "PC 0xc018cce8, variant 4, after 2539569 instructions and "
-        "14 completed MMIO accesses: unsupported device access"
+        "Firmware run failed: OS 1.36 ARM MMIO write (2 bytes) at address 0x1e2606c, "
+        "PC 0xc0172c88, variant 4, after 2540219 instructions and "
+        "75 completed MMIO accesses: unsupported device access"
     )
     for _ in range(2):
         result = run(emulator, bundle)

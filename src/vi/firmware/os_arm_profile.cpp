@@ -115,11 +115,16 @@ constexpr auto runtime_ranges = std::to_array<ArmRange>({
 });
 
 constexpr auto mmu_ranges = std::to_array<ArmRange>({
-    {.start = 0xc0172504, .end = 0xc0172574}, {.start = 0xc0172a3c, .end = 0xc0172a54},
-    {.start = 0xc0172a84, .end = 0xc0172b40}, {.start = 0xc0172b94, .end = 0xc0172bf8},
+    {.start = 0xc0172460, .end = 0xc01724c8}, {.start = 0xc01724f4, .end = 0xc0172500},
+    {.start = 0xc0172504, .end = 0xc0172574}, {.start = 0xc01725fc, .end = 0xc017263c},
+    {.start = 0xc0172640, .end = 0xc0172654}, {.start = 0xc0172a3c, .end = 0xc0172a54},
+    {.start = 0xc0172a84, .end = 0xc0172b40}, {.start = 0xc0172b94, .end = 0xc0172c8c},
     {.start = 0xc0173c48, .end = 0xc0173c58}, {.start = 0xc018bb68, .end = 0xc018bb6c},
-    {.start = 0xc018ccb8, .end = 0xc018ccc8}, {.start = 0xc018cce4, .end = 0xc018ccec},
+    {.start = 0xc018bd6c, .end = 0xc018bd90}, {.start = 0xc018bda4, .end = 0xc018be30},
+    {.start = 0xc018bf00, .end = 0xc018bf34}, {.start = 0xc018bfc8, .end = 0xc018c004},
+    {.start = 0xc018ccb8, .end = 0xc018ccc8}, {.start = 0xc018cce4, .end = 0xc018cd40},
     {.start = 0xc018efbc, .end = 0xc018efc8}, {.start = 0xc018efcc, .end = 0xc018efdc},
+    {.start = 0xc01908dc, .end = 0xc0190984}, {.start = 0xc0192260, .end = 0xc0192300},
     {.start = 0xc019bb18, .end = 0xc019bb84}, {.start = 0xc019bbb8, .end = 0xc019bbc8},
     {.start = 0xc019bc24, .end = 0xc019bc34}, {.start = 0xc019be80, .end = 0xc019bec4},
     {.start = 0xc019c070, .end = 0xc019c098}, {.start = 0xc019c0e4, .end = 0xc019c0f8},
