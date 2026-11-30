@@ -112,9 +112,12 @@ ID  State    Current evidence / remaining work
              delivery/retention under the PLL software reset remain open.
              The original CAB updater takes the destination base and erase
              geometry from the Update-mode memory reply. Original application
-             USB ports do not advertise image transfer or reply to its memory
-             queries. The Update-mode registration, reply and boot medium
-             mapping remain open.
+             USB ports do not advertise image transfer and leave its memory
+             queries unanswered at versions 1 through 3. Reconnect triggers
+             a fresh current-mode query. Both normal modes terminate the
+             retry, while a supplied mode-4 reply reaches protocol discovery.
+             Recovery-mode registration, reply and boot-medium mapping
+             remain open.
              Original instruction probes verify reset-marker consumption and
              two independent board inputs, EMIFA CS2 selector 1 and GP4[6].
              Independent missing-module probes pin the first GPIO, EMIFA,
@@ -232,8 +235,11 @@ ID  State    Current evidence / remaining work
              cover missing, invalid and stale state. A firmware-state producer
              and live parameter qualification remain open (parameter-ui.txt).
 7   partial  Offline original updater and firmware probes cover the software
-             reboot request through the first shutdown access. Separate
-             original same-image probes cover quiesce and the reset request
+             reboot request through the first shutdown access. Host probes
+             cover disconnect/reconnect, current-mode
+             verification and the first memory or UI query with supplied
+             recovery mode and protocol replies. Original same-image probes
+             cover quiesce and the reset request
              with explicit controller inputs. With an owned memory reply and
              acknowledgements, the original host transfers the exact bundle
              through Transfer End. The original macOS reply decoder verifies

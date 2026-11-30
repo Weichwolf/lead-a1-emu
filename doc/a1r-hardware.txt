@@ -1165,6 +1165,29 @@ A1R cold loader and its invocation remain unobserved.
 
 Updater-initiated software reset
 
+The original macOS CAB updater first asks for the current software mode.
+Original replies from OS (mode 0) and TP (mode 1) each trigger a single
+reboot request for mode 4. After the disconnect and reconnect events, the
+host asks for the current mode again. A second reply in the original
+application mode ends that attempt before protocol discovery. A mode-4
+reply goes directly to protocol discovery, both on the first query and
+after reconnect. The mode-4 test reply comes from an original version
+handler with an explicitly supplied mode-4 startup configuration.
+
+In separate protocol-discovery tests using that supplied mode, the original
+host selects advertised image-transfer version 2 or 3 and issues its
+corresponding memory query. With the real OS or TP capability reply, the
+host logs that image transfer is unsupported, then continues with its
+initial version 1. The TP capability list leads straight to the version-1
+memory query. The OS list first invokes its optional UI protocol. Its
+original UI information reply leads the host to send UI Begin. Both
+ordinary application ports receive the version-1 memory query without a
+reply or flash access, as with the version-2 and version-3 queries.
+These are bounded tests with supplied connection events and local frames.
+The installed cold/warm recovery path must supply the current mode and
+the memory reply before an erase can be planned. The original recovery
+endpoint and its reply remain open. See private lead-a1-src issue #1.
+
 An offline probe runs the original macOS updater's request-writing paths and
 feeds the resulting frames to the original USB receive-event handler in each
 published ARM image. The handler checks the frame and dispatches the reboot
