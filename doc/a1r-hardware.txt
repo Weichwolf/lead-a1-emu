@@ -1131,6 +1131,24 @@ leave the bytes before the first original instruction, including the
 installed reset vectors and first-stage loader, missing. See
 reference/historical-firmware.json and firmware-format.txt.
 
+The official Nord Lead 4 OS 1.32 Windows and macOS updaters, pinned in
+reference/historical-firmware.json, contain the same two-part CAB. The six
+sections decode to the same destination addresses as A1 1.36. The 616-byte
+OS ARM0 sections differ at only three initialized pointer words. The
+Lead 4 bundle and decoded sections contain no tested AIS header signature
+or documented AM17xx ROM identifier. Its Windows updater embeds the same
+host USB driver as the A1 updater. This corroborates a shared application
+entry convention and leaves installed first-stage bytes missing.
+
+In the same startup fixture, the Lead 4 OS reaches a byte write through a
+null field cleared during BSS initialization, before the first captured
+MMIO access. Its test program reaches RSTYPE and then attempts I2C0.MDR
+before the first SPI transaction for each of the tested reset and panel
+inputs. Both A1 images on the reference A1R fixture path reach SPI0 and
+I2C1. The Lead 4 results are bounded by the supplied A1 states. Its fitted
+board behavior and the A1R loader remain open. See private lead-a1-src
+issue #1 for the checked image identities, inputs and instruction addresses.
+
 Offline execution of the original macOS x86-64 updater follows the bundle
 through its image-transfer protocol. On the CAB path, the updater reads the
 first area in the first memory list returned by the device. Its block size

@@ -77,5 +77,31 @@
     "build": 82,
     "bytes": 314772,
     "sha256": "ab0ad90b0fc0ca920a64f131f6c4e670e54ed8bcc45d3b803594b2050680c5aa"
+  },
+  "cross_model_reference": {
+    "product": "Nord Lead 4",
+    "source_page": "https://www.nordkeyboards.com/legacy-products/nord-lead-4/downloads/",
+    "retrieved": "2026-11-30",
+    "os_version": "1.32",
+    "os_build": 810,
+    "test_version": "1.12",
+    "test_build": 54,
+    "windows_archive": {
+      "url": "https://www.nordkeyboards.com/wt/documents/749/Update%20Nord%20Lead%204%20OS%20v1.32.zip",
+      "bytes": 6470193,
+      "sha256": "d3d3e4b7705f90aab4747f7d3dc8c9aed907fdbc6c1b119de0c4cad317fedce7",
+      "bundle_resource": ".rsrc/BIN/101"
+    },
+    "macos_archive": {
+      "url": "https://www.nordkeyboards.com/wt/documents/748/Update%20Nord%20Lead%204%20OS%20v1.32.dmg",
+      "bytes": 12393895,
+      "sha256": "b4c9b979b08a179f0841cbe910c9e0944372409e47190c2e5a79b2ac0b605a07",
+      "bundle_member": "Contents/Resources/os.cab"
+    },
+    "bundle": {
+      "bytes": 3074576,
+      "sha256": "42bbad955e315f2294a5c846f42005abec75d8d5715066004135afd71ed16819"
+    },
+    "scope": "Cross-model software reference only. Nord's service list identifies a shared host part. The Lead 4 updater supplies two application images and the Windows host USB driver. The installed first stage and reset inputs remain open for both products."
   }
 }
