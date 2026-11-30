@@ -97,7 +97,11 @@ Board reset / ARM release
   the R42 pad facing L10 beside U22. This is a candidate continuity point
   for RESET on the photographed CLA29B. The apparent branch toward U22 is
   obscured at its body edge. Continuity at R42 and the reset source remain
-  open at power-on sequencing. See reference/hardware-images.json.
+  open at power-on sequencing. A nearby trace leaves candidate OSCIN lead
+  143 on the C162 side of C5 and runs toward the R114 legend. The path
+  from there to Y1 and the use of OSCOUT remain open at the clock-stability
+  boundary. TI's SPRM490 lists OSCIN and OSCOUT as analog linkage ports
+  without boundary cells. See reference/hardware-images.json.
   Fitted supplies, regulator sequencing and RESET/TRST/OSCIN nets, levels and
   timing remain open at power-up and release.
 
@@ -282,12 +286,21 @@ Boot selection / first medium access
   §4.3 describes external bias to override the internal pulls. TI's SPRACK9
   §§2.3.6 and 2.4.5 independently specify reset-time bias on multiplexed
   pins and CS0 for serial boot. The separate
-  OMAP-L137 EVM uses switched pull-ups on these shared boot/SPI signals
+  OMAP-L137 EVM uses switched 2 kΩ pull-ups on these shared boot/SPI signals
   and a bus switch to its flash (drawing 511342-0001 sheets 4, 14 and 16).
-  The pictured CLA29B shows a trace leaving U27 pin 11 between C134 and
-  C135. A round pad between C135 and RN13 lies beside pin 16, a candidate
-  BOOT[7]/SPI1_CLK access point. Its continuity, the destination of pin 11,
-  external bias and the A1R strap levels remain open.
+  At the AM1705's minimum 3.0 V I/O rail and 2.0 V VIH, the 300 µA
+  opposing-input current bound allows at most 3.33 kΩ for a passive pull-up
+  before accounting for other loads and resistor tolerance (SPRS657F
+  §§4.3, 5.3 and 5.5). This is a worst-case static check. The reset-edge
+  voltage, rise time and setup/hold still need independent evidence.
+  The pictured CLA29B shows the trace from U27 lead 11 passing between
+  C134 and C135 and appearing to turn toward a round pad beside the
+  C29/C134 legends. A separate trace from lead 8 reaches a round pad near
+  the U27 legend. Another round pad between C135 and RN13 lies beside
+  lead 16. These are candidate access points for SPI0_CLK/BOOT[2],
+  SPI1_SCS[0] and SPI1_CLK/BOOT[7], respectively. Lead 8 also serves as
+  UART2 TX when muxed for UART. The external bias and the endpoints of
+  these routes remain open at the first ROM transaction.
 
   Both SPI flash modes start with command 03h and a 24-bit address at
   offset zero on CS0. The SPI EEPROM modes use a 16-bit address. In the
@@ -311,6 +324,12 @@ Boot selection / first medium access
   Clock              6 (C)                  11                16
   From controller    5 (DQ0)                18                14
   To controller      2 (DQ1)                17                13
+
+  The SPRM490 boundary sample cells in the same signal order are
+  289/287/275/277 for SPI0 and 291/279/281/283 for SPI1. These corroborate
+  the package assignments for the passive pin comparison once RESET is
+  released. Identifying the actual controller at the first read still
+  requires correlating U38 S# and C with the candidate MCU signals.
 
   PTP pins 14 and 13 are also I2C1 SDA and SCL. With a SPI1 boot
   attachment, the first runtime I2C1 transaction requires those pads to
