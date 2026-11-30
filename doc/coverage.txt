@@ -54,7 +54,10 @@ ID  State    Current evidence / remaining work
              AM1707 EVM attach writes bit 0. Its attach hook
              also writes idle vectors before releasing the ARM. Both Nord
              images independently install their own eight vectors after
-             ARM0 entry. These are distinct vector producers. The AM1705
+             ARM0 entry. A separate DA830 PSP loader example copies 48
+             bytes through PRU0, waits at word index 6 and hands off to
+             a packaged ARM loader with an inherited stack dependency.
+             The A1R's producer and early reset bytes remain open. The AM1705
              BSDL corroborates the strap pad assignment and requires RESET
              released for sampling. A later pad sample needs to be checked
              against the actual reset-edge state. The candidate SPI and I2C AIS
