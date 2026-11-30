@@ -433,9 +433,10 @@ ID  State    Current evidence / remaining work
              The callback, its trampoline and its SRAM queue poll share
              the interrupted ARM variant. The original exception return
              resumes the SPI receive poll at 0xc0175ae4. The normal
-             launch executes the ordinary transfer, backward DO and
-             interrupt setup on transport 1 to FLUSH CACHE at PC
-             0x8c088 after 5,352,846 DSP instructions.
+             launch executes the ordinary transfer, backward DO,
+             interrupt setup and FLUSH CACHE on transport 1. It arms
+             the final vector DMA and reaches the delayed jump at
+             PC 0x8c08e after 5,352,852 DSP instructions.
              The remaining uploads, both releases and restart are open in #3.
              An isolated replay using SHARC 6588471 and a supplied SPI
              stream reaches the terminal header at PC 0x8c019. It
@@ -446,10 +447,12 @@ ID  State    Current evidence / remaining work
              PX from the terminal header, effective SYSCTL 0x204 and the
              old-value parallel register move. The backward DO and PCSTK
              write set LADDR 0x8c004 and PCSTK 0x8c003. The interrupt bit
-             operations then arm the SPI source in IMASK. This replay
-             reaches FLUSH CACHE at PC 0x8c088 after 4,878,435 DSP
-             instructions. Cache flush, vector DMA and application handoff
-             remain beyond this boundary.
+             operations then arm the SPI source in IMASK. The original
+             FLUSH CACHE retires and its invalidation settles. The final
+             SPI DMA is armed at address 0x92000 with count 384 and stride
+             1. The isolated replay reaches the delayed jump at PC
+             0x8c08e after 4,878,441 DSP instructions. Vector reception,
+             wake and the application handoff remain open.
              The earlier checked ELF probe runs both original ARM0 entries
              to the first RSTYPE read and compares all RAM with the ARM926
              trace. See a1r-hardware.txt.
