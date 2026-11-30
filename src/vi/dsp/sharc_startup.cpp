@@ -88,7 +88,7 @@ constexpr CodeRange sport_vector{.first = sport_interrupt.vector,
 constexpr CodeRange visa_foreground_loop{.first = visa_application_foreground,
                                          .end = visa_application_call_end};
 constexpr std::array sport_handler{CodeRange{.first = 0x1c47da, .end = 0x1c47fa},
-                                   CodeRange{.first = 0x1c4818, .end = 0x1c481f}};
+                                   CodeRange{.first = 0x1c4818, .end = 0x1c4823}};
 
 auto visa_application_spans(CodeRange body) {
   return std::array{CodeRange{.first = visa_second_call, .end = visa_application_call_end}, body};

@@ -74,10 +74,10 @@ for local analysis. See doc/firmware-format.txt.
   build/strict/lead-a1-emu doc/local/reference/firmware.bin
 
 The normal command verifies the pinned bundle, stages original OS sections and
-runs the prepared ARM and SHARC code. The startup trace reaches 0xc0005448
-after both original DSP releases and the subsequent ARM GPIO setup. Both
-SHARCs have entered the original VISA foreground. Repeat the startup
-regression with the local bundle.
+runs the prepared ARM and SHARC code. The startup trace covers both original
+DSP releases, subsequent ARM GPIO setup and allocator activity, and stops
+at the first PRU1 control write. Both SHARCs have entered the original VISA
+foreground. Repeat the startup regression with the local bundle.
 
   ctest --preset strict -R original_arm0_start
 

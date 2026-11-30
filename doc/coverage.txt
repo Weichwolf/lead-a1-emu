@@ -527,12 +527,17 @@ ID  State    Current evidence / remaining work
              instructions. The following original ARM GPIO setup retires
              166 ARM instructions and completes 18 MMIO accesses before
              returning to 0xc0005448. Both DSPs have reached 0x1c47d7
-             and sample FLAG0 low. With the return transition declared,
-             ARM runs to 0xc019bc34 after 18,431,840 instructions,
-             28,884,831 base cycles and 4,971,964 completed MMIO accesses.
-             Both DSPs remain at 0x1c47d7. A paired replay starts the
-             application DMA fabric from the original rotating-priority setting and
-             supplies the SPORT0/1 group as the first scan position.
+             and sample FLAG0 low. The declared allocator spans cover the
+             reachable unsorted-bin paths. With an owned heap, the
+             original allocator returns the chunk payload and matches
+             independent ARM926 bin and chunk updates for a split after
+             61 instructions and an exact fit after 59. The normal ARM0
+             run reaches a 32-bit write to PRU1 CONTROL (0x01c37800) at
+             PC 0xc0190774 after 18,431,967 instructions, 28,885,014 base
+             cycles and 4,971,964 completed MMIO accesses. Both DSPs
+             remain at 0x1c47d7. A paired replay starts
+             the application DMA fabric from the original rotating-priority
+             setting and supplies the SPORT0/1 group as the first scan position.
              Transport 1 loads six original SPORT descriptors, including
              the SPORT3 receiver. Its first selected sample needs PB06.
              A quiet low input lets the 24,000-CCLK replay compare 237
@@ -543,11 +548,14 @@ ID  State    Current evidence / remaining work
              clocks later. The vector jumps into the original VISA handler
              at 0x1c47da. With both MODE1 contexts prepared, the handler
              retires through the bank switch and reads the original IDP
-             index 0x13ee1 into secondary R1 at PC 0x1c47ea. The paired
-             run next reaches undeclared 0x1c47fa, the fallthrough of the
-             conditional jump at 0x1c47f7. The independent empty-ring
-             replay takes the jump to 0x1c4818. The cursor and condition
-             difference, full SPORT IRQ service, OS readiness and VM
+             index 0x13ee1 into secondary R1 at PC 0x1c47ea. With the SHARC
+             Bx writeback corrected, the initializer also sets secondary
+             I0. The paired run reads the consumer cursor 0x93ee1 and
+             takes the empty-ring branch to 0x1c4818. It restores MODE1,
+             then holds the SPORT0 A chain-pointer read for six CCLKs
+             while DMA installs 0x942ac and retires to 0x1c481f. The
+             cursor, branch and next pointer match the independent
+             reference. Full SPORT IRQ service, OS readiness and VM
              restart remain open in #3.
              An isolated replay using SHARC 6588471 and a supplied SPI
              stream reaches the terminal header at PC 0x8c019. It
