@@ -440,12 +440,14 @@ ID  State    Current evidence / remaining work
              processes all 599 ordinary OS transport 1 records and
              matches 51,755 final SRAM cells with the original payload.
              The replay uses 27,679 IOD0 grants and retires 4,878,421
-             DSP instructions. The isolated native finalizer probe reaches
-             PC 0x8c083 after 4,878,430 DSP instructions. PX matches the
-             original terminal header, effective SYSCTL is 0x204, and
-             the parallel register move consumes the previous value.
-             The backward DO, vector DMA and application handoff remain
-             beyond this replay boundary.
+             DSP instructions. The isolated finalizer continuation checks
+             PX from the terminal header, effective SYSCTL 0x204 and the
+             old-value parallel register move. The backward DO and PCSTK
+             write set LADDR 0x8c004 and PCSTK 0x8c003. The interrupt bit
+             operations then arm the SPI source in IMASK. This replay
+             reaches FLUSH CACHE at PC 0x8c088 after 4,878,435 DSP
+             instructions. Cache flush, vector DMA and application handoff
+             remain beyond this boundary.
              The earlier checked ELF probe runs both original ARM0 entries
              to the first RSTYPE read and compares all RAM with the ARM926
              trace. See a1r-hardware.txt.
