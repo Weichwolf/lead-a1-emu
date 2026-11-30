@@ -40,6 +40,16 @@ SPORT TCB loads lock BOTH IOP buses (HWR3-49/50). Active loads fail explicitly
 with PC/address/read/SPORT context until dual-bus lock coupling is implemented;
 they are not interleaved as ordinary independently arbitrated words.
 
+The original transport 1 clock replay exposes six simultaneous SPORT chain
+requests before frame synchronization. HWR3-36 gives chain requests the
+priority of their channels and requires a selected load to be atomic. At
+this boundary the original DCPR bit selects rotating groups, and the two
+possible first winners are SPORT1 A and SPORT3 A. The diagnostic's first
+reported SPORT0 A is a scan result before arbitration. Separate owner
+schedules read the winning original four-word blocks with real IOD0 grants
+and retain the 26-CCLK component boundary (HWR Table 3-32). The live fabric
+still rejects the lock. See processor-links.txt.
+
 The original clocked application now uses this same fabric and the existing
 peripherals/RAM. Earlier native loader/vector paths retain their separate
 functional SPI-group service; no complete clocked loader or CPU/bus arbitration

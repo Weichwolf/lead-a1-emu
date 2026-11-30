@@ -225,11 +225,14 @@ ID  State    Current evidence / remaining work
              The former core rejects the PCG B write during branch Decode
              suppression. A separate held-core owner schedule delivers its
              original store. Transport 1 self-loops with SP0I/P6 enabled.
-             On the candidate PB03/04 link, the B bit clock reaches SPORT0.
-             Its first DMA descriptor read stops at the historical fabric's
-             TCB bus lock while frame is still unresolved. Pinned-core PMCTL
-             access, serial data, physical wiring, reset and concurrent clocks
-             remain open.
+             On the candidate PB03/04 link, the B bit clock reaches SPORT0
+             through SPORT3. Six simultaneous first DMA descriptor requests
+             expose the historical fabric's TCB bus lock while frame is still
+             unresolved. Under the original rotating priority, only SPORT1 A
+             or SPORT3 A can win first. Both blocks load in separate held
+             references with four real IOD0 reads. Pinned-core PMCTL access,
+             coupled bus ownership, serial data, physical wiring, reset and
+             concurrent clocks remain open.
              TI's AIS generator corroborates the PSC and pinmux command
              encodings. The handoff state and its producer remain open.
              Both parts' SRAM and ARM0 destinations fall wholly inside the
@@ -319,7 +322,7 @@ ID  State    Current evidence / remaining work
              transport 0 left-justified stereo (32-bit main, 24-bit TP)
              and transport 1 12-slot TDM on the candidate output pads.
              In a one-way reference, transport 0's clock drives transport 1
-             SPORT0 as far as its first DMA descriptor request.
+             SPORT0 through SPORT3 as far as their first DMA descriptor requests.
              Physical clocks, converter wiring, full guest coupling and
              host audio remain open. See dsp-roles.txt.
 6   partial  Searchable GTK parameter table covers slots A-D. Snapshot checks
