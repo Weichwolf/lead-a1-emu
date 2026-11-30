@@ -41,6 +41,16 @@ External TCB accesses reject through
 the unavailable external-memory path. Mid-load parameter observation remains
 guarded; atomic publication does not assert hardware partial-read visibility.
 
+In the paired original OS continuation (processor-links.txt), the SPORT0 A
+chain-pointer read reaches the target after eight IOP clocks. With either
+candidate initial DMA group, the same channel holds the chain reservation
+and has captured all four words at 21 of 26 modeled CCLK. The device still
+rejects the read as mid-load. In a phase control with P6 sampled 32 CCLK
+later and both devices clocked throughout, the read completes after the
+load and returns the newly installed pointer. That control reaches a
+separate DAG Decode guard. Hardware read visibility and any additional
+core wait on overlap remain open (HWR 3-35/36, 3-50).
+
 RX has one complete-word buffer; TX has a distinct buffer and shifter owner.
 Taking a TX word and finishing its last bit are separate owner events. Standard
 completion and PCI intermediate-block interrupts follow actual count expiry;

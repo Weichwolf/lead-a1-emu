@@ -57,6 +57,12 @@ its return then reaches caller0x8c008. No input sample, physical pin/ARM GPIO
 connection or readiness is invented. Remaining loader/application execution,
 cold boot and audio remain open.
 
+In the paired TP continuation (processor-links.txt), the original P6
+handler reaches a level toggle of FLAG1 after restoring MODE1. The replay
+has FLAG1 configured as an output and driving low at that instruction. The
+timing guard stops before the latch changes. The model result leaves the
+physical pad route and output transition timing open.
+
   cmake --build --preset strict
   ctest --test-dir build/strict -R '^sharc_' --output-on-failure
   cmake --build build/strict --target quality

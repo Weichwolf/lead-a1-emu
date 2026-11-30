@@ -84,12 +84,16 @@ Exact CPU/fetch/control/receiver/bridge/fabric snapshots survive these failures.
 The complete payload/vector/SPI/DAI/SPORT oracles remain; full boot/audio and
 objective.txt acceptance are still open.
 
-The paired SPORT continuation in processor-links.txt reaches the installed
-P6 handler with the former core. After eight original instructions, the
-first live index read at 0x2400 stops in I/O preview at VISA PC 0x1c47ea
-(OS) or 0x1c05a5 (TP). The guard fires before requesting the read from the
-already bound IDP parameter device. The command cursor's live read timing
-and the first physical PDAP input are still open.
+The paired SPORT continuation in processor-links.txt holds one active P6
+frame through the first live index read at 0x2400. The bound IDP parameter
+device supplies the current producer index after the explicit eight-CCLK
+IOP wait. With no PDAP input supplied, ping A retains its initial index and
+all 128 transfers. The original consumer cursor matches that index after
+adding the internal-memory base. The original code computes zero complete
+command pairs and takes the skip branch in OS and TP with either candidate
+DMA starting group. An owned control checks both seven and eight CCLK and
+rejects eligible higher-priority preemption while preserving the pending
+read. The first physical PDAP input and command consumption remain open.
 
   cmake --build --preset strict
   ctest --preset strict -R '^(sharc_(idp_.*|pdap_.*)|original_sharc_clocked_iop)$' --output-on-failure
