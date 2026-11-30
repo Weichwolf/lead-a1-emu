@@ -59,6 +59,9 @@ ID  State    Current evidence / remaining work
              released for sampling. A later pad sample needs to be checked
              against the actual reset-edge state. The candidate SPI and I2C AIS
              traces have documented straps, framing and a ROM-close boundary.
+             TI's generator identifies the SPI clock-change argument and
+             record order. The candidate 03h prefix and CODE transfer have
+             conditional wire-time bounds. The fitted transition is open.
              The pictured TP5 has approximately 2.0 mm pitch in both axes.
              Pinout and electrical access remain open.
              Both SPI flash modes require external high levels on two pads.
