@@ -174,8 +174,13 @@ ID  State    Current evidence / remaining work
              Both paths set GP4[13] before the 87,621-instruction interval
              to first DSP select. The replacement sample locates a surface
              trace at the candidate package lead. Its electrical role and
-             reset-to-select timing remain open.
-             Actual pin timing and the gate-state producer remain open.
+             reset-to-select timing remain open, along with the gate-state
+             producer.
+             An event-ordered reference routes the first ARM0 SPI upload
+             into the former SHARC model's boot DMA. Its original kernel
+             drives FLAG1 high. Both original ARM paths then send the first
+             remainder halfword under candidate wiring and supplied GPIO,
+             reset and clock inputs. Remainder reception remains open.
              TI's AIS generator corroborates the PSC and pinmux command
              encodings. The handoff state and its producer remain open.
              Both parts' SRAM and ARM0 destinations fall wholly inside the

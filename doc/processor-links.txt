@@ -120,6 +120,26 @@ fixture GPIO replies and immediate SPI status do not establish paired DSP
 execution, physical SPI timing or electrical wiring. Detailed checks are
 recorded in private lead-a1-src issue #1.
 
+An event-ordered offline reference continues both original ARM0 startup
+paths through transport 1's first readiness read. It feeds the exact 768
+halfwords written by the ARM to the former in-tree SHARC SPI slave boot
+reference (revision ac7085e). With supplied reset, select and clock inputs,
+the receiver writes 384 words through IOD0 and raises the boot interrupt.
+The original interrupt return and boot kernel execute 171,754 instructions
+through the readiness prefix. The kernel drives FLAG1 high under each of
+three supplied CLK_CFG values (00, 01 and 10). Under the candidate GP3[3]
+wiring and known levels on the other sampled bits, the actual SHARC output
+supplies the ARM load's bit 3. The ARM then reselects transport 1 and writes
+the first halfword of its original remainder. Without the kernel, or with
+transport 0's sampled readiness bit unknown, the same GPIO read stops the
+trace before any remainder write.
+
+The SHARC reference runs at the ARM read boundary, so this trace establishes
+data and control order under supplied inputs. Fitted-board wiring, strap
+levels, SPI timing and reception of the remainder remain open. The pinned
+sharc::core still stops at the earlier PMCTL read described in sharc-clock.txt.
+Detailed probe inputs and results are recorded in private lead-a1-src issue #1.
+
 On the candidate AM1705, SPRS657F Table 3-15 places GP3[0..3] on PTP leads
 111/112/113/115. SPRUH93D Table 10-32 requires 8 in the four PINMUX10
 fields at bits [19:4] for GPIO operation. The standalone uploader does
