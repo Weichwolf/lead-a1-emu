@@ -5,9 +5,11 @@
 #include "vi/board/scheduler.hpp"
 #include "vi/board/spi_nor_link.hpp"
 #include "vi/board/spi_sharc_bus.hpp"
+#include "vi/dsp/memory/sharc_iop_bridge.hpp"
 #include "vi/dsp/memory/sharc_memory.hpp"
 #include "vi/dsp/memory/sharc_memory_bus.hpp"
 #include "vi/dsp/peripherals/sharc_control.hpp"
+#include "vi/dsp/peripherals/sharc_power.hpp"
 #include "vi/dsp/peripherals/sharc_spi.hpp"
 #include "vi/dsp/peripherals/sharc_spi_port.hpp"
 #include "vi/dsp/sharc_startup.hpp"
@@ -73,9 +75,12 @@ private:
     SharcControl control{true};
     SharcSpi spi{SharcSpiSlaveBootReference{}};
     SharcSpiPort port{spi};
+    SharcPower power;
     SharcMemory memory;
+    SharcMemory peripheral_registers;
+    SharcIopBridge iop{memory, peripheral_registers, {.first_word = sharc_pmctl1_word, .words = 1}};
     SharcMemoryBus ram_bus{memory, SharcPeripheralPhase::active};
-    SharcStartup startup{memory, control};
+    SharcStartup startup{memory, control, iop, power};
   };
 
   struct DspBoundary {

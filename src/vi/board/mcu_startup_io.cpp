@@ -5,6 +5,7 @@
 #include "vi/board/spi_sharc_link.hpp"
 #include "vi/dsp/memory/sharc_memory_bus.hpp"
 #include "vi/dsp/peripherals/sharc_control.hpp"
+#include "vi/dsp/peripherals/sharc_power.hpp"
 #include "vi/dsp/peripherals/sharc_spi_port.hpp"
 #include "vi/dsp/sharc_startup.hpp"
 #include "vi/mcu/pll_reset_status.hpp"
@@ -75,6 +76,8 @@ McuStartupIo::Dsp::Dsp() {
   memory.map_2148x_5mbit_ram();
   memory.map_io({.first_word = sharc_sysctl_word, .words = 1}, control);
   memory.map_io({.first_word = sharc_spi_first_word, .words = sharc_spi_word_count}, port);
+  memory.map_io({.first_word = sharc_pmctl1_word, .words = 1}, iop);
+  peripheral_registers.map_io({.first_word = sharc_pmctl1_word, .words = 1}, power);
 }
 
 McuStartupIo::McuStartupIo(PllResetCause cause)

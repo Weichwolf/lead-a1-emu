@@ -450,13 +450,19 @@ ID  State    Current evidence / remaining work
              PC 0x8c005 after 5,352,860 DSP instructions. The core
              executes that jump into uploaded short-word code, calls
              the common clock routine and returns through compact RTS.
-             Normal ARM0 launch stops at the second CALL at short-word
-             PC 0x1c47d4, after 5,361,146 DSP instructions. Both isolated
+             Normal ARM0 launch reaches the second CALL at short-word
+             PC 0x1c47d4 after 5,361,146 DSP instructions. Both isolated
              OS stream replays verify 8,286 additional instructions,
              six waits of 16/4096/16/4096/16/16 NOPs, a settled divider
              of 0x40000 with PMCTL 0x40012, and an empty PC stack after
-             RTS. The application initializer, remaining upload, both
-             releases and VM restart are open in #3.
+             RTS. The second CALL and 17 initializer instructions
+             configure FLAG directions and levels, write PMCTL1 and
+             set eight DAG modifiers. Normal startup reaches the first
+             SRU_PBEN2 read at PC 0x1c5b3c after 5,361,164 DSP
+             instructions. Both isolated replays check the posted
+             PMCTL1 write, settled clock gates, modifier values and
+             the short-word return frame. DAI routing, the remaining
+             upload, both releases and VM restart are open in #3.
              An isolated replay using SHARC 6588471 and a supplied SPI
              stream reaches the terminal header at PC 0x8c019. It
              processes all 599 ordinary OS transport 1 records and

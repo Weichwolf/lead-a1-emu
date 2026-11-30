@@ -79,8 +79,9 @@ The normal command verifies the pinned bundle, stages original OS sections and
 runs the prepared ARM and SHARC code. The current build runs the transport 1
 normal-word loader, resumes the upload after the ARM timer interrupt and
 executes the restored arithmetic loop. The uploaded SHARC code switches to
-VISA, runs its clock routine and reaches the second CALL at short-word PC
-0x1c47d4. Repeat the startup regression with the local bundle using
+VISA, runs its clock routine, and executes the second CALL through PMCTL1
+and the DAG modifier setup. The next guest instruction reads SRU_PBEN2 at
+short-word PC 0x1c5b3c. Repeat the startup regression with the local bundle using
 ctest --preset strict -R original_arm0_start.
 
 Native parameter UI

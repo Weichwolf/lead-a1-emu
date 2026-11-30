@@ -23,10 +23,10 @@ def main(emulator):
     if not bundle.is_file():
         print("SKIP: original reference absent")
         return 77
-    # The original VISA clock routine returns to the second uploaded CALL.
+    # The second uploaded CALL initializes peripheral clocks and DAG modifiers.
     expected = (
-        "Firmware run failed: OS 1.36 SHARC transport 1 at PC 0x1c47d4 after "
-        "5361146 instructions: execution PC is not a declared entry or saved continuation"
+        "Firmware run failed: OS 1.36 SHARC transport 1 at PC 0x1c5b3c after "
+        "5361164 instructions: execution reached an undeclared instruction"
     )
     for _ in range(2):
         result = run(emulator, bundle)

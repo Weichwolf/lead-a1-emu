@@ -16,13 +16,16 @@ namespace lead_a1 {
 
 struct SharcAccess;
 class SharcControl;
+class SharcIopBridge;
 class SharcMemory;
+class SharcPower;
 
 class SharcStartup {
 public:
   static constexpr std::uint8_t spi_interrupt_source = 12;
 
-  SharcStartup(SharcMemory &memory, SharcControl &control) : memory_(memory), control_(control) {}
+  SharcStartup(SharcMemory &memory, SharcControl &control, SharcIopBridge &iop, SharcPower &power)
+      : memory_(memory), control_(control), iop_(iop), power_(power) {}
 
   [[nodiscard]] bool started() const noexcept { return stage_ != Stage::reset; }
 
@@ -37,13 +40,16 @@ private:
     finalizer,
     finalizer_irq,
     foreground,
-    visa
+    visa,
+    application
   };
   void start(sharc::Core &core);
   void enter_loader(sharc::Core &core);
   void prepare_foreground(sharc::Core &core);
-  void prepare_visa(sharc::Core &core);
-  void prepare_at_pc(sharc::Core &core);
+  void prepare_visa(sharc::Core &core, unsigned int transport);
+  void prepare_at_pc(sharc::Core &core, unsigned int transport);
+  void issue_application_access(std::uint32_t pc);
+  void advance_application_devices(std::uint32_t cycles);
   void bind_memory(sharc::Core &core);
   [[nodiscard]] std::uint64_t enter_spi_interrupt(sharc::Core &core, unsigned int transport);
   [[nodiscard]] std::uint64_t bound_word(std::uint32_t address) const;
@@ -65,11 +71,14 @@ private:
   static constexpr std::size_t kernel_bytes = 1536;
   SharcMemory &memory_;
   SharcControl &control_;
+  SharcIopBridge &iop_;
+  SharcPower &power_;
   std::array<std::byte, kernel_bytes> code_{};
   std::vector<std::byte> visa_code_;
   SharcClock clock_{{.configuration = 0, .input_stable = true, .reset_settled = true}};
   std::exception_ptr device_fault_;
   std::optional<sharc::DeferredArithmeticLoop> foreground_loop_;
+  std::uint32_t application_entry_{};
   Stage stage_{Stage::reset};
   bool clock_access_{};
 };

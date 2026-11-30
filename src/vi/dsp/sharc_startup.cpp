@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "vi/dsp/sharc_startup.hpp"
 
+#include "vi/dsp/memory/sharc_iop_bridge.hpp"
 #include "vi/dsp/memory/sharc_memory.hpp"
 #include "vi/dsp/memory/sharc_memory_view.hpp"
 #include "vi/dsp/peripherals/sharc_clock.hpp"
 #include "vi/dsp/peripherals/sharc_control.hpp"
+#include "vi/dsp/peripherals/sharc_power.hpp"
 #include "vi/dsp/peripherals/sharc_spi_port.hpp"
 #include "vi/memory.hpp"
 
@@ -21,6 +23,7 @@
 #include <span>
 #include <sstream>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace lead_a1 {
@@ -50,6 +53,11 @@ constexpr std::uint32_t code_storage = 0;
 constexpr std::uint32_t io_storage = 1;
 constexpr std::uint32_t visa_storage = 2;
 constexpr MemoryAccess clock_register{.address = 0, .size = 4};
+constexpr std::uint32_t visa_second_call = 0x1c47d4;
+constexpr std::uint32_t visa_application_call_end = 0x1c47d7;
+constexpr std::array<std::uint32_t, 2> visa_application_entry{0x1c5b8d, 0x1c5b15};
+constexpr std::uint32_t application_power_store = 12;
+constexpr std::uint32_t application_power_end = 39;
 
 struct CodeRange {
   std::uint32_t first;
@@ -68,8 +76,13 @@ constexpr std::array stream_spans{CodeRange{.first = stream_entry, .end = code_b
                                   CodeRange{.first = code_base + 0x7b, .end = code_base + 0x7c}};
 constexpr std::array finalizer_spans{boot_spans[1],
                                      CodeRange{.first = finalizer_entry, .end = clock_entry}};
-constexpr std::array visa_spans{CodeRange{.first = 0x1c47d1, .end = 0x1c47d4},
+constexpr std::array visa_spans{CodeRange{.first = 0x1c47d1, .end = visa_second_call},
                                 CodeRange{.first = 0x1c0528, .end = 0x1c058c}};
+
+auto visa_application_spans(std::uint32_t entry) {
+  return std::array{CodeRange{.first = visa_second_call, .end = visa_application_call_end},
+                    CodeRange{.first = entry, .end = entry + application_power_end}};
+}
 
 sharc::CodeSpan code_span(const SharcMemory &memory, CodeRange range) {
   sharc::CodeSpan span{.address = range.first, .parcels = {}};
@@ -177,15 +190,16 @@ startup_access(sharc::MemorySpace space, sharc::MemoryView view, std::uint32_t a
   }
   const bool spi_port =
       address >= sharc_spi_first_word && address - sharc_spi_first_word < sharc_spi_word_count;
-  const bool io = space == sharc::MemorySpace::data &&
-                  (address == pmctl || address == sharc_sysctl_word || spi_port);
+  const bool io =
+      space == sharc::MemorySpace::data && (address == pmctl || address == sharc_pmctl1_word ||
+                                            address == sharc_sysctl_word || spi_port);
   if (view == sharc::MemoryView::normal_word && (io || normal_ram_address(address))) {
     return SharcAccess{.address = address, .width = SharcWidth::normal32};
   }
   return {};
 }
 
-void check_code_alias(SharcAccess access, bool visa) {
+void check_code_alias(SharcAccess access, bool visa, std::uint32_t application_entry) {
   const auto target = sharc_memory_view(access);
   const auto overlaps = [target](CodeRange range, SharcWidth width) {
     const auto first = sharc_memory_view({.address = range.first, .width = width});
@@ -197,11 +211,15 @@ void check_code_alias(SharcAccess access, bool visa) {
   const auto short_word = [&overlaps](CodeRange range) {
     return overlaps(range, SharcWidth::short16);
   };
-  const bool aliased = visa ? native(visa_jump) || std::ranges::any_of(visa_spans, short_word)
-                            : std::ranges::any_of(boot_spans, native) ||
-                                  std::ranges::any_of(setup_spans, native) ||
-                                  std::ranges::any_of(stream_spans, native) ||
-                                  std::ranges::any_of(finalizer_spans, native);
+  const bool aliased = [&] {
+    if (application_entry != 0) {
+      return std::ranges::any_of(visa_application_spans(application_entry), short_word);
+    }
+    if (visa) { return native(visa_jump) || std::ranges::any_of(visa_spans, short_word); }
+    return std::ranges::any_of(boot_spans, native) || std::ranges::any_of(setup_spans, native) ||
+           std::ranges::any_of(stream_spans, native) ||
+           std::ranges::any_of(finalizer_spans, native);
+  }();
   if (aliased) {
     std::ostringstream message;
     message << "SHARC RAM write to word 0x" << std::hex << access.address
@@ -350,16 +368,24 @@ void SharcStartup::prepare_foreground(sharc::Core &core) {
   stage_ = Stage::foreground;
 }
 
-void SharcStartup::prepare_visa(sharc::Core &core) {
-  memory_.set_pc(foreground_end);
-  const auto jump =
-      memory_.read({.address = foreground_end, .width = SharcWidth::wide48}, AccessKind::fetch);
-  sharc::CodeVariant variant{.spans = {code_span(memory_, visa_jump)},
-                             .entries = {foreground_end},
+void SharcStartup::prepare_visa(sharc::Core &core, unsigned int transport) {
+  const bool application = stage_ == Stage::visa;
+  const auto application_entry = application ? visa_application_entry.at(transport) : 0;
+  const auto pc = core.state().registers.pc;
+  memory_.set_pc(pc);
+  sharc::CodeVariant variant{.spans = {},
+                             .entries = {pc},
                              .interrupt_vectors = {},
                              .layout = foreground_layout(code_.size() / bytes_per_word, control_)};
-  visa_code_.clear();
-  for (const auto range : visa_spans) {
+  if (application) {
+    variant.layout.regions.push_back(
+        {.first = sharc_pmctl1_word, .count = 1, .storage_id = io_storage, .byte_stride = 4});
+  } else {
+    variant.spans.push_back(code_span(memory_, visa_jump));
+  }
+  std::vector<std::byte> parcels;
+  const auto ranges = application ? visa_application_spans(application_entry) : visa_spans;
+  for (const auto range : ranges) {
     auto &span = variant.spans.emplace_back(
         range.first, sharc::InstructionSet::visa, std::vector<std::uint16_t>{});
     variant.layout.regions.push_back({.space = sharc::MemorySpace::program,
@@ -367,7 +393,7 @@ void SharcStartup::prepare_visa(sharc::Core &core) {
                                       .first = range.first,
                                       .count = range.end - range.first,
                                       .storage_id = visa_storage,
-                                      .byte_offset = visa_code_.size(),
+                                      .byte_offset = parcels.size(),
                                       .byte_stride = sizeof(std::uint16_t),
                                       .writable = false,
                                       .initialized = true});
@@ -375,20 +401,26 @@ void SharcStartup::prepare_visa(sharc::Core &core) {
       const auto parcel =
           memory_.read({.address = address, .width = SharcWidth::short16}, AccessKind::fetch);
       span.parcels.push_back(static_cast<std::uint16_t>(parcel));
-      visa_code_.push_back(static_cast<std::byte>(parcel));
-      visa_code_.push_back(static_cast<std::byte>(parcel >> bits_per_byte));
+      parcels.push_back(static_cast<std::byte>(parcel));
+      parcels.push_back(static_cast<std::byte>(parcel >> bits_per_byte));
     }
   }
   const auto image =
       sharc::Core::compile({.variants = {variant}, .transitions = {}},
                            {.callbacks = {}, .mode1_context = core.state().registers.mode1});
-  bind_word({.address = foreground_end, .value = jump});
+  if (!application) {
+    bind_word(
+        {.address = pc,
+         .value = memory_.read({.address = pc, .width = SharcWidth::wide48}, AccessKind::fetch)});
+  }
+  visa_code_ = std::move(parcels);
   bind_memory(core);
   static_cast<void>(core.install(image, variant.id));
-  stage_ = Stage::visa;
+  application_entry_ = application_entry;
+  stage_ = application ? Stage::application : Stage::visa;
 }
 
-void SharcStartup::prepare_at_pc(sharc::Core &core) {
+void SharcStartup::prepare_at_pc(sharc::Core &core, unsigned int transport) {
   const auto entry = core.state().registers.pc;
   if (stage_ == Stage::reset) {
     start(core);
@@ -399,13 +431,32 @@ void SharcStartup::prepare_at_pc(sharc::Core &core) {
   } else if ((stage_ == Stage::finalizer_irq || stage_ == Stage::foreground) &&
              entry >= foreground_entry && entry < foreground_end) {
     prepare_foreground(core);
-  } else if (stage_ == Stage::foreground && entry == foreground_end) {
-    prepare_visa(core);
+  } else if ((stage_ == Stage::foreground && entry == foreground_end) ||
+             (stage_ == Stage::visa && entry == visa_second_call)) {
+    prepare_visa(core, transport);
+  }
+}
+
+void SharcStartup::issue_application_access(std::uint32_t pc) {
+  if (pc != application_entry_ + application_power_store) { return; }
+  // The startup profile uses the five-CCLK posted-write phase for PMCTL1.
+  iop_.issue({.pc = pc,
+              .address = sharc_pmctl1_word,
+              .operation = AccessKind::write,
+              .delivery_cycles = 5});
+}
+
+void SharcStartup::advance_application_devices(std::uint32_t cycles) {
+  for (std::uint32_t cycle = 0; cycle < cycles; ++cycle) {
+    // The elapsed interval ages a previous delivery. A write arriving on
+    // the following edge starts with its full PCLK effect delay.
+    power_.advance_half_pclk(1);
+    iop_.tick();
   }
 }
 
 std::uint64_t SharcStartup::advance(sharc::Core &core, unsigned int transport) try {
-  prepare_at_pc(core);
+  prepare_at_pc(core, transport);
   if (stage_ == Stage::finalizer && core.interrupt_latched(spi_interrupt.source) &&
       core.interrupt_ready(spi_interrupt)) {
     return enter_spi_interrupt(core, transport);
@@ -413,7 +464,9 @@ std::uint64_t SharcStartup::advance(sharc::Core &core, unsigned int transport) t
   const bool bypassed = (clock_.state().control & pll_bypass) != 0;
   clock_access_ = false;
   device_fault_ = {};
-  memory_.set_pc(core.state().registers.pc);
+  const auto pc = core.state().registers.pc;
+  memory_.set_pc(pc);
+  if (stage_ == Stage::application) { issue_application_access(pc); }
   memory_.begin_instruction();
   clock_.begin_instruction();
   if (stage_ >= Stage::finalizer) { control_.begin_core_instruction(); }
@@ -434,10 +487,11 @@ std::uint64_t SharcStartup::advance(sharc::Core &core, unsigned int transport) t
   memory_.commit_instruction();
   clock_.commit_instruction();
   if (stage_ >= Stage::finalizer) { control_.commit_core_instruction(); }
+  const auto clocks = static_cast<std::uint32_t>(result.progress.base_cycles);
   if (!clock_access_) {
-    const auto clocks = static_cast<std::uint32_t>(result.progress.base_cycles);
     clock_.advance({.core_cycles = clocks, .clkin_cycles = bypassed ? clocks : 0});
   }
+  if (stage_ == Stage::application) { advance_application_devices(clocks); }
   // VM startup clocks use eight ARM cycles per CLKIN cycle and one per
   // nominal SHARC core cycle outside PLL bypass.
   constexpr unsigned int arm_cycles_per_clkin = 8;
@@ -483,7 +537,7 @@ bool SharcStartup::write(sharc::MemorySpace space,
       return true;
     }
     if (stage_ != Stage::foreground && access.address >= normal_ram_first) {
-      check_code_alias(access, stage_ == Stage::visa);
+      check_code_alias(access, stage_ == Stage::visa, application_entry_);
     }
     check_bound_data_width(access);
     memory_.write(access, value);
