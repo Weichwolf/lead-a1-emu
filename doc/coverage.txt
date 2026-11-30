@@ -65,6 +65,10 @@ ID  State    Current evidence / remaining work
              TI's generator identifies the SPI clock-change argument and
              record order. The candidate 03h prefix and CODE transfer have
              conditional wire-time bounds. The fitted transition is open.
+             The related TI PSP source reads address zero, JEDEC ID and
+             the full ARM loader in separate selects. With low idle on
+             the 24-bit flash fixture it misdetects the address width.
+             This supplies a comparison for the actual first SPI trace.
              The pictured TP5 has approximately 2.0 mm pitch in both axes.
              Pinout and electrical access remain open.
              Both SPI flash modes require external high levels on two pads.
