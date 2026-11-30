@@ -1559,11 +1559,13 @@ Processors, addresses, signals and clocks
 - Under the candidate GP3/FLAG wiring, an event-ordered replay of OS and TP
   uses the original FLAG1 high and low drives from two persistent former-core
   SHARC instances to advance the original ARM through both complete uploads
-  and the two FLAG0 release stores. The replay stops with each SHARC at its
-  FLAG0 branch, before the releases reach the modeled inputs. The scope is
-  software sequence with supplied reset, clock and GPIO inputs. The first
-  physical FLAG samples still require package pinmux, continuity and idle
-  levels on the fitted board. See processor-links.txt.
+  and the two FLAG0 release stores. Each original SHARC wait repeats with
+  FLAG0 held low and falls through on its ARM-driven release. Transport 0
+  posts the PCG A enable. With supplied CLKIN edges, the delivered setting
+  drives PB07/08 and the local SPORT2 timing routes. PCG B delivery and the
+  first clock/frame transfer to transport 1 remain open. The first physical
+  FLAG samples still require package pinmux, continuity and idle levels on
+  the fitted board. See processor-links.txt and sharc-pcg.txt.
 - All four hash-verified SHARC streams share the same boot kernel. Its two
   bypass intervals and six wait loops match the transition order specified
   by ADI anomaly 15000020. As programmed, the final VCO is 36 × CLKIN and

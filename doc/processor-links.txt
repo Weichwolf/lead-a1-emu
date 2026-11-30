@@ -157,9 +157,20 @@ drives FLAG1 low before reaching its application FLAG0 wait.
 
 The outputs supply the four ARM GPIO reads in order (0x0008, 0x0002, 0, 0)
 under the candidate wiring. The original ARM then asserts the two FLAG0 release
-outputs (mask 4, then 1). The replay stops at those writes, with each SHARC's
-FLAG0 input still unresolved at its conditional branch. The next coupled check
-is propagation and sampling of those two release drives.
+outputs (mask 4, then 1). A continuation connects the original CLEAR and SET
+writes to the respective FLAG0 inputs after checking GPIO direction. Each
+SHARC takes its original wait backedge three times with the input low. The
+same test and branch fall through only after the ARM drives its release high.
+
+Transport 1 jumps into an unconditional self-loop at word PC 1c47d7 (OS)
+or 1c0592 (TP). With the family PICR reset reference and the original
+configuration writes, SP0I remains routed to P6 and its LIRPTL mask is set.
+The replay supplies no interrupt. Transport 0 posts the PCG A enable and the
+historical fetch model rejects the PCG B enable, at word PC 1c5f72 (OS) or
+1c0b39 (TP), while the following jump's Decode suppression is active.
+Clocking the already posted A write to delivery yields the local PCG A
+routes described in sharc-pcg.txt. The peer clock/frame transfer remains
+open at PCG B delivery.
 
 The ARM pauses between select windows while the SHARC reference processes each
 captured window. This establishes data and control order with supplied GPIO,
