@@ -13,6 +13,10 @@ ID  State    Current evidence / remaining work
              representation. Under the same layout, an exact capacity
              bound excludes forward-only AIS literal loads and fills even
              with overlapping writes and reuse of CAB bytes as literals.
+             TI's parser confirms compressed AIS framing. The unchanged
+             CAB contains neither header at any stored CODE fragment
+             start. A separate single OS record with the same
+             compressed bytes also exceeds either free extent.
              The installed representation and first CODE writer are open.
              Optional checks verify all six decoded sections and four DSP
              kernel identities. The manual, update and restore instructions,
@@ -65,6 +69,10 @@ ID  State    Current evidence / remaining work
              during the documented four initial SPI reads. All four alias
              to the same address and preserve XIP. The actual flash reset
              wiring and effective NVCR state remain open at first select.
+             The ROM's single-lane command has no read opcode in persistent
+             dual or quad mode with fixed extra lanes. A retained two-lane
+             XIP address aliases all four reads. A four-lane address
+             instead presents an exit confirmation on the first read.
              Candidate SPI1 shares its data pads with runtime I2C1.
              The I2C1 candidate starts at the address used by the original
              OS cache fill. The internal pulls alone select I2C0 slave,

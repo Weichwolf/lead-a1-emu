@@ -143,6 +143,13 @@
       "url": "https://www.ti.com/lit/zip/SPRABA4",
       "bytes": 171578,
       "sha256": "514c3e77af1ee2a47ac2ad1f21522c8630fd13249506ad7227753a5a792d05a0",
+      "aisparse": {
+        "file": "aisparse.exe",
+        "version": "1.14",
+        "bytes": 38032,
+        "sha256": "a7592da8f0b2664b68328807cbe9ede0d9a5d4cc578d62f06b070996ef2d6a1a",
+        "observation": "On an owned stream, the parser identifies a flag-1 compressed load with destination and a flag-0 continuation without destination. It lists both payloads and the following Jump & Close. This is host framing evidence."
+      },
       "sections": "AISgenD800K005-0.8.2.0 contains HexAIS_OMAP-L137.exe 1.27, 144384 bytes, SHA-256 dcabdb28e1593c0d0985d5f017c21bfa5682c92b2b182f4e06156bd28d9845d3. Offline generation for an owned ARM input emits Function Execute descriptors 0x00010006 for PSC and 0x00030007 for pinmux. A separate owned configuration emits 0x00020000 for PLL and 0x00040002 for EMIFB, with the supplied arguments in order before the first Section Load. The SPIMASTER generator emits owned Section Load records inside the documented ROM workspaces without an overlap diagnostic. With AIS_SeqReadEnable it emits 0x58535963 immediately after the magic. With an owned ARM ELF in an INPUTFILE directive, the generator emits a returning Jump to the loaded helper followed by Jump & Close to the distinct ELF entry. These are generator observations. The same package supplies UartHost/AIS_Util.cs (23271 bytes, SHA-256 0390d19290dad0a2ca7adc3a350264cbca4cc95c80441dc1e339a1f1b3fe0a77). In an offline host-parser probe using an owned Jump & Close AIS and in-memory I/O callbacks, the UART path requested eight greeting bytes, checked the first seven, and reached synchronization only when those matched. The same parser confirmed 16-bit start words for its SPI and I2C callback paths. These observations concern the host parser."
     },
     {
