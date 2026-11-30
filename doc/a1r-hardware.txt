@@ -1217,6 +1217,20 @@ diagnostic range. Its contents, protection on an installed A1R and use by
 the Update-mode handler remain open. The probe establishes original firmware
 behavior under the supplied geometry, pending board-correlated evidence.
 
+The original TP's separate 2.Ft stress test also excludes the flash prefix.
+With the same 4 MiB fixture it completes 780 four-byte reads, beginning at
+0x0806eb and ending at 0x3fee00 with a stride of 4703 bytes. It programs the
+read word ANDed with 0xffaaa555. The 780 writes become 789 PAGE PROGRAM
+commands because nine sample words cross 256-byte page boundaries. The
+split avoids the within-page wrap of the candidate Micron part (Rev J,
+Program Operations). The tested path issues no erase. Different prefix
+bytes yield the same command trace and both prefixes survive byte for byte.
+With a supplied program failure on the second page of a split write, the
+test stops and the bytes written to the first page are retained. The
+diagnostic constrains the runtime partition and page handling. The first
+512 KiB and its first ROM read remain uncharacterized on the A1R. See
+private lead-a1-src issue #1 for original-code and SPI traces.
+
 Micron Rev J Tables 6 and 9 define block protection for exactly that
 prefix with TB=1 and BP[2:0]=100. The steady status is 0x30 or 0xb0,
 depending on the status-register write-disable bit. Setting that bit while
