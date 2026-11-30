@@ -5,9 +5,12 @@ ID  State    Current evidence / remaining work
              Historical official 1.32 and 1.34 matched Mac/Windows CABs
              corroborate a shared TP image and stable pre-entry input gaps.
              Named installer resources and known raw image signatures
-             reveal no additional loader in these three releases. On a
-             4 MiB U38 with the pinned CAB, a separate full decoded OS CODE
-             copy cannot fit. The actual boot representation is open.
+             reveal no additional loader in these three releases. The
+             CABs also lack documented AIS command words at every byte
+             offset. On a 4 MiB U38 with the pinned CAB at the runtime
+             address, a full decoded OS CODE copy and a separate contiguous
+             stored OS CODE copy each exceed the available space for that
+             representation. The actual boot representation is open.
              Optional checks verify all six decoded sections and four DSP
              kernel identities. The manual, update and restore instructions,
              factory restore and ten partial banks are hash-pinned. The
@@ -166,6 +169,8 @@ ID  State    Current evidence / remaining work
              Both parts' SRAM and ARM0 destinations fall wholly inside the
              documented AM17xx non-NAND ROM workspaces. TI's related AM1707
              SPI UBL requests loads and entry within the shared window.
+             HexAIS emits a returning Jump before Jump & Close in an owned
+             test. The fitted loader's first entry and close remain open.
              The raw Nord CAB differs from the required AIS magic at the
              first serial read. The fitted ROM, actual workspace reuse and
              handoff remain open.

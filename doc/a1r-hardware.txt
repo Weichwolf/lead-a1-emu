@@ -265,8 +265,13 @@ Boot selection / first medium access
 
   The AIS magic is 54 49 50 41 in storage order on both serial media. The
   pinned Nord CAB starts with 00 00 00 20, so an unchanged CAB at offset zero
-  fails the documented AIS identification. HexAIS 1.27 can put Sequential
-  Read Enable immediately after the magic. For that layout, the initial
+  fails the documented AIS identification. A byte-by-byte search in the
+  hash-checked 1.32, 1.34 and 1.36 CABs found neither the magic nor any of
+  the stored command words in SPRABA4C §4 at any offset. This includes the
+  compressed section load. The unchanged CAB cannot supply an AIS command
+  after a seek into its bytes. A separately framed stream can still use CAB
+  bytes as data. HexAIS 1.27 can put Sequential Read Enable immediately
+  after the magic. For that layout, the initial
   eight bytes are still random reads before the ROM can switch framing
   (SPRABA4C §§4, 4.8, 9 and Figure 27). At 24/25 MHz input, the documented
   default master clocks are 923/962 kHz on SPI, 47.6/49.6 kHz on I2C0 and
@@ -332,9 +337,12 @@ Loader / image selection and installation
   at the same offset in the 4 MiB SPI fixture described below. Capture the
   complete fitted device to check the installed directory and preceding
   bytes. A 4 MiB U38 holding this exact CAB has 2,117,336 bytes outside the
-  CAB. The 3,147,088-byte decoded OS CODE cannot also fit there as a full
-  raw copy. If the installed CAB is the only source for CODE, startup must
-  decode its LZO1X data before entering CODE in SDRAM. TI AIS compressed
+  CAB. The free extents are [0, 0x080000) and [0x27b128, 0x400000).
+  The 3,147,088-byte decoded OS CODE cannot also fit there as a full raw
+  copy. The larger free extent is 1,593,048 bytes, so a separate contiguous
+  copy of the 1,753,907-byte stored OS CODE cannot fit either. If the
+  installed CAB is the only source for CODE, startup must decode its
+  LZO1X data before entering CODE in SDRAM. TI AIS compressed
   loads have their own command framing (SPRABA4C §4.9). The actual startup
   representation and decoder remain open. See reference/1.36.json and
   reference/sections.json. The first-stage loader, selected slot and reset
@@ -352,10 +360,16 @@ Loader / image selection and installation
   tolerate the overlapping shared-RAM loads, when the A1R's RAM windows
   become available, and the actual transfer target remain open.
   AIS Jump & Close specifies an entry address. The ROM closes the peripheral
-  and restores selected configuration before transferring control (SPRABA4C
-  §4.6). The post-ROM pinmux and clock state and the writer of each Nord
-  section remain open. The historical owned SPI flash boot case verifies a
-  synthetic loader through each candidate attachment.
+  and restores selected configuration before transferring control. A returning
+  AIS Jump calls previously loaded code while keeping the boot
+  peripheral open (SPRABA4C §§4.6–4.7). With an owned SPI ARM ELF outside
+  the ROM workspaces, HexAIS 1.27 emitted Section Load, Validate CRC, Jump
+  to the loaded helper, then Jump & Close to a different entry address.
+  This provides a candidate way to run a separate helper before ROM close.
+  The A1R loader's first executable bytes, use of either jump, post-ROM
+  pinmux and clock state and the writer of each Nord section remain open.
+  The historical owned SPI flash boot case verifies a synthetic loader
+  through each candidate attachment.
   TI's AISgen D800K005 package generates PSC and pinmux commands for the
   inherited settings identified below. With an owned ARM executable and
   explicit PSC0 module 4, PSC1 module 11 and PINMUX7/8 settings, HexAIS 1.27
