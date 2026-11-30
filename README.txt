@@ -1,11 +1,11 @@
-Nord Lead A1 firmware emulator — development bootstrap
+Nord Lead A1 firmware VM — development bootstrap
 
-The first reference instrument is the Nord Lead A1R. The project targets
-unmodified OS 1.36 on an evidence-based board model, original MIDI and audio,
-and reproducible firmware-development tests. The native GTK4 UI presents
-current parameter values in a table for slots A-D. See doc/objective.txt for
-the acceptance scope and doc/coverage.txt for current evidence and gaps.
-See doc/a1r-hardware.txt for the board profile and reset-to-entry inputs.
+The first firmware behavior reference is the Nord Lead A1R. The VM targets
+unmodified OS 1.36 from its ARM0 entry with a reproducible VM-supplied handoff.
+Original code drives MIDI and audio through the VM's processor and device
+models. The separate GTK4 viewer presents observed parameters for slots A-D.
+See doc/objective.txt for acceptance and doc/coverage.txt for current evidence.
+See doc/a1r-hardware.txt for the entry contract and physical reference findings.
 
 The application links armv5::core from Weichwolf/armv5 and sharc::core from
 Weichwolf/sharc. The integration check executes owned test programs on one ARMv5
@@ -14,9 +14,9 @@ live under src/vi. The CLI lives under src/app, and future host audio and MIDI
 transport belongs under src/host.
 
 Image parsing, verified local references and the GTK snapshot viewer are usable.
-The original OS 1.36 boot path, MIDI, audio and firmware-state publication remain
-open. The earlier original-firmware traces were captured with the former local
-cores at ac7085e. See doc/coverage.txt for the current status and trace references.
+A local ARM probe reaches the first device access from the OS 1.36 entry.
+Normal application execution, MIDI, audio and firmware-state publication remain
+open. See doc/coverage.txt for current and historical execution evidence.
 
 Build and checks (Linux, regular user)
 

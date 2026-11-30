@@ -1,7 +1,13 @@
 Acceptance coverage — see objective.txt for the complete scope
 
+VM startup supplies the original ARM0 handoff. Physical reset, installed boot
+media and board observations below are reference evidence. A missing input is
+a VM blocker when the guest needs it on a supported execution path.
+
 ID  State    Current evidence / remaining work
 1   partial  reference/1.36.json pins the updater, bundle and both parts.
+             The OS 1.36 entry contract is recorded in a1r-hardware.txt.
+             Live storage and peripheral inputs still need qualification.
              Historical official 1.32 and 1.34 matched Mac/Windows CABs
              corroborate a shared TP image and stable pre-entry input gaps.
              The Lead 4 update corroborates the ARM0 entry convention.
@@ -354,13 +360,15 @@ ID  State    Current evidence / remaining work
              delivery need binding to the external cores. ARM cache/write-buffer
              support is tracked in armv5 #3. Lead A1 #2, #4 and #5 track
              composition and the processor bindings.
-3   pending  Original A1R cold boot and reset remain open in Lead A1 #3.
-             Prepare the ARM and SHARC images required by that boot path.
+3   partial  Normal original OS startup from ARM0 and repeated VM restart
+             remain open in Lead A1 #3. Prepare the ARM and SHARC images
+             required by that path and connect the firmware-facing devices.
              A local armv5::core probe runs both original ARM0 entries through
              BSS and MMU setup to the first RSTYPE read using a checked ELF
              binding. All RAM matches an independent ARM926 trace. The
              strict-build JIT dispatcher still has a host fault. See
-             a1r-hardware.txt.
+             a1r-hardware.txt. The first implementation boundary is the
+             guest's 32-bit PLLC0.RSTYPE read at 0x01c110e4, OS PC 0xc018efd0.
              Earlier software-entry, handoff, SPI bootstrap and application
              traces used explicit inputs and the former local cores. Reconnect
              those regression oracles to the external core bindings.
@@ -385,7 +393,7 @@ ID  State    Current evidence / remaining work
              DMA starting cursor. The compared startup words are zero.
              Physical clocks, converter wiring, full guest coupling and
              host audio remain open. See dsp-roles.txt.
-6   partial  Searchable GTK parameter table covers slots A-D. Snapshot checks
+6   optional Searchable GTK parameter table covers slots A-D. Snapshot checks
              cover missing, invalid and stale state. A firmware-state producer
              and live parameter qualification remain open (parameter-ui.txt).
 7   partial  Offline original updater and firmware probes cover the software
@@ -406,8 +414,8 @@ ID  State    Current evidence / remaining work
              SPI fixture. It rejects a corrupt CODE payload after the SRAM
              copy in a separate fixture. The original test program diagnostic
              detects a mismatch in the combined SPI/I2C storage checksum.
-             End-to-end USB delivery, device-side update, reset selection,
-             recovery and power-loss cases remain open.
+             Persistent storage in the normal VM remains open. Installed
+             loader selection, cold update and recovery are reference work.
 8   partial  LLVM 19/C++23, mandatory clang-format and clang-tidy, hardening and
              ASan/UBSan gates cover the current build. The local suite covers
              synthetic execution, component transitions, parser and snapshot
@@ -416,7 +424,7 @@ ID  State    Current evidence / remaining work
 9   partial  Private reconstruction coordination and known image equivalence
              evidence are in coordination.txt and reconstruction-equivalence.txt.
              Full source-only bundle and execution equivalence remain open.
-10  pending  Runtime and timing comparisons against a stock Lead A1R remain open.
+10  optional Runtime and timing comparisons against a stock Lead A1R remain open.
 
 Reference traces before the core migration
 

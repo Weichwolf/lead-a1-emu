@@ -1,9 +1,9 @@
 Development and component ownership
 
 The project follows the app, virtual instrument and host organization used by
-blofeld-emu. Processor roles, memory maps, wiring and clocks are determined from
-Lead A1 evidence. Owned C++ headers sit beside implementations under src/ and
-include other components by paths relative to src/.
+blofeld-emu. Lead A1 evidence establishes the processor roles and the memory,
+signals and timing required by the firmware. Owned C++ headers sit beside
+implementations under src/ and include other components by paths relative to src/.
 
 src/app/          CLI, image inspection and native-core integration check.
 src/vi/           Lead A1 memory, firmware images, board and processor binding.
@@ -27,11 +27,12 @@ their respective repositories. Use the shared issue/branch workflow for each
 repository. Commit and push verified increments. Update cmake/native-cores.json
 after the required core revision has been merged and verify the consumer build.
 
-Lead A1 #1 establishes the A1R hardware profile, starting with the reset and
-boot-medium handoff. #2 covers board composition, #4 the ARMv5 binding and #5
-both SHARC bindings. #3 covers cold boot and reset, including the image
-preparation required for that path. #6 covers persistent cache and preparation
-across the firmware lifecycle. Record original-firmware findings and
+Lead A1 #1 records the firmware-facing profile and original OS entry contract.
+#2 covers VM peripheral composition, #4 the ARMv5 binding and #5 both SHARC
+bindings. #3 covers startup and restart of the original OS at the ARM0 entry
+through the normal application, including image preparation. #6 covers
+persistent cache and preparation across the firmware lifecycle.
+Record original-firmware findings and
 reconstruction interface questions in private lead-a1-src issues.
 Public core issues use owned fixtures and generic behavior.
 

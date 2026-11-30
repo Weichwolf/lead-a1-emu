@@ -3,17 +3,17 @@
 - Speak German with the user. Code, comments, documentation and UI are English.
 - Read doc/objective.txt before changing scope or claiming completion. Maintain
   doc/coverage.txt requirement by requirement. Bootstrap is not a working synth.
-- Use the Nord Lead A1R as the first hardware and behavior reference. Execute
+- Use the Nord Lead A1R as the first firmware behavior reference. Execute
   unmodified Nord Lead A1 OS 1.36 firmware. Do not substitute a host synthesizer,
   scripted MIDI replies or silently successful peripheral stubs.
-- The target is a complete hardware emulator. The original firmware is known
-  to work on the instrument and is the execution reference. Failed original
-  startup or operation requires correcting emulator behavior, hardware/input
-  assumptions or missing inputs, not patching firmware or narrowing acceptance.
-- Determine processors, part roles, clocks, memory maps and board wiring through
-  evidence. Do not import Blofeld hardware assumptions. Two bundle parts do not
-  establish MCU/DSP roles or Lead A1/A1R variants. Attribute board observations
-  to a verified model and revision before applying them to either profile.
+- The target is a firmware VM. Start at a verified original OS entry with a
+  reproducible VM-supplied handoff. Use firmware execution to establish required
+  instructions, guest-visible memory, clocks, signals and I/O. A physical reset
+  path and complete board reconstruction are optional reference work.
+- Base firmware-facing behavior on original execution, independent expectations
+  and relevant device documentation. Attribute physical observations to their
+  model and revision. Diagnose failed startup or operation at the first
+  affected boundary and fix the responsible VM, core or input contract.
 - Unsupported accesses must fail with address, operation, PC and execution
   context. Distinguish observations, hypotheses and hardware-verified behavior.
 - Keep owned C++ headers beside implementations under src/ in their component
