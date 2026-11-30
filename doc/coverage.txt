@@ -52,7 +52,12 @@ ID  State    Current evidence / remaining work
              evidence and first use of each missing input.
              TI lists revision D as the direct functional replacement for
              B/C of the same AM1705 grade. The candidate's ROM ID, reset
-             state and fitted rail/OSCIN sequencing remain open.
+             state and fitted rail/OSCIN sequencing remain open. The TI
+             debug routine recognizes the d800k005 suffix with CHIPREVID
+             low nibble 4 as silicon 3.0 and decodes ROM status from
+             0xffff0700. Both original A1 images preserve that input
+             window in the tested entry and software-reset request paths.
+             The actual status producer and value remain open.
              Photos of shared 60231 supply replacements identify labeled
              +5 V, +3.3 V and ±12 V supply rails. A keyboard A1 photo and
              CLA29B header placement identify P1 as the candidate power

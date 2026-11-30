@@ -83,6 +83,30 @@
     },
     {
       "author": "Texas Instruments",
+      "title": "C6-Integra device support for Code Composer Studio, version 1.1.0",
+      "url": "https://software-dl.ti.com/sdo/sdo_apps_public_sw/CCSv6/device_support/integra_device_support_1.1.0.zip",
+      "bytes": 89673,
+      "sha256": "be26cfd1fcd79145878fd7e47e65202606bee6a48a791859c17e918e2514aec1",
+      "sections": "emulation/boards/evmomapl138/gel/OMAPL1x_debug.gel, 33933 bytes, SHA-256 18d835beb02cdebf3b1af47bf05ff9747f8df3c3189b5de43441d8d16529204e. Print_ROM_Info checks the ARM ROM suffix, CHIPREVID, BOOTCFG and the local ROM-status word. Offline fixture confirms d800k005 with CHIPREVID low nibble 4 prints silicon 3.0 and takes the odd-revision boot-mode table. The status byte for the ARM branch comes from bits [15:8] of 0xffff0700. This is debugger-tool evidence with supplied memory values."
+    },
+    {
+      "author": "Texas Instruments",
+      "title": "C6000 device support for Code Composer Studio, version 1.1.7",
+      "url": "https://software-dl.ti.com/sdo/sdo_apps_public_sw/CCSv9/c6000_device_support_1.1.7.zip",
+      "bytes": 1438057,
+      "sha256": "fc99febab60c7bff8967273c18a10a16088cb007963de5b7abd8f7f03e9574c8",
+      "sections": "emulation/boards/evmc6747/gel/C674x_debug.gel is byte-identical to the pinned OMAPL1x_debug.gel in the C6-Integra package."
+    },
+    {
+      "author": "Texas Instruments",
+      "title": "OMAPL138/C6748 ROM Bootloader Resources and FAQ, SPRACM8A",
+      "url": "https://www.ti.com/lit/an/spracm8a/spracm8a.pdf",
+      "bytes": 615289,
+      "sha256": "13db249454701df167ddc9b54a072db9b17c97434854ae582c3d8707fa0a33fa",
+      "sections": "Section 4 describes the shared OMAP-L1x debug GEL for OMAP-L13x, AM1x and C674x. It specifies ROM identity, boot status and PLL/PSC reporting with the MMU disabled. Raw fixture readback is separate from a debugger session that changes the target MMU state."
+    },
+    {
+      "author": "Texas Instruments",
       "title": "Using SimpleLink MSP432E4 microcontrollers over the JTAG interface, SLAA777A",
       "url": "https://www.ti.com/lit/an/slaa777a/slaa777a.pdf",
       "bytes": 1073046,
@@ -290,7 +314,9 @@
       "chiprevid_3_0_low_nibble": "0x4",
       "jtag_id_scope": "The SPRM490 preliminary IDCODE is 0x0b7df02f. Its low 28 bits match the production DEVIDR0 values shared by AM1705 and AM1707. Capture full IDCODE with RESET released, DEVIDR0, CHIPREVID and the package marking.",
       "rom_id_address": "0xfffd0008",
-      "rom_id_scope": "SPRABA4C Appendix E maps 1.0/1.1 to D800K001, 2.0 to D800K003 and 2.1 to D800K005. It leaves revision 3.0 unassigned."
+      "rom_id_scope": "SPRABA4C Appendix E maps 1.0/1.1 to D800K001, 2.0 to D800K003 and 2.1 to D800K005. The shared TI debug GEL associates a d800k005 suffix with both 2.1 and 3.0 using CHIPREVID to distinguish them. The A1R's identifier and exact bytes remain unobserved.",
+      "arm_rom_status_address_candidate": "0xffff0700",
+      "arm_rom_status_byte_bits": "15:8"
     },
     "reset_boundary": "Candidate high reset vector ffff0000 and ROM fffd0000 precede the first supplied ARM0 byte at ffff0020. Actual chip marking, reset release and vector contents, BOOTCFG straps, ROM revision, secondary boot image and launch state still require evidence."
   },
