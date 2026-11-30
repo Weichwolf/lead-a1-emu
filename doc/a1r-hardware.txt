@@ -210,11 +210,37 @@ First ARM fetch / ROM execution
   functional replacement for both AM1705BPTP4 and AM1705CPTP4. SPRZ311E
   maps package codes B/C/D to silicon 2.0/2.1/3.0. This supports using the
   older AM17xx boot interfaces as functional references for the D candidate.
-  Section 1 limits the report's ROM behavior to its listed identifiers. The
-  revision 3.0 identifier, ROM bytes and reset state still require a sample.
+  Section 1 limits the report's ROM behavior to its listed identifiers.
+  TI's shared OMAPL1x_debug.gel handles a d800k005 suffix with CHIPREVID low
+  nibble 4 as silicon revision 3.0 and the same suffix with other values
+  as 2.1. A local replay of that routine confirms both branches. This is
+  tool evidence for d800k005 as a candidate on 3.0. The fitted identifier,
+  complete ROM bytes and reset state still require a sample.
   Both regions are separate inputs from the sections carried in the decoded
   update. The historical reset probe in board-scheduler.txt starts at ARM
   release with explicit vector/ROM inputs.
+
+  The same TI routine checks the low byte of the ARM ROM word at
+  0xfffd000c for ASCII k. If it matches, it reads ROM status bits [15:8]
+  from ARM-local RAM at 0xffff0700. Otherwise it selects related-family
+  DSP ROM and status apertures. That fallback is outside the documented
+  AM1705 ARM memory map. Retain the full ARM ROM identifier at 0xfffd0008
+  and the raw word at 0xffff0700 alongside BOOTCFG, CHIPREVID and PC.
+  In the d800k005 fixture the routine decodes 5 as peripheral open failure,
+  9 as invalid AIS keyword and 17 as Function Execute failure. These
+  distinguish candidate boot boundaries when the actual ROM writes the
+  word. The script also prints no error for a supplied status byte of zero.
+  An observed zero requires evidence that this boot populated the word.
+  The character check and status table are diagnostic-tool behavior.
+  See SPRACM8A §4 and reference/ti-family.json.
+
+  Bounded runs of both original A1 images leave the 32-byte window at
+  0xffff0700 untouched from supplied ARM0 entry through the first I2C1
+  line sample. Separate original software handoff and reset-request traces
+  also leave it intact up to their transfer or withheld-reset boundary.
+  The physical reset and missing first stage may change it. The ROM writer,
+  value and validity on the A1R remain open at the initial ROM transaction.
+  See private lead-a1-src issue #1.
 
   TI's AM1707 EVM GEL attach hook initializes pinmux, clocks, PSC and EMIFs.
   Its Enable_ARM turns on PSC0 module 7, writes self-branches to the first
@@ -264,6 +290,11 @@ Boot selection / first medium access
   UART0                       1 0 1 1 0         0x008f / 0x0083
   UART1                       1 0 1 1 1         0x008f / 0x008b
   UART2                       1 0 1 0 0         0x008f / 0x0082
+
+  Table 6 separately lists Emulation Debug at 1 1 1 1 0
+  (0x008f / 0x0087) without an AIS medium. The shared debug GEL labels
+  that combination in the d800k005 fixture. That label is separate from
+  the fitted A1R boot setting and gives no reset-time bus trace.
 
   The documented internal pulls alone would select I2C0 slave (0x0008).
   Every other listed mode requires overriding at least one pull. The A1R
