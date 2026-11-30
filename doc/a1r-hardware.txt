@@ -1088,9 +1088,24 @@ The original EP0 vendor input request 1 returns the published value from
 transmits it as a big-endian halfword after its instrument and model bytes.
 Both paths were exercised after original startup continued through RSTYPE,
 using explicitly supplied retained bytes and saved ARM handoff state. The
-pinned macOS updater's original Version decoder parses the field. Its
-correspondence to the fitted board revision remains open. See private
-lead-a1-src issue #1.
+pinned macOS updater's original Version decoder parses the field.
+
+The pinned Windows updater's WinUSB capability path reads vendor request 1
+and stores its two bytes as the hardware revision. The extended version
+formatter uses that value for its HW field. An offline replay passes the
+original OS and TP replies through the unchanged Windows code with explicit
+WinUSB callbacks. The model reply stays separate. The read helper rejects a
+one-byte result. In both pinned macOS architectures the tested capability
+path leaves the HW field at its constructor value of zero. The extended
+version path passes that value to the formatter. It also passes through a
+seeded value in a separate control. A macOS HW zero from this path gives no
+revision evidence.
+
+Capture the raw request-1 reply and its software mode alongside a fitted
+board's marking. The observed value comes from retained SRAM in the OS/TP
+path. The supplied Update-mode configuration can overwrite it. Its cold
+producer and correspondence to the fitted board revision remain open. See
+reference/1.36.json and private lead-a1-src issue #1.
 
 The test program checks the saved 0x8001fff6 marker independently of its
 earlier CS2 branch. A valid value of 1 selects its alternate "Heat" task
