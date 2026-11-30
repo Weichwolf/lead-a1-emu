@@ -4,6 +4,9 @@ ID  State    Current evidence / remaining work
 1   partial  reference/1.36.json pins the updater, bundle and both parts.
              Historical official 1.32 and 1.34 matched Mac/Windows CABs
              corroborate a shared TP image and stable pre-entry input gaps.
+             The Lead 4 update corroborates the ARM0 entry convention.
+             Its test image reaches I2C0 before SPI with the same supplied
+             inputs that lead to SPI0 and I2C1 on the A1R fixture path.
              Named installer resources and known raw image signatures
              reveal no additional loader in these three releases. The
              CABs also lack documented AIS command words at every byte
