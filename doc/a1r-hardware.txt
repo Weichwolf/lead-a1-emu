@@ -50,6 +50,18 @@ Board reset / ARM release
   mapping is corroboration to check against a raw sample, with the A1R
   value and applicability still open.
 
+  For the shared replacement supply 60231, the photographed Nord Power IEC
+  1.01 assembly shows +12 V, +3.3 V and +5 V legends near its output section.
+  U1's LM2676 S-5.0 marking identifies a fixed 5 V regulator (TI SNVS031N
+  ordering addendum). A photographed version 1.3 replacement shows the
+  -12 V and +3.3 V legends. The installed keyboard A1 photo shows a supply
+  ribbon running toward the mainboard edge beside the pedal jacks. On CLA29B,
+  P1 at that edge is the candidate power input. The fitted A1R supply revision,
+  cable contact assignments and rail arrival times remain open. The first
+  affected step is power-on sequencing before U27 RESET release. The photos
+  establish the labeled supply rails. The downstream generation and timing of
+  U27's core and 1.8 V supplies remain open. See reference/hardware-images.json.
+
   For the candidate package, SPRS657F Tables 3-3/4 place RESET at pin 146,
   TRST at 150 and OSCIN at 143. Sections 5.3 and 6.3 specify the core supplies
   first, followed by the 1.8 V and 3.3 V supplies in either order. For the
