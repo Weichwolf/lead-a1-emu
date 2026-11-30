@@ -28,7 +28,8 @@ ID  State    Current evidence / remaining work
              B/C of the same AM1705 grade. The candidate's ROM ID, reset
              state and fitted rail/OSCIN sequencing remain open.
              TI sources distinguish the ARM PSC reset gate from BOOTRDY and
-             give conflicting BOOTRDY defaults. TI's AM1707 EVM attach hook
+             give conflicting BOOTRDY defaults and bit positions. The
+             AM1707 EVM attach writes bit 0. Its attach hook
              also writes idle vectors before releasing the ARM. Both Nord
              images independently install their own eight vectors after
              ARM0 entry. These are distinct vector producers. The AM1705
@@ -97,6 +98,10 @@ ID  State    Current evidence / remaining work
              control Version reply. Physical revision mapping remains open.
              The original updater's reboot requests reach the firmware's
              software-reset method with the requested retained mode.
+             Both reset tails wait in a local branch when delivery is
+             withheld. The related TI OMAP-L137 header corroborates the
+             offset. Hardware delivery and reset register lock state
+             remain open. Original marker handling tests RSTYPE bit 0.
              Separate original watchdog code uses Timer64P1. The candidate
              watchdog timeout is a POR. Watchdog activation on the A1R and
              delivery/retention under the PLL software reset remain open.
