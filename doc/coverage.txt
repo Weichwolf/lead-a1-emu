@@ -289,9 +289,9 @@ ID  State    Current evidence / remaining work
              and restores MODE1. The OS SPORT0 A chain-pointer read overlaps
              a pending TCB load. TP reaches a guarded FLAG1 output toggle.
              The pinned core accepts classic P6 in a separate control but
-             stops at the original VISA loop in a preparation probe. Earlier
-             pinned-core PMCTL access, full IRQ scheduling, physical wiring,
-             reset and actual clock phases remain open.
+             stops at the original VISA loop in a preparation probe. Full
+             IRQ scheduling, physical wiring, reset and actual clock phases
+             remain open.
              TI's AIS generator corroborates the PSC and pinmux command
              encodings. The handoff state and its producer remain open.
              Both parts' SRAM and ARM0 destinations fall wholly inside the
@@ -398,21 +398,24 @@ ID  State    Current evidence / remaining work
              The original ARM writes 768 SPI halfwords. Transport 1 receives
              384 DMA words matching the original CODE section, raises a
              completion interrupt and leaves transport 0 untouched.
-             The normal CLI stops at GPIO 0x01e2604a (PC 0xc0134948)
-             after 3,216,408 ARM instructions, 4,364,648 base cycles and
-             33,651 completed MMIO accesses. The synchronized DSP reply
-             is unresolved. Later startup, DSP execution and VM restart
-             remain open in Lead A1 #3.
+             At the first ARM readiness read, the earlier SPI-only path
+             matches the ARM926 replay across all 33,651 accepted MMIO
+             requests and every byte in the three ARM RAM regions. The
+             replay uses the observed poll and 47 interrupt boundaries.
+             The DMA completion now starts the selected SHARC interrupt
+             and its original RTI, delayed CALL and clock routine. VM
+             inputs supply the boot interrupt enables, low undriven
+             handshake inputs and stable CLK_CFG=0. The original routine
+             reaches PC 0x8c0b2 after 8,287 DSP instructions and the five
+             PMCTL reads and six writes. The next FLAGS operation lies
+             outside the prepared span. The DSP reply, later startup and
+             VM restart remain open in Lead A1 #3.
              The earlier checked ELF probe runs both original ARM0 entries
              to the first RSTYPE read and compares all RAM with the ARM926
              trace. See a1r-hardware.txt.
              Earlier software-entry, handoff, SPI bootstrap and application
              traces used explicit inputs and the former local cores. Reconnect
              those regression oracles to the external core bindings.
-             Pinned sharc::core preparation of the original SPI boot
-             vector and delayed call stops at the IMASK immediate write
-             at word PC 0x8c006 (Type 17a). The isolated clock routine
-             also needs the absolute PMCTL read at 0x8c091 (Type 14a).
              Bounded original-code Note Trig probes cover raw CS2 button
              changes through the panel event queue and model-dependent
              dispatch. Separate logical-event probes cover press, release

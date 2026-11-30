@@ -8,6 +8,7 @@
 #include "vi/dsp/memory/sharc_memory.hpp"
 #include "vi/dsp/memory/sharc_memory_bus.hpp"
 #include "vi/dsp/peripherals/sharc_spi.hpp"
+#include "vi/dsp/sharc_startup.hpp"
 #include "vi/mcu/aintc.hpp"
 #include "vi/mcu/gpio.hpp"
 #include "vi/mcu/i2c.hpp"
@@ -27,6 +28,7 @@
 #include <cstdint>
 #include <exception>
 #include <optional>
+#include <sharc/core.hpp>
 #include <string_view>
 #include <vector>
 
@@ -44,6 +46,8 @@ public:
   [[nodiscard]] armv5::Io callbacks();
 
   void bind_core(armv5::Core &mcu) noexcept { mcu_ = &mcu; }
+
+  void bind_dsps(std::array<sharc::Core, 2> &dsps);
 
   void arm_boundary(std::uint64_t cycles);
   [[nodiscard]] std::optional<std::uint64_t> next_event_cycle() const;
@@ -67,6 +71,7 @@ private:
     SharcMemory memory;
     SharcSpi spi{SharcSpiSlaveBootReference{}};
     SharcMemoryBus ram_bus{memory, SharcPeripheralPhase::active};
+    SharcStartup startup;
   };
 
   static bool
@@ -77,6 +82,7 @@ private:
   swap(void *owner, std::uint32_t address, unsigned int width, std::uint32_t &value) noexcept;
   [[nodiscard]] bool access(MemoryAccess access, bool writing, std::uint32_t &value) noexcept;
   void dispatch(BoardEvent event);
+  void complete_event(BoardEvent event, std::optional<std::uint64_t> following);
   void schedule_usb(std::uint64_t cycles);
   void schedule_spi(std::uint64_t cycles);
   void schedule_boot_dma(std::uint64_t cycles);
@@ -130,9 +136,10 @@ private:
                                    {.base = i2c1_base, .size = 0x1000, .registers = &i2c1_},
                                    {.base = gpio_base, .size = 0x1000, .registers = &gpio_},
                                    {.base = panel_base, .size = 8, .registers = &panel_}}};
-  static constexpr unsigned int event_sources = 7;
+  static constexpr unsigned int event_sources = 9;
   BoardScheduler scheduler_{BoardScheduleState{.sources = std::vector<BoardSource>(event_sources)}};
   armv5::Core *mcu_{};
+  std::array<sharc::Core, 2> *dsps_{};
   std::optional<McuIoFault> fault_;
   std::uint64_t completed_{};
 };

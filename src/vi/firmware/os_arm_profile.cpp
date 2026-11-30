@@ -196,7 +196,7 @@ constexpr auto mmu_ranges = std::to_array<ArmRange>({
     {.start = 0xc0005ee8, .end = 0xc00065cc},
     {.start = 0xc0006754, .end = 0xc000677c},
     {.start = 0xc00071dc, .end = 0xc0007238},
-    {.start = 0xc01348b8, .end = 0xc013494c},
+    {.start = 0xc01348b8, .end = 0xc0134954},
     {.start = 0xc015889c, .end = 0xc01588ec},
     {.start = 0xc01588fc, .end = 0xc0158934},
     {.start = 0xc01589a0, .end = 0xc0158abc},

@@ -120,6 +120,7 @@ void run_os(std::span<const char> bundle) {
   NativeProcessors processors(ram.memory(), io.callbacks(), {});
   auto &mcu = processors.mcu;
   io.bind_core(mcu);
+  io.bind_dsps(processors.dsps);
   mcu.reset(os_arm0_entry);
   auto registers = mcu.registers();
   registers.system.mapping.control = os_arm0_control;
