@@ -52,6 +52,7 @@ target_link_libraries(lead-a1-emu PRIVATE lead_a1_vm LLVM lead_a1_core lead_a1_b
 
 add_library(lead_a1_hardware STATIC
   src/vi/board/panel_scan_port.cpp
+  src/vi/board/pru_runtime.cpp
   src/vi/board/scheduler.cpp
   src/vi/board/spi_nor_link.cpp
   src/vi/board/spi_sharc_bus.cpp
@@ -91,6 +92,7 @@ add_library(lead_a1_hardware STATIC
   src/vi/mcu/i2c.cpp
   src/vi/mcu/pll_reset_status.cpp
   src/vi/mcu/pru_control.cpp
+  src/vi/mcu/pru_core.cpp
   src/vi/mcu/pru_ram.cpp
   src/vi/mcu/pruss_intc.cpp
   src/vi/mcu/psc.cpp
@@ -140,6 +142,7 @@ if(BUILD_TESTING)
   lead_a1_test(lead-a1-aintc-test test/aintc_test.cpp aintc_mmio lead_a1_hardware)
   lead_a1_test(lead-a1-pll-reset-status-test test/pll_reset_status_test.cpp arm_pll_reset_status lead_a1_hardware)
   lead_a1_test(lead-a1-psc-test test/psc_test.cpp arm_psc lead_a1_hardware)
+  lead_a1_test(lead-a1-pru-core-test test/pru_core_test.cpp pru_core lead_a1_hardware)
   lead_a1_test(lead-a1-timer64p-test test/timer64p_test.cpp arm_timer64p lead_a1_hardware)
   lead_a1_test(lead-a1-syscfg-test test/syscfg_test.cpp arm_boot_config lead_a1_hardware)
   lead_a1_test(lead-a1-gpio-test test/gpio_test.cpp gpio_mmio lead_a1_hardware)

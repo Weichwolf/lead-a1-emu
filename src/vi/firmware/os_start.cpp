@@ -2,6 +2,7 @@
 #include "vi/firmware/os_start.hpp"
 
 #include "vi/board/mcu_startup_io.hpp"
+#include "vi/board/pru_runtime.hpp"
 #include "vi/firmware/firmware.hpp"
 #include "vi/firmware/image.hpp"
 #include "vi/firmware/os_arm_profile.hpp"
@@ -53,6 +54,10 @@ public:
   [[nodiscard]] armv5::Memory memory() const { return {.regions = regions_}; }
 
   [[nodiscard]] std::span<const std::byte> code() const { return code_; }
+
+  [[nodiscard]] PruDdr pru_ddr() const {
+    return {.base = os_code_base, .bytes = regions_[1].bytes};
+  }
 
   [[nodiscard]] OsArmMemoryView arm_memory() const {
     return {.code = code_, .local = local_, .shared = shared_};
@@ -141,6 +146,7 @@ void run_os(std::span<const char> bundle) {
   auto &mcu = processors.mcu;
   io.bind_core(mcu);
   io.bind_dsps(processors.dsps);
+  io.bind_pru_ddr(ram.pru_ddr());
   mcu.reset(os_arm0_entry);
   auto registers = mcu.registers();
   registers.system.mapping.control = os_arm0_control;

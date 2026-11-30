@@ -14,6 +14,11 @@ public:
   void set_module_state(ModuleState state);
   [[nodiscard]] bool reset_pending() const noexcept;
   void complete_reset() noexcept;
+  [[nodiscard]] bool instruction_enabled() const noexcept;
+
+  [[nodiscard]] bool running() const noexcept { return running_; }
+
+  void retire(std::uint16_t pc, bool halted) noexcept;
 
   [[nodiscard]] std::uint64_t read(MemoryAccess access) override;
   void write(MemoryAccess access, std::uint64_t value) override;
@@ -25,7 +30,10 @@ private:
   static constexpr std::uint32_t software_reset_n = 1;
 
   void require_enabled() const;
+  void apply(std::uint32_t control) noexcept;
   ModuleState module_{ModuleState::reset_disabled};
+  std::uint16_t pc_{};
+  bool running_{};
   std::uint32_t control_{software_reset_n};
   std::optional<std::uint32_t> pending_;
 };

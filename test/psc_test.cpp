@@ -196,7 +196,7 @@ void pruss_intc_configuration() {
   require(intc.read(ger) == 1 && intc.read(hmr0) == host_in_second_lane &&
           intc.read(sipr0) == polarity && intc.read(sitr0) == edge_events);
   rejected([&] { static_cast<void>(intc.read(hmr2)); }, "Unqualified");
-  rejected([&] { static_cast<void>(intc.read(hipir0)); }, "Unsupported PRUSS INTC register read");
+  require(intc.read(hipir0) == 0x80000000);
   rejected([&] { intc.write(ger, 2); }, "Unsupported PRUSS INTC GER bits");
   rejected([&] { intc.write(hmr0, 0); }, "Unsupported PRUSS INTC register write");
 
@@ -210,6 +210,67 @@ void pruss_intc_configuration() {
           intc.read(sitr0) == 0);
   lead_a1::PrussIntc inherited(ModuleState::enabled);
   rejected([&] { static_cast<void>(inherited.read(ger)); }, "Unqualified");
+}
+
+void pruss_intc_event_routing() {
+  constexpr lead_a1::MemoryAccess ger{.address = 0x10, .size = 4};
+  constexpr lead_a1::MemoryAccess set_status{.address = 0x20, .size = 4};
+  constexpr lead_a1::MemoryAccess clear_status{.address = 0x24, .size = 4};
+  constexpr lead_a1::MemoryAccess enable_event{.address = 0x28, .size = 4};
+  constexpr lead_a1::MemoryAccess disable_event{.address = 0x2c, .size = 4};
+  constexpr lead_a1::MemoryAccess enable_host{.address = 0x34, .size = 4};
+  constexpr lead_a1::MemoryAccess disable_host{.address = 0x38, .size = 4};
+  constexpr lead_a1::MemoryAccess raw_low{.address = 0x200, .size = 4};
+  constexpr lead_a1::MemoryAccess raw_high{.address = 0x204, .size = 4};
+  constexpr lead_a1::MemoryAccess enabled_low{.address = 0x280, .size = 4};
+  constexpr lead_a1::MemoryAccess cmr1{.address = 0x404, .size = 4};
+  constexpr lead_a1::MemoryAccess cmr_event5{.address = 0x405, .size = 1};
+  constexpr lead_a1::MemoryAccess cmr_event7{.address = 0x407, .size = 1};
+  constexpr lead_a1::MemoryAccess cmr_event63{.address = 0x43f, .size = 1};
+  constexpr lead_a1::MemoryAccess hmr_channel1{.address = 0x801, .size = 1};
+  constexpr lead_a1::MemoryAccess hmr_channel2{.address = 0x802, .size = 1};
+  constexpr lead_a1::MemoryAccess hipir0{.address = 0x900, .size = 4};
+  constexpr lead_a1::MemoryAccess hipir1{.address = 0x904, .size = 4};
+  constexpr lead_a1::MemoryAccess host_mask{.address = 0x1500, .size = 4};
+  constexpr std::uint32_t none = 0x80000000;
+  constexpr std::uint64_t cmr1_value = 0x01000200;
+  constexpr std::uint64_t event7 = 1U << 7;
+  constexpr std::uint32_t high_event = 63;
+  lead_a1::PrussIntc intc(ModuleState::reset_disabled);
+  intc.set_module_state(ModuleState::enabled);
+  intc.write(cmr_event5, 2);
+  intc.write(cmr_event7, 1);
+  intc.write(cmr_event63, 1);
+  intc.write(hmr_channel1, 1);
+  intc.write(hmr_channel2, 1);
+  require(intc.read(cmr1) == cmr1_value && intc.read(enable_host) == 0);
+  intc.write(set_status, 7);
+  require(intc.read(raw_low) == event7 && intc.read(enabled_low) == 0 && intc.read(hipir1) == none);
+  intc.write(enable_event, 7);
+  intc.write(enable_host, 1);
+  require(intc.read(host_mask) == 2 && intc.read(hipir1) == 7 && !intc.host_asserted(1));
+  intc.write(ger, 1);
+  require(intc.host_asserted(1) && !intc.host_asserted(0) && intc.read(hipir0) == none);
+  intc.write(set_status, 5);
+  intc.write(enable_event, 5);
+  intc.write(set_status, high_event);
+  intc.write(enable_event, high_event);
+  require(intc.read(raw_high) == 0x80000000 && intc.read(hipir1) == 7);
+  intc.begin_instruction();
+  intc.write(clear_status, 7);
+  require(intc.read(hipir1) == high_event && intc.host_asserted(1));
+  intc.abort_instruction();
+  require(intc.read(hipir1) == 7);
+  intc.write(clear_status, 7);
+  intc.write(disable_event, high_event);
+  require(intc.read(hipir1) == 5 && intc.read(raw_high) == 0x80000000);
+  intc.write(disable_host, 1);
+  require(intc.read(host_mask) == 0 && intc.read(hipir1) == 5 && !intc.host_asserted(1));
+  rejected([&] { intc.write(cmr_event7, 10); }, "Invalid PRUSS INTC channel");
+  rejected([&] { intc.write(set_status, 64); }, "Invalid PRUSS INTC index");
+  intc.set_module_state(ModuleState::sync_reset);
+  intc.set_module_state(ModuleState::enabled);
+  require(intc.read(hipir1) == none && intc.read(raw_high) == 0 && !intc.host_asserted(1));
 }
 
 }
@@ -226,6 +287,7 @@ int main() try {
   for (const auto &controller : controllers) { module_transitions(controller); }
   shared_pru_and_spi_transition();
   pruss_intc_configuration();
+  pruss_intc_event_routing();
   spi_power_transitions();
   explicit_idle_readback();
   return 0;

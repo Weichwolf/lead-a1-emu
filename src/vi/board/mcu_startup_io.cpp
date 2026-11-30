@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "vi/board/mcu_startup_io.hpp"
 
+#include "vi/board/pru_runtime.hpp"
 #include "vi/board/spi_sharc_bus.hpp"
 #include "vi/board/spi_sharc_link.hpp"
 #include "vi/dsp/memory/sharc_memory_bus.hpp"
@@ -34,7 +35,7 @@ constexpr unsigned int usb_phy_lock_event = 4;
 constexpr unsigned int first_spi_dma_event = 5;
 constexpr unsigned int first_sharc_event = 7;
 constexpr unsigned int sharc_serial_event = 9;
-constexpr unsigned int first_pru_reset_event = 10;
+constexpr unsigned int first_pru_event = 10;
 constexpr std::uint64_t auxclk_period = 19;
 // The VM supplies bounded USB startup timing while the virtual cable is absent.
 constexpr std::uint64_t usb_reset_cycles = 16;
@@ -105,6 +106,10 @@ void McuStartupIo::bind_dsps(std::array<sharc::Core, 2> &dsps) {
   gpio_.sample(dsp_handshake_bank, {.value = 0, .known = all_gpio_inputs});
 }
 
+void McuStartupIo::bind_pru_ddr(PruDdr ddr) noexcept {
+  for (auto &pru : prus_) { pru.bind_ddr(ddr); }
+}
+
 std::optional<std::uint64_t> McuStartupIo::next_event_cycle() const {
   const auto event = scheduler_.next();
   return event ? std::optional{event->timestamp} : std::nullopt;
@@ -122,7 +127,7 @@ void McuStartupIo::arm_boundary(std::uint64_t cycles) {
   schedule_spi(cycles);
   if (event_faulted()) { return; }
   schedule_usb(cycles);
-  schedule_pru_resets(cycles);
+  schedule_prus(cycles);
   while (const auto next = scheduler_.next()) {
     if (next->timestamp > cycles) { break; }
     const auto pending = scheduler_.claim();
@@ -146,8 +151,9 @@ void McuStartupIo::dispatch(BoardEvent event) {
     usb0_.complete_reset();
   } else if (event.source == usb_phy_lock_event) {
     syscfg_.complete_usb_phy_lock();
-  } else if (event.source >= first_pru_reset_event) {
-    pru_controls_.at(event.source - first_pru_reset_event).complete_reset();
+  } else if (event.source >= first_pru_event) {
+    dispatch_pru(event);
+    return;
   } else if (event.source == sharc_serial_event) {
     dispatch_sharc_serial(event);
     return;
@@ -172,20 +178,40 @@ void McuStartupIo::dispatch_psc(BoardEvent event) {
   if (!pru) { throw std::logic_error("PSC0 lacks its PRU module"); }
   pruss_.set_module_state(*pru);
   for (auto &control : pru_controls_) { control.set_module_state(*pru); }
+  if (*pru == ModuleState::sync_reset || *pru == ModuleState::reset_disabled) {
+    for (auto &runtime : prus_) { runtime.reset(); }
+  }
   const auto spi = psc_.spi_state();
   spi0_.set_module_power(
       {.clock_enabled = spi == ModuleState::enabled || spi == ModuleState::sync_reset,
        .reset_asserted = spi == ModuleState::reset_disabled || spi == ModuleState::sync_reset});
   complete_event(event, std::nullopt);
-  schedule_pru_resets(event.timestamp);
+  schedule_prus(event.timestamp);
 }
 
-void McuStartupIo::schedule_pru_resets(std::uint64_t cycles) {
-  for (unsigned int index = 0; index < pru_controls_.size(); ++index) {
-    const auto source = first_pru_reset_event + index;
+void McuStartupIo::dispatch_pru(BoardEvent event) {
+  const auto index = event.source - first_pru_event;
+  auto &pru = prus_.at(index);
+  try {
+    pru.tick();
+  } catch (...) {
+    constexpr std::array instruction_bases{pru0_instruction_base, pru1_instruction_base};
+    fault_ = McuIoFault{.operation = "PRU clock event",
+                        .access = {.address = instruction_bases.at(index), .size = 0},
+                        .cause = std::current_exception()};
+    return;
+  }
+  std::optional<std::uint64_t> following;
+  if (pru.needs_clock()) { following = event.timestamp + 1; }
+  complete_event(event, following);
+}
+
+void McuStartupIo::schedule_prus(std::uint64_t cycles) {
+  for (unsigned int index = 0; index < prus_.size(); ++index) {
+    const auto source = first_pru_event + index;
     const bool scheduled = scheduler_.state().sources[source].next.has_value();
-    if (pru_controls_[index].reset_pending()) {
-      // The startup profile supplies one ARM base cycle per PRU reset clock.
+    if (prus_[index].needs_clock()) {
+      // The VM advances PRU instruction boundaries in ARM base cycles.
       if (!scheduled) { scheduler_.rearm(source, cycles + 1); }
     } else if (scheduled) {
       scheduler_.park(source);
