@@ -41,6 +41,13 @@ Other core priorities explicitly reject at this reference boundary. All other
 unobserved peripheral source levels remain unknown. This event-boundary fixture
 is not a complete level-sampling board interrupt controller.
 
+The paired SPORT replay in processor-links.txt supplies actual SPORT0 A DMA
+completion to transport 1 source 6. PICR's P6 selector gives a known high
+priority output and the explicit latch changes LIRPTL from 0x400 to 0x401.
+The original MODE1 enables NESTM. The former core stops at nested interrupt
+recognition before the installed P6 target can execute. Interrupt sampling
+latency, concurrent eligibility and acknowledgement remain open.
+
 Both transports in both images execute PICR0 read/CLR4c00/SET3000/write:
 0a418820 ->0a418020 ->0a41b020 under the explicit family reset reference,
 selecting DAILI for P2 while retaining SPIHI for P1. Transport0 first programs

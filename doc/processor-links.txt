@@ -198,6 +198,32 @@ The first selected receive sample at SPORT1 fails because the replay supplies
 no data levels. Exact grant timing, the physical cursor and data-link levels
 remain open. See sharc-dma-arbitration.txt.
 
+A paired continuation runs both original DSP states on one supplied clock
+schedule after their release and holds both cores in their original loops.
+The committed SRU routes carry transport 0 SPORT0 A/B through PB09/10 to
+transport 1 SPORT1 A/B. The return direction uses the corresponding SPORTs
+and PB01/02. The receiver pads are high impedance. Each selected word is
+compared with the peer's actual shift register and its DMA write to RAM.
+With either of the two candidate first DMA groups supplied, both images
+transfer four 12-slot, 32-bit TDM frames on both lanes in each direction.
+Each of the 96 words per receiver comes from the peer's initialized RAM
+and is zero in these startup frames.
+
+Including transport 1 SPORT3 on the same B clock lets both SPORT1 receivers
+sample their first bit before failing at SPORT3's first selected bit. Its PB06
+source is unresolved. Leaving that port out of the isolated serial-link
+continuation permits the four-frame comparison. Transport 0 SPORT2 and its
+independent A clock domain are outside this continuation.
+
+Transport 1 SPORT0 A raises its request after moving the last word of its
+first DMA block into the transmit buffer. The committed SP0I/P6 route and
+explicit latch deliver it to LIRPTL bit 0. Recognition fails with the
+firmware's NESTM bit set and leaves the core in its loop. The installed P6
+vector at 0x8c044 targets
+0x1c47da in OS and 0x1c0595 in TP. Vector fetch, handler execution, PCB
+continuity, electrical phases and fitted clock sources remain open. See
+sharc-picr.txt.
+
 The ARM pauses between select windows while the SHARC reference processes each
 captured window. This establishes data and control order with supplied GPIO,
 receive-completion and clock inputs. Fitted-board wiring, strap levels, SPI

@@ -1567,8 +1567,10 @@ Processors, addresses, signals and clocks
   PCLK edges and the candidate PB03/04 wiring, six lanes across transport 1
   SPORT0 through SPORT3 request their first DMA descriptors. With either
   candidate first DMA group supplied, the current fabric loads all six and
-  the three TX lanes fetch their first RAM words. The first RX sample still
-  needs data from the peer and the actual rotating cursor remains open.
+  the three TX lanes fetch their first RAM words. A paired reference transfers
+  four frames over the candidate PB01/02 and PB09/10 data links. The first
+  SPORT3 sample still needs its PB06 input. Actual DMA rotation, data nets
+  and timing at the fitted packages remain open.
   The first physical FLAG and DAI samples still require package pinmux,
   continuity and idle levels on the fitted board. See processor-links.txt
   and sharc-pcg.txt.

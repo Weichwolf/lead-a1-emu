@@ -53,6 +53,13 @@ The actual PB06 destination is unresolved.
 The package-to-transport mapping and pad-to-pad continuity remain open at
 the first exchange. See a1r-hardware.txt for photographs and scope.
 
+An offline run couples the original SPORT0 transmitters and SPORT1 receivers
+using the programmed PB01/02 and PB09/10 pad routes and the shared candidate
+B clock. Both images complete four frames in each direction, with 48 words
+per lane written by DMA. SPORT3 requires a separate PB06 data source at the
+first selected sample. See processor-links.txt for the execution scope and
+the resulting SP0I request.
+
 Transport 0 selects PCG B clock/frame for SPORT0/1/3 and PCG A for SPORT2.
 After the FLAG0 wait it sets both enable bits in CTLA0 and writes that exact
 result to CTLB0. With family reset defaults for the untouched SYNC1 bits,

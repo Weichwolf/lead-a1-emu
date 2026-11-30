@@ -230,9 +230,11 @@ ID  State    Current evidence / remaining work
              arrive while frame is still unresolved. The new fabric reserves
              both I/O buses for each selected descriptor. With either possible
              first group supplied, all six descriptors load and the three TX
-             lanes fetch original RAM data. The first RX sample still needs
-             peer data. Pinned-core PMCTL access, the actual rotating cursor,
-             physical wiring, reset and concurrent clocks remain open.
+             lanes fetch original RAM data. A paired run through the candidate
+             PB01/02 and PB09/10 links completes four frames in each direction.
+             SPORT3 still needs PB06 data. Transport 1 SP0I latches P6, where
+             the former core stops with NESTM enabled. Pinned-core PMCTL access,
+             physical wiring, reset and actual clock phases remain open.
              TI's AIS generator corroborates the PSC and pinmux command
              encodings. The handoff state and its producer remain open.
              Both parts' SRAM and ARM0 destinations fall wholly inside the
@@ -321,9 +323,9 @@ ID  State    Current evidence / remaining work
              PCG frame/bit ratios. The four original DSP streams establish
              transport 0 left-justified stereo (32-bit main, 24-bit TP)
              and transport 1 12-slot TDM on the candidate output pads.
-             In a one-way reference, transport 0's clock drives transport 1
-             SPORT0 through SPORT3 through their first descriptors and up to the
-             first selected receive sample, with an explicit DMA starting cursor.
+             A shared-clock reference transfers four 12-slot frames in each
+             direction through the candidate SPORT0/1 links with an explicit
+             DMA starting cursor. The compared startup words are zero.
              Physical clocks, converter wiring, full guest coupling and
              host audio remain open. See dsp-roles.txt.
 6   partial  Searchable GTK parameter table covers slots A-D. Snapshot checks
