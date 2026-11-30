@@ -285,7 +285,10 @@ ID  State    Current evidence / remaining work
              when mapped to 0x080000 in the fixture. The original test program
              independently starts its erase diagnostic at 0x080000 and ends
              at the last sector of the 4 MiB fixture. The first 512 KiB stays
-             outside that range. Micron bottom protection can cover exactly
+             outside that range. The original 2.Ft stress test independently
+             completes all 780 read-modify-program samples above the prefix.
+             It splits nine writes at page boundaries and stops on a supplied
+             second-page failure. Micron bottom protection can cover exactly
              these sectors. Both original low-level drivers distinguish
              block 7 protection from block 8 success in the owned fixture.
              Fitted protection, prefix contents and loader remain open.
