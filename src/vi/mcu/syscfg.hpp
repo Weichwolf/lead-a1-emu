@@ -13,9 +13,14 @@ namespace lead_a1 {
 // power-on profile. The board supplies the sampled pins at reset release.
 class Syscfg final : public MemoryDevice {
 public:
-  explicit Syscfg(std::optional<std::uint16_t> pins = std::nullopt);
+  explicit Syscfg(std::optional<std::uint16_t> pins = std::nullopt, bool usb_vbus = false);
 
   void latch(std::optional<std::uint16_t> pins);
+  [[nodiscard]] bool usb_phy_can_lock() const noexcept;
+
+  [[nodiscard]] bool usb_phy_locked() const noexcept { return current_.usb_phy_locked; }
+
+  void complete_usb_phy_lock();
   [[nodiscard]] std::uint16_t spi_output_mask(unsigned int controller) const;
   [[nodiscard]] std::uint64_t read(MemoryAccess access) override;
   void write(MemoryAccess access, std::uint64_t value) override;
@@ -24,16 +29,20 @@ public:
   void abort_instruction() noexcept override;
 
 private:
+  static constexpr std::uint32_t usb_reset_configuration = 0xef00;
   enum class Protection : std::uint8_t { locked, first_key, unlocked };
 
   struct State {
     std::uint32_t kick0{};
     std::uint32_t kick1{};
     std::array<std::uint32_t, 3> pinmux{};
+    std::uint32_t usb_config{usb_reset_configuration};
+    bool usb_phy_locked{};
     Protection protection{Protection::locked};
   };
 
   std::optional<std::uint16_t> pins_;
+  bool usb_vbus_;
   State current_;
   std::optional<State> pending_;
 };

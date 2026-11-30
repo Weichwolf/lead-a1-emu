@@ -19,6 +19,12 @@ constexpr std::uint32_t key0 = 0x83e70b13;
 constexpr std::uint32_t key1 = 0x95a4f1e0;
 constexpr std::uint32_t pinmux7 = 0x13c;
 constexpr std::uint32_t pinmux9 = 0x144;
+constexpr std::uint32_t cfgchip2 = 0x184;
+constexpr std::uint32_t usb_config_mask = 0xef7f;
+constexpr std::uint32_t usb_clock_fields = 0x8c0f;
+constexpr std::uint32_t usb_internal_24mhz = 0x0802;
+constexpr std::uint32_t usb_vbus_sense = 0x10000;
+constexpr std::uint32_t usb_phy_clock_good = 0x20000;
 constexpr unsigned int word_bytes = 4;
 
 struct PinmuxOutput {
@@ -44,7 +50,8 @@ bool pinmux_offset(std::uint32_t offset) {
 
 }
 
-Syscfg::Syscfg(std::optional<std::uint16_t> pins) : pins_(pins) {}
+Syscfg::Syscfg(std::optional<std::uint16_t> pins, bool usb_vbus)
+    : pins_(pins), usb_vbus_(usb_vbus) {}
 
 void Syscfg::latch(std::optional<std::uint16_t> pins) {
   if (pending_) { throw std::logic_error("SYSCFG reset event during an active instruction"); }
@@ -62,6 +69,17 @@ std::uint16_t Syscfg::spi_output_mask(unsigned int controller) const {
   return result;
 }
 
+bool Syscfg::usb_phy_can_lock() const noexcept {
+  return (current_.usb_config & usb_clock_fields) == usb_internal_24mhz;
+}
+
+void Syscfg::complete_usb_phy_lock() {
+  if (pending_ || !usb_phy_can_lock()) {
+    throw std::logic_error("USB PHY lock completion without an active reference clock");
+  }
+  current_.usb_phy_locked = true;
+}
+
 std::uint64_t Syscfg::read(MemoryAccess access) {
   if (access.size != word_bytes) { throw std::runtime_error("Unsupported SYSCFG register read"); }
   const auto &state = pending_ ? *pending_ : current_;
@@ -71,6 +89,9 @@ std::uint64_t Syscfg::read(MemoryAccess access) {
       return *pins_;
     case kick0: return state.kick0;
     case kick1: return state.kick1;
+    case cfgchip2:
+      return state.usb_config | (usb_vbus_ ? usb_vbus_sense : 0) |
+             (state.usb_phy_locked ? usb_phy_clock_good : 0);
     default: break;
   }
   if (!pinmux_offset(access.address)) {
@@ -102,11 +123,17 @@ void Syscfg::write(MemoryAccess access, std::uint64_t value) {
       return;
     default: break;
   }
-  if (!pinmux_offset(access.address)) {
+  if (!pinmux_offset(access.address) && access.address != cfgchip2) {
     throw std::runtime_error("Unsupported SYSCFG register write");
   }
   if (state.protection != Protection::unlocked) {
-    throw std::runtime_error("SYSCFG PINMUX write while KICK protection is locked");
+    throw std::runtime_error("SYSCFG write while KICK protection is locked");
+  }
+  if (access.address == cfgchip2) {
+    const auto next = static_cast<std::uint32_t>(value & usb_config_mask);
+    if (((state.usb_config ^ next) & usb_clock_fields) != 0) { state.usb_phy_locked = false; }
+    state.usb_config = next;
+    return;
   }
   state.pinmux[(access.address - pinmux7) / word_bytes] = static_cast<std::uint32_t>(value);
 }
