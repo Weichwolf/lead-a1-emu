@@ -360,21 +360,21 @@ ID  State    Current evidence / remaining work
              delivery need binding to the external cores. ARM cache/write-buffer
              support is tracked in armv5 #3. Lead A1 #2, #4 and #5 track
              composition and the processor bindings.
-3   partial  Normal invocation verifies the bundle and executes original ARM0
-             through stack and BSS initialization. The original-image check
-             verifies two independent launches at the first unprepared runtime
-             entry (0xc0000298, after 2,335,493 guest instructions).
-             VM RAM outside the supplied sections starts at zero. The entry
-             check matches the independent trace with nonzero RAM sentinels.
-             Runtime initialization, DSP startup and VM restart remain open
-             in Lead A1 #3.
-             A local armv5::core probe runs both original ARM0 entries through
-             BSS and MMU setup to the first RSTYPE read using a checked ELF
-             binding. All RAM matches an independent ARM926 trace. The
-             strict-build JIT dispatcher still has a host fault. See
-             a1r-hardware.txt. The first device boundary observed in that
-             reference is the 32-bit PLLC0.RSTYPE read at 0x01c110e4,
-             OS PC 0xc018efd0.
+3   partial  Normal invocation executes the original OS from ARM0 through
+             stack setup, BSS initialization, MMU activation and initial AINTC
+             configuration. The VM supplies power-on reset status, reset
+             AINTC state and zero RAM outside the loaded sections, including
+             two retained startup halfwords. The independent ARM926 trace
+             verifies the prefix with nonzero RAM sentinels elsewhere.
+             The regression checks two launches at the refused 32-bit
+             PSC0.PTSTAT read (0x01c10128, PC 0xc018cce8), after 2,539,569 ARM
+             instructions and 14 completed MMIO accesses. With equal inputs,
+             all three RAM regions match the independent ARM926 reference
+             byte for byte at that read. Subsequent startup, DSP release and
+             VM restart remain open in Lead A1 #3.
+             The earlier checked ELF probe runs both original ARM0 entries
+             to the first RSTYPE read and compares all RAM with the ARM926
+             trace. See a1r-hardware.txt.
              Earlier software-entry, handoff, SPI bootstrap and application
              traces used explicit inputs and the former local cores. Reconnect
              those regression oracles to the external core bindings.

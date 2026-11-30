@@ -35,9 +35,13 @@ add_library(lead_a1_board STATIC src/vi/native_processors.cpp)
 target_include_directories(lead_a1_board PUBLIC src)
 target_link_libraries(lead_a1_board PUBLIC armv5::core sharc::core lead_a1_quality)
 
-add_library(lead_a1_vm STATIC src/host/arm_native.cpp src/vi/firmware/os_start.cpp)
+add_library(lead_a1_vm STATIC
+  src/host/arm_native.cpp
+  src/vi/board/mcu_startup_io.cpp
+  src/vi/firmware/os_arm_profile.cpp
+  src/vi/firmware/os_start.cpp)
 target_include_directories(lead_a1_vm SYSTEM PRIVATE ${LLVM_INCLUDE_DIRS})
-target_link_libraries(lead_a1_vm PRIVATE lead_a1_core lead_a1_board LLVM)
+target_link_libraries(lead_a1_vm PRIVATE lead_a1_core lead_a1_board lead_a1_hardware LLVM)
 
 add_executable(lead-a1-emu src/app/main.cpp src/app/native_core_check.cpp)
 # Resolve LLVM through one shared library before the SHARC component archives.
@@ -139,6 +143,8 @@ if(BUILD_TESTING)
   lead_a1_test(lead-a1-sharc-iop-bridge-test test/sharc_iop_bridge_test.cpp sharc_iop_bridge lead_a1_hardware)
   lead_a1_test(lead-a1-sharc-power-test test/sharc_power_test.cpp sharc_power lead_a1_hardware)
   lead_a1_test(lead-a1-memory-test test/memory_test.cpp reference_memory lead_a1_hardware)
+  lead_a1_test(lead-a1-mcu-startup-test test/mcu_startup_io_test.cpp arm_startup_mmio lead_a1_vm)
+  target_link_libraries(lead-a1-mcu-startup-test PRIVATE lead_a1_board)
   lead_a1_test(lead-a1-firmware-test test/firmware_test.cpp firmware_structure lead_a1_core)
   lead_a1_test(lead-a1-image-test test/image_test.cpp image_sections lead_a1_core)
   add_test(NAME native_processors COMMAND lead-a1-emu --check-cores)
