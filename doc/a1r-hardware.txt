@@ -841,6 +841,21 @@ application and diagnostic endpoints. A reply from the installed first-stage
 loader or recovery endpoint remains open. The installed boot bytes and
 first-stage version remain missing at the pre-entry boundary.
 
+The original USB device-descriptor path publishes VID:PID 0ffc:0025 and
+the product string "Nord Lead A1" for both application images. The raw
+bcdDevice halfword comes from each image's version field (OS 0x0088, TP
+0x0072). Both replies have iSerialNumber zero. Scoped ARM926 probes run the
+original identity publication and standard GET_DESCRIPTOR paths with an
+explicit send boundary. Both return 131-byte configuration trees with
+vendor interface 0, AudioControl interface 1 and MIDIStreaming interface 2.
+The configuration trees differ in the MIDI jack order and associations.
+The original macOS updater accepts VID 0x0ffc and selects product 0x0025
+for its vendor interface. Clavia's Windows installer independently matches
+the same pair for the composite device and interface 0 for both drivers
+(reference/nord-support.json). These fields can identify the two observed
+software configurations in a future capture. Hardware revision is a
+separate retained property, and the recovery USB identity remains open.
+
 Evidence is static inspection of both macOS architectures and bounded probes
 of the original x86-64 updater and the two original ARM placements. This
 establishes roles within the pinned bundle. Installed image selection after
@@ -1045,9 +1060,8 @@ instruction and register traces.
 
 For the AM1705 candidate, I2C1 is PSC1 module 11, and SCL/SDA are PTP pins
 13/14 with PINMUX8[7:0] = 0x22 (SPRS657F Table 3-13, SPRUH93D Tables 8-2
-and 10-30). These pins also carry SPI1 SOMI/SIMO. A SPI1 boot path would
-need the pad outputs switched to I2C before the first I2C drive on the pads.
-The continuous trace through the first I2C1.PDIN read has no such write.
+and 10-30). The continuous trace through the first I2C1.PDIN read contains
+no pinmux write for the shared SPI1/I2C1 pads.
 On the CLA29B photo, surface traces at U27 pins 13/14 run past C135 toward
 C6. Nearby U34 has eight leads, with two adjacent leads routed to R17/R16.
 These are points to check for continuity before assigning the device. An
