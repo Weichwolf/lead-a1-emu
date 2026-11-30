@@ -14,9 +14,9 @@ live under src/vi. The CLI lives under src/app, and future host audio and MIDI
 transport belongs under src/host.
 
 Image parsing, verified local references and the GTK snapshot viewer are usable.
-A local ARM probe reaches the first device access from the OS 1.36 entry.
-Normal application execution, MIDI, audio and firmware-state publication remain
-open. See doc/coverage.txt for current and historical execution evidence.
+The normal command starts original OS 1.36 at ARM0 and executes the initial
+ARM setup and BSS initialization. Runtime initialization, DSP startup, MIDI,
+audio and firmware-state publication remain open. See doc/coverage.txt.
 
 Build and checks (Linux, regular user)
 
@@ -64,7 +64,14 @@ in reference/manual.json and reference/nord-support.json.
 The C++ inspector checks both complete images, section checksums, safe LZO1X
 decoding, padding and load ranges; references.py separately establishes the pinned
 1.36 identity. --extract BUNDLE LOCAL_DIRECTORY exports the six decoded sections
-for local analysis. See doc/firmware-format.txt. The CLI reports an explicit error when invoked for ordinary firmware execution.
+for local analysis. See doc/firmware-format.txt.
+
+  build/strict/lead-a1-emu doc/local/reference/firmware.bin
+
+The normal command verifies the pinned bundle, stages original OS sections and
+runs the prepared ARM0 code. The current build reports the first unprepared
+runtime PC and exits with an error. Use ctest --preset strict -R original_arm0_start
+to repeat the entry regression with the local bundle.
 
 Native parameter UI
 
