@@ -141,11 +141,32 @@ the final completion permits deselection. The original kernel's FLAG1
 then advances both paths to the first remainder write in a repeated
 CLK_CFG=01 reference. See a1r-hardware.txt for timing bounds.
 
-The SHARC reference runs at the ARM read boundary, so this trace establishes
-data and control order under supplied inputs. Fitted-board wiring, strap
-levels, SPI timing and reception of the remainder remain open. The pinned
-sharc::core still stops at the earlier PMCTL read described in sharc-clock.txt.
-Detailed probe inputs and results are recorded in private lead-a1-src issue #1.
+A full-upload replay extends the supplied-entry OS and TP references. It keeps
+one continuous ARM0 execution and a separate persistent former-core instance
+per transport. The two-entry receive fixture checks every ARM character through
+all four select windows. Each SHARC instance receives the exact kernel and
+remainder written by the ARM and retains its CPU, SPI and RAM across them.
+Original code parses every loader record, completes terminal vector DMA and
+drives FLAG1 low before reaching its application FLAG0 wait.
+
+  Image  Transport  TX halfwords  Loader records  Matched cells  FLAG0 wait PC
+  OS     1         56894         600             51755          1c5f2a
+  OS     0         57056         608             51869          1c5f66
+  TP     1          3318          21              1652          1c0a35
+  TP     0          5738          26              4042          1c0b2d
+
+The outputs supply the four ARM GPIO reads in order (0x0008, 0x0002, 0, 0)
+under the candidate wiring. The original ARM then asserts the two FLAG0 release
+outputs (mask 4, then 1). The replay stops at those writes, with each SHARC's
+FLAG0 input still unresolved at its conditional branch. The next coupled check
+is propagation and sampling of those two release drives.
+
+The ARM pauses between select windows while the SHARC reference processes each
+captured window. This establishes data and control order with supplied GPIO,
+receive-completion and clock inputs. Fitted-board wiring, strap levels, SPI
+timing and concurrent execution remain open. The pinned sharc::core still
+stops at the earlier PMCTL read described in sharc-clock.txt. Detailed probe
+inputs and results are recorded in private lead-a1-src issue #1.
 
 On the candidate AM1705, SPRS657F Table 3-15 places GP3[0..3] on PTP leads
 111/112/113/115. SPRUH93D Table 10-32 requires 8 in the four PINMUX10
@@ -161,14 +182,11 @@ The legacy single-peer fixture supplies explicit known-low inputs on unconnected
 bank3 pads (mask fff3); the paired reference removes its four wire endpoints
 from that mask (fff0). The production link supplies none. ARM currently requires every
 requested GPIO-read bit to be known, even if later code masks it; the fixture
-does not establish Nord pull levels or partial-bit ARM propagation. ARM is held
-at its diagnosed missing-input boundary while the kernel runs. Sampling begins
-after the producer becomes known. There is no claim of continuous parallel
-uploader execution, completed streams, FLAG-clear/release, physical timing,
-cold boot, synth/audio or acceptance under objective.txt. Separate scheduled
-references now interleave the original first wait and kernel initialization
-under explicit latch/cadence inputs; their narrower evidence and retained
-unknown-input frontier are documented in board-scheduler.txt.
+does not establish Nord pull levels or partial-bit ARM propagation. In the
+legacy fixture the ARM waits at the diagnosed missing-input boundary until the
+kernel produces a known drive. Separate scheduled references interleave the
+original first wait and kernel initialization under explicit latch/cadence
+inputs. See board-scheduler.txt for their retained unknown-input frontier.
 
   cmake --build --preset strict
   ctest --preset strict -R '^(processor_gpio_sharc_links|gpio_mmio_cpu|sharc_flags|original_arm_spi_uploader(_pulls)?_[01])$' --output-on-failure
