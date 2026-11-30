@@ -121,8 +121,11 @@ ID  State    Current evidence / remaining work
              while staging, with flat mapping and caches disabled. Loading
              OS from the test program reaches a changed decoder instruction
              after staging. The same original decoder produces all OS CODE
-             in a separate shared-SRAM placement. The fitted loader's
-             placement, first CODE writer and state restoration remain open.
+             in a separate shared-SRAM placement. Returning to original TP
+             instructions passes the decoded checksum and then encounters
+             an overwritten method word and backend object before the first
+             ARM0 SPI read. The fitted loader's code and data placement,
+             first CODE writer and state restoration remain open.
              The original quiesce path orders panel/GPIO, interrupt and CPU
              shutdown, with explicit controller and MMU inputs. The OS
              and test program roles are established for the pinned bundle.
