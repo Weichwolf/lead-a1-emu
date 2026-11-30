@@ -23,11 +23,11 @@ def main(emulator):
     if not bundle.is_file():
         print("SKIP: original reference absent")
         return 77
-    # The original IRQ, clock setup and SRAM initialization finish on transport 1.
-    # The return reaches the first unprepared loader continuation.
+    # Transport 1 asserts FLAG1. The original ARM exits its GPIO polling loop.
     expected = (
-        "Firmware run failed: OS 1.36 SHARC transport 1 at PC 0x8c008 after 171754 "
-        "instructions: execution PC is not a declared entry or saved continuation"
+        "Firmware run failed: OS 1.36 ARM execution stopped at address 0xc0134954, "
+        "PC 0xc0134954, variant 1062, after 3353547 instructions, 4593831 base cycles "
+        "and 79176 completed MMIO accesses: undeclared instruction target"
     )
     for _ in range(2):
         result = run(emulator, bundle)

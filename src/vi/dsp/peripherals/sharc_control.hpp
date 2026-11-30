@@ -9,6 +9,8 @@
 
 namespace lead_a1 {
 
+inline constexpr std::uint32_t sharc_sysctl_word = 0x30024;
+
 struct SharcControlState {
   std::uint32_t control{};
   std::uint32_t known{};

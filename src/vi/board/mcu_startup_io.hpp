@@ -7,6 +7,7 @@
 #include "vi/board/spi_sharc_bus.hpp"
 #include "vi/dsp/memory/sharc_memory.hpp"
 #include "vi/dsp/memory/sharc_memory_bus.hpp"
+#include "vi/dsp/peripherals/sharc_control.hpp"
 #include "vi/dsp/peripherals/sharc_spi.hpp"
 #include "vi/dsp/sharc_startup.hpp"
 #include "vi/mcu/aintc.hpp"
@@ -68,6 +69,7 @@ private:
   struct BootDsp {
     BootDsp();
 
+    SharcControl control{true};
     SharcMemory memory;
     SharcSpi spi{SharcSpiSlaveBootReference{}};
     SharcMemoryBus ram_bus{memory, SharcPeripheralPhase::active};

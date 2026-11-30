@@ -22,7 +22,9 @@ public:
   [[nodiscard]] std::uint64_t advance(sharc::Core &core, unsigned int transport);
 
 private:
+  enum class Stage : std::uint8_t { reset, boot, loader };
   void start(sharc::Core &core);
+  void enter_loader(sharc::Core &core);
   static bool read(void *owner,
                    sharc::MemorySpace space,
                    sharc::MemoryView view,
@@ -35,7 +37,7 @@ private:
   std::array<std::byte, kernel_bytes> code_{};
   SharcClock clock_{{.configuration = 0, .input_stable = true, .reset_settled = true}};
   std::exception_ptr device_fault_;
-  bool started_{};
+  Stage stage_{Stage::reset};
   bool clock_access_{};
 };
 

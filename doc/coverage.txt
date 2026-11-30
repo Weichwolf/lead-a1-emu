@@ -410,10 +410,17 @@ ID  State    Current evidence / remaining work
              clears four ranges in its local SRAM and asserts FLAG1. The board
              publishes the selected DSP's readiness drive as ARM GPIO bank 3
              mask 0x0008.
-             Transport 1 returns to PC 0x8c008 after 171,754 instructions
-             and stops at the unprepared continuation. Isolated readback
-             checks all 163,453 cleared words and three untouched guard
-             words. The remaining uploads and VM restart remain open in #3.
+             Transport 1 returns to PC 0x8c008 after 171,754 instructions.
+             The ARM sees readiness and leaves its GPIO loop at 0xc0134954,
+             the next unprepared uploader block. It has retired 3,353,547
+             instructions and accepted 79,176 MMIO accesses.
+             Isolated readback checks all 163,453 cleared words and three
+             untouched guard words. A separate loader image continues from
+             live SRAM with the retired boot state. With the VM valid SPI
+             slave boot profile, SYSCTL reads as 0x4 in R11. The original
+             MODE1 write adds one Decode hold. Eleven loader instructions
+             reach PC 0x8c013 after 171,765 total DSP instructions. The
+             remaining uploads and VM restart are open in #3.
              The earlier checked ELF probe runs both original ARM0 entries
              to the first RSTYPE read and compares all RAM with the ARM926
              trace. See a1r-hardware.txt.

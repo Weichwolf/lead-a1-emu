@@ -4,6 +4,7 @@
 #include "vi/board/spi_sharc_bus.hpp"
 #include "vi/board/spi_sharc_link.hpp"
 #include "vi/dsp/memory/sharc_memory_bus.hpp"
+#include "vi/dsp/peripherals/sharc_control.hpp"
 #include "vi/mcu/pll_reset_status.hpp"
 #include "vi/mcu/psc.hpp"
 #include "vi/mcu/timer64p.hpp"
@@ -70,6 +71,7 @@ constexpr SpiSharcWiring transport1_select{.bank = 2,
 
 McuStartupIo::BootDsp::BootDsp() {
   memory.map_2148x_5mbit_ram();
+  memory.map_io({.first_word = sharc_sysctl_word, .words = 1}, control);
 }
 
 McuStartupIo::McuStartupIo(PllResetCause cause)

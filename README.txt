@@ -73,8 +73,8 @@ for local analysis. See doc/firmware-format.txt.
   build/strict/lead-a1-emu doc/local/reference/firmware.bin
 
 The normal command verifies the pinned bundle, stages original OS sections and
-runs the prepared ARM and SHARC code. The current build stops at word PC
-0x8c008 after the first SHARC boot routine returns. Use
+runs the prepared ARM and SHARC code. The current build stops at the original
+ARM uploader continuation 0xc0134954 after the first DSP readiness poll. Use
 ctest --preset strict -R original_arm0_start to repeat the startup regression
 with the local bundle.
 
