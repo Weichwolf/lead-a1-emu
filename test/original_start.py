@@ -9,7 +9,7 @@ import sys
 
 def run(emulator, bundle):
     return subprocess.run(
-        [emulator, str(bundle)], capture_output=True, text=True, timeout=360, check=False
+        [emulator, str(bundle)], capture_output=True, text=True, timeout=720, check=False
     )
 
 
@@ -23,11 +23,10 @@ def main(emulator):
     if not bundle.is_file():
         print("SKIP: original reference absent")
         return 77
-    # The timer callback returns to the interrupted SPI receive poll.
+    # The ARM returns from its timer callback and reaches the SHARC finalizer.
     expected = (
-        "Firmware run failed: OS 1.36 ARM execution stopped at address 0xc0175ae4, "
-        "PC 0xc0175ae4, variant 1067, after 4511519 instructions, 6458528 base cycles "
-        "and 454807 completed MMIO accesses: undeclared instruction target"
+        "Firmware run failed: OS 1.36 SHARC transport 1 at PC 0x8c083 after "
+        "5352841 instructions: execution reached an undeclared instruction"
     )
     for _ in range(2):
         result = run(emulator, bundle)

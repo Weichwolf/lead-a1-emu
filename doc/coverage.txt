@@ -430,10 +430,12 @@ ID  State    Current evidence / remaining work
              handler bound, the normal launch continues the upload until
              ARM PC 0xc0159c68, after 4,511,485 ARM instructions,
              6,458,434 base cycles and 454,806 completed MMIO accesses.
-             With that timer callback prepared, the ARM returns to the
-             interrupted SPI receive poll at 0xc0175ae4 after 4,511,519
-             instructions, 6,458,528 base cycles and 454,807 MMIO
-             accesses. Its return target is the next preparation gap.
+             The callback, its trampoline and its SRAM queue poll share
+             the interrupted ARM variant. The original exception return
+             resumes the SPI receive poll at 0xc0175ae4. The normal
+             launch executes the ordinary transfer and the finalizer
+             prefix on transport 1 to PC 0x8c083 after 5,352,841 DSP
+             instructions.
              The remaining uploads, both releases and restart are open in #3.
              An isolated replay using SHARC 6588471 and a supplied SPI
              stream reaches the terminal header at PC 0x8c019. It
