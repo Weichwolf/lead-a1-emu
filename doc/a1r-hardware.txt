@@ -1473,6 +1473,17 @@ Processors, addresses, signals and clocks
   transport 1 and send its first remainder halfword. The reference starts
   with supplied DSP reset and clock inputs. It leaves the fitted levels,
   timing and later DSP reception open. See processor-links.txt.
+  A two-entry receive fixture confirms that both original ARM paths queue
+  two characters before draining the first reply. Both paths drain all 768 replies
+  and release select eight instructions after the last SPIBUF read. With
+  the last reply withheld, they keep select asserted in RXEMPTY polling.
+  The original page tables mark SPI0 and GPIO noncacheable and unbuffered
+  at this point. The select is a GPIO, so SPI0's chip-select timers do not
+  set its timing (SPRUH93D §§25.2.5.1 and 25.3.14). These CPU counts and the
+  synthetic receive cadence leave actual select-to-clock timing open.
+  The SHARC slave-boot setting uses ADI CPHASE=1 (HWR Table 24-9).
+  ADI Rev I Table 51 lists the last-edge hold and deselect pulse-width
+  entries for CPHASE=0.
   For the AM1705, GP4[13] is PTP lead 166 in GPIO mode
   (PINMUX12[11:8]=8, SPRUH93D Table 10-34). The tested path makes no
   PINMUX12 write before asserting the output. A surface trace leaves
@@ -1513,9 +1524,16 @@ Processors, addresses, signals and clocks
   14.60 MHz CLKIN respectively, above its VCO-only lower bound.
   For CLK_CFG=01 the SPI-only lower bounds are 8.83 and 7.30 MHz.
   They are below the 10 MHz input-period minimum frequency in
-  Table 20 for that strap. Table 20 also limits high and low CLKIN
-  widths. SPI high/low widths, select setup and data timing remain
-  separate requirements at the DSP pins.
+  Table 20 for that strap. Table 20 also limits high and low CLKIN widths.
+  For the candidate AM1705 SPI0 master, SPRS657F Table 6-49 specifies
+  a minimum high and low width of half the SPI period minus 1 ns, up to
+  5 ns from the falling edge to valid SIMO and at least half a period
+  minus 3 ns of SIMO hold after the rising edge. With ADI Table 51's
+  minimum pulse widths and 2 ns input setup and hold, the pulse-width
+  floors on reset PCLK agree with the period floors above at zero board
+  distortion. The remaining SIMO-versus-clock setup/hold allowances are
+  5.16/8.16 ns at 38 MHz and 8.13/11.13 ns at 31 MHz, before board delays.
+  The actual pin-level skew and pulse widths remain open at the first bit.
   If the Table 20 10 ns maximum CCLK period is applied to the first
   non-bypass wait after the kernel exits bypass, CLK_CFG=01 requires
   CLKIN >= 12.5 MHz because CCLK there is 8*CLKIN. This meets the
@@ -1541,6 +1559,9 @@ Processors, addresses, signals and clocks
   register and clock evidence. U45/U46 markings, complete continuity,
   actual clocks, transport binding and the converter inputs remain open
   at the first serial audio transfer.
+  The angled photo also shows Y2 beside U36 at the analog edge. Its
+  frequency, U36 identity and any path from Y2 to DSP CLKIN or the
+  converters remain open. See reference/hardware-images.json for the crop.
   See reference/hardware-images.json.
 - Documented silicon clock relationships and observed programming establish
   candidate MCU PLL/peripheral/AUXCLK domains and DSP CLKIN/CCLK/PCLK/PCG

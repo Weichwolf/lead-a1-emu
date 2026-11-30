@@ -134,6 +134,13 @@ the first halfword of its original remainder. Without the kernel, or with
 transport 0's sampled readiness bit unknown, the same GPIO read stops the
 trace before any remainder write.
 
+A two-entry SPI receive fixture verifies all replies to the first 768
+transmitted characters. Both original ARM paths wait in RXEMPTY polling
+with the final reply withheld and keep transport 1 selected. Supplying
+the final completion permits deselection. The original kernel's FLAG1
+then advances both paths to the first remainder write in a repeated
+CLK_CFG=01 reference. See a1r-hardware.txt for timing bounds.
+
 The SHARC reference runs at the ARM read boundary, so this trace establishes
 data and control order under supplied inputs. Fitted-board wiring, strap
 levels, SPI timing and reception of the remainder remain open. The pinned

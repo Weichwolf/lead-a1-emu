@@ -191,6 +191,11 @@ ID  State    Current evidence / remaining work
              trace at the candidate package lead. Its electrical role and
              reset-to-select timing remain open, along with the gate-state
              producer.
+             Both ARM reference paths drain all 768 SPI replies
+             before releasing GPIO select and wait if the final reply is
+             withheld. Candidate source data timing allows 5.16/8.16 ns
+             setup/hold skew at 38 MHz or 8.13/11.13 ns at 31 MHz before
+             board delays. Fitted timing and the Y2 clock net remain open.
              An event-ordered reference routes the first ARM0 SPI upload
              into the former SHARC model's boot DMA. Its original kernel
              drives FLAG1 high. Both original ARM paths then send the first
