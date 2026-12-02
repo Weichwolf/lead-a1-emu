@@ -377,9 +377,10 @@ ID  State    Current evidence / remaining work
              the final RAM grant to the DAI mask and priority latches.
              An owned test checks read-to-clear at IOP response, the
              preservation of concurrent events and retry of a failed grant.
-             Both OS transports program PICR0 to route DAILI to P2.
-             Application interrupt routing and SPORT need further runtime
-             qualification.
+             Both OS transports program PICR0 to route DAILI to P2. The
+             application scheduler delivers this route and completes a held
+             IOP access before entering the interrupt. Further interrupt
+             routes and SPORT need runtime qualification.
              ARM cache/write-buffer support is tracked in armv5 #3.
              Lead A1 #2, #4 and #5 track composition and
              the processor bindings.
@@ -661,8 +662,13 @@ ID  State    Current evidence / remaining work
              cycles after entry. A second replay delivers the final word
              after the original P6 vector. An explicit request from the
              captured PICR route enters P2, and the compact RTI returns
-             to 0x1c47da with the outer P6 frame still active. Normal
-             PICR-to-core delivery and ARM-to-PDAP wiring remain open.
+             to 0x1c47da with the outer P6 frame still active. In a native
+             ARM0 diagnostic, four captured command words drive the two
+             original P6 callbacks. The native scheduler delivers P2 from
+             the live PICR settings after a supplied burst of all 884
+             payload words. The original handler returns to P6 at 0x1c4818
+             with its frame active and IDP ping-pong rearmed. The board
+             input and its timing remain open in the normal launch.
              The phase continuation with the same zero-read
              assumption checks all 13 calls, the 28-word descriptor stride
              and the restored stack depths.

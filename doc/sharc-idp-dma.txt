@@ -61,9 +61,16 @@ The current board calendar orders both DSP events before a serial DMA event
 at the same timestamp.
 FIFO threshold is suppressed while DMA service is selected. DAI_STAT0 contains
 the FIFO/overflow view and active DMA bits. DAI delivery of FIFO and other
-peripheral sources, PICR-to-core delivery and electrical timing remain open.
+peripheral sources remains open.
 Both original OS transports write PICR0 = 0x0a41b020 before the first SPORT
 interrupt. P2's selector is 12, the DAI low-priority output in HWR Table A-6.
+The application scheduler latches that routed request, finishes an in-flight
+IOP access and gives eligible P2 service priority over SPORT P6. The VM binds
+each DSP's own vector, delay slots and VISA code from uploaded SRAM. An ARM0
+diagnostic supplies the four captured command words and the 884-word burst
+under the candidate PDAP input profile. The original P6 callbacks arm the
+transfer. The original P2 handler returns through the board scheduler to the
+active P6 frame at 0x1c4818. Normal ARM-to-PDAP timing and wiring remain open.
 
 Owned tests use actual packed PDAP input edges and exact RAM grant bindings.
 They cover standard completion/discard, repeated A/B/A halves, maximum positive/

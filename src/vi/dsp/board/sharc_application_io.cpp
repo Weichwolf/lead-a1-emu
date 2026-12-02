@@ -79,11 +79,21 @@ bool SharcApplicationIo::mapped(std::uint32_t address) const noexcept {
   });
 }
 
+bool SharcApplicationIo::dai_low_p2_pending() const {
+  constexpr unsigned int daili = 12;
+  constexpr unsigned int priority = 2;
+  return dai_interrupt_.state().low != 0 && (picr_.destinations(daili) & (1U << priority)) != 0;
+}
+
 bool SharcApplicationIo::sport0_p6_pending() const {
   constexpr unsigned int sp0i = 6;
   constexpr unsigned int priority = 6;
   return serial_dma_ && sports_.front().interrupt_request() &&
          (picr_.destinations(sp0i) & (1U << priority)) != 0;
+}
+
+bool SharcApplicationIo::instruction_pending() const {
+  return iop_.state().request.has_value();
 }
 
 void SharcApplicationIo::acknowledge_sport0() {
