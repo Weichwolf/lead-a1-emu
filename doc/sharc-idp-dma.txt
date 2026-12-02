@@ -29,9 +29,13 @@ from B/A at every completed half. IA/IB/PC retain reload data. Global DMA pause
 preserves FIFO, remaining count and active half; resume does not restart A.
 Per-channel disable cancels the retained phase. Live C writes shorten the
 current interval; standard completion stops, while ping-pong still reloads.
-Other retained/live parameter or mode changes reject
-pending fuller reconfiguration qualification. Physical start/reload/status and
-same-clock sampling latency remain unqualified delivered-access references.
+After both global enables are cleared and the two-CCLK IDP flush has settled,
+a parameter write or a changed ping-mode selection replaces the retained DMA
+phase. The new transfer starts when enabled with an explicit count. Pending
+completion survives reconfiguration. HWR12-22/30 describes the FIFO flush,
+DMA-only pause and programming sequence. Other retained/live parameter or
+mode changes reject pending fuller qualification. Physical start/reload/status
+and same-clock sampling latency remain unqualified delivered-access references.
 
 PDAP serial-edge acquisition and core FIFO behavior remain the existing model.
 SIP acquisition is still explicitly unsupported. Only PDAP/channel0 currently

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "vi/board/mcu_startup_io.hpp"
+#include "vi/mcu/edma.hpp"
 #include "vi/mcu/pll_reset_status.hpp"
+#include "vi/memory.hpp"
 
 #include <array>
 #include <cstddef>
@@ -43,6 +45,87 @@ void check_startup_bus() {
               missing_write->access.size == word_bytes && !missing_write->cause,
           "Unmapped device did not preserve the failing write");
   require(board.completed() == 4, "Rejected access counted as completed");
+}
+
+void check_edma_configuration() {
+  lead_a1::McuStartupIo board(lead_a1::PllResetCause::power_on);
+  const auto io = board.callbacks();
+  const auto read = [&](std::uint32_t address) {
+    std::uint32_t value = 0;
+    require(io.read(io.owner, address, word_bytes, value), "EDMA3 read failed");
+    return value;
+  };
+  const auto write = [&](std::uint32_t address, std::uint32_t value) {
+    require(io.write(io.owner, address, word_bytes, value), "EDMA3 write failed");
+  };
+  constexpr std::uint32_t queue0 = 0x01c00240;
+  constexpr std::uint32_t queue1 = 0x01c00244;
+  constexpr std::uint32_t region0 = 0x01c00340;
+  constexpr std::uint32_t region1 = 0x01c00348;
+  constexpr std::uint32_t global_eer = 0x01c01020;
+  constexpr std::uint32_t global_enable = 0x01c01030;
+  constexpr std::uint32_t region0_eer = 0x01c02020;
+  constexpr std::uint32_t region0_disable = 0x01c02028;
+  constexpr std::uint32_t region1_eer = 0x01c02220;
+  constexpr std::uint32_t region1_enable = 0x01c02230;
+  constexpr std::uint32_t first_word = 0x01c04000;
+  constexpr std::uint32_t last_word = 0x01c04ffc;
+  constexpr std::uint32_t manual_trigger = 0x01c01010;
+  constexpr std::uint32_t initially_enabled = 0x302;
+  constexpr std::uint32_t region0_channels = 0x103;
+  constexpr std::uint32_t region0_visible = 0x102;
+  constexpr std::uint32_t region1_channel = 0x100;
+  constexpr std::uint32_t disable_request = 0x202;
+  constexpr std::uint32_t enabled_after_shadow_writes = 0x300;
+  constexpr std::uint32_t other_channel = 4;
+  constexpr std::uint32_t queue_choice = 0x10000010;
+  constexpr std::uint32_t parameter_value = 0x3412;
+
+  require(read(queue0) == 0 && read(region0) == 0 && read(global_eer) == 0,
+          "EDMA3 configuration reset values");
+  write(global_enable, initially_enabled);
+  require(read(region0_eer) == 0, "EDMA3 unowned event visible in shadow region");
+  write(region0, region0_channels);
+  write(region1, region1_channel);
+  require(read(region0_eer) == region0_visible && read(region1_eer) == region1_channel,
+          "EDMA3 shadow read masks");
+  write(region0_disable, disable_request);
+  write(region1_enable, other_channel);
+  require(read(global_eer) == enabled_after_shadow_writes, "EDMA3 shadow write masks");
+
+  write(queue0, queue_choice);
+  require(read(queue0) == queue_choice && read(queue1) == 0, "EDMA3 queue register isolation");
+  require(!io.write(io.owner, queue0, word_bytes, 2) && read(queue0) == queue_choice,
+          "Invalid EDMA3 queue modified state");
+  std::uint32_t unknown = 0;
+  require(!io.read(io.owner, first_word, word_bytes, unknown),
+          "EDMA3 unknown PaRAM read succeeded");
+  const auto read_fault = board.fault();
+  require(read_fault && read_fault->cause, "EDMA3 PaRAM reset state must remain unknown");
+  write(first_word, 0);
+  write(last_word, parameter_value);
+  require(read(first_word) == 0 && read(last_word) == parameter_value, "EDMA3 PaRAM word readback");
+  require(!io.write(io.owner, last_word, 2, 1) && read(last_word) == parameter_value,
+          "Malformed EDMA3 PaRAM write modified state");
+  require(!io.write(io.owner, manual_trigger, word_bytes, 1),
+          "Unqualified EDMA3 manual transfer was accepted");
+  const auto trigger_fault = board.fault();
+  require(trigger_fault && trigger_fault->cause, "EDMA3 manual transfer lost the device error");
+}
+
+void check_edma_transaction() {
+  lead_a1::Edma edma;
+  constexpr lead_a1::MemoryAccess access{.address = 0x4018, .size = 4};
+  constexpr std::uint32_t committed = 0x1234;
+  constexpr std::uint32_t staged = 0x5678;
+  edma.begin_instruction();
+  edma.write(access, committed);
+  edma.commit_instruction();
+  edma.begin_instruction();
+  edma.write(access, staged);
+  require(edma.read(access) == staged, "EDMA3 PaRAM staged readback");
+  edma.abort_instruction();
+  require(edma.read(access) == committed, "EDMA3 PaRAM rollback");
 }
 
 void check_usb_reset_and_phy() {
@@ -544,6 +627,8 @@ void check_a1r_inputs() {
 int main() {
   try {
     check_startup_bus();
+    check_edma_configuration();
+    check_edma_transaction();
     check_usb_reset_and_phy();
     check_usb_endpoints();
     check_i2c_handoff();

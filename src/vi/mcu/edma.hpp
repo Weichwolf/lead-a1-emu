@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#pragma once
+
+#include "vi/memory.hpp"
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+
+namespace lead_a1 {
+
+// AM1705 EDMA3 channel controller configuration and parameter RAM.
+class Edma final : public MemoryDevice {
+public:
+  static constexpr std::uint32_t bytes = 0x5000;
+
+  [[nodiscard]] std::uint64_t read(MemoryAccess access) override;
+  void write(MemoryAccess access, std::uint64_t value) override;
+  void begin_instruction() override;
+  void commit_instruction() noexcept override;
+  void abort_instruction() noexcept override;
+
+private:
+  static constexpr std::size_t region_count = 4;
+  static constexpr std::size_t queue_register_count = 4;
+  static constexpr std::size_t parameter_words = std::size_t{128} * 8;
+
+  struct State {
+    std::array<std::uint32_t, region_count> region_access{};
+    std::array<std::uint32_t, queue_register_count> queues{};
+    std::uint32_t events_enabled{};
+    std::array<std::optional<std::uint32_t>, parameter_words> parameters{};
+  };
+
+  struct EventView {
+    std::uint32_t offset;
+    std::uint32_t mask;
+  };
+
+  [[nodiscard]] static EventView event_view(std::uint32_t address, const State &state);
+
+  State current_;
+  std::optional<State> pending_;
+};
+
+}

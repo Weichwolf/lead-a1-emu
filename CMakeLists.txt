@@ -88,6 +88,7 @@ add_library(lead_a1_hardware STATIC
   src/vi/dsp/peripherals/sharc_sport_pair.cpp
   src/vi/dsp/peripherals/sharc_sport_serial.cpp
   src/vi/mcu/aintc.cpp
+  src/vi/mcu/edma.cpp
   src/vi/mcu/gpio.cpp
   src/vi/mcu/i2c.cpp
   src/vi/mcu/pll_reset_status.cpp
