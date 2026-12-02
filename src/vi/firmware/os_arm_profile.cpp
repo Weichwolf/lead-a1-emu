@@ -388,7 +388,7 @@ constexpr auto mmu_ranges = std::to_array<ArmRange>({
     {.start = 0xc01a560c, .end = 0xc01a5618},
     {.start = 0xc01a6124, .end = 0xc01a6134},
     {.start = 0xc01ba3ec, .end = 0xc01ba408},
-    // Captured ARM926 continuation through the PRU1 upload and EDMA initialization.
+    // Captured ARM926 continuation through the PRU1 upload and first McASP1 read.
     {.start = 0xc0005474, .end = 0xc00054d8},
     {.start = 0xc0134a64, .end = 0xc0134ad8},
     {.start = 0xc0134adc, .end = 0xc0134ae4},
@@ -398,12 +398,14 @@ constexpr auto mmu_ranges = std::to_array<ArmRange>({
     {.start = 0xc0134ce0, .end = 0xc0134f74},
     {.start = 0xc01350e0, .end = 0xc0135108},
     {.start = 0xc0172140, .end = 0xc0172188},
-    {.start = 0xc0173808, .end = 0xc017388c},
+    {.start = 0xc0173808, .end = 0xc01738ac},
     {.start = 0xc0175e98, .end = 0xc0175ec4},
     {.start = 0xc0175ee4, .end = 0xc0175f18},
     {.start = 0xc0175f2c, .end = 0xc0175f40},
-    {.start = 0xc018f064, .end = 0xc018f0b0},
-    {.start = 0xc01900cc, .end = 0xc0190104},
+    {.start = 0xc018f064, .end = 0xc018f158},
+    {.start = 0xc018f178, .end = 0xc018f17c},
+    {.start = 0xc018f1e0, .end = 0xc018f21c},
+    {.start = 0xc01900cc, .end = 0xc0190108},
     {.start = 0xc019079c, .end = 0xc0190818},
     {.start = 0xc0190878, .end = 0xc01908cc},
     {.start = 0xc0190990, .end = 0xc01909ec},
@@ -1115,6 +1117,10 @@ constexpr auto mmu_jumps = std::to_array<RuntimeJump>({
     {.source_group = 0xc01a0000, .target = 0xc0134eec},
     {.source_group = 0xc01a0000, .target = 0xc0134f24},
     {.source_group = 0xc01a0000, .target = 0xc0173880},
+    {.source_group = 0xc0170000, .target = 0xc018f0b0},
+    {.source_group = 0xc0190000, .target = 0xc017388c},
+    {.source_group = 0xc0190000, .target = 0xc018f14c},
+    {.source_group = 0xc01a0000, .target = 0xc0173898},
 });
 
 struct RuntimePartition {

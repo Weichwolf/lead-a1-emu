@@ -14,6 +14,7 @@
 #include "vi/dsp/peripherals/sharc_spi_port.hpp"
 #include "vi/dsp/sharc_startup.hpp"
 #include "vi/mcu/aintc.hpp"
+#include "vi/mcu/edma.hpp"
 #include "vi/mcu/gpio.hpp"
 #include "vi/mcu/i2c.hpp"
 #include "vi/mcu/pll_reset_status.hpp"
@@ -115,6 +116,7 @@ private:
   [[nodiscard]] bool timer_clock_enabled() const noexcept;
 
   static constexpr std::uint32_t pll_base = 0x01c11000;
+  static constexpr std::uint32_t edma_base = 0x01c00000;
   static constexpr std::uint32_t aintc_base = 0xfffee000;
   static constexpr std::uint32_t psc_base = 0x01c10000;
   static constexpr std::uint32_t syscfg_base = 0x01c14000;
@@ -136,9 +138,10 @@ private:
   static constexpr std::uint32_t i2c1_base = 0x01e28000;
   static constexpr std::uint32_t gpio_base = 0x01e26000;
   static constexpr std::uint32_t panel_base = 0x60000000;
-  static constexpr std::size_t device_count = 19;
+  static constexpr std::size_t device_count = 20;
   static constexpr unsigned int gpio_register_pins = 144;
   PllResetStatus pll_;
+  Edma edma_;
   Aintc aintc_{Aintc::reset_reference()};
   Psc psc_{PscInstance::psc0, 0, {.spi = ModuleState::enabled}};
   PrussIntc pruss_{ModuleState::reset_disabled};
@@ -172,6 +175,7 @@ private:
   Usb usb0_;
   std::array<Device, device_count> devices_{
       {{.base = pll_base, .size = 0x1000, .registers = &pll_},
+       {.base = edma_base, .size = Edma::bytes, .registers = &edma_},
        {.base = aintc_base, .size = 0x2000, .registers = &aintc_, .yield_after_write = true},
        {.base = psc_base, .size = 0x1000, .registers = &psc_, .yield_after_write = true},
        {.base = syscfg_base, .size = 0x1000, .registers = &syscfg_, .yield_after_write = true},

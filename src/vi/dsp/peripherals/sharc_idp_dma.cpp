@@ -46,6 +46,15 @@ bool ping(const SharcPdapState &state, unsigned int channel) {
   return (state.control[2] & (1U << (shift + channel))) != 0;
 }
 
+bool globals_disabled(const SharcPdapState &state) {
+  return (state.control[0] & (idp_enable | idp_dma)) == 0;
+}
+
+void clear_transfer(SharcIdpDmaChannel &channel) {
+  channel.phase = SharcIdpDmaPhase::idle;
+  channel.remaining = 0;
+}
+
 std::uint32_t expanded_count(std::uint32_t value) {
   return value == 0 ? full_count : value;
 }
@@ -141,11 +150,13 @@ void idp_dma_configure(SharcPdapState &state, const SharcPdapState &before) {
   for (unsigned int index = 0; index < state.dma.size(); ++index) {
     auto &channel = state.dma[index];
     if (channel.phase != SharcIdpDmaPhase::idle && ping(state, index) != ping(before, index)) {
-      throw std::runtime_error("IDP DMA ping mode change with retained transfer not qualified");
+      if (!globals_disabled(before) || !globals_disabled(state)) {
+        throw std::runtime_error("IDP DMA ping mode change with retained transfer not qualified");
+      }
+      clear_transfer(channel);
     }
     if (channel_enabled(before, index) && !channel_enabled(state, index)) {
-      channel.phase = SharcIdpDmaPhase::idle;
-      channel.remaining = 0;
+      clear_transfer(channel);
     }
     start(state, index);
   }
@@ -161,7 +172,10 @@ void idp_dma_write(SharcPdapState &state, MemoryAccess access, std::uint64_t val
   if (value > std::numeric_limits<std::uint32_t>::max()) {
     throw std::runtime_error("Oversized IDP DMA parameter write");
   }
+  if (state.flush_cclk != 0) { throw std::runtime_error("PDAP disable flush still pending"); }
   auto &channel = state.dma[target.channel];
+  // HWR 12-30 allows reprogramming after global IDP and DMA shutdown.
+  if (globals_disabled(state)) { clear_transfer(channel); }
   const bool active = idp_dma_active(channel);
   if ((active || idp_dma_selected(state, target.channel)) && target.field != count_field) {
     throw std::runtime_error("IDP DMA parameter change with retained transfer not qualified");

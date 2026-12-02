@@ -369,6 +369,10 @@ ID  State    Current evidence / remaining work
              and shares MCU DDR and SRAM views with each PRU. A scheduled
              fixture moves a word from DDR to SRAM after a PRUSS event and
              verifies event acknowledgement and independent PRU state.
+             The AM1705 EDMA3CC binds region access, queue selections,
+             masked event enables and PaRAM. Tests check reset knowledge,
+             shadow masks, rollback and faults for unqualified triggers.
+             EDMA3 event delivery and data transfers remain open.
              Application interrupt routing and SPORT need further runtime
              qualification.
              ARM cache/write-buffer support is tracked in armv5 #3.
@@ -562,6 +566,13 @@ ID  State    Current evidence / remaining work
              event 7 checks 179 bus effects and 32 output-ring writes. The
              board runtime matches its local RAM and output ring at the
              return to the host wait. See board-scheduler.txt.
+             With an experimental hold of transport 1 P6 until its phase
+             pointers are published, ARM0 commits the DRAE0 write and
+             reaches the first McASP1 GBLCTL read at 0x01d04044 from
+             PC 0xc018f178 after 19,817,468 ARM instructions. Both DSPs
+             remain in their original foreground. The ARM926 replay from
+             captured state reaches the same read. The VM diagnostic uses
+             2,412 MiB peak RSS. Normal P6 scheduling is unchanged.
              A paired replay starts the application DMA fabric from the
              original rotating-priority
              setting and supplies the SPORT0/1 group as the first scan position.
@@ -624,7 +635,19 @@ ID  State    Current evidence / remaining work
              handler reads the advanced DMA index, calculates the pair
              count, performs both stores and advances its cursor four
              words. The physical link and startup publication order
-             remain open. The phase continuation with the same zero-read
+             remain open. In a separate callback replay, SHARC 7469e60
+             executes the two original callbacks and both first-return
+             delay slots. The production IDP accepts the block index and
+             count after the global shutdown, switches to standard mode,
+             and reaches the unmapped DAI_IMASK_RE read. The replay
+             supplies candidate EMIFA strobes and posted-write timing.
+             With an experimental FLAG1 acknowledgement and DAI mask
+             register, the ARM emits all 884 block words. The original
+             SHARC callback rearms IDP and returns. The production PDAP,
+             DMA arbiter and RAM reproduce all 884 words at 0xbaccc and
+             assert the IDP0 completion on the last grant. The normal
+             connection and DAI interrupt service remain open.
+             The phase continuation with the same zero-read
              assumption checks all 13 calls, the 28-word descriptor stride
              and the restored stack depths.
              A fresh ARM0 diagnostic with explicit zero reads at DM words

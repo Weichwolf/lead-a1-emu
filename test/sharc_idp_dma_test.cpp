@@ -258,6 +258,63 @@ void pause_and_live_count_abort() {
           restored.pdap.snapshot().dma[0].phase == Phase::complete);
 }
 
+void settled_disable_replaces_ping_with_standard() {
+  Fixture f;
+  constexpr std::uint32_t ping_a_index = 0x80010;
+  constexpr std::uint32_t ping_b_index = 0x80020;
+  constexpr std::uint32_t new_index = 0x80040;
+  constexpr std::uint32_t next_index = 0x41;
+  f.write(index_a, ping_a_index);
+  f.write(index_b, ping_b_index);
+  f.write(modify, 1);
+  f.write(reload, 1);
+  f.enable(true);
+  f.word();
+  f.transfer();
+  f.word();
+  constexpr unsigned int acquisition_only = 0x80;
+  f.control(0, acquisition_only);
+  const auto paused = f.pdap.snapshot();
+  rejected([&] { f.control(2, standard_enabled); }, "retained transfer");
+  require(paused == f.pdap.snapshot() && paused.count == 1 && paused.dma[0].phase == Phase::ping_b);
+
+  f.control(0, 0);
+  f.pdap.advance_cclk(1);
+  const auto flushing = f.pdap.snapshot();
+  rejected([&] { f.write(0, new_index); }, "flush still pending");
+  require(f.pdap.snapshot() == flushing);
+  f.pdap.advance_cclk(1);
+  const auto disabled = f.pdap.snapshot();
+  require(disabled.count == 0 && disabled.dma[0].phase == Phase::ping_b &&
+          disabled.dma[0].remaining == 1 && f.pdap.interrupts().dma == 1);
+
+  Fixture controls_first(disabled);
+  controls_first.control(2, standard_enabled);
+  require(controls_first.pdap.snapshot().dma[0].phase == Phase::idle &&
+          controls_first.pdap.snapshot().dma[0].remaining == 0);
+
+  f.parameters.begin_instruction();
+  f.write(0, new_index);
+  f.parameters.abort_instruction();
+  require(f.pdap.snapshot() == disabled);
+  f.write(0, new_index);
+  f.write(count, 2);
+  f.control(2, standard_enabled);
+  f.control(0, global);
+  f.pdap.advance_sclk(1);
+  f.pdap.acknowledge_dma(1);
+  require(!f.pdap.dma_request() && f.pdap.snapshot().dma[0].phase == Phase::standard);
+  f.word();
+  require(must(f.pdap.dma_request()).access.address == new_index);
+  f.transfer();
+  require(f.memory.read({.address = new_index}) == payload && f.read(0) == next_index &&
+          f.read(count) == 1 && f.pdap.interrupts().dma == 0);
+  f.word();
+  f.transfer();
+  require(f.memory.read({.address = new_index + 1}) == payload && f.read(count) == 0 &&
+          f.pdap.interrupts().dma == 1 && f.pdap.snapshot().dma[0].phase == Phase::complete);
+}
+
 void failed_grant_and_separate_ram_repair() {
   Fixture f;
   constexpr unsigned int missing_index = 0x100;
@@ -383,6 +440,7 @@ int main() try {
   signed_six_bit_strides();
   ping_pong_reload_and_independent_restore();
   pause_and_live_count_abort();
+  settled_disable_replaces_ping_with_standard();
   failed_grant_and_separate_ram_repair();
   explicit_zero_count_and_wrap();
   malformed_state_and_gates();

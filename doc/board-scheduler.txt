@@ -409,6 +409,15 @@ the event in software. Tables 7.1 and 7.2 assign event 7 different peripheral
 sources on AM18x depending on the event mode. The VM still needs to establish
 the Lead A1R event producer and sample inputs.
 
+The application handoff treats the EDMA3 channel controller as clocked.
+SPRUH93D Table 8-1 lists PSC0 module 0 as disabled at hardware reset. The
+EDMA3CC mapping at 01c00000 exposes DRAE0-3, DMAQNUM0-3, the global and
+masked shadow event enables, and all 128 eight-word PaRAM entries. Event
+enable writes set or clear only the selected bits. PaRAM words remain unknown
+until written. The controller retains configurations for the two transfer
+queues. Event producers, transfer execution and completion routing remain
+open. A manual event write faults at its guest access.
+
 SPRUH93D section 8.6.9 labels PTCMD write-only. Both original CODE
 placements read PTCMD in the module-state helper before OR-ing the domain
 command bit. The original_arm_spi_controls_0/1 cases call that firmware helper
