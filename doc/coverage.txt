@@ -577,10 +577,13 @@ ID  State    Current evidence / remaining work
              from SRAM at 0x942ac, retains I0 and reaches 0x1c4825.
              The normal ARM0 launch continues through the original SRAM
              stores, counter increment, FLAGS move and two indexed PM
-             reads. With the interrupted and handler MODE1 contexts selected,
-             the Release launch reaches the next undeclared counted VISA
-             loop at 0x1c4857 after 9,475,584 DSP instructions with 2,396 MiB
-             peak RSS. Two fresh ASan/UBSan launches reproduce that boundary
+             reads to 0x1c4857. The original nested counted VISA loops then
+             retire 941 instructions in ten outer turns with thirteen inner
+             turns each, as expected from the original table. The capture
+             confirms the postmodified indices and both empty loop stacks.
+             After clearing L2, Release reaches the next undeclared MODE1
+             update at 0x1c487b after 9,476,526 DSP instructions with 2,398 MiB
+             peak RSS. Two fresh ASan/UBSan launches reproduce the boundary
              and instruction count. Full SPORT IRQ service, OS readiness and
              restart of a working VM remain open in #3.
              An isolated replay using SHARC 6588471 and a supplied SPI
