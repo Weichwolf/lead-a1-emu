@@ -594,10 +594,19 @@ ID  State    Current evidence / remaining work
              phase pointer is zero and the DM word 0 read is rejected.
              The live capture shows both parallel-input FIFOs empty and
              both IDP DMA producer indices at their startup values.
-             Release reaches this boundary with 2,358 MiB peak RSS. Two
-             fresh ASan/UBSan launches reproduce it with peak RSS of 3,895
-             and 3,885 MiB. Full SPORT IRQ service, OS readiness and
-             restart remain open in #3.
+             The next phase and callback ranges are also prepared in bounded
+             live-SRAM spans. Both an isolated continuation and a local ARM0
+             experiment with explicit zero reads at DM words 0 and 1 execute
+             887 additional original instructions, including the MODE1.ALUSAT
+             transition and all 13 compact RTS (LR) returns. The experiment
+             reaches the next undeclared Type 5a register exchange at
+             0x1c556a after 9,478,072 DSP instructions with 2,402 MiB peak RSS.
+             The zero-read input remains an experimental assumption.
+             The earlier normal Release run reaches the DM word 0 read
+             with 2,358 MiB peak RSS. Two fresh normal ASan/UBSan launches
+             reproduce that stop with peak RSS of 3,891 and 3,895 MiB.
+             Full SPORT IRQ service, OS readiness and restart remain open
+             in #3.
              An isolated replay using SHARC 6588471 and a supplied SPI
              stream reaches the terminal header at PC 0x8c019. It
              processes all 599 ordinary OS transport 1 records and
