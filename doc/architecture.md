@@ -63,10 +63,12 @@ The SPORT handler prefix prepares the interrupted MODE1 value and the
 handler's literal value. The VM prepares the straight-line SIMD portion from
 live SRAM in five spans as the guest reaches their entries. Each span uses
 the live MODE1 value. The first also prepares the value after the handler
-sets its SIMD, broadcast and SSE bits.
-On Linux x86-64 with LLVM 19, the Release invocation below reached the first
-indirect call in the SPORT P6 handler with 2,399 MiB peak RSS. The former
-preparation path was observed above 14 GiB.
+sets its SIMD, broadcast and SSE bits. The next image binds the original
+caller and both callable routines from SRAM. The SHARC computes indirect
+targets from its live DAG registers and retires both decoded delay slots.
+On Linux x86-64 with LLVM 19, the Release invocation below completed the
+first five delayed calls in the SPORT P6 handler with 2,399 MiB peak RSS.
+The former preparation path was observed above 14 GiB.
 
 ```sh
 /usr/bin/time -v build/release/lead-a1-emu doc/local/reference/firmware.bin

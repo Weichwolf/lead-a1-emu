@@ -583,12 +583,16 @@ ID  State    Current evidence / remaining work
              confirms the postmodified indices and both empty loop stacks.
              After clearing L2, transport 1 enables the SIMD, broadcast and
              SSE controls and runs the next 514 original instructions. The VM
-             prepares five bounded spans at their live entry PCs. Release
-             reaches the undeclared indirect VISA call at 0x1c4e06 after
-             9,477,040 DSP instructions with 2,399 MiB peak RSS. Two fresh
-             ASan/UBSan launches reproduce the boundary and count with peak
-             RSS of 3,894 and 3,887 MiB. Full SPORT IRQ service, OS readiness
-             and restart of a working VM remain open in #3.
+             prepares five bounded spans at their live entry PCs. The next
+             image reads the original caller and both indirect targets from
+             live SRAM. The original call section retires another 145 DSP
+             instructions, including five delayed calls and their returns.
+             The live trace checks both slot PCs and each PC stack frame.
+             Release reaches the undeclared Type 3c transfer at 0x1c4eba
+             after 9,477,185 DSP instructions with 2,399 MiB peak RSS. Two
+             fresh ASan/UBSan launches reproduce the boundary and count with
+             peak RSS of 3,900 and 3,888 MiB. Full SPORT IRQ service, OS
+             readiness and restart of a working VM remain open in #3.
              An isolated replay using SHARC 6588471 and a supplied SPI
              stream reaches the terminal header at PC 0x8c019. It
              processes all 599 ordinary OS transport 1 records and
