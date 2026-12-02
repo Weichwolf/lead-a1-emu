@@ -71,17 +71,22 @@ decoding, padding and load ranges; references.py separately establishes the pinn
 1.36 identity. --extract BUNDLE LOCAL_DIRECTORY exports the six decoded sections
 for local analysis. See doc/firmware-format.txt.
 
-  build/strict/lead-a1-emu doc/local/reference/firmware.bin
+  cmake --preset release -DLEAD_A1_ARMV5_ROOT=/path/to/armv5 \
+    -DLEAD_A1_SHARC_ROOT=/path/to/sharc
+  cmake --build --preset release --target lead-a1-emu
+  build/release/lead-a1-emu doc/local/reference/firmware.bin
 
 The normal command verifies the pinned bundle, stages original OS sections and
 runs the prepared ARM and SHARC code. The startup trace covers both original
 DSP releases, ARM GPIO setup, allocator activity and PRU1 software reset.
 The normal launch reaches the PRU1 client and writes its first two data
 words with both SHARCs in the original VISA foreground. Transport 1 enters
-the SPORT P6 handler and reaches the next undeclared instruction. Repeat
-this startup regression with the local bundle.
+the SPORT P6 handler and reaches a compact read at unmapped DM word 0.
+The Linux startup regression repeats the launch and checks peak resident
+memory with the local bundle.
 
-  ctest --preset strict -R original_arm0_start
+  ctest --preset release -V -R '^original_arm0_start$'
+  ctest --preset strict -V -R '^original_arm0_start$'
 
 Native parameter UI
 

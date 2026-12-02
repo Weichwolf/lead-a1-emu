@@ -162,8 +162,14 @@ if(BUILD_TESTING)
   add_test(NAME original_images COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/test/original_images.py" $<TARGET_FILE:lead-a1-emu>)
   set_tests_properties(original_images PROPERTIES SKIP_RETURN_CODE 77)
+  if(LEAD_A1_SANITIZER STREQUAL "none")
+    set(arm0_rss_limit_mib 3072)
+  else()
+    set(arm0_rss_limit_mib 5120)
+  endif()
   add_test(NAME original_arm0_start COMMAND "${Python3_EXECUTABLE}"
-    "${CMAKE_CURRENT_SOURCE_DIR}/test/original_start.py" $<TARGET_FILE:lead-a1-emu>)
+    "${CMAKE_CURRENT_SOURCE_DIR}/test/original_start.py" $<TARGET_FILE:lead-a1-emu>
+    "${arm0_rss_limit_mib}")
   set_tests_properties(original_arm0_start PROPERTIES SKIP_RETURN_CODE 77)
   add_test(NAME native_build COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/test/native_build.py"
