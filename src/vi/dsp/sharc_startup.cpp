@@ -91,16 +91,19 @@ constexpr std::uint32_t sport_handler_simd_start = 0x1c487b;
 constexpr std::uint32_t sport_handler_alusat = 0x2000;
 constexpr CodeRange visa_foreground_loop{.first = visa_application_foreground,
                                          .end = visa_application_call_end};
-constexpr std::array sport_handler{CodeRange{.first = 0x1c47da, .end = 0x1c47fa},
-                                   CodeRange{.first = 0x1c4818, .end = sport_handler_simd_start}};
+constexpr CodeRange sport_handler{.first = 0x1c47da, .end = sport_handler_simd_start};
 constexpr CodeRange sport_call_body{.first = 0x1c4e06, .end = 0x1c4efc};
 constexpr std::uint32_t sport_phase_body_start = sport_call_body.end;
 constexpr std::uint32_t sport_saturation_entry = 0x1c54d8;
 constexpr std::uint32_t sport_table_calls_entry = 0x1c54ea;
+constexpr std::uint32_t sport_phase_loop_entry = 0x1c55e8;
 constexpr CodeRange sport_phase_callback{.first = 0x1c085e, .end = 0x1c0884};
 constexpr CodeRange sport_descriptor_callback{.first = 0x1c448e, .end = 0x1c4495};
 constexpr std::array sport_call_targets{CodeRange{.first = 0x1c058c, .end = 0x1c05ad},
                                         sport_phase_callback};
+constexpr std::array sport_phase_loop_targets{CodeRange{.first = 0x1c3c7c, .end = 0x1c3e14},
+                                              CodeRange{.first = 0x1c33e5, .end = 0x1c33e6},
+                                              CodeRange{.first = 0x1c33fc, .end = 0x1c33fd}};
 // Split the straight-line SIMD work at repetitions of the indexed filter code.
 constexpr std::array sport_body{
     CodeRange{.first = sport_handler_simd_start, .end = 0x1c4982},
@@ -116,7 +119,8 @@ constexpr std::array sport_body{
     CodeRange{.first = sport_table_calls_entry, .end = 0x1c5550},
     CodeRange{.first = 0x1c5550, .end = 0x1c556a},
     CodeRange{.first = 0x1c556a, .end = 0x1c55ce},
-    CodeRange{.first = 0x1c55ce, .end = 0x1c55e8}};
+    CodeRange{.first = 0x1c55ce, .end = sport_phase_loop_entry},
+    CodeRange{.first = sport_phase_loop_entry, .end = 0x1c5602}};
 
 std::span<const CodeRange> sport_targets(std::uint32_t entry) {
   if (entry == sport_call_body.first) { return sport_call_targets; }
@@ -124,6 +128,7 @@ std::span<const CodeRange> sport_targets(std::uint32_t entry) {
     return {&sport_phase_callback, 1};
   }
   if (entry == sport_table_calls_entry) { return {&sport_descriptor_callback, 1}; }
+  if (entry == sport_phase_loop_entry) { return sport_phase_loop_targets; }
   return {};
 }
 
@@ -308,10 +313,11 @@ void check_code_alias(SharcAccess access, bool visa, CodeRange application, bool
   const bool aliased = [&] {
     if (sport) {
       return native(sport_vector) || short_word(visa_foreground_loop) ||
-             std::ranges::any_of(sport_handler, short_word) ||
+             short_word(sport_handler) ||
              short_word({.first = sport_body.front().first, .end = sport_body.back().end}) ||
              std::ranges::any_of(sport_call_targets, short_word) ||
-             short_word(sport_descriptor_callback);
+             short_word(sport_descriptor_callback) ||
+             std::ranges::any_of(sport_phase_loop_targets, short_word);
     }
     if (application.first != 0) {
       return std::ranges::any_of(visa_application_spans(application), short_word);
@@ -526,7 +532,7 @@ void SharcStartup::prepare_sport_handler(sharc::Core &core, std::uint32_t body_e
     variant.interrupt_vectors.push_back(sport_interrupt);
     contexts.push_back(sport_handler_mode1);
     append_visa_span(memory_, visa_foreground_loop, variant, parcels);
-    for (const auto range : sport_handler) { append_visa_span(memory_, range, variant, parcels); }
+    append_visa_span(memory_, sport_handler, variant, parcels);
   } else {
     append_visa_span(memory_, {.first = entry, .end = body_end}, variant, parcels);
     if (entry == sport_handler_simd_start) { contexts.push_back(mode | sport_handler_simd_bits); }

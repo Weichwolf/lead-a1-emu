@@ -246,6 +246,17 @@ the native vector and runs the original handler through its MODE1 load at
 The handler then reads the real IDP index into secondary R1. See coverage.txt
 for the current boundary.
 
+Both live OS instances route PDAP clock from DAI PB11 and HOLD from PB12.
+Their parallel control selects eight data bits on PB13 through PB20 and
+packs four byte samples per word. An isolated replay takes two pairs of
+CS3 word writes from the original ARM phase-pointer writers and supplies
+four low-byte-first strobes per word to transport 1. IDP DMA advances its
+original ring by four words. The original handler reads the resulting
+DMA index and commits both address/value pairs in order. The strobe
+mapping, HOLD levels and first producer time are explicit replay inputs.
+Physical wiring and the normal VM command transport remain open. See
+SPRUH93D section 19.2.5, ADSP-214xx HWR chapter 12 and private lead-a1-src #1.
+
 The ARM pauses between select windows while the SHARC reference processes each
 captured window. This establishes data and control order with supplied GPIO,
 receive-completion and clock inputs. Fitted-board wiring, strap levels, SPI

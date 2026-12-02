@@ -66,8 +66,11 @@ the live MODE1 value. The first also prepares the value after the handler
 sets its SIMD, broadcast and SSE bits. The next image binds the original
 caller and both callable routines from SRAM. The SHARC computes indirect
 targets from its live DAG registers and retires both decoded delay slots.
+The prepared handler includes the mixed-width command-ring loop. A separate
+image binds the later counted phase loop and its three callback entries
+from live SRAM.
 On Linux x86-64 with LLVM 19, the Release invocation below reached the
-compact DM read in the SPORT P6 handler with 2,358 MiB peak RSS. The former
+compact DM read in the SPORT P6 handler with 2,398 MiB peak RSS. The former
 preparation path was observed above 14 GiB.
 
 ```sh
