@@ -658,8 +658,11 @@ ID  State    Current evidence / remaining work
              saves MODE1, returns IDP to the original ping-pong ring,
              restores MODE1 and retires the compact RTI back to its VISA
              foreground. It retires 22 instructions in 27 modeled base
-             cycles after entry. PICR-to-core delivery and the connection
-             from the ARM to PDAP remain open.
+             cycles after entry. A second replay delivers the final word
+             after the original P6 vector. An explicit request from the
+             captured PICR route enters P2, and the compact RTI returns
+             to 0x1c47da with the outer P6 frame still active. Normal
+             PICR-to-core delivery and ARM-to-PDAP wiring remain open.
              The phase continuation with the same zero-read
              assumption checks all 13 calls, the 28-word descriptor stride
              and the restored stack depths.
