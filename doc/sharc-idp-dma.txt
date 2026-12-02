@@ -50,13 +50,20 @@ Memory-port grants are real; sharc-dma-arbitration.txt adds a separately bound
 logical group arbiter. Full physical arbitration and board coupling remain open.
 
 Completion events retain a per-channel pending mask separately from CPU IRQs.
-FIFO threshold interrupts are suppressed while DMA service is selected.
-DAI_STAT0 combines the existing FIFO/overflow view and selected active DMA bits.
-Acknowledgement APIs are for completed DAI latch service only. HWR2-9/10 says
-MASK reads do NOT clear latches; DAI_IRPTL_H/L reads clear their own event
-latches, while FIFO threshold clears with its condition. This resolves the
-conflicting IMASK wording in12-24; no mask-read acknowledgement is implemented.
-Full DAI latch/mask/priority/same-cycle event and core IRQ coupling remains open.
+After a successful final RAM grant, the application DMA fabric forwards the
+event to its DAI controller and acknowledges the producer's copy. Per-channel
+DMA events occupy bits 10–17. The rising mask controls capture and the priority
+word selects the high or low latch at capture. Mask and shadow reads preserve
+both latches. Reads of 0x2488 or 0x2489 clear only the selected latch at the
+posted IOP read response. A completion concurrent with a clear survives, even
+for the bit being cleared. This follows HWR2-8..10 and A-18..19.
+The current board calendar orders both DSP events before a serial DMA event
+at the same timestamp.
+FIFO threshold is suppressed while DMA service is selected. DAI_STAT0 contains
+the FIFO/overflow view and active DMA bits. DAI delivery of FIFO and other
+peripheral sources, PICR-to-core delivery and electrical timing remain open.
+Both original OS transports write PICR0 = 0x0a41b020 before the first SPORT
+interrupt. P2's selector is 12, the DAI low-priority output in HWR Table A-6.
 
 Owned tests use actual packed PDAP input edges and exact RAM grant bindings.
 They cover standard completion/discard, repeated A/B/A halves, maximum positive/

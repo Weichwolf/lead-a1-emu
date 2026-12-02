@@ -14,6 +14,8 @@
 #include <span>
 
 namespace lead_a1 {
+class SharcDaiInterrupt;
+
 struct SharcDmaChainState {
   SharcDmaCandidate first;
   unsigned int read_wait{};
@@ -36,7 +38,8 @@ public:
                  SharcSpi &spi,
                  SharcPdap &pdap,
                  std::span<SharcSport *const> sports,
-                 SharcDmaFabricState initial);
+                 SharcDmaFabricState initial,
+                 SharcDaiInterrupt *dai_interrupt = nullptr);
   [[nodiscard]] SharcDmaFabricState snapshot() const;
 
   [[nodiscard]] SharcMemoryBus &memory_bus() { return bus_; }
@@ -63,6 +66,7 @@ private:
   SharcMemory &memory_;
   SharcSpi &spi_;
   SharcPdap &pdap_;
+  SharcDaiInterrupt *dai_interrupt_;
   std::array<SharcSport *, 8> sports_{};
   SharcMemoryBus bus_;
   SharcDmaArbiter arbiter_;

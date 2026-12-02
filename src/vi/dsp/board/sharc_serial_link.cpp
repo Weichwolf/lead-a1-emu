@@ -54,7 +54,7 @@ void SharcApplicationIo::start_serial_dma(SharcControl &control,
   // The firmware sets rotation. Start the VM's first scan at SPORT01.
   const SharcDmaFabricState initial{.memory_bus = bus,
                                     .arbiter = {.heads = 1, .mode = control.dma_rotation()}};
-  serial_dma_.emplace(control, memory_, spi, pdap_, ports, initial);
+  serial_dma_.emplace(control, memory_, spi, pdap_, ports, initial, &dai_interrupt_);
 }
 
 void SharcApplicationIo::route_pcg_outputs() {

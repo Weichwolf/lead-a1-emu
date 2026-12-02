@@ -69,6 +69,7 @@ add_library(lead_a1_hardware STATIC
   src/vi/dsp/peripherals/sharc_control.cpp
   src/vi/dsp/peripherals/sharc_dai_data.cpp
   src/vi/dsp/peripherals/sharc_dai_enable.cpp
+  src/vi/dsp/peripherals/sharc_dai_interrupt.cpp
   src/vi/dsp/peripherals/sharc_dai_pin.cpp
   src/vi/dsp/peripherals/sharc_dai_timing.cpp
   src/vi/dsp/peripherals/sharc_dpi_routing.cpp

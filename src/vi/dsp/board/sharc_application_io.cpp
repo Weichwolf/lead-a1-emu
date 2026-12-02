@@ -5,6 +5,7 @@
 #include "vi/dsp/memory/sharc_memory.hpp"
 #include "vi/dsp/peripherals/sharc_clock.hpp"
 #include "vi/dsp/peripherals/sharc_dai_enable.hpp"
+#include "vi/dsp/peripherals/sharc_dai_interrupt.hpp"
 #include "vi/dsp/peripherals/sharc_pcg.hpp"
 #include "vi/dsp/peripherals/sharc_power.hpp"
 #include "vi/dsp/peripherals/sharc_spi_port.hpp"
@@ -30,6 +31,8 @@ constexpr SharcIoMapping dai_clock_registers{.first_word = 0x2430, .words = 6};
 constexpr SharcIoMapping dai_data_registers{.first_word = 0x2440, .words = 7};
 constexpr SharcIoMapping dai_frame_registers{.first_word = 0x2450, .words = 5};
 constexpr SharcIoMapping dai_pin_registers{.first_word = 0x2460, .words = 5};
+constexpr SharcIoMapping dai_interrupt_registers{.first_word = SharcDaiInterrupt::first_word,
+                                                 .words = SharcDaiInterrupt::word_count};
 constexpr SharcIoMapping dpi_enable_registers{.first_word = 0x1c20, .words = 3};
 constexpr SharcIoMapping idp_dma_registers{.first_word = 0x2400, .words = 0x30};
 constexpr SharcIoMapping picr_registers{.first_word = 0x2200, .words = 4};
@@ -51,6 +54,7 @@ SharcApplicationIo::SharcApplicationIo(SharcMemory &memory, SharcSpiPort &spi)
                 {iop_, dai_data_registers, dai_data_},
                 {iop_, dai_frame_registers, dai_frame_},
                 {iop_, dai_pin_registers, dai_pin_},
+                {iop_, dai_interrupt_registers, dai_interrupt_},
                 {iop_, dpi_pins, dpi_pin_},
                 {iop_, dpi_enable_registers, dpi_enable_},
                 {iop_, pdap_registers, pdap_},
