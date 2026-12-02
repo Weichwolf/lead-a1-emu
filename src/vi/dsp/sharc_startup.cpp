@@ -92,12 +92,16 @@ constexpr CodeRange visa_foreground_loop{.first = visa_application_foreground,
                                          .end = visa_application_call_end};
 constexpr std::array sport_handler{CodeRange{.first = 0x1c47da, .end = 0x1c47fa},
                                    CodeRange{.first = 0x1c4818, .end = sport_handler_simd_start}};
+constexpr CodeRange sport_call_body{.first = 0x1c4e06, .end = 0x1c4eba};
+constexpr std::array sport_call_targets{CodeRange{.first = 0x1c058c, .end = 0x1c05ad},
+                                        CodeRange{.first = 0x1c085e, .end = 0x1c0884}};
 // Split the straight-line SIMD work at repetitions of the indexed filter code.
-constexpr std::array sport_simd_body{CodeRange{.first = sport_handler_simd_start, .end = 0x1c4982},
-                                     CodeRange{.first = 0x1c4982, .end = 0x1c4ab7},
-                                     CodeRange{.first = 0x1c4ab7, .end = 0x1c4bec},
-                                     CodeRange{.first = 0x1c4bec, .end = 0x1c4d21},
-                                     CodeRange{.first = 0x1c4d21, .end = 0x1c4e06}};
+constexpr std::array sport_body{CodeRange{.first = sport_handler_simd_start, .end = 0x1c4982},
+                                CodeRange{.first = 0x1c4982, .end = 0x1c4ab7},
+                                CodeRange{.first = 0x1c4ab7, .end = 0x1c4bec},
+                                CodeRange{.first = 0x1c4bec, .end = 0x1c4d21},
+                                CodeRange{.first = 0x1c4d21, .end = sport_call_body.first},
+                                sport_call_body};
 
 auto visa_application_spans(CodeRange body) {
   return std::array{CodeRange{.first = visa_second_call, .end = visa_application_call_end}, body};
@@ -278,8 +282,8 @@ void check_code_alias(SharcAccess access, bool visa, CodeRange application, bool
     if (sport) {
       return native(sport_vector) || short_word(visa_foreground_loop) ||
              std::ranges::any_of(sport_handler, short_word) ||
-             short_word(
-                 {.first = sport_simd_body.front().first, .end = sport_simd_body.back().end});
+             short_word({.first = sport_body.front().first, .end = sport_body.back().end}) ||
+             std::ranges::any_of(sport_call_targets, short_word);
     }
     if (application.first != 0) {
       return std::ranges::any_of(visa_application_spans(application), short_word);
@@ -498,6 +502,12 @@ void SharcStartup::prepare_sport_handler(sharc::Core &core, std::uint32_t body_e
   } else {
     append_visa_span(memory_, {.first = entry, .end = body_end}, variant, parcels);
     if (entry == sport_handler_simd_start) { contexts.push_back(mode | sport_handler_simd_bits); }
+    if (entry == sport_call_body.first) {
+      for (const auto target : sport_call_targets) {
+        variant.entries.push_back(target.first);
+        append_visa_span(memory_, target, variant, parcels);
+      }
+    }
   }
   const auto image = sharc::Core::compile({.variants = {variant}, .transitions = {}},
                                           {.callbacks = {}, .mode1_contexts = std::move(contexts)});
@@ -530,8 +540,8 @@ void SharcStartup::prepare_at_pc(sharc::Core &core, unsigned int transport) {
               std::ranges::contains(application_mode_entries.at(transport), entry))) {
     prepare_visa(core, transport);
   } else if (sport_entry_ != 0 && sport_entry_ != entry) {
-    const auto *const body = std::ranges::find(sport_simd_body, entry, &CodeRange::first);
-    if (body != sport_simd_body.end()) { prepare_sport_handler(core, body->end); }
+    const auto *const body = std::ranges::find(sport_body, entry, &CodeRange::first);
+    if (body != sport_body.end()) { prepare_sport_handler(core, body->end); }
   }
 }
 
