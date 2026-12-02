@@ -588,11 +588,16 @@ ID  State    Current evidence / remaining work
              live SRAM. The original call section retires another 145 DSP
              instructions, including five delayed calls and their returns.
              The live trace checks both slot PCs and each PC stack frame.
-             Release reaches the undeclared Type 3c transfer at 0x1c4eba
-             after 9,477,185 DSP instructions with 2,399 MiB peak RSS. Two
-             fresh ASan/UBSan launches reproduce the boundary and count with
-             peak RSS of 3,900 and 3,888 MiB. Full SPORT IRQ service, OS
-             readiness and restart of a working VM remain open in #3.
+             The first phase block is prepared from live SRAM with VISA
+             Type 3c DM transfers. Transport 1 attempts a 16-bit
+             instruction at 0x1c4eba after 9,477,185 DSP instructions. Its
+             phase pointer is zero and the DM word 0 read is rejected.
+             The live capture shows both parallel-input FIFOs empty and
+             both IDP DMA producer indices at their startup values.
+             Release reaches this boundary with 2,358 MiB peak RSS. Two
+             fresh ASan/UBSan launches reproduce it with peak RSS of 3,895
+             and 3,885 MiB. Full SPORT IRQ service, OS readiness and
+             restart remain open in #3.
              An isolated replay using SHARC 6588471 and a supplied SPI
              stream reaches the terminal header at PC 0x8c019. It
              processes all 599 ordinary OS transport 1 records and

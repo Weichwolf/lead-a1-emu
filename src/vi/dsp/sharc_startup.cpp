@@ -92,7 +92,7 @@ constexpr CodeRange visa_foreground_loop{.first = visa_application_foreground,
                                          .end = visa_application_call_end};
 constexpr std::array sport_handler{CodeRange{.first = 0x1c47da, .end = 0x1c47fa},
                                    CodeRange{.first = 0x1c4818, .end = sport_handler_simd_start}};
-constexpr CodeRange sport_call_body{.first = 0x1c4e06, .end = 0x1c4eba};
+constexpr CodeRange sport_call_body{.first = 0x1c4e06, .end = 0x1c4efc};
 constexpr std::array sport_call_targets{CodeRange{.first = 0x1c058c, .end = 0x1c05ad},
                                         CodeRange{.first = 0x1c085e, .end = 0x1c0884}};
 // Split the straight-line SIMD work at repetitions of the indexed filter code.
@@ -230,6 +230,9 @@ bool normal_ram_address(std::uint32_t address) {
   message << "OS 1.36 SHARC transport " << transport << " at PC 0x" << std::hex
           << state.registers.pc << std::dec << " after " << state.progress.instructions
           << " instructions";
+  if (state.has_fault && state.fault.instruction_bits != 0) {
+    message << " (" << static_cast<unsigned>(state.fault.instruction_bits) << "-bit instruction)";
+  }
   if (!detail.empty()) { message << ": " << detail; }
   if (device_fault) {
     try {

@@ -66,9 +66,9 @@ the live MODE1 value. The first also prepares the value after the handler
 sets its SIMD, broadcast and SSE bits. The next image binds the original
 caller and both callable routines from SRAM. The SHARC computes indirect
 targets from its live DAG registers and retires both decoded delay slots.
-On Linux x86-64 with LLVM 19, the Release invocation below completed the
-first five delayed calls in the SPORT P6 handler with 2,399 MiB peak RSS.
-The former preparation path was observed above 14 GiB.
+On Linux x86-64 with LLVM 19, the Release invocation below reached the
+compact DM read in the SPORT P6 handler with 2,358 MiB peak RSS. The former
+preparation path was observed above 14 GiB.
 
 ```sh
 /usr/bin/time -v build/release/lead-a1-emu doc/local/reference/firmware.bin
