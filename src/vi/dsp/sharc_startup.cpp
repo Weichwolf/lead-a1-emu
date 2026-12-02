@@ -89,7 +89,7 @@ constexpr std::uint32_t sport_handler_mode1 = 0x01001cfc;
 constexpr CodeRange visa_foreground_loop{.first = visa_application_foreground,
                                          .end = visa_application_call_end};
 constexpr std::array sport_handler{CodeRange{.first = 0x1c47da, .end = 0x1c47fa},
-                                   CodeRange{.first = 0x1c4818, .end = 0x1c4857}};
+                                   CodeRange{.first = 0x1c4818, .end = 0x1c487b}};
 
 auto visa_application_spans(CodeRange body) {
   return std::array{CodeRange{.first = visa_second_call, .end = visa_application_call_end}, body};
