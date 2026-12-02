@@ -402,6 +402,13 @@ ID  State    Current evidence / remaining work
              its second original callback. ARM926 replay at the observed
              deadlines matches ordered MMIO and all three RAM regions
              through the earlier serial initialization.
+             An independent ARM0 replay with the alternate CS2 panel level
+             and supplied I2C0 completions observes 18 full panel scans.
+             The original firmware then publishes the board subobject
+             before the first DSP SPI transmission. An isolated call reads
+             that object at the site where a CS2-clear ARM continuation
+             encountered a null pointer. I2C0 completion timing and the
+             stock A1R panel level remain open. See private lead-a1-src #1.
              USB0 startup uses a disconnected cable, bounded controller
              reset and bounded PHY lock. The ordered USB0, SYSCFG, SPI0
              and GPIO writes match the ARM926 replay. The VM models the
@@ -598,13 +605,17 @@ ID  State    Current evidence / remaining work
              live-SRAM spans. Both an isolated continuation and a local ARM0
              experiment with explicit zero reads at DM words 0 and 1 execute
              887 additional original instructions, including the MODE1.ALUSAT
-             transition and all 13 compact RTS (LR) returns. The experiment
-             reaches the next undeclared Type 5a register exchange at
-             0x1c556a after 9,478,072 DSP instructions with 2,402 MiB peak RSS.
-             The zero-read input remains an experimental assumption.
+             transition and all 13 compact RTS (LR) returns. Two further
+             ranges from live SRAM cover the Type 5a register move with
+             parallel compute, the following compact register exchange,
+             register MODIFY and the next setup sequence. They add 68
+             original instructions. The local ARM0 experiment reaches a
+             counted DO with a mixed-width body at 0x1c55e8 after 9,478,140
+             DSP instructions, with 2,402 MiB peak RSS. The zero-read input
+             remains an experimental assumption.
              The earlier normal Release run reaches the DM word 0 read
              with 2,358 MiB peak RSS. Two fresh normal ASan/UBSan launches
-             reproduce that stop with peak RSS of 3,891 and 3,895 MiB.
+             reproduce that stop with peak RSS of 3,895 and 3,878 MiB.
              Full SPORT IRQ service, OS readiness and restart remain open
              in #3.
              An isolated replay using SHARC 6588471 and a supplied SPI

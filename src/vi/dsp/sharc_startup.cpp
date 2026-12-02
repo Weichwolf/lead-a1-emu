@@ -114,7 +114,9 @@ constexpr std::array sport_body{
     CodeRange{.first = 0x1c52e4, .end = sport_saturation_entry},
     CodeRange{.first = sport_saturation_entry, .end = sport_table_calls_entry},
     CodeRange{.first = sport_table_calls_entry, .end = 0x1c5550},
-    CodeRange{.first = 0x1c5550, .end = 0x1c556a}};
+    CodeRange{.first = 0x1c5550, .end = 0x1c556a},
+    CodeRange{.first = 0x1c556a, .end = 0x1c55ce},
+    CodeRange{.first = 0x1c55ce, .end = 0x1c55e8}};
 
 std::span<const CodeRange> sport_targets(std::uint32_t entry) {
   if (entry == sport_call_body.first) { return sport_call_targets; }
