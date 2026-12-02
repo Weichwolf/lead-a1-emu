@@ -5,6 +5,7 @@
 #include "vi/dsp/memory/sharc_memory.hpp"
 #include "vi/dsp/memory/sharc_memory_bus.hpp"
 #include "vi/dsp/peripherals/sharc_control.hpp"
+#include "vi/dsp/peripherals/sharc_dai_interrupt.hpp"
 #include "vi/dsp/peripherals/sharc_pdap.hpp"
 #include "vi/dsp/peripherals/sharc_spi.hpp"
 #include "vi/dsp/peripherals/sharc_sport.hpp"
@@ -32,11 +33,13 @@ SharcDmaFabric::SharcDmaFabric(SharcControl &control,
                                SharcSpi &spi,
                                SharcPdap &pdap,
                                std::span<SharcSport *const> sports,
-                               SharcDmaFabricState initial)
+                               SharcDmaFabricState initial,
+                               SharcDaiInterrupt *dai_interrupt)
     : control_(control),
       memory_(memory),
       spi_(spi),
       pdap_(pdap),
+      dai_interrupt_(dai_interrupt),
       bus_(memory, initial.memory_bus),
       arbiter_(control, memory, initial.arbiter),
       chain_(initial.chain) {
@@ -175,7 +178,10 @@ void SharcDmaFabric::service(const SharcDmaCandidate &candidate) {
     return;
   }
   if (candidate.group == SharcDmaGroup::idp && candidate.channel == 0) {
-    pdap_.service_dma(bus_);
+    if (pdap_.service_dma(bus_) && dai_interrupt_ != nullptr) {
+      dai_interrupt_->complete_idp_dma(1);
+      pdap_.acknowledge_dma(1);
+    }
     return;
   }
   auto *dma = sport_dma(candidate);

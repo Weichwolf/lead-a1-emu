@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "vi/dsp/board/sharc_dma_fabric.hpp"
 #include "vi/dsp/memory/sharc_dma_arbiter.hpp"
+#include "vi/dsp/memory/sharc_iop_bridge.hpp"
 #include "vi/dsp/memory/sharc_memory.hpp"
 #include "vi/dsp/memory/sharc_memory_bus.hpp"
 #include "vi/dsp/peripherals/sharc_boot.hpp"
 #include "vi/dsp/peripherals/sharc_control.hpp"
+#include "vi/dsp/peripherals/sharc_dai_interrupt.hpp"
 #include "vi/dsp/peripherals/sharc_pdap.hpp"
 #include "vi/dsp/peripherals/sharc_power.hpp"
 #include "vi/dsp/peripherals/sharc_spi.hpp"
@@ -36,6 +38,13 @@ constexpr std::uint32_t spi_address = 0x80030;
 constexpr std::uint32_t completed_boot_index = 0x92180;
 constexpr unsigned int internal_tcb_clocks = 26;
 constexpr lead_a1::MemoryAccess control_word{.size = 4};
+constexpr lead_a1::MemoryAccess dai_rising{.address = 4, .size = 4};
+constexpr lead_a1::MemoryAccess dai_priority{.address = 0x10, .size = 4};
+constexpr lead_a1::MemoryAccess dai_high{.address = 0x20, .size = 4};
+constexpr lead_a1::MemoryAccess dai_low{.address = 0x24, .size = 4};
+constexpr lead_a1::MemoryAccess dai_shadow_low{.address = 0x34, .size = 4};
+constexpr std::uint32_t idp0_event = 0x400;
+constexpr std::uint32_t idp1_event = 0x800;
 
 void require(bool condition, const std::source_location &where = std::source_location::current()) {
   if (!condition) {
@@ -61,6 +70,7 @@ template <typename T> T must(const std::optional<T> &value) {
 struct Fixture {
   lead_a1::SharcControl control{true};
   lead_a1::SharcPower power;
+  lead_a1::SharcDaiInterrupt dai_interrupt{power};
   lead_a1::SharcMemory memory;
   lead_a1::SharcSpi spi{lead_a1::SharcBootState{.clock = true, .next_word = completed_boot_index}};
   lead_a1::SharcPdap pdap;
@@ -81,10 +91,10 @@ struct Fixture {
     return *port;
   }
 
-  void bind(lead_a1::SharcDmaFabricState initial = {}) {
+  void bind(lead_a1::SharcDmaFabricState initial = {}, bool bind_dai = false) {
     std::array<lead_a1::SharcSport *, 8> ports{};
     for (unsigned int index = 0; index < ports.size(); ++index) { ports[index] = &sport(index); }
-    fabric.emplace(control, memory, spi, pdap, ports, initial);
+    fabric.emplace(control, memory, spi, pdap, ports, initial, bind_dai ? &dai_interrupt : nullptr);
   }
 
   lead_a1::SharcDmaFabric &owner() {
@@ -213,19 +223,22 @@ void failure_and_independent_owner_repair() {
   Fixture f;
   constexpr std::uint32_t missing = 0x80100;
   f.pdap_ready(1, missing);
-  f.bind();
+  f.dai_interrupt.write(dai_rising, idp0_event);
+  f.bind({}, true);
   f.owner().tick();
   f.owner().tick();
   const auto receiver = f.pdap.snapshot();
   rejected([&] { f.owner().tick(); }, "word-address=0x80100");
   const auto held = f.owner().snapshot();
   require(f.pdap.snapshot() == receiver && held.memory_bus.clocks == 3 &&
-          held.memory_bus.granted[0].has_value() && f.pdap.interrupts().dma == 0);
+          held.memory_bus.granted[0].has_value() && f.pdap.interrupts().dma == 0 &&
+          f.dai_interrupt.read(dai_shadow_low) == 0);
   const auto control = f.control.snapshot();
   rejected([&] { f.owner().tick(); }, "retry/consume");
   require(f.owner().snapshot() == held && f.control.snapshot() == control);
   Fixture restored(receiver);
-  restored.bind(held);
+  restored.dai_interrupt.write(dai_rising, idp0_event);
+  restored.bind(held, true);
   constexpr unsigned int repaired_cell = 0x200;
   restored.memory.map({.bank = 0,
                        .first_halfword = repaired_cell,
@@ -233,8 +246,82 @@ void failure_and_independent_owner_repair() {
                        .name = "owned repaired DMA fabric RAM"});
   restored.owner().retry();
   require(restored.memory.read({.address = missing}) == pdap_data &&
-          restored.pdap.interrupts().dma == 1 && !restored.owner().snapshot().arbiter.transfer &&
+          restored.dai_interrupt.read(dai_low) == idp0_event &&
+          restored.dai_interrupt.read(dai_shadow_low) == 0 && restored.pdap.interrupts().dma == 0 &&
+          !restored.owner().snapshot().arbiter.transfer &&
           restored.owner().snapshot().memory_bus.clocks == 3 && f.owner().snapshot() == held);
+}
+
+void dai_latch_requires_the_final_grant() {
+  Fixture f;
+  f.pdap_ready(2);
+  f.dai_interrupt.write(dai_rising, idp0_event);
+  f.bind({}, true);
+  f.owner().tick();
+  f.pair_ticks();
+  require(f.memory.read({.address = pdap_address}) == pdap_data &&
+          f.dai_interrupt.read(dai_shadow_low) == 0);
+  f.owner().tick();
+  require(f.dai_interrupt.read(dai_shadow_low) == 0);
+  f.owner().tick();
+  require(f.memory.read({.address = pdap_address + 1}) == pdap_data &&
+          f.pdap.interrupts().dma == 0 && f.dai_interrupt.read(dai_rising) == idp0_event &&
+          f.dai_interrupt.read(dai_shadow_low) == idp0_event);
+
+  constexpr lead_a1::SharcIoMapping mapping{.first_word = 0x2480, .words = 14};
+  constexpr std::uint32_t latch_word = 0x2489;
+  constexpr std::uint32_t pc = 0x8c034;
+  constexpr unsigned int read_clocks = 8;
+  lead_a1::SharcMemory peripheral;
+  lead_a1::SharcIopBridge bridge(f.memory, peripheral, mapping);
+  lead_a1::SharcIopPort port(bridge, mapping);
+  peripheral.map_io(mapping, f.dai_interrupt);
+  f.memory.map_io(mapping, port);
+  f.memory.set_pc(pc);
+  bridge.issue({.pc = pc,
+                .address = latch_word,
+                .operation = lead_a1::AccessKind::read,
+                .delivery_cycles = read_clocks});
+  for (unsigned int clock = 1; clock < read_clocks; ++clock) {
+    bridge.tick();
+    require(!bridge.ready() && f.dai_interrupt.read(dai_shadow_low) == idp0_event);
+  }
+  bridge.tick();
+  require(bridge.ready() && f.dai_interrupt.read(dai_shadow_low) == 0);
+  f.memory.begin_instruction();
+  const auto latched = f.memory.read({.address = latch_word});
+  f.memory.commit_instruction();
+  require(latched == idp0_event && f.dai_interrupt.read(dai_low) == 0);
+}
+
+void dai_event_masks_and_latch_clear_order() {
+  Fixture f;
+  auto &dai = f.dai_interrupt;
+  dai.write(control_word, idp0_event);
+  dai.complete_idp_dma(1);
+  dai.write(dai_rising, idp0_event | idp1_event);
+  dai.write(dai_priority, idp1_event);
+  require(dai.read(dai_low) == 0 && dai.read(dai_high) == 0);
+  dai.complete_idp_dma(3);
+  require(dai.read(dai_rising) == (idp0_event | idp1_event) && dai.read(dai_high) == idp1_event);
+  dai.begin_instruction();
+  require(dai.read(dai_low) == idp0_event);
+  dai.abort_instruction();
+  require(dai.read(dai_shadow_low) == idp0_event && dai.read(dai_high) == 0);
+
+  dai.begin_instruction();
+  dai.complete_idp_dma(1);
+  require(dai.read(dai_low) == idp0_event);
+  dai.commit_instruction();
+  require(dai.read(dai_low) == idp0_event && dai.read(dai_shadow_low) == 0);
+  dai.begin_instruction();
+  dai.complete_idp_dma(1);
+  dai.abort_instruction();
+  require(dai.read(dai_low) == idp0_event);
+
+  rejected([&] { dai.write(dai_low, 0); }, "read-only");
+  rejected([&] { static_cast<void>(dai.read({.address = 8, .size = 4})); }, "Unmapped");
+  rejected([&] { static_cast<void>(dai.read({.address = 4, .size = 2})); }, "width");
 }
 
 void tcb_owns_both_buses_until_publication() {
@@ -385,6 +472,8 @@ void first_two_sport_pairs_can_own_the_fabric() {
 int main() try {
   real_producers_and_mode_changes_order();
   failure_and_independent_owner_repair();
+  dai_latch_requires_the_final_grant();
+  dai_event_masks_and_latch_clear_order();
   tcb_owns_both_buses_until_publication();
   tcb_waits_for_an_already_launched_iod1_carry();
   failed_tcb_word_restores_and_retries_without_time();

@@ -373,6 +373,11 @@ ID  State    Current evidence / remaining work
              masked event enables and PaRAM. Tests check reset knowledge,
              shadow masks, rollback and faults for unqualified triggers.
              EDMA3 event delivery and data transfers remain open.
+             The application DMA fabric forwards IDP0 completion after
+             the final RAM grant to the DAI mask and priority latches.
+             An owned test checks read-to-clear at IOP response, the
+             preservation of concurrent events and retry of a failed grant.
+             Both OS transports program PICR0 to route DAILI to P2.
              Application interrupt routing and SPORT need further runtime
              qualification.
              ARM cache/write-buffer support is tracked in armv5 #3.
@@ -645,14 +650,15 @@ ID  State    Current evidence / remaining work
              register, the ARM emits all 884 block words. The original
              SHARC callback rearms IDP and returns. The production PDAP,
              DMA arbiter and RAM reproduce all 884 words at 0xbaccc and
-             assert the IDP0 completion on the last grant. The original
-             transport 1 P2 vector is captured from live SRAM. An isolated
-             replay on SHARC 47ca5a9 uses the observed IDP completion to
-             supply the DAI latch and enter that vector. The firmware
+             assert the IDP0 completion on the last grant. A repeat
+             binds the production DMA fabric and DAI latches. The last
+             grant sets the low latch and an explicit core request enters
+             the original transport 1 P2 vector captured from live SRAM.
+             The original firmware clears the DAI latch,
              saves MODE1, returns IDP to the original ping-pong ring,
              restores MODE1 and retires the compact RTI back to its VISA
              foreground. It retires 22 instructions in 27 modeled base
-             cycles after entry. Normal DAI routing and the connection
+             cycles after entry. PICR-to-core delivery and the connection
              from the ARM to PDAP remain open.
              The phase continuation with the same zero-read
              assumption checks all 13 calls, the 28-word descriptor stride

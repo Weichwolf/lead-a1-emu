@@ -46,16 +46,18 @@ std::optional<SharcMemoryRequest> SharcPdap::dma_request() const {
                             .value = current_.fifo[current_.head]};
 }
 
-void SharcPdap::service_dma(SharcMemoryBus &bus) try {
+bool SharcPdap::service_dma(SharcMemoryBus &bus) try {
   const auto request = dma_request();
   if (memory_ != &bus.memory() || !request || bus.grant(SharcMemoryMaster::io0) != request) {
     throw std::runtime_error("IDP DMA service requires its exact bound IOD0 memory grant");
   }
   auto next = current_;
+  const bool completed = next.dma[0].remaining == 1;
   detail::idp_dma_finish(next.dma[0]);
   detail::pdap_pop(next);
   static_cast<void>(bus.execute(SharcMemoryMaster::io0));
   current_ = next;
+  return completed;
 } catch (const std::exception &error) {
 
   std::ostringstream message;
