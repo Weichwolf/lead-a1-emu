@@ -54,10 +54,14 @@ Blofeld's current `Coupling` and `PeerPort` provide the reference for a future s
 ## Preparation and runtime cost
 
 The host takes the semantic ARM image from `armv5::Core::lower` and compiles
-its LLVM module as sequential object partitions. Each partition releases its
-machine IR after emission. All objects are registered before symbol lookup,
-which resolves references between partitions. The core receives the same
-semantic image and the prepared addresses for every export before execution.
+its LLVM module as sequential object partitions. An independent export and its
+local direct-call helpers form one partition. The host releases the export's
+original IR before its object is emitted. Modules with shared globals, block
+addresses or other coupled definitions use LLVM's general module splitter.
+On glibc, the host returns free heap pages after lowering, object emission and
+native binding. All objects are registered before symbol lookup, which resolves
+references between partitions. The core receives the same semantic image and
+the prepared addresses for every export before execution.
 The pinned core shares indirect target tables across the sites in each unit.
 The SPORT handler prefix prepares the interrupted MODE1 value and the
 handler's literal value. The VM prepares the straight-line SIMD portion from
@@ -69,9 +73,11 @@ targets from its live DAG registers and retires both decoded delay slots.
 The prepared handler includes the mixed-width command-ring loop. A separate
 image binds the later counted phase loop and its three callback entries
 from live SRAM.
-On Linux x86-64 with LLVM 19, normal Release launches reached the compact DM
-read in the SPORT P6 handler with peak RSS between 2,355 and 2,398 MiB. The
-former preparation path was observed above 14 GiB.
+On Linux x86-64 with glibc and LLVM 19, two normal Release launches reached the
+compact DM read in the SPORT P6 handler with peak RSS below 1,963 MiB. From two
+minutes into the first launch through its stop, sampled RSS was 439–748 MiB.
+Earlier ARM preparation paths reached 2,355–2,398 MiB after serial object
+partitioning and exceeded 14 GiB before partitioning.
 
 ```sh
 ctest --preset release -V -R '^original_arm0_start$'
