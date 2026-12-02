@@ -69,13 +69,19 @@ targets from its live DAG registers and retires both decoded delay slots.
 The prepared handler includes the mixed-width command-ring loop. A separate
 image binds the later counted phase loop and its three callback entries
 from live SRAM.
-On Linux x86-64 with LLVM 19, the Release invocation below reached the
-compact DM read in the SPORT P6 handler with 2,398 MiB peak RSS. The former
-preparation path was observed above 14 GiB.
+On Linux x86-64 with LLVM 19, normal Release launches reached the compact DM
+read in the SPORT P6 handler with peak RSS between 2,355 and 2,398 MiB. The
+former preparation path was observed above 14 GiB.
 
 ```sh
-/usr/bin/time -v build/release/lead-a1-emu doc/local/reference/firmware.bin
+ctest --preset release -V -R '^original_arm0_start$'
+ctest --preset strict -V -R '^original_arm0_start$'
 ```
+
+The Linux startup regression runs the normal command twice and reports the
+peak resident memory. It stops a launch above 3 GiB in Release or 5 GiB with
+sanitizer instrumentation. These budgets cover startup through the current
+firmware boundary.
 
 The SHARC startup adapter binds separate prepared images for the boot kernel, loader setup, record handling, finalizer and restored arithmetic loop. It checks the live P1I vector against the prepared word after DMA and executes the retained delay slot from the earlier image. After RTI it prepares the restored loop from executable SRAM with the live LADDR condition, MODE1 and effective SYSCTL width. The chosen VM response completes the conflicting fetch after the parallel PM write. The next pass uses the replacement word read from SRAM, and the core retains the buffered loop tail across the new binding. The delayed SYSCTL change takes effect through the following real instruction. [SHARC startup adapter](../src/vi/dsp/sharc_startup.cpp) · [Deferred memory response reference](sharc-fetch-memory.txt)
 

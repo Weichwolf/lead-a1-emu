@@ -631,10 +631,12 @@ ID  State    Current evidence / remaining work
              0 and 1 executes the loop in the VM and reaches 0x1c5602
              after 9,480,403 transport 1 instructions. Its peak RSS is
              2,398 MiB.
-             The rebuilt normal Release launch reaches the same DM word 0
-             read with 2,398 MiB peak RSS. Two fresh ASan/UBSan launches
+             Normal Release launches reach the same DM word 0 read with
+             peak RSS between 2,355 and 2,398 MiB. Two ASan/UBSan launches
              reproduce the stop with sampled peak RSS of 3,894 and
-             3,890 MiB.
+             3,890 MiB. The Linux startup regression checks peak resident
+             memory across both launches with budgets of 3 GiB in Release
+             and 5 GiB with sanitizer instrumentation.
              Full SPORT IRQ service, OS readiness and restart remain open
              in #3.
              An isolated replay using SHARC 6588471 and a supplied SPI
