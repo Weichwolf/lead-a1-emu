@@ -3,6 +3,7 @@
 #include "vi/mcu/pll_reset_status.hpp"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <exception>
 #include <iostream>
@@ -406,6 +407,8 @@ void check_pru_clocked_host_event() {
   constexpr std::uint32_t channel_event7 = 0x01c34407;
   constexpr std::uint32_t host_channel1 = 0x01c34801;
   constexpr std::uint32_t hipir1 = 0x01c34904;
+  constexpr std::uint32_t ddr_base = 0xc0000000;
+  constexpr std::uint32_t shared_base = 0x80000000;
   constexpr std::uint32_t no_pending = 0x80000000;
   constexpr std::uint32_t running = 0x8003;
   constexpr std::array code{
@@ -413,9 +416,18 @@ void check_pru_clocked_host_event() {
       0x21000000U, // JMP 0
       0x240007e0U, // LDI r0, 7
       0x81242080U, // SBCO &r0, c0, 0x24, 4
+      0x24c000c1U, // LDI r1.w2, 0xc000
+      0xf1002182U, // LBBO &r2, r1, 0, 4
+      0x248000c1U, // LDI r1.w2, 0x8000
+      0xe1002182U, // SBBO &r2, r1, 0, 4
       0x2a000000U, // HALT
   };
+  constexpr std::array pattern{std::byte{0x78}, std::byte{0x56}, std::byte{0x34}, std::byte{0x12}};
+  auto ddr = pattern;
+  std::array<std::byte, pattern.size()> shared{};
   lead_a1::McuStartupIo board(lead_a1::PllResetCause::power_on);
+  board.bind_pru_system_ram(
+      {{{.base = ddr_base, .bytes = ddr}, {.base = shared_base, .bytes = shared}}});
   const auto io = board.callbacks();
   const auto read = [&io](std::uint32_t address) {
     std::uint32_t value{};
@@ -449,10 +461,16 @@ void check_pru_clocked_host_event() {
           "PRU1 wait loop or ARM event delivery failed");
   board.arm_boundary(5);
   require(read(pru1_status) == 2 && read(hipir1) == 7, "PRU1 did not take the pending host event");
-  board.arm_boundary(8);
-  require(read(pru1_status) == 4 && read(pru1_control) == 1 && read(pru0_status) == 0 &&
-              read(hipir1) == no_pending && !board.next_event_cycle() && !board.fault(),
-          "PRU1 event acknowledge, HALT or independent PRU0 state differs");
+  board.arm_boundary(7);
+  require(read(hipir1) == no_pending && shared == decltype(shared){},
+          "PRU1 did not acknowledge before processing the sample");
+  board.arm_boundary(11);
+  require(shared == pattern && ddr == pattern && read(pru1_status) == 8,
+          "PRU1 did not copy DDR output into ARM shared SRAM");
+  board.arm_boundary(12);
+  require(read(pru1_control) == 1 && read(pru0_status) == 0 && !board.next_event_cycle() &&
+              !board.fault(),
+          "PRU1 HALT or independent PRU0 state differs");
   require(read(pru1_iram) == code.front(), "ARM access did not resume after HALT");
 }
 

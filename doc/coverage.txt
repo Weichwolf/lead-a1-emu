@@ -365,8 +365,12 @@ ID  State    Current evidence / remaining work
              core. For the SPI loader, the board binds each SHARC's RAM,
              receiver DMA, interrupt latch and GPIO/FLAG wiring to its
              independent core and schedules them on the ARM timeline.
-             Application interrupt routing and SPORT still need runtime
-             integration.
+             The board schedules PRU instructions, binds PRUSS event routing
+             and shares MCU DDR and SRAM views with each PRU. A scheduled
+             fixture moves a word from DDR to SRAM after a PRUSS event and
+             verifies event acknowledgement and independent PRU state.
+             Application interrupt routing and SPORT need further runtime
+             qualification.
              ARM cache/write-buffer support is tracked in armv5 #3.
              Lead A1 #2, #4 and #5 track composition and
              the processor bindings.
@@ -537,10 +541,19 @@ ID  State    Current evidence / remaining work
              updated core pins, the normal CLI continues to the PRU1
              client call at 0xc0005470 after 18,432,145 instructions,
              28,885,321 base cycles and 4,971,965 completed MMIO accesses.
-             Both DSPs remain at 0x1c47d7. A separate ARM926 replay of
-             the next client prefix uses an owned heap and confirms the
-             two original initial PRU1 data-RAM writes. A paired replay starts
-             the application DMA fabric from the original rotating-priority
+             Both DSPs remain at 0x1c47d7. With the client declared, the
+             normal Release launch writes two zero words to PRU1 data RAM
+             and reaches 0xc0134a64 after 18,432,270 ARM instructions,
+             28,885,533 base cycles and 4,971,967 completed MMIO accesses.
+             An ARM926 replay from the captured register and RAM state
+             observes the DDR/SRAM buffer pointers, the 194-word PRU1
+             upload and its PRUSS INTC and CONTROL writes. It reaches the
+             first EDMA DRAE0 write. An independent PRU replay with supplied
+             event 7 checks 179 bus effects and 32 output-ring writes. The
+             board runtime matches its local RAM and output ring at the
+             return to the host wait. See board-scheduler.txt.
+             A paired replay starts the application DMA fabric from the
+             original rotating-priority
              setting and supplies the SPORT0/1 group as the first scan position.
              Transport 1 loads six original SPORT descriptors, including
              the SPORT3 receiver. Its first selected sample needs PB06.
@@ -562,8 +575,10 @@ ID  State    Current evidence / remaining work
              reference. With VISA Type 4b execution, the paired replay
              follows the original read at 0x1c4823. It reads 0x940f5
              from SRAM at 0x942ac, retains I0 and reaches 0x1c4825.
-             Full SPORT IRQ service, OS readiness and VM restart remain
-             open in #3.
+             With the extended ARM continuation and shared indirect
+             dispatch, the normal ARM0 Release launch also reaches this
+             SHARC PC after 9,475,565 DSP instructions. Full SPORT IRQ
+             service, OS readiness and VM restart remain open in #3.
              An isolated replay using SHARC 6588471 and a supplied SPI
              stream reaches the terminal header at PC 0x8c019. It
              processes all 599 ordinary OS transport 1 records and

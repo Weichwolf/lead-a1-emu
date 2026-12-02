@@ -92,13 +92,15 @@ std::optional<PruRuntime::RamPort> PruRuntime::local_ram(std::uint32_t address) 
   return {};
 }
 
-std::span<std::byte> PruRuntime::ddr_range(MemoryAccess access) const {
-  if (access.address < ddr_.base) { throw std::runtime_error("Unmapped PRU bus address"); }
-  const auto offset = access.address - ddr_.base;
-  if (offset > ddr_.bytes.size() || access.size > ddr_.bytes.size() - offset) {
-    throw std::runtime_error("Unmapped PRU bus range");
+std::span<std::byte> PruRuntime::system_ram_range(MemoryAccess access) const {
+  for (const auto &[base, bytes] : system_ram_) {
+    if (access.address < base) { continue; }
+    const auto offset = access.address - base;
+    if (offset <= bytes.size() && access.size <= bytes.size() - offset) {
+      return bytes.subspan(offset, access.size);
+    }
   }
-  return ddr_.bytes.subspan(offset, access.size);
+  throw std::runtime_error("Unmapped PRU bus range");
 }
 
 void PruRuntime::load(std::uint32_t address, std::span<std::uint8_t> bytes) {
@@ -113,7 +115,8 @@ void PruRuntime::load(std::uint32_t address, std::span<std::uint8_t> bytes) {
         bytes[i] = static_cast<std::uint8_t>(value >> (i * bits_per_byte));
       }
     } else {
-      std::ranges::transform(ddr_range(access), bytes.begin(), std::to_integer<std::uint8_t>);
+      std::ranges::transform(
+          system_ram_range(access), bytes.begin(), std::to_integer<std::uint8_t>);
     }
   } catch (const std::exception &error) {
     throw MemoryFault(AccessKind::read, access, core_.state().pc, error.what());
@@ -129,7 +132,7 @@ void PruRuntime::store(std::uint32_t address, std::span<const std::uint8_t> byte
       devices_.interrupts.write({.address = address - intc_base, .size = word_bytes},
                                 assemble(bytes));
     } else {
-      std::ranges::copy(std::as_bytes(bytes), ddr_range(access).begin());
+      std::ranges::copy(std::as_bytes(bytes), system_ram_range(access).begin());
     }
   } catch (const std::exception &error) {
     throw MemoryFault(AccessKind::write, access, core_.state().pc, error.what());

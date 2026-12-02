@@ -4,6 +4,7 @@
 #include <armv5/core.hpp>
 #include <cstdint>
 #include <llvm/Bitcode/BitcodeReader.h>
+#include <llvm/ExecutionEngine/Orc/IRCompileLayer.h>
 #include <llvm/ExecutionEngine/Orc/JITTargetMachineBuilder.h>
 #include <llvm/ExecutionEngine/Orc/LLJIT.h>
 #include <llvm/IR/Constants.h>
@@ -14,6 +15,7 @@
 #include <llvm/Support/Error.h>
 #include <llvm/Support/MemoryBufferRef.h>
 #include <llvm/Support/TargetSelect.h>
+#include <llvm/Transforms/Utils/SplitModule.h>
 #include <memory>
 #include <stdexcept>
 #include <utility>
@@ -40,11 +42,11 @@ std::shared_ptr<llvm::orc::LLJIT> create_jit() {
   return unwrap(llvm::orc::LLJITBuilder().setJITTargetMachineBuilder(std::move(target)).create());
 }
 
-void add_module(llvm::orc::LLJIT &jit, const armv5::SemanticImage &semantic) {
-  auto context = std::make_unique<llvm::LLVMContext>();
+void add_objects(llvm::orc::LLJIT &jit, const armv5::SemanticImage &semantic) {
+  llvm::LLVMContext context;
   const auto bitcode = semantic.bitcode();
   const llvm::StringRef bytes(reinterpret_cast<const char *>(bitcode.data()), bitcode.size());
-  auto module = unwrap(llvm::parseBitcodeFile(llvm::MemoryBufferRef(bytes, "armv5"), *context));
+  auto module = unwrap(llvm::parseBitcodeFile(llvm::MemoryBufferRef(bytes, "armv5"), context));
   module->setDataLayout(jit.getDataLayout());
   module->setTargetTriple(jit.getTargetTriple().str());
   for (const auto &name : semantic.exports()) {
@@ -55,10 +57,20 @@ void add_module(llvm::orc::LLJIT &jit, const armv5::SemanticImage &semantic) {
     // Clang's function sanitizer probes the eight bytes before an indirect
     // call target. Give generated entries a mapped prefix even at page start.
     if (!entry->hasPrefixData()) {
-      entry->setPrefixData(llvm::ConstantInt::get(llvm::Type::getInt64Ty(*context), 0));
+      entry->setPrefixData(llvm::ConstantInt::get(llvm::Type::getInt64Ty(context), 0));
     }
   }
-  check(jit.addIRModule(llvm::orc::ThreadSafeModule(std::move(module), std::move(context))));
+  auto &compile = jit.getIRCompileLayer().getCompiler();
+  const auto emit = [&](llvm::Module &part) { check(jit.addObjectFile(unwrap(compile(part)))); };
+  const auto partitions = static_cast<unsigned int>(semantic.exports().size());
+  if (partitions == 1) {
+    emit(*module);
+    return;
+  }
+  // Release each partition's machine IR before compiling the next. Register
+  // all objects before lookup so references between partitions can resolve.
+  llvm::SplitModule(
+      *module, partitions, [&](std::unique_ptr<llvm::Module> part) { emit(*part); }, false, true);
 }
 
 }
@@ -66,7 +78,7 @@ void add_module(llvm::orc::LLJIT &jit, const armv5::SemanticImage &semantic) {
 armv5::NativeImage prepare_arm(const armv5::CodeImage &image) {
   const auto semantic = armv5::Core::lower(image);
   auto jit = create_jit();
-  add_module(*jit, semantic);
+  add_objects(*jit, semantic);
   std::vector<armv5::NativeSymbols::Symbol> symbols;
   symbols.reserve(semantic.exports().size());
   for (const auto &name : semantic.exports()) {

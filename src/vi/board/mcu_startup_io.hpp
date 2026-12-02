@@ -54,7 +54,7 @@ public:
   void bind_core(armv5::Core &mcu) noexcept { mcu_ = &mcu; }
 
   void bind_dsps(std::array<sharc::Core, 2> &dsps);
-  void bind_pru_ddr(PruDdr ddr) noexcept;
+  void bind_pru_system_ram(PruSystemRam ram) noexcept;
 
   void arm_boundary(std::uint64_t cycles);
   [[nodiscard]] std::optional<std::uint64_t> next_event_cycle() const;

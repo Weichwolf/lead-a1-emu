@@ -18,6 +18,8 @@ namespace lead_a1 {
 namespace {
 
 constexpr std::uint32_t mcu_entry = 0x1000;
+constexpr std::size_t mcu_second_offset = 8;
+constexpr std::uint32_t mcu_second_entry = mcu_entry + mcu_second_offset;
 constexpr std::uint32_t dsp_entry = 0x100;
 constexpr std::uint32_t input_address = 0x4000;
 constexpr std::uint32_t input_value = 0x1234;
@@ -41,24 +43,42 @@ struct OwnedInput {
 
 void check_mcu(armv5::Core &core, const armv5::Memory::Region &program, const OwnedInput &input) {
   const std::array entries{mcu_entry};
-  const std::array spans{
-      armv5::CodeSpan{.address = mcu_entry, .bytes = program.bytes, .processor_modes = {}}};
-  const std::array variants{armv5::CodeVariant{.spans = spans, .entries = entries}};
+  const std::array second_entries{mcu_second_entry};
+  const std::array first{armv5::CodeSpan{.address = mcu_entry,
+                                         .bytes = program.bytes.first(mcu_second_offset),
+                                         .processor_modes = {}}};
+  const std::array second{armv5::CodeSpan{.address = mcu_second_entry,
+                                          .bytes = program.bytes.subspan(mcu_second_offset),
+                                          .processor_modes = {}}};
+  const std::array variants{
+      armv5::CodeVariant{.spans = first, .entries = entries},
+      armv5::CodeVariant{.id = 1, .spans = second, .entries = second_entries}};
   const std::array regions{
       armv5::RegionLayout{.address = mcu_entry, .size = program.bytes.size(), .executable = true}};
-  const std::array layouts{armv5::VariantLayout{.regions = regions}};
+  const std::array layouts{armv5::VariantLayout{.regions = regions},
+                           armv5::VariantLayout{.variant = 1, .regions = regions}};
+  const std::array transitions{
+      armv5::CodeTransition{.destination_variant = 1, .address = mcu_second_entry}};
   const auto native = prepare_arm({.identity = "lead-a1-owned-arm-check",
                                    .variants = variants,
                                    .layouts = layouts,
-                                   .transitions = {},
+                                   .transitions = transitions,
                                    .interrupt_vectors = {}});
   static_cast<void>(core.install(native, 0));
   core.reset(mcu_entry);
   auto registers = core.registers();
   registers.r[1] = input_address;
   core.set_registers(registers);
-  const auto result = core.run(2);
-  if (result.execution == armv5::ExecutionState::fault || result.progress.instructions != 2 ||
+  const auto first_result = core.run(3);
+  if (first_result.execution != armv5::ExecutionState::transfer ||
+      first_result.progress.instructions != 2 || core.state().transition.destination_variant != 1 ||
+      core.registers().r[0] != input_value) {
+    throw std::runtime_error("ARMv5 native variant transition failed: " +
+                             first_result.fault.reason);
+  }
+  static_cast<void>(core.install(native, 1));
+  const auto result = core.run(1);
+  if (result.execution == armv5::ExecutionState::fault || result.progress.instructions != 1 ||
       core.registers().r[0] != input_value + 1 || input.reads != 1) {
     throw std::runtime_error("ARMv5 native check failed: " + result.fault.reason);
   }
@@ -107,14 +127,16 @@ void check_dsp(sharc::Core &core, const OwnedDspProgram &program, std::uint16_t 
 
 void check_native_cores() {
   constexpr std::uint32_t read = 0xe5910000;
+  constexpr std::uint32_t branch = 0xeaffffff;
   constexpr std::uint32_t increment = 0xe2800001;
   constexpr std::uint32_t loop = 0xeafffffe;
   constexpr std::uint16_t first_marker = 17;
   constexpr std::uint16_t second_marker = 23;
-  std::array<std::byte, 12> code{};
+  std::array<std::byte, 16> code{};
   put_word<4>(code.data(), read);
-  put_word<4>(code.data() + 4, increment);
-  put_word<4>(code.data() + 8, loop);
+  put_word<4>(code.data() + 4, branch);
+  put_word<4>(code.data() + 8, increment);
+  put_word<4>(code.data() + 12, loop);
   const std::array regions{armv5::Memory::Region{
       .address = mcu_entry, .bytes = code, .writable = false, .executable = true}};
   OwnedInput input;

@@ -23,13 +23,10 @@ def main(emulator):
     if not bundle.is_file():
         print("SKIP: original reference absent")
         return 77
-    # Both DSPs remain in the foreground after ARM resets PRU1.
+    # Transport 1 reaches the next undeclared instruction in its SPORT P6 handler.
     expected = (
-        "Firmware run failed: OS 1.36 ARM execution stopped at address 0xc0005470, "
-        "PC 0xc0005470, variant 1024, after 18432145 instructions, 28885321 base cycles "
-        "and 4971965 completed MMIO accesses: undeclared instruction target\n"
-        "SHARC transport 0 PC 0x1c47d7 after 5376863 instructions, FLAG0=0 FLAG1=0\n"
-        "SHARC transport 1 PC 0x1c47d7 after 9470160 instructions, FLAG0=0 FLAG1=0"
+        "Firmware run failed: OS 1.36 SHARC transport 1 at PC 0x1c4825 "
+        "after 9475565 instructions: execution reached an undeclared instruction"
     )
     for _ in range(2):
         result = run(emulator, bundle)

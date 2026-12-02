@@ -106,8 +106,8 @@ void McuStartupIo::bind_dsps(std::array<sharc::Core, 2> &dsps) {
   gpio_.sample(dsp_handshake_bank, {.value = 0, .known = all_gpio_inputs});
 }
 
-void McuStartupIo::bind_pru_ddr(PruDdr ddr) noexcept {
-  for (auto &pru : prus_) { pru.bind_ddr(ddr); }
+void McuStartupIo::bind_pru_system_ram(PruSystemRam ram) noexcept {
+  for (auto &pru : prus_) { pru.bind_system_ram(ram); }
 }
 
 std::optional<std::uint64_t> McuStartupIo::next_event_cycle() const {
