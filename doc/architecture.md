@@ -59,8 +59,11 @@ machine IR after emission. All objects are registered before symbol lookup,
 which resolves references between partitions. The core receives the same
 semantic image and the prepared addresses for every export before execution.
 The pinned core shares indirect target tables across the sites in each unit.
+The SPORT handler prepares the interrupted MODE1 value and the handler's
+literal value. Each entry specializes only the relevant bits of those values,
+keeping the set of native units bounded as the prepared handler grows.
 On Linux x86-64 with LLVM 19, the Release invocation below reached the SPORT
-P6 execution boundary with 2,399 MiB peak RSS. The former preparation path
+P6 execution boundary with 2,396 MiB peak RSS. The former preparation path
 was observed above 14 GiB.
 
 ```sh

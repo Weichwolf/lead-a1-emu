@@ -23,10 +23,10 @@ def main(emulator):
     if not bundle.is_file():
         print("SKIP: original reference absent")
         return 77
-    # Transport 1 reaches the next undeclared instruction in its SPORT P6 handler.
+    # Transport 1 reaches the next undeclared counted loop in its SPORT P6 handler.
     expected = (
-        "Firmware run failed: OS 1.36 SHARC transport 1 at PC 0x1c4825 "
-        "after 9475565 instructions: execution reached an undeclared instruction"
+        "Firmware run failed: OS 1.36 SHARC transport 1 at PC 0x1c4857 "
+        "after 9475584 instructions: execution reached an undeclared instruction"
     )
     for _ in range(2):
         result = run(emulator, bundle)

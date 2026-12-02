@@ -85,10 +85,11 @@ constexpr std::array visa_spans{CodeRange{.first = 0x1c47d1, .end = visa_second_
                                 CodeRange{.first = 0x1c0528, .end = 0x1c058c}};
 constexpr CodeRange sport_vector{.first = sport_interrupt.vector,
                                  .end = sport_interrupt.vector + 1};
+constexpr std::uint32_t sport_handler_mode1 = 0x01001cfc;
 constexpr CodeRange visa_foreground_loop{.first = visa_application_foreground,
                                          .end = visa_application_call_end};
 constexpr std::array sport_handler{CodeRange{.first = 0x1c47da, .end = 0x1c47fa},
-                                   CodeRange{.first = 0x1c4818, .end = 0x1c4825}};
+                                   CodeRange{.first = 0x1c4818, .end = 0x1c4857}};
 
 auto visa_application_spans(CodeRange body) {
   return std::array{CodeRange{.first = visa_second_call, .end = visa_application_call_end}, body};
@@ -477,9 +478,11 @@ void SharcStartup::prepare_sport_handler(sharc::Core &core) {
   std::vector<std::byte> parcels;
   append_visa_span(memory_, visa_foreground_loop, variant, parcels);
   for (const auto range : sport_handler) { append_visa_span(memory_, range, variant, parcels); }
-  // The handler changes MODE1 itself. Prepare the connected runtime code for
-  // those contexts while preserving the initializer's separate preparation.
-  const auto image = sharc::Core::compile({.variants = {variant}, .transitions = {}});
+  // The handler saves the interrupted MODE1, loads its literal, and restores the saved value.
+  const auto image = sharc::Core::compile(
+      {.variants = {variant}, .transitions = {}},
+      {.callbacks = {},
+       .mode1_contexts = std::vector{core.state().registers.mode1, sport_handler_mode1}});
   bind_word({.address = sport_vector.first,
              .value = memory_.read({.address = sport_vector.first, .width = SharcWidth::wide48},
                                    AccessKind::fetch)});
