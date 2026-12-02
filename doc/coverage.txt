@@ -581,11 +581,14 @@ ID  State    Current evidence / remaining work
              retire 941 instructions in ten outer turns with thirteen inner
              turns each, as expected from the original table. The capture
              confirms the postmodified indices and both empty loop stacks.
-             After clearing L2, Release reaches the next undeclared MODE1
-             update at 0x1c487b after 9,476,526 DSP instructions with 2,398 MiB
-             peak RSS. Two fresh ASan/UBSan launches reproduce the boundary
-             and instruction count. Full SPORT IRQ service, OS readiness and
-             restart of a working VM remain open in #3.
+             After clearing L2, transport 1 enables the SIMD, broadcast and
+             SSE controls and runs the next 514 original instructions. The VM
+             prepares five bounded spans at their live entry PCs. Release
+             reaches the undeclared indirect VISA call at 0x1c4e06 after
+             9,477,040 DSP instructions with 2,399 MiB peak RSS. Two fresh
+             ASan/UBSan launches reproduce the boundary and count with peak
+             RSS of 3,894 and 3,887 MiB. Full SPORT IRQ service, OS readiness
+             and restart of a working VM remain open in #3.
              An isolated replay using SHARC 6588471 and a supplied SPI
              stream reaches the terminal header at PC 0x8c019. It
              processes all 599 ordinary OS transport 1 records and
