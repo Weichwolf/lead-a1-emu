@@ -369,16 +369,45 @@ reset clears it. The applied PRU PSC state also gates the PRUSS INTC aperture
 at 01c34000..01c36fff. Other PSC modules and transition-state MDSTAT
 encodings remain open.
 
-The PRUSS INTC startup model covers GER, writes to the HMR0–2 byte lanes,
-and word access to SIPR0/1 and SITR0/1. The compatible-family reset profile
-sets GER, the host map and SITR to zero. SIPR readback remains unknown
-until initialized by a guest write. An already-enabled ARM0 handoff leaves
-the inherited register values unknown. PSC clock disable preserves state
-while synchronous or module reset reapplies the reset profile.
-SPRUH73Q identifies HMR2 lanes 10 and 11 as reserved. Both original
-constructors write those bytes. The model qualifies the access order
-and leaves readback of the affected lanes unknown. Event sources, pending
-interrupts, routing to processors and PRU execution require further modeling.
+The PRUSS INTC startup model covers GER, channel and host map byte lanes,
+SIPR/SITR words, indexed event set, clear and enable, and indexed host
+enable. The compatible-family reset profile clears enables, pending events,
+channel/host maps and SITR. SIPR readback remains unknown until written.
+An already-enabled ARM0 handoff leaves inherited register values unknown.
+PSC clock disable preserves state. Synchronous or module reset reapplies
+the reset profile. SPRUH73Q identifies HMR2 lanes 10 and 11 as reserved.
+Both original constructors write those bytes. Their readback remains unknown.
+
+PSC0 module 13 gates the separate PRU0 and PRU1 CONTROL and STATUS registers.
+SPRS657F Tables 6-93/94 establish the addresses. The migration guide identifies
+the control register fields as shared with AM335x. As in SPRUH73Q Table 4-41,
+writing CONTROL with SOFT_RST_N cleared requests a software reset and the next
+clock sets the bit again. The VM supplies one ARM base cycle for this delay.
+Each PRU's reset event follows the committed ARM control write. An enabled
+PRU executes one instruction per ARM base cycle under the VM timing
+assumption. The PRU samples host inputs 0 and 1 on R31 bits 30 and 31 at
+that boundary. PRU task timing and physical event sources remain unverified.
+
+Each PRU owns a 512-byte data window and a 4 KiB instruction window in the
+global PRUSS aperture (SPRS657F Table 6-93). The ARM startup profile admits
+aligned word accesses while the module is enabled. RAM contents are unknown
+until written and survive the PRU's software reset. An isolated ARM926 replay
+confirms that the original PRU1 client writes zero to data offsets 0 and 4.
+The ARM926 continuation from the captured VM state replaces those words
+with DDR history and shared-SRAM output pointers. Both PRUs access the same
+DDR and shared SRAM bytes as ARM. The loader copies 194 words to instruction
+RAM, routes event 7 through channel 1 to host 1 and enables execution. The
+replay stops at the EDMA3CC DRAE0 write at 01c00340 (SPRUH93D Table 17-20).
+With a supplied event 7 and
+owned sample-history and output buffers, the original PRU1 task waits, clears
+the event and returns to its wait after 3,508 instructions from reset. The
+independent replay matches 179 ordered bus effects, including 32 output-ring
+writes. The board PRU runtime also matches the full resulting local RAM and
+output ring. The comparison uses the TI PRU simulator at 7e1c2f5 with AM18x
+C0 and C3 mappings from the migration guide's Table 5. The fixture supplies
+the event in software. Tables 7.1 and 7.2 assign event 7 different peripheral
+sources on AM18x depending on the event mode. The VM still needs to establish
+the Lead A1R event producer and sample inputs.
 
 SPRUH93D section 8.6.9 labels PTCMD write-only. Both original CODE
 placements read PTCMD in the module-state helper before OR-ing the domain

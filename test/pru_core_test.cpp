@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#include "vi/mcu/pru_core.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <exception>
+#include <iostream>
+#include <span>
+#include <stdexcept>
+
+namespace {
+
+void require(bool condition, const char *message) {
+  if (!condition) { throw std::runtime_error(message); }
+}
+
+class OwnedBus final : public lead_a1::PruBus {
+public:
+  explicit OwnedBus(std::span<const std::uint32_t> instructions) : instructions_(instructions) {}
+
+  [[nodiscard]] std::uint32_t fetch(std::uint16_t word_address) override {
+    if (word_address >= instructions_.size()) { throw std::runtime_error("Invalid fixture PC"); }
+    return instructions_[word_address];
+  }
+
+  [[nodiscard]] std::uint32_t constant(unsigned int index) const override {
+    if (index != 3) { throw std::runtime_error("Invalid fixture constant"); }
+    return 0;
+  }
+
+  void load(std::uint32_t address, std::span<std::uint8_t> bytes) override {
+    std::ranges::copy(range(address, bytes.size()), bytes.begin());
+  }
+
+  void store(std::uint32_t address, std::span<const std::uint8_t> bytes) override {
+    std::ranges::copy(bytes, range(address, bytes.size()).begin());
+  }
+
+private:
+  [[nodiscard]] std::span<std::uint8_t> range(std::uint32_t address, std::size_t size) {
+    if (address > data_.size() || size > data_.size() - address) {
+      throw std::runtime_error("Invalid fixture data address");
+    }
+    return std::span(data_).subspan(address, size);
+  }
+
+  std::span<const std::uint32_t> instructions_;
+  std::array<std::uint8_t, 32> data_{};
+};
+
+void register_fields_and_host_wait() {
+  constexpr std::array code{
+      0x241234c1U, // LDI r1.w2, 0x1234
+      0x24005621U, // LDI r1.b1, 0x56
+      0x91046384U, // LBCO &r4, c3, 4, 8
+      0xd11fff02U, // QBBS 5, r31, 31
+      0x21000300U, // JMP 3
+      0x240010e0U, // LDI r0, 16
+      0x80e06384U, // SBCO &r4, c3, r0, 8
+      0x2701c1eaU, // LMBD r10, r1.w2, 1
+      0x610dea02U, // QBGT 10, r10, 13
+      0xa0000000U, // Reserved
+      0x2a000000U, // HALT
+  };
+  constexpr std::array<std::uint8_t, 8> input_bytes{0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88};
+  constexpr std::uint32_t first_word = 0x44332211;
+  constexpr std::uint32_t second_word = 0x88776655;
+  constexpr std::uint32_t partial_write = 0x12345600;
+  constexpr std::uint32_t host_signal = 0x80000000;
+  OwnedBus bus(code);
+  bus.store(4, input_bytes);
+  lead_a1::PruCore core;
+  for (const unsigned int expected : {1U, 2U, 3U, 4U, 3U}) {
+    core.step(bus, 0);
+    require(core.state().pc == expected, "PRU passed its wait with the host line low");
+  }
+  require(core.state().registers[1] == partial_write && core.state().registers[4] == first_word &&
+              core.state().registers[5] == second_word,
+          "PRU subregister write or eight-byte read differs");
+  for (const unsigned int expected : {5U, 6U, 7U, 8U, 10U, 10U}) {
+    core.step(bus, host_signal);
+    require(core.state().pc == expected, "PRU host input or comparison chose the wrong branch");
+  }
+  std::array<std::uint8_t, input_bytes.size()> copied{};
+  bus.load(16, copied);
+  require(core.state().halted && core.state().registers[10] == 12 && copied == input_bytes,
+          "PRU burst store, LMBD or HALT differs");
+  core.reset();
+  require(core.state().pc == 0 && !core.state().halted && core.state().registers[1] == 0,
+          "PRU reset retained architectural state");
+}
+
+}
+
+int main() try {
+  register_fields_and_host_wait();
+  return 0;
+} catch (const std::exception &error) {
+
+  std::cerr << error.what() << '\n';
+  return 1;
+}

@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#include "vi/mcu/pru_ram.hpp"
+
+#include "vi/mcu/pru_control.hpp"
+#include "vi/mcu/psc.hpp"
+#include "vi/memory.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <stdexcept>
+
+namespace lead_a1 {
+namespace {
+
+constexpr unsigned int word_bytes = 4;
+
+}
+
+PruRam::PruRam(const Psc &psc, std::size_t size, const PruControl *instruction_owner)
+    : psc_(psc), instruction_owner_(instruction_owner), size_(size) {
+  memory_.map({.address = 0, .size = size, .name = "PRU RAM", .executable = false});
+}
+
+void PruRam::require_enabled() const {
+  if (psc_.pru_state() != ModuleState::enabled) {
+    throw std::runtime_error("PRU RAM access while PSC0 holds the module unavailable");
+  }
+}
+
+void PruRam::check_range(std::uint32_t address, std::size_t size) const {
+  if (address > size_ || size > size_ - address) {
+    throw std::runtime_error("PRU burst crosses its RAM window");
+  }
+}
+
+void PruRam::check_access(MemoryAccess access) const {
+  require_enabled();
+  if (instruction_owner_ != nullptr && instruction_owner_->running()) {
+    throw std::runtime_error("ARM instruction RAM access while PRU is running");
+  }
+  if (access.size != word_bytes || access.address % word_bytes != 0) {
+    throw std::runtime_error("PRU RAM requires an aligned word access");
+  }
+}
+
+std::uint64_t PruRam::read(MemoryAccess access) {
+  check_access(access);
+  return memory_.read(access);
+}
+
+void PruRam::write(MemoryAccess access, std::uint64_t value) {
+  check_access(access);
+  memory_.write(access, value);
+}
+
+void PruRam::begin_instruction() {
+  memory_.begin_instruction();
+}
+
+void PruRam::commit_instruction() noexcept {
+  memory_.commit_instruction();
+}
+
+void PruRam::abort_instruction() noexcept {
+  memory_.abort_instruction();
+}
+
+void PruRam::load(std::uint32_t address, std::span<std::uint8_t> bytes) {
+  require_enabled();
+  check_range(address, bytes.size());
+  for (auto &value : bytes) {
+    value = static_cast<std::uint8_t>(memory_.read({.address = address++}));
+  }
+}
+
+void PruRam::store(std::uint32_t address, std::span<const std::uint8_t> bytes) {
+  require_enabled();
+  check_range(address, bytes.size());
+  memory_.begin_instruction();
+  try {
+    for (auto value : bytes) { memory_.write({.address = address++}, value); }
+  } catch (...) {
+    memory_.abort_instruction();
+    throw;
+  }
+  memory_.commit_instruction();
+}
+
+}

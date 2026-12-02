@@ -1,12 +1,12 @@
 {
   "armv5": {
     "source": "https://github.com/Weichwolf/armv5",
-    "revision": "6255b93cfb584ed053db8f7f67dd404d7158b535",
+    "revision": "cf5b01e4818acce93e6a806cd33505b9ea23bc8d",
     "license": "GPL-3.0-only"
   },
   "sharc": {
     "source": "https://github.com/Weichwolf/sharc",
-    "revision": "d71148df2223ad81fb7b04aa5b6a67e274969f17",
+    "revision": "2d6e3c0f9316fd1adcd91b787d50ff45f215f724",
     "license": "GPL-3.0-only"
   }
 }
