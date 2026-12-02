@@ -405,10 +405,13 @@ ID  State    Current evidence / remaining work
              An independent ARM0 replay with the alternate CS2 panel level
              and supplied I2C0 completions observes 18 full panel scans.
              The original firmware then publishes the board subobject
-             before the first DSP SPI transmission. An isolated call reads
-             that object at the site where a CS2-clear ARM continuation
-             encountered a null pointer. I2C0 completion timing and the
-             stock A1R panel level remain open. See private lead-a1-src #1.
+             before the first DSP SPI transmission. With supplied DSP
+             handshakes and McASP clock input, the alternate path emits
+             all four original DSP upload windows and retains that object
+             through the former null access. The ARM then emits two
+             callback command pairs to transport 1's candidate
+             parallel port. I2C0 completion timing and the stock A1R
+             panel level remain open. See private lead-a1-src #1.
              USB0 startup uses a disconnected cable, bounded controller
              reset and bounded PHY lock. The ordered USB0, SYSCFG, SPI0
              and GPIO writes match the ARM926 replay. The VM models the
@@ -613,9 +616,25 @@ ID  State    Current evidence / remaining work
              counted DO with a mixed-width body at 0x1c55e8 after 9,478,140
              DSP instructions, with 2,402 MiB peak RSS. The zero-read input
              remains an experimental assumption.
-             The earlier normal Release run reaches the DM word 0 read
-             with 2,358 MiB peak RSS. Two fresh normal ASan/UBSan launches
-             reproduce that stop with peak RSS of 3,895 and 3,878 MiB.
+             SHARC ec3d21c prepares the complete command-ring branch and
+             the later counted callback loop from live uploaded SRAM.
+             A separate replay serializes two address/value pairs emitted
+             by the original ARM routines over a candidate EMIFA link.
+             The PDAP and IDP DMA fill the original ring. The original
+             handler reads the advanced DMA index, calculates the pair
+             count, performs both stores and advances its cursor four
+             words. The physical link and startup publication order
+             remain open. The phase continuation with the same zero-read
+             assumption checks all 13 calls, the 28-word descriptor stride
+             and the restored stack depths.
+             A fresh ARM0 diagnostic with explicit zero reads at DM words
+             0 and 1 executes the loop in the VM and reaches 0x1c5602
+             after 9,480,403 transport 1 instructions. Its peak RSS is
+             2,398 MiB.
+             The rebuilt normal Release launch reaches the same DM word 0
+             read with 2,398 MiB peak RSS. Two fresh ASan/UBSan launches
+             reproduce the stop with sampled peak RSS of 3,894 and
+             3,890 MiB.
              Full SPORT IRQ service, OS readiness and restart remain open
              in #3.
              An isolated replay using SHARC 6588471 and a supplied SPI
