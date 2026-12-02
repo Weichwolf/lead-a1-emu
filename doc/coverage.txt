@@ -645,8 +645,15 @@ ID  State    Current evidence / remaining work
              register, the ARM emits all 884 block words. The original
              SHARC callback rearms IDP and returns. The production PDAP,
              DMA arbiter and RAM reproduce all 884 words at 0xbaccc and
-             assert the IDP0 completion on the last grant. The normal
-             connection and DAI interrupt service remain open.
+             assert the IDP0 completion on the last grant. The original
+             transport 1 P2 vector is captured from live SRAM. An isolated
+             replay on SHARC 47ca5a9 uses the observed IDP completion to
+             supply the DAI latch and enter that vector. The firmware
+             saves MODE1, returns IDP to the original ping-pong ring,
+             restores MODE1 and retires the compact RTI back to its VISA
+             foreground. It retires 22 instructions in 27 modeled base
+             cycles after entry. Normal DAI routing and the connection
+             from the ARM to PDAP remain open.
              The phase continuation with the same zero-read
              assumption checks all 13 calls, the 28-word descriptor stride
              and the restored stack depths.
