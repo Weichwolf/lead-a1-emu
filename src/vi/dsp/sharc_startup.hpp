@@ -2,6 +2,7 @@
 #pragma once
 
 #include "vi/dsp/peripherals/sharc_clock.hpp"
+#include "vi/dsp/sport_image_cache.hpp"
 
 #include <array>
 #include <cstddef>
@@ -80,6 +81,7 @@ private:
   SharcApplicationIo &application_;
   std::array<std::byte, kernel_bytes> code_{};
   std::vector<std::byte> visa_code_;
+  SportImageCache sport_images_;
   SharcClock clock_{{.configuration = 0, .input_stable = true, .reset_settled = true}};
   std::exception_ptr device_fault_;
   std::optional<sharc::DeferredArithmeticLoop> foreground_loop_;

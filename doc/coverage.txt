@@ -708,8 +708,11 @@ ID  State    Current evidence / remaining work
              from the same upload. The paired ARM0 diagnostic reaches its
              undeclared SIMD continuation at 0x1c4885 after 5,383,423
              transport 0 instructions, with 1,966.7 MiB peak RSS.
-             Full SPORT IRQ service, OS readiness and restart remain open
-             in #3.
+             A later ARM0 diagnostic with both continuations observes two
+             SPORT frame returns on each DSP with the foreground PC and
+             MODE1 restored and an empty PC stack. Both DSPs keep running
+             through the ARM McASP1 constructor and its five configuration
+             accesses. Live audio, OS readiness and restart remain open.
              An isolated replay using SHARC 6588471 and a supplied SPI
              stream reaches the terminal header at PC 0x8c019. It
              processes all 599 ordinary OS transport 1 records and

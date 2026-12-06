@@ -57,10 +57,14 @@ def main(emulator, limit_mib):
     if not bundle.is_file():
         print("SKIP: original reference absent")
         return 77
-    # Transport 0 runs the original SPORT handler through the SIMD entry.
+    # Reach the ARM caller of the original McASP1 constructor with both DSPs active.
     expected = (
-        "Firmware run failed: OS 1.36 SHARC transport 0 at PC 0x1c4885 "
-        "after 5383423 instructions: execution reached an undeclared instruction"
+        "Firmware run failed: OS 1.36 ARM execution stopped at address 0xc01738d4, "
+        "PC 0xc01738d4, variant 1076, after 19817599 instructions, 30411317 base cycles "
+        "and 4972904 completed MMIO accesses: undeclared instruction target\n"
+        "SHARC transport 0 PC 0x1c5ade after 6524507 instructions, FLAG0=0 FLAG1=0\n"
+        "SHARC transport 1 PC 0x1c5af9 after 10604702 instructions, FLAG0=0 FLAG1=0\n"
+        "PRU1 running at word PC 0xe"
     )
     for _ in range(2):
         result = run(emulator, bundle, limit_mib)
