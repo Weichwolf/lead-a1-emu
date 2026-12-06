@@ -45,12 +45,16 @@ private:
   void start(sharc::Core &core);
   void enter_loader(sharc::Core &core);
   void prepare_foreground(sharc::Core &core);
+  void prepare_dai_handler(sharc::CodeVariant &variant, std::vector<std::byte> &parcels);
   void prepare_visa(sharc::Core &core, unsigned int transport);
-  void prepare_sport_handler(sharc::Core &core);
+  void prepare_sport_handler(sharc::Core &core, std::uint32_t body_end = 0);
   void prepare_at_pc(sharc::Core &core, unsigned int transport);
   void bind_memory(sharc::Core &core);
   [[nodiscard]] std::uint64_t enter_spi_interrupt(sharc::Core &core, unsigned int transport);
   [[nodiscard]] std::uint64_t service_interrupt(sharc::Core &core, unsigned int transport);
+  [[nodiscard]] std::uint64_t enter_application_interrupt(sharc::Core &core,
+                                                          sharc::InterruptRequest request,
+                                                          std::uint32_t vector_end);
   [[nodiscard]] std::uint64_t bound_word(std::uint32_t address) const;
 
   struct InstructionWord {
@@ -78,9 +82,9 @@ private:
   std::optional<sharc::DeferredArithmeticLoop> foreground_loop_;
   std::uint32_t application_entry_{};
   std::uint32_t application_end_{};
+  std::uint32_t sport_entry_{};
   Stage stage_{Stage::reset};
   bool clock_access_{};
-  bool sport_prepared_{};
 };
 
 }

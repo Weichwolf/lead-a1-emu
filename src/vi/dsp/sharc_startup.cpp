@@ -40,6 +40,7 @@ constexpr auto clock_entry = code_base + 0x91;
 constexpr auto ram_clear_return = code_base + 0xc3;
 constexpr sharc::InterruptRequest spi_interrupt{.source = SharcStartup::spi_interrupt_source,
                                                 .vector = code_base + 0x30};
+constexpr sharc::InterruptRequest dai_interrupt{.source = 13, .vector = code_base + 0x34};
 constexpr sharc::InterruptRequest sport_interrupt{.source = 17, .vector = code_base + 0x44};
 constexpr std::uint32_t pmctl = 0x2000;
 constexpr std::uint32_t normal_ram_first = 0x80000;
@@ -83,12 +84,60 @@ constexpr std::array finalizer_spans{boot_spans[1],
                                      CodeRange{.first = finalizer_entry, .end = clock_entry}};
 constexpr std::array visa_spans{CodeRange{.first = 0x1c47d1, .end = visa_second_call},
                                 CodeRange{.first = 0x1c0528, .end = 0x1c058c}};
+constexpr CodeRange dai_vector{.first = dai_interrupt.vector, .end = dai_interrupt.vector + 4};
+constexpr CodeRange dai_handler{.first = 0x1c03db, .end = 0x1c0411};
+constexpr std::uint32_t dai_handler_mode1 = 0x000014fc;
 constexpr CodeRange sport_vector{.first = sport_interrupt.vector,
                                  .end = sport_interrupt.vector + 1};
+constexpr std::uint32_t sport_handler_mode1 = 0x01001cfc;
+constexpr std::uint32_t sport_handler_simd_bits = 0x00e04000;
+constexpr std::uint32_t sport_handler_simd_start = 0x1c487b;
+constexpr std::uint32_t sport_handler_alusat = 0x2000;
 constexpr CodeRange visa_foreground_loop{.first = visa_application_foreground,
                                          .end = visa_application_call_end};
-constexpr std::array sport_handler{CodeRange{.first = 0x1c47da, .end = 0x1c47fa},
-                                   CodeRange{.first = 0x1c4818, .end = 0x1c4825}};
+constexpr CodeRange sport_handler{.first = 0x1c47da, .end = sport_handler_simd_start};
+constexpr std::uint32_t idp_block_setup = 0x1c0379;
+constexpr std::uint32_t idp_block_count = 0x1c03af;
+constexpr CodeRange idp_block_callbacks{.first = idp_block_setup, .end = 0x1c03b3};
+constexpr CodeRange sport_call_body{.first = 0x1c4e06, .end = 0x1c4efc};
+constexpr std::uint32_t sport_phase_body_start = sport_call_body.end;
+constexpr std::uint32_t sport_saturation_entry = 0x1c54d8;
+constexpr std::uint32_t sport_table_calls_entry = 0x1c54ea;
+constexpr std::uint32_t sport_phase_loop_entry = 0x1c55e8;
+constexpr CodeRange sport_phase_callback{.first = 0x1c085e, .end = 0x1c0884};
+constexpr CodeRange sport_descriptor_callback{.first = 0x1c448e, .end = 0x1c4495};
+constexpr std::array sport_call_targets{CodeRange{.first = 0x1c058c, .end = 0x1c05ad},
+                                        sport_phase_callback};
+constexpr std::array sport_phase_loop_targets{CodeRange{.first = 0x1c3c7c, .end = 0x1c3e14},
+                                              CodeRange{.first = 0x1c33e5, .end = 0x1c33e6},
+                                              CodeRange{.first = 0x1c33fc, .end = 0x1c33fd}};
+// Split the straight-line SIMD work at repetitions of the indexed filter code.
+constexpr std::array sport_body{
+    CodeRange{.first = sport_handler_simd_start, .end = 0x1c4982},
+    CodeRange{.first = 0x1c4982, .end = 0x1c4ab7},
+    CodeRange{.first = 0x1c4ab7, .end = 0x1c4bec},
+    CodeRange{.first = 0x1c4bec, .end = 0x1c4d21},
+    CodeRange{.first = 0x1c4d21, .end = sport_call_body.first},
+    sport_call_body,
+    CodeRange{.first = sport_phase_body_start, .end = 0x1c50f0},
+    CodeRange{.first = 0x1c50f0, .end = 0x1c52e4},
+    CodeRange{.first = 0x1c52e4, .end = sport_saturation_entry},
+    CodeRange{.first = sport_saturation_entry, .end = sport_table_calls_entry},
+    CodeRange{.first = sport_table_calls_entry, .end = 0x1c5550},
+    CodeRange{.first = 0x1c5550, .end = 0x1c556a},
+    CodeRange{.first = 0x1c556a, .end = 0x1c55ce},
+    CodeRange{.first = 0x1c55ce, .end = sport_phase_loop_entry},
+    CodeRange{.first = sport_phase_loop_entry, .end = 0x1c5602}};
+
+std::span<const CodeRange> sport_targets(std::uint32_t entry) {
+  if (entry == sport_call_body.first) { return sport_call_targets; }
+  if (entry >= sport_phase_body_start && entry < sport_saturation_entry) {
+    return {&sport_phase_callback, 1};
+  }
+  if (entry == sport_table_calls_entry) { return {&sport_descriptor_callback, 1}; }
+  if (entry == sport_phase_loop_entry) { return sport_phase_loop_targets; }
+  return {};
+}
 
 auto visa_application_spans(CodeRange body) {
   return std::array{CodeRange{.first = visa_second_call, .end = visa_application_call_end}, body};
@@ -217,6 +266,9 @@ bool normal_ram_address(std::uint32_t address) {
   message << "OS 1.36 SHARC transport " << transport << " at PC 0x" << std::hex
           << state.registers.pc << std::dec << " after " << state.progress.instructions
           << " instructions";
+  if (state.has_fault && state.fault.instruction_bits != 0) {
+    message << " (" << static_cast<unsigned>(state.fault.instruction_bits) << "-bit instruction)";
+  }
   if (!detail.empty()) { message << ": " << detail; }
   if (device_fault) {
     try {
@@ -266,9 +318,14 @@ void check_code_alias(SharcAccess access, bool visa, CodeRange application, bool
     return overlaps(range, SharcWidth::short16);
   };
   const bool aliased = [&] {
+    if (application.first != 0 && (native(dai_vector) || short_word(dai_handler))) { return true; }
     if (sport) {
       return native(sport_vector) || short_word(visa_foreground_loop) ||
-             std::ranges::any_of(sport_handler, short_word);
+             short_word(idp_block_callbacks) || short_word(sport_handler) ||
+             short_word({.first = sport_body.front().first, .end = sport_body.back().end}) ||
+             std::ranges::any_of(sport_call_targets, short_word) ||
+             short_word(sport_descriptor_callback) ||
+             std::ranges::any_of(sport_phase_loop_targets, short_word);
     }
     if (application.first != 0) {
       return std::ranges::any_of(visa_application_spans(application), short_word);
@@ -427,6 +484,20 @@ void SharcStartup::prepare_foreground(sharc::Core &core) {
   stage_ = Stage::foreground;
 }
 
+void SharcStartup::prepare_dai_handler(sharc::CodeVariant &variant,
+                                       std::vector<std::byte> &parcels) {
+  auto span = code_span(memory_, dai_vector);
+  for (auto pc = dai_vector.first; pc < dai_vector.end; ++pc) {
+    const auto index = (pc - dai_vector.first) * 3;
+    const auto word = (std::uint64_t{span.parcels[index]} << 32) |
+                      (std::uint64_t{span.parcels[index + 1]} << 16) | span.parcels[index + 2];
+    bind_word({.address = pc, .value = word});
+  }
+  variant.spans.push_back(std::move(span));
+  variant.interrupt_vectors.push_back(dai_interrupt);
+  append_visa_span(memory_, dai_handler, variant, parcels);
+}
+
 void SharcStartup::prepare_visa(sharc::Core &core, unsigned int transport) {
   const bool application = stage_ >= Stage::visa;
   const auto application_code = application ? visa_application_code.at(transport) : CodeRange{};
@@ -436,18 +507,20 @@ void SharcStartup::prepare_visa(sharc::Core &core, unsigned int transport) {
                              .entries = {pc},
                              .interrupt_vectors = {},
                              .layout = foreground_layout(code_.size() / bytes_per_word, control_)};
+  std::vector<std::byte> parcels;
+  std::vector contexts{core.state().registers.mode1};
   if (application) {
     variant.entries.push_back(visa_application_foreground);
     application_.add_layout(variant.layout, io_storage);
+    prepare_dai_handler(variant, parcels);
+    contexts.push_back(dai_handler_mode1);
   } else {
     variant.spans.push_back(code_span(memory_, visa_jump));
   }
-  std::vector<std::byte> parcels;
   const auto ranges = application ? visa_application_spans(application_code) : visa_spans;
   for (const auto range : ranges) { append_visa_span(memory_, range, variant, parcels); }
-  const auto image =
-      sharc::Core::compile({.variants = {variant}, .transitions = {}},
-                           {.callbacks = {}, .mode1_context = core.state().registers.mode1});
+  const auto image = sharc::Core::compile({.variants = {variant}, .transitions = {}},
+                                          {.callbacks = {}, .mode1_contexts = std::move(contexts)});
   if (!application) {
     bind_word(
         {.address = pc,
@@ -467,27 +540,48 @@ void SharcStartup::prepare_visa(sharc::Core &core, unsigned int transport) {
   stage_ = application ? Stage::application : Stage::visa;
 }
 
-void SharcStartup::prepare_sport_handler(sharc::Core &core) {
-  memory_.set_pc(core.state().registers.pc);
-  sharc::CodeVariant variant{.spans = {code_span(memory_, sport_vector)},
-                             .entries = {visa_application_foreground},
-                             .interrupt_vectors = {sport_interrupt},
+void SharcStartup::prepare_sport_handler(sharc::Core &core, std::uint32_t body_end) {
+  const auto entry = core.state().registers.pc;
+  memory_.set_pc(entry);
+  sharc::CodeVariant variant{.spans = {},
+                             .entries = {entry},
+                             .interrupt_vectors = {},
                              .layout = foreground_layout(code_.size() / bytes_per_word, control_)};
   application_.add_layout(variant.layout, io_storage);
   std::vector<std::byte> parcels;
-  append_visa_span(memory_, visa_foreground_loop, variant, parcels);
-  for (const auto range : sport_handler) { append_visa_span(memory_, range, variant, parcels); }
-  // The handler changes MODE1 itself. Prepare the connected runtime code for
-  // those contexts while preserving the initializer's separate preparation.
-  const auto image = sharc::Core::compile({.variants = {variant}, .transitions = {}});
-  bind_word({.address = sport_vector.first,
-             .value = memory_.read({.address = sport_vector.first, .width = SharcWidth::wide48},
-                                   AccessKind::fetch)});
+  const auto mode = core.state().registers.mode1;
+  std::vector contexts{mode, dai_handler_mode1};
+  prepare_dai_handler(variant, parcels);
+  if (body_end == 0) {
+    variant.spans.push_back(code_span(memory_, sport_vector));
+    variant.interrupt_vectors.push_back(sport_interrupt);
+    contexts.push_back(sport_handler_mode1);
+    append_visa_span(memory_, visa_foreground_loop, variant, parcels);
+    append_visa_span(memory_, sport_handler, variant, parcels);
+    variant.entries.push_back(idp_block_setup);
+    variant.entries.push_back(idp_block_count);
+    append_visa_span(memory_, idp_block_callbacks, variant, parcels);
+  } else {
+    append_visa_span(memory_, {.first = entry, .end = body_end}, variant, parcels);
+    if (entry == sport_handler_simd_start) { contexts.push_back(mode | sport_handler_simd_bits); }
+    if (entry == sport_saturation_entry) { contexts.push_back(mode | sport_handler_alusat); }
+    for (const auto target : sport_targets(entry)) {
+      variant.entries.push_back(target.first);
+      append_visa_span(memory_, target, variant, parcels);
+    }
+  }
+  const auto image = sharc::Core::compile({.variants = {variant}, .transitions = {}},
+                                          {.callbacks = {}, .mode1_contexts = std::move(contexts)});
+  if (body_end == 0) {
+    bind_word({.address = sport_vector.first,
+               .value = memory_.read({.address = sport_vector.first, .width = SharcWidth::wide48},
+                                     AccessKind::fetch)});
+  }
   visa_code_ = std::move(parcels);
   bind_memory(core);
   static_cast<void>(core.install(image, variant.id));
   application_.bind_accesses(image.absolute_data_accesses());
-  sport_prepared_ = true;
+  sport_entry_ = entry;
 }
 
 void SharcStartup::prepare_at_pc(sharc::Core &core, unsigned int transport) {
@@ -503,9 +597,12 @@ void SharcStartup::prepare_at_pc(sharc::Core &core, unsigned int transport) {
     prepare_foreground(core);
   } else if ((stage_ == Stage::foreground && entry == foreground_end) ||
              (stage_ == Stage::visa && entry == visa_second_call) ||
-             (stage_ == Stage::application && !sport_prepared_ &&
+             (stage_ == Stage::application && sport_entry_ == 0 &&
               std::ranges::contains(application_mode_entries.at(transport), entry))) {
     prepare_visa(core, transport);
+  } else if (sport_entry_ != 0 && sport_entry_ != entry) {
+    const auto *const body = std::ranges::find(sport_body, entry, &CodeRange::first);
+    if (body != sport_body.end()) { prepare_sport_handler(core, body->end); }
   }
 }
 
@@ -514,24 +611,42 @@ std::uint64_t SharcStartup::service_interrupt(sharc::Core &core, unsigned int tr
       core.interrupt_ready(spi_interrupt)) {
     return enter_spi_interrupt(core, transport);
   }
-  if (stage_ != Stage::application || !application_.sport0_p6_pending()) { return 0; }
+  if (stage_ != Stage::application) { return 0; }
+  if (application_.dai_low_p2_pending()) { core.latch_interrupt(dai_interrupt.source); }
+  if (core.interrupt_latched(dai_interrupt.source) && !application_.instruction_pending() &&
+      core.interrupt_ready(dai_interrupt)) {
+    return enter_application_interrupt(core, dai_interrupt, dai_vector.end);
+  }
+  if (!application_.sport0_p6_pending()) { return 0; }
   core.latch_interrupt(sport_interrupt.source);
-  if (!sport_prepared_ && transport == 1 &&
+  if (application_.instruction_pending()) { return 0; }
+  if (sport_entry_ == 0 && transport == 1 &&
       core.state().registers.pc == visa_application_foreground) {
     prepare_sport_handler(core);
   }
   if (!core.interrupt_latched(sport_interrupt.source) || !core.interrupt_ready(sport_interrupt)) {
     return 0;
   }
+  return enter_application_interrupt(core, sport_interrupt, sport_vector.end);
+}
+
+std::uint64_t SharcStartup::enter_application_interrupt(sharc::Core &core,
+                                                        sharc::InterruptRequest request,
+                                                        std::uint32_t vector_end) {
   memory_.set_pc(core.state().registers.pc);
-  const auto vector =
-      memory_.read({.address = sport_vector.first, .width = SharcWidth::wide48}, AccessKind::fetch);
-  if (vector != bound_word(sport_vector.first)) {
-    throw std::runtime_error("SHARC SPORT0 P6 vector differs from the prepared instruction");
+  for (auto pc = request.vector; pc < vector_end; ++pc) {
+    const auto word = memory_.read({.address = pc, .width = SharcWidth::wide48}, AccessKind::fetch);
+    if (word != bound_word(pc)) {
+      std::ostringstream detail;
+      detail << "interrupt vector fetch word 0x" << std::hex << pc
+             << " differs from the prepared instruction at SHARC PC 0x"
+             << core.state().registers.pc;
+      throw std::runtime_error(detail.str());
+    }
   }
   const auto previous = core.state().progress.base_cycles;
-  core.interrupt(sport_interrupt);
-  application_.acknowledge_sport0();
+  core.interrupt(request);
+  if (request.source == sport_interrupt.source) { application_.acknowledge_sport0(); }
   const auto clocks = static_cast<std::uint32_t>(core.state().progress.base_cycles - previous);
   clock_.advance({.core_cycles = clocks});
   application_.advance(clocks);
@@ -620,7 +735,7 @@ bool SharcStartup::write(sharc::MemorySpace space,
       check_code_alias(access,
                        stage_ == Stage::visa,
                        {.first = application_entry_, .end = application_end_},
-                       sport_prepared_);
+                       sport_entry_ != 0);
     }
     check_bound_data_width(access);
     memory_.write(access, value);

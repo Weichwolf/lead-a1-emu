@@ -69,6 +69,7 @@ add_library(lead_a1_hardware STATIC
   src/vi/dsp/peripherals/sharc_control.cpp
   src/vi/dsp/peripherals/sharc_dai_data.cpp
   src/vi/dsp/peripherals/sharc_dai_enable.cpp
+  src/vi/dsp/peripherals/sharc_dai_interrupt.cpp
   src/vi/dsp/peripherals/sharc_dai_pin.cpp
   src/vi/dsp/peripherals/sharc_dai_timing.cpp
   src/vi/dsp/peripherals/sharc_dpi_routing.cpp
@@ -88,6 +89,7 @@ add_library(lead_a1_hardware STATIC
   src/vi/dsp/peripherals/sharc_sport_pair.cpp
   src/vi/dsp/peripherals/sharc_sport_serial.cpp
   src/vi/mcu/aintc.cpp
+  src/vi/mcu/edma.cpp
   src/vi/mcu/gpio.cpp
   src/vi/mcu/i2c.cpp
   src/vi/mcu/pll_reset_status.cpp
@@ -162,8 +164,14 @@ if(BUILD_TESTING)
   add_test(NAME original_images COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/test/original_images.py" $<TARGET_FILE:lead-a1-emu>)
   set_tests_properties(original_images PROPERTIES SKIP_RETURN_CODE 77)
+  if(LEAD_A1_SANITIZER STREQUAL "none")
+    set(arm0_rss_limit_mib 3072)
+  else()
+    set(arm0_rss_limit_mib 5120)
+  endif()
   add_test(NAME original_arm0_start COMMAND "${Python3_EXECUTABLE}"
-    "${CMAKE_CURRENT_SOURCE_DIR}/test/original_start.py" $<TARGET_FILE:lead-a1-emu>)
+    "${CMAKE_CURRENT_SOURCE_DIR}/test/original_start.py" $<TARGET_FILE:lead-a1-emu>
+    "${arm0_rss_limit_mib}")
   set_tests_properties(original_arm0_start PROPERTIES SKIP_RETURN_CODE 77)
   add_test(NAME native_build COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/test/native_build.py"

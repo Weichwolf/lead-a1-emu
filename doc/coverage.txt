@@ -365,8 +365,22 @@ ID  State    Current evidence / remaining work
              core. For the SPI loader, the board binds each SHARC's RAM,
              receiver DMA, interrupt latch and GPIO/FLAG wiring to its
              independent core and schedules them on the ARM timeline.
-             Application interrupt routing and SPORT still need runtime
-             integration.
+             The board schedules PRU instructions, binds PRUSS event routing
+             and shares MCU DDR and SRAM views with each PRU. A scheduled
+             fixture moves a word from DDR to SRAM after a PRUSS event and
+             verifies event acknowledgement and independent PRU state.
+             The AM1705 EDMA3CC binds region access, queue selections,
+             masked event enables and PaRAM. Tests check reset knowledge,
+             shadow masks, rollback and faults for unqualified triggers.
+             EDMA3 event delivery and data transfers remain open.
+             The application DMA fabric forwards IDP0 completion after
+             the final RAM grant to the DAI mask and priority latches.
+             An owned test checks read-to-clear at IOP response, the
+             preservation of concurrent events and retry of a failed grant.
+             Both OS transports program PICR0 to route DAILI to P2. The
+             application scheduler delivers this route and completes a held
+             IOP access before entering the interrupt. Further interrupt
+             routes and SPORT need runtime qualification.
              ARM cache/write-buffer support is tracked in armv5 #3.
              Lead A1 #2, #4 and #5 track composition and
              the processor bindings.
@@ -398,6 +412,16 @@ ID  State    Current evidence / remaining work
              its second original callback. ARM926 replay at the observed
              deadlines matches ordered MMIO and all three RAM regions
              through the earlier serial initialization.
+             An independent ARM0 replay with the alternate CS2 panel level
+             and supplied I2C0 completions observes 18 full panel scans.
+             The original firmware then publishes the board subobject
+             before the first DSP SPI transmission. With supplied DSP
+             handshakes and McASP clock input, the alternate path emits
+             all four original DSP upload windows and retains that object
+             through the former null access. The ARM then emits two
+             callback command pairs to transport 1's candidate
+             parallel port. I2C0 completion timing and the stock A1R
+             panel level remain open. See private lead-a1-src #1.
              USB0 startup uses a disconnected cable, bounded controller
              reset and bounded PHY lock. The ordered USB0, SYSCFG, SPI0
              and GPIO writes match the ARM926 replay. The VM models the
@@ -537,10 +561,26 @@ ID  State    Current evidence / remaining work
              updated core pins, the normal CLI continues to the PRU1
              client call at 0xc0005470 after 18,432,145 instructions,
              28,885,321 base cycles and 4,971,965 completed MMIO accesses.
-             Both DSPs remain at 0x1c47d7. A separate ARM926 replay of
-             the next client prefix uses an owned heap and confirms the
-             two original initial PRU1 data-RAM writes. A paired replay starts
-             the application DMA fabric from the original rotating-priority
+             Both DSPs remain at 0x1c47d7. With the client declared, the
+             normal Release launch writes two zero words to PRU1 data RAM
+             and reaches 0xc0134a64 after 18,432,270 ARM instructions,
+             28,885,533 base cycles and 4,971,967 completed MMIO accesses.
+             An ARM926 replay from the captured register and RAM state
+             observes the DDR/SRAM buffer pointers, the 194-word PRU1
+             upload and its PRUSS INTC and CONTROL writes. It reaches the
+             first EDMA DRAE0 write. An independent PRU replay with supplied
+             event 7 checks 179 bus effects and 32 output-ring writes. The
+             board runtime matches its local RAM and output ring at the
+             return to the host wait. See board-scheduler.txt.
+             With an experimental hold of transport 1 P6 until its phase
+             pointers are published, ARM0 commits the DRAE0 write and
+             reaches the first McASP1 GBLCTL read at 0x01d04044 from
+             PC 0xc018f178 after 19,817,468 ARM instructions. Both DSPs
+             remain in their original foreground. The ARM926 replay from
+             captured state reaches the same read. The VM diagnostic uses
+             2,412 MiB peak RSS. Normal P6 scheduling is unchanged.
+             A paired replay starts the application DMA fabric from the
+             original rotating-priority
              setting and supplies the SPORT0/1 group as the first scan position.
              Transport 1 loads six original SPORT descriptors, including
              the SPORT3 receiver. Its first selected sample needs PB06.
@@ -562,8 +602,92 @@ ID  State    Current evidence / remaining work
              reference. With VISA Type 4b execution, the paired replay
              follows the original read at 0x1c4823. It reads 0x940f5
              from SRAM at 0x942ac, retains I0 and reaches 0x1c4825.
-             Full SPORT IRQ service, OS readiness and VM restart remain
-             open in #3.
+             The normal ARM0 launch continues through the original SRAM
+             stores, counter increment, FLAGS move and two indexed PM
+             reads to 0x1c4857. The original nested counted VISA loops then
+             retire 941 instructions in ten outer turns with thirteen inner
+             turns each, as expected from the original table. The capture
+             confirms the postmodified indices and both empty loop stacks.
+             After clearing L2, transport 1 enables the SIMD, broadcast and
+             SSE controls and runs the next 514 original instructions. The VM
+             prepares five bounded spans at their live entry PCs. The next
+             image reads the original caller and both indirect targets from
+             live SRAM. The original call section retires another 145 DSP
+             instructions, including five delayed calls and their returns.
+             The live trace checks both slot PCs and each PC stack frame.
+             The first phase block is prepared from live SRAM with VISA
+             Type 3c DM transfers. Transport 1 attempts a 16-bit
+             instruction at 0x1c4eba after 9,477,185 DSP instructions. Its
+             phase pointer is zero and the DM word 0 read is rejected.
+             The live capture shows both parallel-input FIFOs empty and
+             both IDP DMA producer indices at their startup values.
+             The next phase and callback ranges are also prepared in bounded
+             live-SRAM spans. Both an isolated continuation and a local ARM0
+             experiment with explicit zero reads at DM words 0 and 1 execute
+             887 additional original instructions, including the MODE1.ALUSAT
+             transition and all 13 compact RTS (LR) returns. Two further
+             ranges from live SRAM cover the Type 5a register move with
+             parallel compute, the following compact register exchange,
+             register MODIFY and the next setup sequence. They add 68
+             original instructions. The local ARM0 experiment reaches a
+             counted DO with a mixed-width body at 0x1c55e8 after 9,478,140
+             DSP instructions, with 2,402 MiB peak RSS. The zero-read input
+             remains an experimental assumption.
+             SHARC ec3d21c prepares the complete command-ring branch and
+             the later counted callback loop from live uploaded SRAM.
+             A separate replay serializes two address/value pairs emitted
+             by the original ARM routines over a candidate EMIFA link.
+             The PDAP and IDP DMA fill the original ring. The original
+             handler reads the advanced DMA index, calculates the pair
+             count, performs both stores and advances its cursor four
+             words. The physical link and startup publication order
+             remain open. In a separate callback replay, SHARC 7469e60
+             executes the two original callbacks and both first-return
+             delay slots. The production IDP accepts the block index and
+             count after the global shutdown, switches to standard mode,
+             and reaches the unmapped DAI_IMASK_RE read. The replay
+             supplies candidate EMIFA strobes and posted-write timing.
+             With an experimental FLAG1 acknowledgement and DAI mask
+             register, the ARM emits all 884 block words. The original
+             SHARC callback rearms IDP and returns. The production PDAP,
+             DMA arbiter and RAM reproduce all 884 words at 0xbaccc and
+             assert the IDP0 completion on the last grant. A repeat
+             binds the production DMA fabric and DAI latches. The last
+             grant sets the low latch and an explicit core request enters
+             the original transport 1 P2 vector captured from live SRAM.
+             The original firmware clears the DAI latch,
+             saves MODE1, returns IDP to the original ping-pong ring,
+             restores MODE1 and retires the compact RTI back to its VISA
+             foreground. It retires 22 instructions in 27 modeled base
+             cycles after entry. A second replay delivers the final word
+             after the original P6 vector. An explicit request from the
+             captured PICR route enters P2, and the compact RTI returns
+             to 0x1c47da with the outer P6 frame still active. In a native
+             ARM0 diagnostic, four captured command words drive the two
+             original P6 callbacks. The native scheduler delivers P2 from
+             the live PICR settings after a supplied burst of all 884
+             payload words. The original handler returns to P6 at 0x1c4818
+             with its frame active and IDP ping-pong rearmed. The board
+             input and its timing remain open in the normal launch.
+             The phase continuation with the same zero-read
+             assumption checks all 13 calls, the 28-word descriptor stride
+             and the restored stack depths.
+             A fresh ARM0 diagnostic with explicit zero reads at DM words
+             0 and 1 executes the loop in the VM and reaches 0x1c5602
+             after 9,480,403 transport 1 instructions. Its peak RSS is
+             2,398 MiB.
+             Two normal Release launches reach the same DM word 0 read
+             with peak RSS below 1,963 MiB on Linux x86-64 with glibc and
+             LLVM 19. The host releases compiled unit IR and returns free
+             allocator pages after ARM native preparation. Samples from
+             the first launch after two minutes range from 439 to 748 MiB.
+             Two ASan/UBSan launches reproduce the same stop with a
+             maximum peak RSS of 3,555 MiB.
+             The Linux startup regression checks peak resident memory
+             across both launches with budgets of 3 GiB in Release and
+             5 GiB with sanitizer instrumentation.
+             Full SPORT IRQ service, OS readiness and restart remain open
+             in #3.
              An isolated replay using SHARC 6588471 and a supplied SPI
              stream reaches the terminal header at PC 0x8c019. It
              processes all 599 ordinary OS transport 1 records and

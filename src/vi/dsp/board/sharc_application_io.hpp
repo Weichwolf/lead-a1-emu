@@ -7,6 +7,7 @@
 #include "vi/dsp/peripherals/sharc_clock.hpp"
 #include "vi/dsp/peripherals/sharc_dai_data.hpp"
 #include "vi/dsp/peripherals/sharc_dai_enable.hpp"
+#include "vi/dsp/peripherals/sharc_dai_interrupt.hpp"
 #include "vi/dsp/peripherals/sharc_dai_pin.hpp"
 #include "vi/dsp/peripherals/sharc_dai_timing.hpp"
 #include "vi/dsp/peripherals/sharc_dpi_routing.hpp"
@@ -44,7 +45,9 @@ public:
 
   void start_serial_dma(SharcControl &control, SharcSpi &spi, const SharcMemoryBusState &bus);
   void advance_serial_with(SharcApplicationIo &peer);
+  [[nodiscard]] bool dai_low_p2_pending() const;
   [[nodiscard]] bool sport0_p6_pending() const;
+  [[nodiscard]] bool instruction_pending() const;
   void acknowledge_sport0();
 
 private:
@@ -91,6 +94,7 @@ private:
   SharcPower power_;
   SharcDaiData dai_data_{power_};
   SharcDaiEnable dai_enable_{power_};
+  SharcDaiInterrupt dai_interrupt_{power_};
   SharcDaiPin dai_pin_{power_};
   SharcDaiTiming dai_clock_{power_, SharcDaiTimingGroup::clock};
   SharcDaiTiming dai_frame_{power_, SharcDaiTimingGroup::frame};
@@ -108,7 +112,7 @@ private:
   SharcMemory peripheral_registers_;
   SharcIopBridge iop_;
   SharcIopPort spi_port_{iop_, spi_registers};
-  std::array<Device, 15> devices_;
+  std::array<Device, 16> devices_;
   std::vector<sharc::AbsoluteDataAccess> accesses_;
   std::optional<SourceClock> source_clock_;
   std::array<SharcSportLines, sport_count> sport_lines_{};

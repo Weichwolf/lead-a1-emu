@@ -29,9 +29,13 @@ from B/A at every completed half. IA/IB/PC retain reload data. Global DMA pause
 preserves FIFO, remaining count and active half; resume does not restart A.
 Per-channel disable cancels the retained phase. Live C writes shorten the
 current interval; standard completion stops, while ping-pong still reloads.
-Other retained/live parameter or mode changes reject
-pending fuller reconfiguration qualification. Physical start/reload/status and
-same-clock sampling latency remain unqualified delivered-access references.
+After both global enables are cleared and the two-CCLK IDP flush has settled,
+a parameter write or a changed ping-mode selection replaces the retained DMA
+phase. The new transfer starts when enabled with an explicit count. Pending
+completion survives reconfiguration. HWR12-22/30 describes the FIFO flush,
+DMA-only pause and programming sequence. Other retained/live parameter or
+mode changes reject pending fuller qualification. Physical start/reload/status
+and same-clock sampling latency remain unqualified delivered-access references.
 
 PDAP serial-edge acquisition and core FIFO behavior remain the existing model.
 SIP acquisition is still explicitly unsupported. Only PDAP/channel0 currently
@@ -46,13 +50,27 @@ Memory-port grants are real; sharc-dma-arbitration.txt adds a separately bound
 logical group arbiter. Full physical arbitration and board coupling remain open.
 
 Completion events retain a per-channel pending mask separately from CPU IRQs.
-FIFO threshold interrupts are suppressed while DMA service is selected.
-DAI_STAT0 combines the existing FIFO/overflow view and selected active DMA bits.
-Acknowledgement APIs are for completed DAI latch service only. HWR2-9/10 says
-MASK reads do NOT clear latches; DAI_IRPTL_H/L reads clear their own event
-latches, while FIFO threshold clears with its condition. This resolves the
-conflicting IMASK wording in12-24; no mask-read acknowledgement is implemented.
-Full DAI latch/mask/priority/same-cycle event and core IRQ coupling remains open.
+After a successful final RAM grant, the application DMA fabric forwards the
+event to its DAI controller and acknowledges the producer's copy. Per-channel
+DMA events occupy bits 10–17. The rising mask controls capture and the priority
+word selects the high or low latch at capture. Mask and shadow reads preserve
+both latches. Reads of 0x2488 or 0x2489 clear only the selected latch at the
+posted IOP read response. A completion concurrent with a clear survives, even
+for the bit being cleared. This follows HWR2-8..10 and A-18..19.
+The current board calendar orders both DSP events before a serial DMA event
+at the same timestamp.
+FIFO threshold is suppressed while DMA service is selected. DAI_STAT0 contains
+the FIFO/overflow view and active DMA bits. DAI delivery of FIFO and other
+peripheral sources remains open.
+Both original OS transports write PICR0 = 0x0a41b020 before the first SPORT
+interrupt. P2's selector is 12, the DAI low-priority output in HWR Table A-6.
+The application scheduler latches that routed request, finishes an in-flight
+IOP access and gives eligible P2 service priority over SPORT P6. The VM binds
+each DSP's own vector, delay slots and VISA code from uploaded SRAM. An ARM0
+diagnostic supplies the four captured command words and the 884-word burst
+under the candidate PDAP input profile. The original P6 callbacks arm the
+transfer. The original P2 handler returns through the board scheduler to the
+active P6 frame at 0x1c4818. Normal ARM-to-PDAP timing and wiring remain open.
 
 Owned tests use actual packed PDAP input edges and exact RAM grant bindings.
 They cover standard completion/discard, repeated A/B/A halves, maximum positive/

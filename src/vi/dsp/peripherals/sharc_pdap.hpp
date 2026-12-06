@@ -68,11 +68,11 @@ public:
   void advance_sclk(std::uint32_t periods);
   // Only for a real completed DAI interrupt-latch acknowledgement.
   void acknowledge_overflow();
-  // Separate actual completed DAI latch acknowledgements; no register read
-  // here fabricates an acknowledgement or chooses a core interrupt priority.
+  // Acknowledge a pending event after its handoff to the DAI controller.
   void acknowledge_dma(std::uint8_t channels);
   [[nodiscard]] std::optional<SharcMemoryRequest> dma_request() const;
-  void service_dma(SharcMemoryBus &bus);
+  // True when this successful grant completes the current transfer or half.
+  bool service_dma(SharcMemoryBus &bus);
   [[nodiscard]] bool dma_discard_ready() const;
   void discard_dma_word();
   [[nodiscard]] std::uint64_t dma_read(MemoryAccess access);

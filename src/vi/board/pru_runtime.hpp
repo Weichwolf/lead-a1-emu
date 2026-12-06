@@ -4,6 +4,7 @@
 #include "vi/mcu/pru_core.hpp"
 #include "vi/memory.hpp"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -23,16 +24,18 @@ struct PruDevices {
   PrussIntc &interrupts;
 };
 
-struct PruDdr {
+struct PruRamWindow {
   std::uint32_t base{};
   std::span<std::byte> bytes;
 };
+
+using PruSystemRam = std::array<PruRamWindow, 2>;
 
 class PruRuntime final : private PruBus {
 public:
   explicit PruRuntime(PruDevices devices) noexcept : devices_(devices) {}
 
-  void bind_ddr(PruDdr ddr) noexcept { ddr_ = ddr; }
+  void bind_system_ram(PruSystemRam ram) noexcept { system_ram_ = ram; }
 
   void reset() noexcept { core_.reset(); }
 
@@ -50,10 +53,10 @@ private:
   void load(std::uint32_t address, std::span<std::uint8_t> bytes) override;
   void store(std::uint32_t address, std::span<const std::uint8_t> bytes) override;
   [[nodiscard]] std::optional<RamPort> local_ram(std::uint32_t address) const;
-  [[nodiscard]] std::span<std::byte> ddr_range(MemoryAccess access) const;
+  [[nodiscard]] std::span<std::byte> system_ram_range(MemoryAccess access) const;
 
   PruDevices devices_;
-  PruDdr ddr_;
+  PruSystemRam system_ram_{};
   PruCore core_;
 };
 

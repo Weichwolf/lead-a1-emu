@@ -5,6 +5,7 @@
 #include "vi/dsp/memory/sharc_memory.hpp"
 #include "vi/dsp/peripherals/sharc_clock.hpp"
 #include "vi/dsp/peripherals/sharc_dai_enable.hpp"
+#include "vi/dsp/peripherals/sharc_dai_interrupt.hpp"
 #include "vi/dsp/peripherals/sharc_pcg.hpp"
 #include "vi/dsp/peripherals/sharc_power.hpp"
 #include "vi/dsp/peripherals/sharc_spi_port.hpp"
@@ -30,6 +31,8 @@ constexpr SharcIoMapping dai_clock_registers{.first_word = 0x2430, .words = 6};
 constexpr SharcIoMapping dai_data_registers{.first_word = 0x2440, .words = 7};
 constexpr SharcIoMapping dai_frame_registers{.first_word = 0x2450, .words = 5};
 constexpr SharcIoMapping dai_pin_registers{.first_word = 0x2460, .words = 5};
+constexpr SharcIoMapping dai_interrupt_registers{.first_word = SharcDaiInterrupt::first_word,
+                                                 .words = SharcDaiInterrupt::word_count};
 constexpr SharcIoMapping dpi_enable_registers{.first_word = 0x1c20, .words = 3};
 constexpr SharcIoMapping idp_dma_registers{.first_word = 0x2400, .words = 0x30};
 constexpr SharcIoMapping picr_registers{.first_word = 0x2200, .words = 4};
@@ -51,6 +54,7 @@ SharcApplicationIo::SharcApplicationIo(SharcMemory &memory, SharcSpiPort &spi)
                 {iop_, dai_data_registers, dai_data_},
                 {iop_, dai_frame_registers, dai_frame_},
                 {iop_, dai_pin_registers, dai_pin_},
+                {iop_, dai_interrupt_registers, dai_interrupt_},
                 {iop_, dpi_pins, dpi_pin_},
                 {iop_, dpi_enable_registers, dpi_enable_},
                 {iop_, pdap_registers, pdap_},
@@ -75,11 +79,21 @@ bool SharcApplicationIo::mapped(std::uint32_t address) const noexcept {
   });
 }
 
+bool SharcApplicationIo::dai_low_p2_pending() const {
+  constexpr unsigned int daili = 12;
+  constexpr unsigned int priority = 2;
+  return dai_interrupt_.state().low != 0 && (picr_.destinations(daili) & (1U << priority)) != 0;
+}
+
 bool SharcApplicationIo::sport0_p6_pending() const {
   constexpr unsigned int sp0i = 6;
   constexpr unsigned int priority = 6;
   return serial_dma_ && sports_.front().interrupt_request() &&
          (picr_.destinations(sp0i) & (1U << priority)) != 0;
+}
+
+bool SharcApplicationIo::instruction_pending() const {
+  return iop_.state().request.has_value();
 }
 
 void SharcApplicationIo::acknowledge_sport0() {
