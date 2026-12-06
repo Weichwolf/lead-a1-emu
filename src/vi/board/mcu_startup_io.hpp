@@ -215,7 +215,7 @@ private:
        {.base = timer0_base, .size = 0x1000, .registers = &timer0_, .yield_after_write = true},
        {.base = timer1_base, .size = 0x1000, .registers = &timer1_, .yield_after_write = true},
        {.base = spi0_base, .size = 0x1000, .registers = &spi0_, .yield_after_write = true},
-       {.base = mcasp1_base, .size = 0x2000, .registers = &mcasp1_},
+       {.base = mcasp1_base, .size = Mcasp::bytes, .registers = &mcasp1_},
        {.base = uart1_base, .size = 0x1000, .registers = &uart1_},
        {.base = usb0_base, .size = 0x1000, .registers = &usb0_, .yield_after_write = true},
        {.base = i2c1_base, .size = 0x1000, .registers = &i2c1_},

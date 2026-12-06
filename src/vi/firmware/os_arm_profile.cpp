@@ -62,6 +62,7 @@ struct ArmRange {
 };
 
 constexpr auto timer_callbacks = std::to_array<ArmRange>({
+    {.start = 0x80000000, .end = 0x80000004},
     {.start = 0x80001298, .end = 0x800012b8},
     {.start = 0x800013a0, .end = 0x800013a8},
     {.start = 0x80001078, .end = 0x800010d0},
@@ -170,7 +171,7 @@ constexpr auto mmu_ranges = std::to_array<ArmRange>({
     {.start = 0xc018efbc, .end = 0xc018efc8},
     {.start = 0xc018efcc, .end = 0xc018efdc},
     {.start = 0xc01908dc, .end = 0xc0190984},
-    {.start = 0xc0192260, .end = 0xc0192300},
+    {.start = 0xc0192260, .end = 0xc019230c},
     {.start = 0xc01945d4, .end = 0xc01945e4},
     {.start = 0xc0194600, .end = 0xc0194614},
     {.start = 0xc0194618, .end = 0xc0194688},
@@ -414,7 +415,9 @@ constexpr auto mmu_ranges = std::to_array<ArmRange>({
     {.start = 0xc0190990, .end = 0xc01909ec},
     {.start = 0xc018bca8, .end = 0xc018bcc4},
     {.start = 0xc018c234, .end = 0xc018c278},
-    {.start = 0xc018f910, .end = 0xc018faf8},
+    {.start = 0xc018f548, .end = 0xc018f6a4},
+    {.start = 0xc018f910, .end = 0xc018fd7c},
+    {.start = 0xc0190370, .end = 0xc01906f4},
 });
 
 struct RuntimeJump {
@@ -1147,6 +1150,22 @@ constexpr auto mmu_jumps = std::to_array<RuntimeJump>({
     {.source_group = 0xc0170000, .target = 0xc018bca8},
     {.source_group = 0xc0170000, .target = 0xc018c234},
     {.source_group = 0xc0170000, .target = 0xc018f910},
+    {.source_group = 0xc0188000, .target = 0xc0190370},
+    {.source_group = 0xc0190000, .target = 0xc018f5c4},
+    {.source_group = 0xc0190000, .target = 0xc018f634},
+    {.source_group = 0xc0190000, .target = 0xc01724f4},
+    {.source_group = 0xc0190000, .target = 0xc01725fc},
+    {.source_group = 0xc0190000, .target = 0xc0172640},
+    {.source_group = 0xc0170000, .target = 0xc01905ec},
+    {.source_group = 0xc0170000, .target = 0xc0190604},
+    {.source_group = 0xc0170000, .target = 0xc019061c},
+    {.source_group = 0xc0170000, .target = 0xc0190634},
+    {.source_group = 0xc0170000, .target = 0xc0190648},
+    {.source_group = 0xc0170000, .target = 0xc0190658},
+    {.source_group = 0xc0170000, .target = 0xc0190678},
+    {.source_group = 0xc0170000, .target = 0xc0190688},
+    {.source_group = 0xc0170000, .target = 0xc01906e0},
+    {.source_group = 0xc0170000, .target = 0xc01906f0},
     {.source_group = 0xc0188000, .target = 0xc0172dcc},
     {.source_group = 0xc0188000, .target = 0xc0172de0},
     {.source_group = 0xc0188000, .target = 0xc0172df0},

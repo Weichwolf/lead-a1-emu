@@ -57,14 +57,14 @@ def main(emulator, limit_mib):
     if not bundle.is_file():
         print("SKIP: original reference absent")
         return 77
-    # Reach McASP1 FIFO enable after the original UART1 and ACLKX startup accesses.
+    # Exercise FIFO priming, McASP1 DMA setup and serializer reset before TDM.
     expected = (
-        "Firmware run failed: OS 1.36 ARM MMIO write (4 bytes) at address 0x1d05010, "
-        "PC 0xc018fa74, variant 1073, after 19842762 instructions, 30441093 base cycles "
-        "and 4972995 completed MMIO accesses: McASP FIFO enable requires the serial data path\n"
-        "SHARC transport 0 PC 0x1c4fe9 after 6546414 instructions, FLAG0=0 FLAG1=0\n"
-        "SHARC transport 1 PC 0x1c3d88 after 10626385 instructions, FLAG0=0 FLAG1=0\n"
-        "PRU1 running at word PC 0xe"
+        "Firmware run failed: OS 1.36 ARM MMIO write (4 bytes) at address 0x1d04060, "
+        "PC 0xc018fcc8, variant 1073, after 19843617 instructions, 30442312 base cycles "
+        "and 4973185 completed MMIO accesses: Unsupported McASP state machine or frame sync reset release\n"
+        "SHARC transport 0 PC 0x1c3dfc after 6547508 instructions, FLAG0=0 FLAG1=0\n"
+        "SHARC transport 1 PC 0x1c3dd5 after 10627458 instructions, FLAG0=0 FLAG1=0\n"
+        "PRU1 running at word PC 0xd"
     )
     for _ in range(2):
         result = run(emulator, bundle, limit_mib)
