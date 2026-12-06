@@ -399,12 +399,15 @@ void check_mcasp_clock_gpio() {
 void check_mcasp_handoff() {
   constexpr std::uint32_t global_control = 0x01d04044;
   constexpr std::uint32_t write_fifo = 0x01d05010;
+  constexpr std::uint32_t write_fifo_status = 0x01d05014;
   constexpr std::uint32_t read_fifo = 0x01d05018;
   constexpr std::uint32_t read_fifo_status = 0x01d0501c;
+  constexpr std::uint32_t data_port = 0x01d06000;
   constexpr std::uint32_t fifo_reset = 0x1004;
   constexpr std::uint32_t fifo_configuration = 0x2001;
   constexpr std::uint32_t reserved_bits = 0xa0000000;
   constexpr std::uint32_t fifo_enable = 0x10000;
+  constexpr std::uint32_t priming_words = 32;
   lead_a1::McuStartupIo board(lead_a1::PllResetCause::power_on);
   const auto io = board.callbacks();
   std::uint32_t value{};
@@ -416,9 +419,17 @@ void check_mcasp_handoff() {
               io.read(io.owner, write_fifo, word_bytes, value) && value == fifo_configuration &&
               io.read(io.owner, read_fifo, word_bytes, value) && value == fifo_reset,
           "McASP1 lost its transmit settings or changed the receive settings");
+  require(io.write(io.owner, write_fifo, word_bytes, fifo_enable | fifo_configuration) &&
+              io.read(io.owner, write_fifo_status, word_bytes, value) && value == 0,
+          "McASP1 did not expose the enabled transmit FIFO");
+  for (std::uint32_t level = 1; level <= priming_words; ++level) {
+    require(io.write(io.owner, data_port, word_bytes, 0) &&
+                io.read(io.owner, write_fifo_status, word_bytes, value) && value == level,
+            "McASP1 did not retain a priming write");
+  }
   const auto completed = board.completed();
   require(!io.write(io.owner, global_control, word_bytes, 1) &&
-              !io.write(io.owner, write_fifo, word_bytes, fifo_enable | fifo_configuration) &&
+              !io.write(io.owner, write_fifo, word_bytes, fifo_enable | fifo_reset) &&
               !io.read(io.owner, read_fifo, 2, value) &&
               !io.read(io.owner, read_fifo_status, word_bytes, value),
           "McASP1 accepted an unsupported access");
@@ -427,7 +438,9 @@ void check_mcasp_handoff() {
               fault->access.size == word_bytes && fault->cause && board.completed() == completed,
           "McASP1 fault lost the failing access");
   require(io.read(io.owner, global_control, word_bytes, value) && value == 0 &&
-              io.read(io.owner, write_fifo, word_bytes, value) && value == fifo_configuration,
+              io.read(io.owner, write_fifo, word_bytes, value) &&
+              value == (fifo_enable | fifo_configuration) &&
+              io.read(io.owner, write_fifo_status, word_bytes, value) && value == priming_words,
           "McASP1 fault changed the committed configuration");
 }
 
@@ -445,6 +458,113 @@ void check_mcasp_transaction() {
   device.write(receive_fifo, fifo_configuration);
   device.commit_instruction();
   require(device.read(receive_fifo) == fifo_configuration, "Committed McASP settings were lost");
+}
+
+void check_mcasp_priming_and_format() {
+  constexpr lead_a1::MemoryAccess write_fifo{.address = 0x1010, .size = word_bytes};
+  constexpr lead_a1::MemoryAccess write_level{.address = 0x1014, .size = word_bytes};
+  constexpr lead_a1::MemoryAccess data_port{.address = 0x2000, .size = word_bytes};
+  constexpr lead_a1::MemoryAccess rx_bit_clock{.address = 0x70, .size = word_bytes};
+  constexpr lead_a1::MemoryAccess tx_bit_clock{.address = 0xb0, .size = word_bytes};
+  constexpr lead_a1::MemoryAccess serializer{.address = 0x18c, .size = word_bytes};
+  constexpr std::uint32_t fifo_configuration = 0x2001;
+  constexpr std::uint32_t enabled = 0x10000;
+  constexpr std::uint32_t capacity = 64;
+  constexpr std::uint32_t receive_clock_reset = 0x20;
+  constexpr std::uint32_t transmit_clock_reset = 0x60;
+  constexpr std::uint32_t clock_polarity = 0x80;
+  constexpr std::uint32_t all_bits = 0xffffffff;
+  constexpr std::uint32_t transmit_mode = 9;
+  lead_a1::Mcasp device;
+  device.write(write_fifo, fifo_configuration);
+  device.write(write_fifo, fifo_configuration | enabled);
+  device.begin_instruction();
+  device.write(data_port, all_bits);
+  require(device.read(write_level) == 1, "McASP lost a staged FIFO write");
+  device.abort_instruction();
+  require(device.read(write_level) == 0, "Aborted FIFO write survived");
+  for (std::uint32_t value = 0; value <= capacity; ++value) { device.write(data_port, value); }
+  require(device.read(write_level) == capacity, "McASP FIFO accepted more words than its capacity");
+  device.write(write_fifo, fifo_configuration);
+  require(device.read(write_level) == 0, "Disabling McASP FIFO did not flush the FIFO");
+
+  require(device.read(rx_bit_clock) == receive_clock_reset &&
+              device.read(tx_bit_clock) == transmit_clock_reset,
+          "McASP bit clock registers lost their distinct reset configurations");
+  device.begin_instruction();
+  device.write(rx_bit_clock, all_bits);
+  device.write(tx_bit_clock, clock_polarity);
+  device.write(serializer, transmit_mode);
+  constexpr std::uint32_t receive_clock_mask = 0xbf;
+  require(device.read(rx_bit_clock) == receive_clock_mask &&
+              device.read(tx_bit_clock) == clock_polarity &&
+              device.read(serializer) == transmit_mode,
+          "McASP changed valid clock and serializer bits or retained reserved bits");
+  device.abort_instruction();
+  require(device.read(rx_bit_clock) == receive_clock_reset &&
+              device.read(tx_bit_clock) == transmit_clock_reset && device.read(serializer) == 0,
+          "Aborted clock and serializer settings survived");
+}
+
+void check_mcasp_serializer_release() {
+  constexpr lead_a1::MemoryAccess global{.address = 0x44, .size = word_bytes};
+  constexpr lead_a1::MemoryAccess receive{.address = 0x60, .size = word_bytes};
+  constexpr lead_a1::MemoryAccess transmit{.address = 0xa0, .size = word_bytes};
+  constexpr lead_a1::MemoryAccess transmit_clock{.address = 0xb0, .size = word_bytes};
+  constexpr lead_a1::MemoryAccess receive_status{.address = 0x80, .size = word_bytes};
+  constexpr lead_a1::MemoryAccess transmit_status{.address = 0xc0, .size = word_bytes};
+  constexpr lead_a1::MemoryAccess rx_serializer{.address = 0x1a8, .size = word_bytes};
+  constexpr lead_a1::MemoryAccess tx_serializer{.address = 0x1ac, .size = word_bytes};
+  constexpr lead_a1::MemoryAccess write_fifo{.address = 0x1010, .size = word_bytes};
+  constexpr lead_a1::MemoryAccess write_level{.address = 0x1014, .size = word_bytes};
+  constexpr lead_a1::MemoryAccess read_fifo{.address = 0x1018, .size = word_bytes};
+  constexpr lead_a1::MemoryAccess data_port{.address = 0x2000, .size = word_bytes};
+  constexpr std::uint32_t serializer_receive = 2;
+  constexpr std::uint32_t serializer_transmit_idle_low = 9;
+  constexpr std::uint32_t fifo_configuration = 0x2001;
+  constexpr std::uint32_t fifo_enabled = 0x12001;
+  constexpr std::uint32_t release_receive = 0x7;
+  constexpr std::uint32_t release_transmit = 0x700;
+  constexpr std::uint32_t status_bits = 0xffff;
+  constexpr std::uint32_t data_ready = 0x20;
+  constexpr std::uint32_t buffer_ready = 0x10;
+  lead_a1::Mcasp device;
+  device.write(transmit_clock, 0);
+  device.write(rx_serializer, serializer_receive);
+  device.write(tx_serializer, serializer_transmit_idle_low);
+  device.write(write_fifo, fifo_configuration);
+  device.write(write_fifo, fifo_enabled);
+  device.write(read_fifo, fifo_configuration);
+  device.write(read_fifo, fifo_enabled);
+  device.write(data_port, 1);
+  device.write(data_port, 2);
+  device.write(receive_status, status_bits);
+  device.write(transmit_status, status_bits);
+  device.sample_aclkx(false);
+  device.write(receive, release_receive);
+  device.write(transmit, release_transmit);
+  require(device.read(receive) == release_receive && device.read(transmit) == release_transmit &&
+              device.read(global) == 0,
+          "McASP alias readback must precede the synchronized release");
+  for (const auto level : {true, false, true, true, false}) { device.sample_aclkx(level); }
+  require(device.read(global) == (release_receive | release_transmit) &&
+              device.read(transmit_status) == data_ready && device.read(receive_status) == 0 &&
+              device.read(tx_serializer) == (serializer_transmit_idle_low | buffer_ready) &&
+              device.read(write_level) == 2,
+          "Serializer release must report the initially empty transmit buffer");
+  device.begin_instruction();
+  device.write(transmit_status, data_ready);
+  require(device.read(transmit_status) == 0 &&
+              device.read(tx_serializer) == (serializer_transmit_idle_low | buffer_ready),
+          "Clearing status must preserve the serializer buffer state");
+  device.abort_instruction();
+  require(device.read(transmit_status) == data_ready, "Aborted status clear survived");
+  device.sample_aclkx(false);
+  device.sample_aclkx(true);
+  require(device.read(transmit_status) == 0 &&
+              device.read(tx_serializer) == serializer_transmit_idle_low &&
+              device.read(write_level) == 1,
+          "FIFO priming must service just one word before state-machine release");
 }
 
 void check_spi_handoff() {
@@ -782,6 +902,8 @@ int main() {
     check_mcasp_handoff();
     check_mcasp_clock_gpio();
     check_mcasp_transaction();
+    check_mcasp_priming_and_format();
+    check_mcasp_serializer_release();
     check_spi_handoff();
     check_psc_transition();
     check_pru_memory();
