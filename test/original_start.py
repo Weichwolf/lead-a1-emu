@@ -57,11 +57,10 @@ def main(emulator, limit_mib):
     if not bundle.is_file():
         print("SKIP: original reference absent")
         return 77
-    # The compact transfer uses a phase pointer that is still zero on entry.
+    # The SPORT handler completes the prepared phase loop from live SRAM.
     expected = (
-        "Firmware run failed: OS 1.36 SHARC transport 1 at PC 0x1c4eba "
-        "after 9477185 instructions (16-bit instruction): memory space 1, "
-        "address 0, read: access denied or no prepared data binding"
+        "Firmware run failed: OS 1.36 SHARC transport 1 at PC 0x1c5602 "
+        "after 9480403 instructions: execution reached an undeclared instruction"
     )
     for _ in range(2):
         result = run(emulator, bundle, limit_mib)

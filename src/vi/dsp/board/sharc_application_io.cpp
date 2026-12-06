@@ -101,6 +101,12 @@ void SharcApplicationIo::acknowledge_sport0() {
 }
 
 void SharcApplicationIo::add_layout(sharc::VariantLayout &layout, std::uint32_t storage) const {
+  // The ADSP-21489 functional simulator returns zero from these unassigned DM words.
+  layout.regions.push_back({.first = 0,
+                            .count = low_iop_zero_words,
+                            .storage_id = storage,
+                            .byte_stride = sizeof(std::uint32_t),
+                            .writable = false});
   for (const auto &device : devices_) {
     layout.regions.push_back({.first = device.range.first_word,
                               .count = device.range.words,
