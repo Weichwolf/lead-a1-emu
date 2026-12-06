@@ -7,7 +7,9 @@
 #include "vi/board/spi_sharc_link.hpp"
 #include "vi/dsp/memory/sharc_memory_bus.hpp"
 #include "vi/dsp/peripherals/sharc_control.hpp"
+#include "vi/dsp/peripherals/sharc_sport.hpp"
 #include "vi/dsp/sharc_startup.hpp"
+#include "vi/mcu/edma.hpp"
 #include "vi/mcu/pll_reset_status.hpp"
 #include "vi/mcu/psc.hpp"
 #include "vi/mcu/timer64p.hpp"
@@ -112,6 +114,10 @@ void McuStartupIo::bind_dsps(std::array<sharc::Core, 2> &dsps) {
 
 void McuStartupIo::bind_pru_system_ram(PruSystemRam ram) noexcept {
   for (auto &pru : prus_) { pru.bind_system_ram(ram); }
+}
+
+void McuStartupIo::bind_mcasp_dma(std::span<const armv5::Memory::Region> ram) noexcept {
+  mcasp_dma_ram_ = ram;
 }
 
 std::optional<std::uint64_t> McuStartupIo::next_event_cycle() const {
@@ -289,9 +295,9 @@ void McuStartupIo::dispatch_sharc_serial(BoardEvent event) try {
       dsp.application.start_serial_dma(dsp.control, dsp.spi, dsp.ram_bus.state());
     }
   }
-  first.application.advance_serial_with(second.application);
-  // The VM supplies the shared SPORT bit clock for the McASP1 startup probe.
-  mcasp1_.sample_aclkx(second.application.sport0_clock());
+  first.application.advance_serial_with(second.application,
+                                        {.owner = this, .observe = exchange_mcasp_serial});
+  service_mcasp();
   complete_event(event, event.timestamp + 1);
   for (unsigned int transport = 0; transport < dsp_devices_.size(); ++transport) {
     publish_spi_events({.transport = transport, .cycles = event.timestamp});
@@ -300,6 +306,91 @@ void McuStartupIo::dispatch_sharc_serial(BoardEvent event) try {
 
   fault_ = McuIoFault{
       .operation = "SHARC serial event", .access = {.size = 0}, .cause = std::current_exception()};
+}
+
+void McuStartupIo::service_mcasp() {
+  constexpr unsigned int receive_channel = 2;
+  constexpr unsigned int transmit_channel = 3;
+  if (mcasp1_.dma_requested(false)) {
+    static_cast<void>(edma_.transfer_fifo(receive_channel, this, transfer_mcasp_dma));
+  }
+  if (mcasp1_.dma_requested(true)) {
+    static_cast<void>(edma_.transfer_fifo(transmit_channel, this, transfer_mcasp_dma));
+  }
+  // AM1705 SPRS657F Table 6-6 routes combined McASP RX/TX interrupts to source 54.
+  constexpr unsigned int mcasp_source = 54;
+  const bool interrupt = mcasp1_.interrupt_pending();
+  if (interrupt && !mcasp_irq_) { aintc_.pulse(mcasp_source); }
+  mcasp_irq_ = interrupt;
+}
+
+std::optional<bool> McuStartupIo::exchange_mcasp_serial(void *owner, SharcSportLines lines) {
+  return static_cast<McuStartupIo *>(owner)->mcasp1_.observe(
+      {.clock = lines.clock, .frame = lines.frame, .receive = lines.data.front()});
+}
+
+std::span<std::byte>
+McuStartupIo::mcasp_dma_memory(std::uint32_t address, std::size_t bytes, bool writing) const {
+  // The receive buffers are beyond the loaded CODE image. Qualify writes
+  // only inside the two DDR arrays selected by the guest's initial PaRAM.
+  constexpr std::uint32_t first_receive_buffer = 0xc03345c0;
+  constexpr std::uint32_t receive_buffer_limit = 0xc07345c0;
+  if (writing && (address < first_receive_buffer || address >= receive_buffer_limit ||
+                  bytes > receive_buffer_limit - address)) {
+    throw std::runtime_error("McASP receive DMA lies outside the qualified DDR buffers");
+  }
+  for (const auto &window : mcasp_dma_ram_) {
+    if (window.space != armv5::Memory::Space::bus || address < window.address ||
+        (writing ? !window.writable : !window.readable)) {
+      continue;
+    }
+    const auto offset = address - window.address;
+    if (offset <= window.bytes.size() && bytes <= window.bytes.size() - offset) {
+      return window.bytes.subspan(offset, bytes);
+    }
+  }
+  throw std::runtime_error("McASP DMA memory endpoint is outside board RAM");
+}
+
+void McuStartupIo::transfer_mcasp_dma(void *owner, const EdmaFifoFrame &request) {
+  auto &board = *static_cast<McuStartupIo *>(owner);
+  const bool transmitting = request.destination.fixed;
+  const auto fixed = transmitting ? request.destination : request.source;
+  const auto memory = transmitting ? request.source : request.destination;
+  constexpr unsigned int word_bytes = 4;
+  constexpr unsigned int byte_bits = 8;
+  constexpr std::uint32_t byte_mask = 0xff;
+  constexpr unsigned int fifo_words = 64;
+  constexpr unsigned int fifo_offset = 0x2000;
+  const auto words_per_array = request.array_bytes / word_bytes;
+  const auto words = std::size_t{words_per_array} * request.arrays;
+  if (fixed.address != mcasp1_base + fifo_offset || words > fifo_words) {
+    throw std::runtime_error("McASP EDMA frame selects an unsupported data port or count");
+  }
+  std::array<std::span<std::byte>, fifo_words> arrays{};
+  for (std::size_t index = 0; index < request.arrays; ++index) {
+    const auto step = static_cast<std::int32_t>(index) * memory.array_index;
+    const auto address = static_cast<std::uint32_t>(std::int64_t{memory.address} + step);
+    arrays[index] = board.mcasp_dma_memory(address, request.array_bytes, !transmitting);
+  }
+  std::array<std::uint32_t, fifo_words> buffer{};
+  auto data = std::span(buffer).first(words);
+  if (!transmitting) { board.mcasp1_.dma_read(data); }
+  for (std::size_t array = 0; array < request.arrays; ++array) {
+    for (std::size_t word = 0; word < words_per_array; ++word) {
+      auto &value = buffer[(array * words_per_array) + word];
+      const auto bytes = arrays[array].subspan(word * word_bytes, word_bytes);
+      for (unsigned int offset = 0; offset < word_bytes; ++offset) {
+        const auto shift = offset * byte_bits;
+        if (transmitting) {
+          value |= std::to_integer<std::uint32_t>(bytes[offset]) << shift;
+        } else {
+          bytes[offset] = static_cast<std::byte>((value >> shift) & byte_mask);
+        }
+      }
+    }
+  }
+  if (transmitting) { board.mcasp1_.dma_write(data); }
 }
 
 void McuStartupIo::sample_sharc_handshake(unsigned int transport, sharc::Core &core) {

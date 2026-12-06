@@ -726,10 +726,19 @@ ID  State    Current evidence / remaining work
              in the McASP1 transmit FIFO. It returned through the original
              shared SRAM handler, programmed the McASP1 formats, enabled
              EDMA3 channels 2 and 3, and released the clock dividers and
-             serializers. The next access releases the receive state
-             machine at 0x01d04060 from PC 0xc018fcc8. Both DSPs and PRU1
-             continued through this boundary. Live audio, OS readiness
-             and restart remain open.
+             serializers. The VM supplies common TDM timing from DSP1
+             SPORT0 and routes DSP1 PB05 to McASP AXR10 and McASP AXR11
+             to DSP1 PB06. The directions and framing follow the original
+             register setup. Physical continuity remains open. The first
+             original TX DMA event transferred 32 words from shared RAM at
+             0x80001920. The original OS then released both McASP state
+             machines and frame synchronizers and returned from the start
+             routine. Its UART1 parser already had the firmware MIDI event
+             listener installed. Startup continued to the application call
+             at 0xc00002f4 after 19,843,678 ARM instructions, with both DSPs
+             and PRU1 still executing. Owned tests check signed PaRAM strides,
+             linked TX frames, RX word order and failed-transfer rollback. Original
+             RX DMA, OS readiness, live PCM and restart remain open.
              An isolated replay using SHARC 6588471 and a supplied SPI
              stream reaches the terminal header at PC 0x8c019. It
              processes all 599 ordinary OS transport 1 records and

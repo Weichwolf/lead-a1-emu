@@ -5,11 +5,14 @@
 #include "vi/mcu/pll_reset_status.hpp"
 #include "vi/memory.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
 #include <iostream>
+#include <optional>
+#include <span>
 #include <stdexcept>
 #include <string_view>
 
@@ -24,6 +27,199 @@ constexpr unsigned int word_bytes = 4;
 
 void require(bool condition, const char *message) {
   if (!condition) { throw std::runtime_error(message); }
+}
+
+constexpr std::uint32_t mcasp_fifo = 0x01d06000;
+constexpr std::uint32_t transmit_ram = 0x100000;
+constexpr std::uint32_t receive_ram = 0x200000;
+constexpr std::size_t dma_frame_words = 32;
+constexpr std::uint32_t dma_frame_bytes = dma_frame_words * word_bytes;
+
+struct McaspDmaFixture {
+  lead_a1::Mcasp &device;
+  std::array<std::uint32_t, 2 * dma_frame_words> outgoing{};
+  std::array<std::uint32_t, 2 * dma_frame_words> incoming{};
+
+  static void transfer(void *owner, const lead_a1::EdmaFifoFrame &frame) {
+    auto &fixture = *static_cast<McaspDmaFixture *>(owner);
+    const auto words = (std::size_t{frame.array_bytes} / word_bytes) * frame.arrays;
+    require(words == dma_frame_words, "EDMA event selected the wrong transfer size");
+    constexpr std::int16_t array_bytes = 32;
+    if (frame.destination.fixed && frame.destination.address == mcasp_fifo &&
+        frame.source.array_index == array_bytes) {
+      const auto start = (frame.source.address - transmit_ram) / word_bytes;
+      require(start <= fixture.outgoing.size() - words, "TX PaRAM left the owned buffer");
+      fixture.device.dma_write(std::span(fixture.outgoing).subspan(start, words));
+    } else if (frame.source.fixed && frame.source.address == mcasp_fifo &&
+               frame.destination.array_index == array_bytes) {
+      const auto start = (frame.destination.address - receive_ram) / word_bytes;
+      require(start <= fixture.incoming.size() - words, "RX PaRAM left the owned buffer");
+      fixture.device.dma_read(std::span(fixture.incoming).subspan(start, words));
+    } else {
+      throw std::runtime_error("EDMA event selected the wrong endpoint or stride");
+    }
+  }
+};
+
+void configure_mcasp_tdm(lead_a1::Mcasp &device) {
+  constexpr std::array<std::uint32_t, 6> format{0xffffffff, 0x80f0, 0x600, 0, 0, 0xff};
+  constexpr std::array<std::uint32_t, 2> format_bases{0x64, 0xa4};
+  for (auto address : format_bases) {
+    for (auto word : format) {
+      device.write({.address = address, .size = word_bytes}, word);
+      address += word_bytes;
+    }
+  }
+  constexpr lead_a1::MemoryAccess receiver{.address = 0x1a8, .size = word_bytes};
+  constexpr lead_a1::MemoryAccess transmitter{.address = 0x1ac, .size = word_bytes};
+  constexpr lead_a1::MemoryAccess direction{.address = 0x14, .size = word_bytes};
+  constexpr std::uint32_t transmit_pin = 1U << 11;
+  device.write(receiver, 2);
+  device.write(transmitter, 9);
+  device.write(direction, transmit_pin);
+  constexpr std::array<std::uint32_t, 2> fifos{0x1010, 0x1018};
+  constexpr std::uint32_t fifo_config = 0x2001;
+  constexpr std::uint32_t enable = 1U << 16;
+  for (const auto address : fifos) {
+    device.write({.address = address, .size = word_bytes}, fifo_config);
+    device.write({.address = address, .size = word_bytes}, fifo_config | enable);
+  }
+}
+
+void configure_mcasp_edma(lead_a1::Edma &edma) {
+  const auto parameter = [&edma](std::uint32_t address, std::span<const std::uint32_t> values) {
+    for (const auto word : values) {
+      edma.write({.address = address, .size = word_bytes}, word);
+      address += word_bytes;
+    }
+  };
+  constexpr std::uint32_t transmit_parameter = 0x4060;
+  constexpr std::uint32_t receive_parameter = 0x4040;
+  constexpr std::uint32_t linked_parameter = 0x4fa0;
+  constexpr std::uint32_t link = 0x0fa0;
+  constexpr std::array<std::uint32_t, 8> transmit{
+      0x3206, transmit_ram, 0x40020, mcasp_fifo, 0x20, link, 0x80, 1};
+  constexpr std::array<std::uint32_t, 8> next{
+      0x3206, transmit_ram + dma_frame_bytes, 0x40020, mcasp_fifo, 0x20, link, 0x80, 1};
+  constexpr std::array<std::uint32_t, 8> receive{
+      0x2205, mcasp_fifo, 0x40020, receive_ram, 0x200000, 0xffff, 0x800000, 2};
+  parameter(transmit_parameter, transmit);
+  parameter(linked_parameter, next);
+  parameter(receive_parameter, receive);
+  constexpr lead_a1::MemoryAccess event_enable{.address = 0x1030, .size = word_bytes};
+  edma.write(event_enable, 12);
+}
+
+std::uint32_t exchange_mcasp_word(lead_a1::Mcasp &device, std::uint32_t input, bool first_slot) {
+  std::uint32_t result{};
+  constexpr unsigned int word_bits = 32;
+  for (unsigned int bit = 0; bit < word_bits; ++bit) {
+    const bool frame = first_slot && bit == 0;
+    const bool receive = (input & (1U << (word_bits - 1 - bit))) != 0;
+    const auto wire = device.observe({.clock = true, .frame = frame, .receive = receive});
+    if (!wire) { throw std::runtime_error("McASP transmitter did not drive the data pin"); }
+    result = (result << 1) | static_cast<std::uint32_t>(*wire);
+    static_cast<void>(device.observe({.clock = false, .frame = frame, .receive = receive}));
+  }
+  return result;
+}
+
+void check_mcasp_tdm_dma() {
+  lead_a1::Mcasp device;
+  lead_a1::Edma edma;
+  McaspDmaFixture bus{.device = device};
+  configure_mcasp_tdm(device);
+  configure_mcasp_edma(edma);
+  constexpr std::uint32_t output_pattern = 0x80000001;
+  for (std::size_t index = 0; index < bus.outgoing.size(); ++index) {
+    bus.outgoing[index] = output_pattern | (static_cast<std::uint32_t>(index) << 16);
+  }
+  constexpr unsigned int transmit_channel = 3;
+  constexpr unsigned int receive_channel = 2;
+  constexpr lead_a1::MemoryAccess tx_source{.address = 0x4064, .size = word_bytes};
+  require(device.dma_requested(true) &&
+              edma.transfer_fifo(transmit_channel, &bus, McaspDmaFixture::transfer) &&
+              edma.read(tx_source) == transmit_ram + dma_frame_bytes &&
+              device.dma_requested(true) &&
+              edma.transfer_fifo(transmit_channel, &bus, McaspDmaFixture::transfer) &&
+              !device.dma_requested(true) && !device.dma_requested(false),
+          "TX threshold, initial frame or linked frame lost");
+  constexpr lead_a1::MemoryAccess rx_control{.address = 0x60, .size = word_bytes};
+  constexpr lead_a1::MemoryAccess tx_control{.address = 0xa0, .size = word_bytes};
+  constexpr std::uint32_t release_receive = 0x1f;
+  constexpr std::uint32_t release_transmit = 0x1f00;
+  static_cast<void>(device.observe({.clock = false, .frame = false, .receive = std::nullopt}));
+  device.write(rx_control, release_receive);
+  device.write(tx_control, release_transmit);
+  for (const auto clock : {true, false, true, false, false, false}) {
+    static_cast<void>(device.observe({.clock = clock, .frame = false, .receive = std::nullopt}));
+  }
+  constexpr std::uint32_t input_pattern = 0xa5000041;
+  constexpr unsigned int active_slots = 8;
+  constexpr unsigned int frame_slots = 12;
+  constexpr unsigned int frame_count = 4;
+  std::array<std::uint32_t, dma_frame_words> expected{};
+  for (unsigned int frame = 0; frame < frame_count; ++frame) {
+    for (unsigned int slot = 0; slot < frame_slots; ++slot) {
+      const auto word = input_pattern ^ (frame << 24) ^ (slot << 8);
+      const auto observed = exchange_mcasp_word(device, word, slot == 0);
+      if (slot < active_slots) {
+        const auto index = (frame * active_slots) + slot;
+        require(observed == bus.outgoing[index], "McASP transmit word or order mismatch");
+        expected[index] = word;
+      } else {
+        require(observed == 0, "McASP did not hold the disabled slots low");
+      }
+    }
+  }
+  constexpr lead_a1::MemoryAccess receive_level{.address = 0x101c, .size = word_bytes};
+  require(device.read(receive_level) == dma_frame_words && device.dma_requested(false) &&
+              edma.transfer_fifo(receive_channel, &bus, McaspDmaFixture::transfer),
+          "RX threshold did not produce one DMA frame");
+  constexpr lead_a1::MemoryAccess rx_destination{.address = 0x404c, .size = word_bytes};
+  constexpr lead_a1::MemoryAccess rx_count{.address = 0x405c, .size = word_bytes};
+  require(std::ranges::equal(std::span(bus.incoming).first<dma_frame_words>(), expected) &&
+              edma.read(rx_destination) == receive_ram + dma_frame_bytes &&
+              edma.read(rx_count) == 1 && device.read(receive_level) == 0 &&
+              !device.dma_requested(false) && device.dma_requested(true),
+          "RX frame lost active slots, PaRAM progression or FIFO occupancy");
+}
+
+void check_edma_fifo_refusal() {
+  lead_a1::Edma edma;
+  constexpr unsigned int transmit_channel = 3;
+  const auto reject = [](void *, const lead_a1::EdmaFifoFrame &) {
+    throw std::invalid_argument("Owned FIFO rejected the request");
+  };
+  require(!edma.transfer_fifo(transmit_channel, nullptr, reject),
+          "An unarmed channel issued a transfer");
+  configure_mcasp_edma(edma);
+  constexpr lead_a1::MemoryAccess tx_source{.address = 0x4064, .size = word_bytes};
+  constexpr lead_a1::MemoryAccess tx_count{.address = 0x407c, .size = word_bytes};
+  bool refused{};
+  try {
+    static_cast<void>(edma.transfer_fifo(transmit_channel, nullptr, reject));
+  } catch (const std::invalid_argument &) { refused = true; }
+  require(refused && edma.read(tx_source) == transmit_ram && edma.read(tx_count) == 1,
+          "Failed FIFO transfer changed PaRAM before completion");
+
+  constexpr lead_a1::MemoryAccess array_index{.address = 0x4070, .size = word_bytes};
+  constexpr lead_a1::MemoryAccess frame_index{.address = 0x4078, .size = word_bytes};
+  constexpr std::uint32_t encoded_array_index = 0xffe0;
+  constexpr std::uint32_t encoded_frame_index = 0xff80;
+  constexpr std::uint32_t frame_stride = 128;
+  edma.write(array_index, encoded_array_index);
+  edma.write(frame_index, encoded_frame_index);
+  edma.write(tx_count, 2);
+  bool matched{};
+  const auto inspect = [](void *owner, const lead_a1::EdmaFifoFrame &frame) {
+    constexpr std::int16_t array_stride = -32;
+    *static_cast<bool *>(owner) =
+        frame.source.array_index == array_stride && frame.destination.array_index == 0;
+  };
+  require(edma.transfer_fifo(transmit_channel, &matched, inspect) && matched &&
+              edma.read(tx_source) == transmit_ram - frame_stride && edma.read(tx_count) == 1,
+          "EDMA lost the signed source strides");
 }
 
 void check_startup_bus() {
@@ -402,6 +598,7 @@ void check_mcasp_handoff() {
   constexpr std::uint32_t write_fifo_status = 0x01d05014;
   constexpr std::uint32_t read_fifo = 0x01d05018;
   constexpr std::uint32_t read_fifo_status = 0x01d0501c;
+  constexpr std::uint32_t unsupported_fifo_register = 0x01d05020;
   constexpr std::uint32_t data_port = 0x01d06000;
   constexpr std::uint32_t fifo_reset = 0x1004;
   constexpr std::uint32_t fifo_configuration = 0x2001;
@@ -413,7 +610,8 @@ void check_mcasp_handoff() {
   std::uint32_t value{};
   require(io.read(io.owner, global_control, word_bytes, value) && value == 0 &&
               io.read(io.owner, write_fifo, word_bytes, value) && value == fifo_reset &&
-              io.read(io.owner, read_fifo, word_bytes, value) && value == fifo_reset,
+              io.read(io.owner, read_fifo, word_bytes, value) && value == fifo_reset &&
+              io.read(io.owner, read_fifo_status, word_bytes, value) && value == 0,
           "McASP1 configuration registers lost their reset values");
   require(io.write(io.owner, write_fifo, word_bytes, reserved_bits | fifo_configuration) &&
               io.read(io.owner, write_fifo, word_bytes, value) && value == fifo_configuration &&
@@ -431,10 +629,11 @@ void check_mcasp_handoff() {
   require(!io.write(io.owner, global_control, word_bytes, 1) &&
               !io.write(io.owner, write_fifo, word_bytes, fifo_enable | fifo_reset) &&
               !io.read(io.owner, read_fifo, 2, value) &&
-              !io.read(io.owner, read_fifo_status, word_bytes, value),
+              !io.read(io.owner, unsupported_fifo_register, word_bytes, value),
           "McASP1 accepted an unsupported access");
   const auto fault = board.fault();
-  require(fault && fault->operation == "read" && fault->access.address == read_fifo_status &&
+  require(fault && fault->operation == "read" &&
+              fault->access.address == unsupported_fifo_register &&
               fault->access.size == word_bytes && fault->cause && board.completed() == completed,
           "McASP1 fault lost the failing access");
   require(io.read(io.owner, global_control, word_bytes, value) && value == 0 &&
@@ -904,6 +1103,8 @@ int main() {
     check_mcasp_transaction();
     check_mcasp_priming_and_format();
     check_mcasp_serializer_release();
+    check_mcasp_tdm_dma();
+    check_edma_fifo_refusal();
     check_spi_handoff();
     check_psc_transition();
     check_pru_memory();

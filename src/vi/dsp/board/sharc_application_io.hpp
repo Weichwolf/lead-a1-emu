@@ -31,6 +31,12 @@ namespace lead_a1 {
 class SharcApplicationIo {
 public:
   enum class Cycle : std::uint8_t { instruction, waiting, read_response };
+
+  struct SerialPeer {
+    void *owner;
+    std::optional<bool> (*observe)(void *, SharcSportLines);
+  };
+
   static constexpr std::uint32_t low_iop_zero_words = 2;
 
   SharcApplicationIo(SharcMemory &memory, SharcSpiPort &spi);
@@ -42,14 +48,10 @@ public:
   void advance(std::uint32_t cycles);
   [[nodiscard]] bool serial_clock_running() const;
 
-  [[nodiscard]] std::optional<bool> sport0_clock() const noexcept {
-    return sport_lines_.front().clock;
-  }
-
   [[nodiscard]] bool has_serial_dma() const { return serial_dma_.has_value(); }
 
   void start_serial_dma(SharcControl &control, SharcSpi &spi, const SharcMemoryBusState &bus);
-  void advance_serial_with(SharcApplicationIo &peer);
+  void advance_serial_with(SharcApplicationIo &peer, SerialPeer external);
   [[nodiscard]] bool dai_low_p2_pending() const;
   [[nodiscard]] bool sport_frame_pending(unsigned int transport) const;
   [[nodiscard]] bool instruction_pending() const;
@@ -77,7 +79,7 @@ private:
   void route_pcg_outputs();
   void route_sport_outputs();
   void sample_pad(unsigned int pin, std::optional<bool> level);
-  void sample_serial_pads(SharcApplicationIo &peer);
+  void sample_serial_pads(SharcApplicationIo &peer, std::optional<bool> external_data);
   void sample_sport_clocks();
   void observe_sports(bool transmitting);
 
