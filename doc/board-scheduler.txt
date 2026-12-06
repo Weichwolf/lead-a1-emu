@@ -377,6 +377,9 @@ An already-enabled ARM0 handoff leaves inherited register values unknown.
 PSC clock disable preserves state. Synchronous or module reset reapplies
 the reset profile. SPRUH73Q identifies HMR2 lanes 10 and 11 as reserved.
 Both original constructors write those bytes. Their readback remains unknown.
+The VM supplies zero on reads of the indexed command registers. The original
+ARM host-enable helper masks the index field before selecting host 1. Readback
+on the fitted device remains unqualified.
 
 PSC0 module 13 gates the separate PRU0 and PRU1 CONTROL and STATUS registers.
 SPRS657F Tables 6-93/94 establish the addresses. The migration guide identifies
@@ -391,8 +394,10 @@ that boundary. PRU task timing and physical event sources remain unverified.
 Each PRU owns a 512-byte data window and a 4 KiB instruction window in the
 global PRUSS aperture (SPRS657F Table 6-93). The ARM startup profile admits
 aligned word accesses while the module is enabled. RAM contents are unknown
-until written and survive the PRU's software reset. An isolated ARM926 replay
-confirms that the original PRU1 client writes zero to data offsets 0 and 4.
+until written and survive the PRU's software reset. The PRU fetches from its
+own instruction RAM and uses separate local and peer data ports. An isolated
+ARM926 replay confirms that the original PRU1 client writes zero to data offsets
+0 and 4.
 The ARM926 continuation from the captured VM state replaces those words
 with DDR history and shared-SRAM output pointers. Both PRUs access the same
 DDR and shared SRAM bytes as ARM. The loader copies 194 words to instruction

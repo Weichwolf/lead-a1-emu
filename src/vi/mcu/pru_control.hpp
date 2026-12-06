@@ -18,6 +18,11 @@ public:
 
   [[nodiscard]] bool running() const noexcept { return running_; }
 
+  [[nodiscard]] std::optional<std::uint16_t> running_pc() const noexcept {
+    if (running_) { return pc_; }
+    return std::nullopt;
+  }
+
   void retire(std::uint16_t pc, bool halted) noexcept;
 
   [[nodiscard]] std::uint64_t read(MemoryAccess access) override;

@@ -66,6 +66,10 @@ public:
 
   [[nodiscard]] std::uint64_t completed() const noexcept { return completed_; }
 
+  [[nodiscard]] std::array<std::optional<std::uint16_t>, 2> pru_running_pcs() const noexcept {
+    return {pru_controls_.front().running_pc(), pru_controls_.back().running_pc()};
+  }
+
 private:
   struct Device {
     std::uint32_t base;
