@@ -172,7 +172,8 @@ if(BUILD_TESTING)
   add_test(NAME original_arm0_start COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/test/original_start.py" $<TARGET_FILE:lead-a1-emu>
     "${arm0_rss_limit_mib}")
-  set_tests_properties(original_arm0_start PROPERTIES SKIP_RETURN_CODE 77)
+  # The script allows 1,200 seconds for each of its two firmware launches.
+  set_tests_properties(original_arm0_start PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 2450)
   add_test(NAME native_build COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/test/native_build.py"
     --build "${CMAKE_CURRENT_BINARY_DIR}" --sanitizer "${LEAD_A1_SANITIZER}"

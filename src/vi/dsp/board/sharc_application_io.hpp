@@ -31,6 +31,7 @@ namespace lead_a1 {
 class SharcApplicationIo {
 public:
   enum class Cycle : std::uint8_t { instruction, waiting, read_response };
+  static constexpr std::uint32_t low_iop_zero_words = 2;
 
   SharcApplicationIo(SharcMemory &memory, SharcSpiPort &spi);
   [[nodiscard]] bool mapped(std::uint32_t address) const noexcept;

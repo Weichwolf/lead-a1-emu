@@ -81,7 +81,8 @@ runs the prepared ARM and SHARC code. The startup trace covers both original
 DSP releases, ARM GPIO setup, allocator activity and PRU1 software reset.
 The normal launch reaches the PRU1 client and writes its first two data
 words with both SHARCs in the original VISA foreground. Transport 1 enters
-the SPORT P6 handler and reaches a compact read at unmapped DM word 0.
+the SPORT P6 handler, completes the prepared phase loop and reaches the
+undeclared continuation at 0x1c5602.
 The Linux startup regression repeats the launch and checks peak resident
 memory with the local bundle.
 

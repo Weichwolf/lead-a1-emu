@@ -621,6 +621,12 @@ ID  State    Current evidence / remaining work
              phase pointer is zero and the DM word 0 read is rejected.
              The live capture shows both parallel-input FIFOs empty and
              both IDP DMA producer indices at their startup values.
+             An authored program on the CCES 2.12.1 ADSP-21489 functional
+             simulator reads normal DM words 0 and 1 with both absolute
+             and indexed addresses. All four reads return zero and IRPTL
+             remains clear. The application layout admits these two words
+             as read-only zero responses at instruction time. Readback and
+             access timing on the fitted DSP remain unverified.
              The next phase and callback ranges are also prepared in bounded
              live-SRAM spans. Both an isolated continuation and a local ARM0
              experiment with explicit zero reads at DM words 0 and 1 execute
@@ -676,7 +682,7 @@ ID  State    Current evidence / remaining work
              0 and 1 executes the loop in the VM and reaches 0x1c5602
              after 9,480,403 transport 1 instructions. Its peak RSS is
              2,398 MiB.
-             Two normal Release launches reach the same DM word 0 read
+             Two earlier normal Release launches reached the DM word 0 read
              with peak RSS below 1,963 MiB on Linux x86-64 with glibc and
              LLVM 19. The host releases compiled unit IR and returns free
              allocator pages after ARM native preparation. Samples from
@@ -686,6 +692,10 @@ ID  State    Current evidence / remaining work
              The Linux startup regression checks peak resident memory
              across both launches with budgets of 3 GiB in Release and
              5 GiB with sanitizer instrumentation.
+             With the simulator-based low-DM response, the normal Release
+             launch completes the original counted loop and stops at the
+             undeclared instruction at 0x1c5602 after 9,480,403 transport 1
+             instructions. The run peaks at 1,964.3 MiB RSS.
              Full SPORT IRQ service, OS readiness and restart remain open
              in #3.
              An isolated replay using SHARC 6588471 and a supplied SPI

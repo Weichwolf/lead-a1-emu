@@ -705,6 +705,11 @@ bool SharcStartup::read(void *owner,
                         std::uint32_t address,
                         std::uint64_t &value) noexcept {
   auto &dsp = *static_cast<SharcStartup *>(owner);
+  if (space == sharc::MemorySpace::data && view == sharc::MemoryView::normal_word &&
+      address < SharcApplicationIo::low_iop_zero_words) {
+    value = 0;
+    return true;
+  }
   const auto access = startup_access(dsp.application_, space, view, address);
   if (!access) { return false; }
   try {
