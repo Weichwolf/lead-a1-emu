@@ -47,9 +47,9 @@ public:
   void start_serial_dma(SharcControl &control, SharcSpi &spi, const SharcMemoryBusState &bus);
   void advance_serial_with(SharcApplicationIo &peer);
   [[nodiscard]] bool dai_low_p2_pending() const;
-  [[nodiscard]] bool sport0_p6_pending() const;
+  [[nodiscard]] bool sport_frame_pending(unsigned int transport) const;
   [[nodiscard]] bool instruction_pending() const;
-  void acknowledge_sport0();
+  void acknowledge_sport_frame(unsigned int transport);
 
 private:
   struct Device {
