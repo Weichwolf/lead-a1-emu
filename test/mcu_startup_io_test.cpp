@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "vi/board/mcu_startup_io.hpp"
 #include "vi/mcu/edma.hpp"
+#include "vi/mcu/mcasp.hpp"
 #include "vi/mcu/pll_reset_status.hpp"
 #include "vi/memory.hpp"
 
@@ -302,6 +303,57 @@ void check_uart_handoff() {
           "UART1 accepted a byte without a transmit link");
   const auto denied_transmit = board.fault();
   require(denied_transmit && denied_transmit->cause, "UART1 transmit lost its device fault");
+}
+
+void check_mcasp_handoff() {
+  constexpr std::uint32_t global_control = 0x01d04044;
+  constexpr std::uint32_t write_fifo = 0x01d05010;
+  constexpr std::uint32_t read_fifo = 0x01d05018;
+  constexpr std::uint32_t read_fifo_status = 0x01d0501c;
+  constexpr std::uint32_t fifo_reset = 0x1004;
+  constexpr std::uint32_t fifo_configuration = 0x2001;
+  constexpr std::uint32_t reserved_bits = 0xa0000000;
+  constexpr std::uint32_t fifo_enable = 0x10000;
+  lead_a1::McuStartupIo board(lead_a1::PllResetCause::power_on);
+  const auto io = board.callbacks();
+  std::uint32_t value{};
+  require(io.read(io.owner, global_control, word_bytes, value) && value == 0 &&
+              io.read(io.owner, write_fifo, word_bytes, value) && value == fifo_reset &&
+              io.read(io.owner, read_fifo, word_bytes, value) && value == fifo_reset,
+          "McASP1 configuration registers lost their reset values");
+  require(io.write(io.owner, write_fifo, word_bytes, reserved_bits | fifo_configuration) &&
+              io.read(io.owner, write_fifo, word_bytes, value) && value == fifo_configuration &&
+              io.read(io.owner, read_fifo, word_bytes, value) && value == fifo_reset,
+          "McASP1 lost its transmit settings or changed the receive settings");
+  const auto completed = board.completed();
+  require(!io.write(io.owner, global_control, word_bytes, 1) &&
+              !io.write(io.owner, write_fifo, word_bytes, fifo_enable | fifo_configuration) &&
+              !io.read(io.owner, read_fifo, 2, value) &&
+              !io.read(io.owner, read_fifo_status, word_bytes, value),
+          "McASP1 accepted an unsupported access");
+  const auto fault = board.fault();
+  require(fault && fault->operation == "read" && fault->access.address == read_fifo_status &&
+              fault->access.size == word_bytes && fault->cause && board.completed() == completed,
+          "McASP1 fault lost the failing access");
+  require(io.read(io.owner, global_control, word_bytes, value) && value == 0 &&
+              io.read(io.owner, write_fifo, word_bytes, value) && value == fifo_configuration,
+          "McASP1 fault changed the committed configuration");
+}
+
+void check_mcasp_transaction() {
+  constexpr lead_a1::MemoryAccess receive_fifo{.address = 0x1018, .size = word_bytes};
+  constexpr std::uint32_t fifo_reset = 0x1004;
+  constexpr std::uint32_t fifo_configuration = 0x0502;
+  lead_a1::Mcasp device;
+  device.begin_instruction();
+  device.write(receive_fifo, fifo_configuration);
+  require(device.read(receive_fifo) == fifo_configuration, "McASP lost the staged settings");
+  device.abort_instruction();
+  require(device.read(receive_fifo) == fifo_reset, "Aborted McASP settings survived");
+  device.begin_instruction();
+  device.write(receive_fifo, fifo_configuration);
+  device.commit_instruction();
+  require(device.read(receive_fifo) == fifo_configuration, "Committed McASP settings were lost");
 }
 
 void check_spi_handoff() {
@@ -635,6 +687,8 @@ int main() {
     check_usb_endpoints();
     check_i2c_handoff();
     check_uart_handoff();
+    check_mcasp_handoff();
+    check_mcasp_transaction();
     check_spi_handoff();
     check_psc_transition();
     check_pru_memory();

@@ -17,6 +17,7 @@
 #include "vi/mcu/edma.hpp"
 #include "vi/mcu/gpio.hpp"
 #include "vi/mcu/i2c.hpp"
+#include "vi/mcu/mcasp.hpp"
 #include "vi/mcu/pll_reset_status.hpp"
 #include "vi/mcu/pru_control.hpp"
 #include "vi/mcu/pru_ram.hpp"
@@ -137,12 +138,13 @@ private:
   static constexpr std::uint32_t timer0_base = 0x01c20000;
   static constexpr std::uint32_t timer1_base = 0x01c21000;
   static constexpr std::uint32_t spi0_base = 0x01c41000;
+  static constexpr std::uint32_t mcasp1_base = 0x01d04000;
   static constexpr std::uint32_t uart1_base = 0x01d0c000;
   static constexpr std::uint32_t usb0_base = 0x01e00000;
   static constexpr std::uint32_t i2c1_base = 0x01e28000;
   static constexpr std::uint32_t gpio_base = 0x01e26000;
   static constexpr std::uint32_t panel_base = 0x60000000;
-  static constexpr std::size_t device_count = 20;
+  static constexpr std::size_t device_count = 21;
   static constexpr unsigned int gpio_register_pins = 144;
   PllResetStatus pll_;
   Edma edma_;
@@ -174,6 +176,8 @@ private:
   SpiSharcBus spi_bus_;
   bool dsp_reset_released_{};
   I2c i2c1_{{.scl = true, .sda = true}};
+  // The ARM0 handoff makes the configuration port accessible.
+  Mcasp mcasp1_;
   Uart uart1_;
   Syscfg syscfg_;
   Usb usb0_;
@@ -206,6 +210,7 @@ private:
        {.base = timer0_base, .size = 0x1000, .registers = &timer0_, .yield_after_write = true},
        {.base = timer1_base, .size = 0x1000, .registers = &timer1_, .yield_after_write = true},
        {.base = spi0_base, .size = 0x1000, .registers = &spi0_, .yield_after_write = true},
+       {.base = mcasp1_base, .size = 0x2000, .registers = &mcasp1_},
        {.base = uart1_base, .size = 0x1000, .registers = &uart1_},
        {.base = usb0_base, .size = 0x1000, .registers = &usb0_, .yield_after_write = true},
        {.base = i2c1_base, .size = 0x1000, .registers = &i2c1_},
