@@ -13,6 +13,7 @@
 #include "vi/memory.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <sharc/core.hpp>
@@ -37,6 +38,15 @@ constexpr SharcIoMapping dpi_enable_registers{.first_word = 0x1c20, .words = 3};
 constexpr SharcIoMapping idp_dma_registers{.first_word = 0x2400, .words = 0x30};
 constexpr SharcIoMapping picr_registers{.first_word = 0x2200, .words = 4};
 constexpr std::uint32_t sport0a_chain_pointer = 0xc43;
+
+struct SportFrameRoute {
+  unsigned int port;
+  unsigned int source;
+  unsigned int priority;
+};
+
+constexpr std::array sport_frame_routes{SportFrameRoute{.port = 1, .source = 3, .priority = 3},
+                                        SportFrameRoute{.port = 0, .source = 6, .priority = 6}};
 constexpr unsigned int write_cycles = 5;
 constexpr unsigned int read_cycles = 8;
 
@@ -85,19 +95,18 @@ bool SharcApplicationIo::dai_low_p2_pending() const {
   return dai_interrupt_.state().low != 0 && (picr_.destinations(daili) & (1U << priority)) != 0;
 }
 
-bool SharcApplicationIo::sport0_p6_pending() const {
-  constexpr unsigned int sp0i = 6;
-  constexpr unsigned int priority = 6;
-  return serial_dma_ && sports_.front().interrupt_request() &&
-         (picr_.destinations(sp0i) & (1U << priority)) != 0;
+bool SharcApplicationIo::sport_frame_pending(unsigned int transport) const {
+  const auto [port, source, priority] = sport_frame_routes.at(transport);
+  return serial_dma_ && sports_.at(port).interrupt_request() &&
+         (picr_.destinations(source) & (1U << priority)) != 0;
 }
 
 bool SharcApplicationIo::instruction_pending() const {
   return iop_.state().request.has_value();
 }
 
-void SharcApplicationIo::acknowledge_sport0() {
-  sports_.front().acknowledge_interrupt();
+void SharcApplicationIo::acknowledge_sport_frame(unsigned int transport) {
+  sports_.at(sport_frame_routes.at(transport).port).acknowledge_interrupt();
 }
 
 void SharcApplicationIo::add_layout(sharc::VariantLayout &layout, std::uint32_t storage) const {

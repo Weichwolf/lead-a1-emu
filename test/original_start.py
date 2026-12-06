@@ -57,10 +57,10 @@ def main(emulator, limit_mib):
     if not bundle.is_file():
         print("SKIP: original reference absent")
         return 77
-    # The SPORT handler completes the prepared phase loop from live SRAM.
+    # Transport 0 runs the original SPORT handler through the SIMD entry.
     expected = (
-        "Firmware run failed: OS 1.36 SHARC transport 1 at PC 0x1c5602 "
-        "after 9480403 instructions: execution reached an undeclared instruction"
+        "Firmware run failed: OS 1.36 SHARC transport 0 at PC 0x1c4885 "
+        "after 5383423 instructions: execution reached an undeclared instruction"
     )
     for _ in range(2):
         result = run(emulator, bundle, limit_mib)

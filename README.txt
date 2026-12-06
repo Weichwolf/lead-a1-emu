@@ -80,9 +80,9 @@ The normal command verifies the pinned bundle, stages original OS sections and
 runs the prepared ARM and SHARC code. The startup trace covers both original
 DSP releases, ARM GPIO setup, allocator activity and PRU1 software reset.
 The normal launch reaches the PRU1 client and writes its first two data
-words with both SHARCs in the original VISA foreground. Transport 1 enters
-the SPORT P6 handler, completes the prepared phase loop and reaches the
-undeclared continuation at 0x1c5602.
+words with both SHARCs in the original VISA foreground. The board serves
+the firmware's SPORT1/P3 route on transport 0 and SPORT0/P6 on transport 1.
+Transport 0 reaches the start of its SIMD frame processing at 0x1c4885.
 The Linux startup regression repeats the launch and checks peak resident
 memory with the local bundle.
 

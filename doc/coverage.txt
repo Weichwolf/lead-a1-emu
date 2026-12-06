@@ -692,10 +692,16 @@ ID  State    Current evidence / remaining work
              The Linux startup regression checks peak resident memory
              across both launches with budgets of 3 GiB in Release and
              5 GiB with sanitizer instrumentation.
-             With the simulator-based low-DM response, the normal Release
+             With the simulator-based low-DM response, the earlier Release
              launch completes the original counted loop and stops at the
              undeclared instruction at 0x1c5602 after 9,480,403 transport 1
              instructions. The run peaks at 1,964.3 MiB RSS.
+             The original transport 0 program enables P3 for SPORT1.
+             Its vector at 0x8c038 enters the VISA handler at 0x1c47da.
+             The scheduled request now enters the transport 0 handler
+             from the same upload. The paired ARM0 diagnostic reaches its
+             undeclared SIMD continuation at 0x1c4885 after 5,383,423
+             transport 0 instructions, with 1,966.7 MiB peak RSS.
              Full SPORT IRQ service, OS readiness and restart remain open
              in #3.
              An isolated replay using SHARC 6588471 and a supplied SPI
