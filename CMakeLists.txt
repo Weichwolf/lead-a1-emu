@@ -37,10 +37,12 @@ target_link_libraries(lead_a1_board PUBLIC armv5::core sharc::core lead_a1_quali
 
 add_library(lead_a1_vm STATIC
   src/host/arm_native.cpp
+  src/host/sharc_native.cpp
   src/vi/board/mcu_startup_io.cpp
   src/vi/dsp/board/sharc_application_io.cpp
   src/vi/dsp/board/sharc_serial_link.cpp
   src/vi/dsp/sharc_startup.cpp
+  src/vi/dsp/sport_image_cache.cpp
   src/vi/firmware/os_arm_profile.cpp
   src/vi/firmware/os_start.cpp)
 target_include_directories(lead_a1_vm SYSTEM PRIVATE ${LLVM_INCLUDE_DIRS})

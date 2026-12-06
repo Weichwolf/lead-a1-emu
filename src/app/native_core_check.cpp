@@ -2,6 +2,7 @@
 #include "app/native_core_check.hpp"
 
 #include "host/arm_native.hpp"
+#include "vi/dsp/sport_image_cache.hpp"
 #include "vi/native_processors.hpp"
 
 #include <armv5/core.hpp>
@@ -112,10 +113,9 @@ struct OwnedDspProgram {
   sharc::CodeImage image;
 };
 
-void check_dsp(sharc::Core &core, const OwnedDspProgram &program, std::uint16_t marker) {
-  const auto native = sharc::Core::compile(program.image);
-  static_cast<void>(core.install(native, 0));
+void check_dsp(sharc::Core &core, const sharc::NativeImage &native, std::uint16_t marker) {
   core.reset(dsp_entry);
+  static_cast<void>(core.install(native, 0));
   const auto result = core.run(1);
   if (result.has_fault || result.progress.instructions != 1 ||
       core.registers().pe[0].data[0][0] != (std::uint64_t{marker} << 8)) {
@@ -146,8 +146,10 @@ void check_native_cores() {
                          {.owner = &input, .read = OwnedInput::read},
                          {first.memory(), second.memory()});
   check_mcu(board.mcu, regions.front(), input);
-  check_dsp(board.dsps[0], first, first_marker);
-  check_dsp(board.dsps[1], second, second_marker);
+  SportImageCache images;
+  check_dsp(board.dsps[0], images.get(first.image.variants.front(), {0}), first_marker);
+  check_dsp(board.dsps[0], images.get(first.image.variants.front(), {0}), first_marker);
+  check_dsp(board.dsps[1], images.get(second.image.variants.front(), {0}), second_marker);
 }
 
 }
