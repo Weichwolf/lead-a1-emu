@@ -459,6 +459,112 @@ void check_i2c_handoff() {
           "I2C1 software reset did not restore transmit-ready status");
 }
 
+class I2c0Fixture {
+public:
+  static constexpr std::uint32_t interrupt_mask = 0x04;
+  static constexpr std::uint32_t status = 0x08;
+  static constexpr std::uint32_t low_divider = 0x0c;
+  static constexpr std::uint32_t high_divider = 0x10;
+  static constexpr std::uint32_t count = 0x14;
+  static constexpr std::uint32_t receive = 0x18;
+  static constexpr std::uint32_t address = 0x1c;
+  static constexpr std::uint32_t transmit = 0x20;
+  static constexpr std::uint32_t mode = 0x24;
+  static constexpr std::uint32_t vector = 0x28;
+  static constexpr std::uint32_t prescaler = 0x30;
+
+  void write(std::uint32_t offset, std::uint32_t value) {
+    const auto io = board_.callbacks();
+    require(io.write(io.owner, base + offset, word_bytes, value), "I2C0 write failed");
+  }
+
+  [[nodiscard]] std::uint32_t read(std::uint32_t offset) {
+    std::uint32_t value = 0;
+    const auto io = board_.callbacks();
+    require(io.read(io.owner, base + offset, word_bytes, value), "I2C0 read failed");
+    return value;
+  }
+
+  void grant(std::uint64_t duration) {
+    board_.arm_boundary(cycles_);
+    const auto deadline = cycles_ + duration;
+    require(board_.next_event_cycle() == deadline, "Wrong I2C0 deadline");
+    board_.arm_boundary(deadline - 1);
+    require(board_.next_event_cycle() == deadline, "I2C0 byte completed early");
+    board_.arm_boundary(deadline);
+    require(!board_.fault(), "I2C0 scheduled action failed");
+    cycles_ = deadline;
+  }
+
+  void start(std::uint32_t request) {
+    write(count, 1);
+    write(mode, request);
+  }
+
+private:
+  static constexpr std::uint32_t base = 0x01c22000;
+  lead_a1::McuStartupIo board_{lead_a1::PllResetCause::power_on};
+  std::uint64_t cycles_{};
+};
+
+void check_panel_adc_bus() {
+  using Bus = I2c0Fixture;
+  constexpr std::uint32_t release = 0x20;
+  constexpr std::uint32_t enable_receive_irq = 0x08;
+  constexpr std::uint32_t receive_event = 4;
+  constexpr std::uint32_t busy = 0x1000;
+  constexpr std::uint32_t register_ready = 4;
+  constexpr std::uint32_t stopped = 0x20;
+  constexpr std::uint32_t nack = 2;
+  constexpr std::uint32_t write_and_stop = 0x2e20;
+  constexpr std::uint32_t write_repeated_start = 0x2620;
+  constexpr std::uint32_t read_and_stop = 0x2c20;
+  constexpr std::uint32_t adc_address = 0x65;
+  constexpr std::uint32_t adc_setup = 0xa8;
+  constexpr std::uint32_t select_channel = 0x61;
+  constexpr std::uint32_t midscale = 0x80;
+  // AUXCLK/3/20 yields a 400 kHz SCL. A byte with ACK takes nine SCL periods.
+  constexpr std::uint64_t scl_cycles = 1'140;
+  constexpr std::uint64_t byte_cycles = 10'260;
+  Bus bus;
+  bus.write(Bus::prescaler, 2);
+  bus.write(Bus::low_divider, 5);
+  bus.write(Bus::high_divider, 5);
+  bus.write(Bus::mode, release);
+  bus.write(Bus::interrupt_mask, enable_receive_irq);
+  bus.write(Bus::address, adc_address);
+  bus.start(write_and_stop);
+  bus.write(Bus::transmit, adc_setup);
+  bus.grant(byte_cycles);
+  bus.grant(byte_cycles);
+  bus.grant(scl_cycles);
+  require((bus.read(Bus::status) & (busy | stopped | nack)) == stopped,
+          "I2C0 setup did not finish without NACK");
+  bus.write(Bus::status, stopped);
+
+  bus.start(write_repeated_start);
+  bus.write(Bus::transmit, select_channel);
+  bus.grant(byte_cycles);
+  bus.grant(byte_cycles);
+  require((bus.read(Bus::status) & (busy | register_ready)) == (busy | register_ready),
+          "I2C0 lost the bus before the repeated START");
+  bus.start(read_and_stop);
+  bus.grant(byte_cycles);
+  bus.grant(byte_cycles);
+  require(bus.read(Bus::vector) == receive_event && bus.read(Bus::receive) == midscale &&
+              bus.read(Bus::vector) == 0,
+          "I2C0 ADC byte or interrupt acknowledgement was incorrect");
+  bus.grant(scl_cycles);
+  bus.write(Bus::status, stopped);
+
+  bus.write(Bus::address, adc_address + 1);
+  bus.start(read_and_stop);
+  bus.grant(byte_cycles);
+  bus.grant(scl_cycles);
+  require((bus.read(Bus::status) & (busy | stopped | nack)) == (stopped | nack),
+          "I2C0 disconnected address was acknowledged");
+}
+
 void check_uart_handoff() {
   constexpr std::uint32_t buffer = 0x01d0c000;
   constexpr std::uint32_t ier = 0x01d0c004;
@@ -1096,6 +1202,7 @@ int main() {
     check_usb_reset_and_phy();
     check_usb_endpoints();
     check_i2c_handoff();
+    check_panel_adc_bus();
     check_uart_handoff();
     check_uart1_receive();
     check_mcasp_handoff();

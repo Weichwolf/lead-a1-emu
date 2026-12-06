@@ -361,8 +361,14 @@ ID  State    Current evidence / remaining work
              and two independent sharc::core instances. Board calendar, panel,
              SPI links, DMA, memory and peripheral models have component checks.
              Normal ARM0 startup binds guest RAM, early board time, Timer0
-             interrupt routing and SPI0/NOR, I2C1 and UART1 MMIO to the ARM
-             core. For the SPI loader, the board binds each SHARC's RAM,
+             interrupt routing and SPI0/NOR, I2C0, I2C1 and UART1 MMIO to the
+             ARM core. I2C0 schedules 7-bit master address, byte and STOP
+             phases from the AUXCLK divider and routes enabled events to
+             AINTC source 15. The board supplies centered voltage inputs
+             to a provisional 8-bit ADC at address 0x65. Owned checks
+             exercise repeated START, receive interrupt acknowledgement,
+             STOP scheduling and a disconnected peer's NACK. For the SPI
+             loader, the board binds each SHARC's RAM,
              receiver DMA, interrupt latch and GPIO/FLAG wiring to its
              independent core and schedules them on the ARM timeline.
              The board schedules PRU instructions, binds PRUSS event routing
@@ -372,7 +378,8 @@ ID  State    Current evidence / remaining work
              The AM1705 EDMA3CC binds region access, queue selections,
              masked event enables and PaRAM. Tests check reset knowledge,
              shadow masks, rollback and faults for unqualified triggers.
-             EDMA3 event delivery and data transfers remain open.
+             McASP1 receives EDMA3 grants on channels 2 and 3. Other device
+             requests and unqualified combinations remain open.
              UART1 accepts non-FIFO receiver data at scheduled stop-bit
              boundaries and pulses AINTC source 53 when receiver-ready IRQ
              becomes pending. The owned fixture checks masking, readback,
@@ -384,8 +391,9 @@ ID  State    Current evidence / remaining work
              priming and format registers. It synchronizes clock and
              serializer reset to the supplied clock and primes XBUF from
              the enabled FIFO. Tests cover alias readback, divisor release,
-             status clearing and rollback. TDM state-machine release and
-             DMA transfers remain open. See SPRUH93D Chapter 23.
+             status clearing and rollback. The VM also releases the TDM
+             state machines and services McASP FIFO requests. See SPRUH93D
+             Chapter 23 and the original startup evidence in requirement 3.
              The application DMA fabric forwards IDP0 completion after
              the final RAM grant to the DAI mask and priority latches.
              An owned test checks read-to-clear at IOP response, the
@@ -425,10 +433,15 @@ ID  State    Current evidence / remaining work
              its second original callback. ARM926 replay at the observed
              deadlines matches ordered MMIO and all three RAM regions
              through the earlier serial initialization.
-             An independent ARM0 replay with the alternate CS2 panel level
-             and supplied I2C0 completions observes 18 full panel scans.
-             The original firmware then publishes the board subobject
-             before the first DSP SPI transmission. With supplied DSP
+             An ARM0 diagnostic with the alternate CS2 panel level and
+             the A1R GPIO model bit completes 18 full panel scans using
+             the scheduled I2C0 controller and proposed ADC protocol.
+             Original reads observe 24 conversions per scan. At board
+             cycle 21,913,327 the original counter reaches 18, and the
+             firmware leaves its initial panel polling loop. Later IRQ
+             continuations and physical panel inputs remain open.
+             In the independent replay the original firmware publishes
+             the board subobject before the first DSP SPI transmission. With supplied DSP
              handshakes and McASP clock input, the alternate path emits
              all four original DSP upload windows and retains that object
              through the former null access. The ARM then emits two

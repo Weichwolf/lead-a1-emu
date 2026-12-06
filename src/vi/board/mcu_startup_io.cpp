@@ -2,6 +2,7 @@
 #include "vi/board/mcu_startup_io.hpp"
 
 #include "vi/board/midi_serial.hpp"
+#include "vi/board/panel_adc.hpp"
 #include "vi/board/pru_runtime.hpp"
 #include "vi/board/spi_sharc_bus.hpp"
 #include "vi/board/spi_sharc_link.hpp"
@@ -41,6 +42,8 @@ constexpr unsigned int first_sharc_event = 7;
 constexpr unsigned int sharc_serial_event = 9;
 constexpr unsigned int first_pru_event = 10;
 constexpr unsigned int midi_receive_event = 12;
+constexpr unsigned int i2c0_event = 13;
+constexpr unsigned int i2c0_interrupt = 15;
 constexpr unsigned int uart1_receive_source = 53;
 constexpr std::uint64_t auxclk_period = 19;
 // The VM supplies bounded USB startup timing while the virtual cable is absent.
@@ -59,6 +62,13 @@ constexpr std::uint16_t model_gpio_inputs = 0x0040;
 constexpr std::uint16_t all_gpio_inputs = 0xffff;
 constexpr std::uint8_t model_panel_selector = 1;
 constexpr std::uint8_t model_panel_inputs = 0x3f;
+constexpr std::uint32_t panel_reference_mv = 2'500;
+// The VM supplies a centered analog profile until the panel is measured.
+constexpr auto panel_input_mv = [] {
+  PanelAdc::Inputs inputs{};
+  inputs.fill(panel_reference_mv / 2);
+  return inputs;
+}();
 constexpr std::array flash_id{std::byte{0x20}, std::byte{0xba}, std::byte{0x16}};
 constexpr unsigned int dsp_reset_bank = 4;
 constexpr std::uint16_t dsp_reset_signal = 0x2000;
@@ -96,7 +106,8 @@ McuStartupIo::McuStartupIo(PllResetCause cause)
                                            .memory = &dsp_devices_[1].memory,
                                            .wiring = transport1_select,
                                            .held_in_reset = true}},
-               &spi_nor_) {
+               &spi_nor_),
+      panel_adc_(panel_reference_mv, panel_input_mv) {
   pll_.latch(cause);
   gpio_.sample(model_gpio_bank, {.value = model_gpio_inputs, .known = all_gpio_inputs});
   panel_.sample(model_panel_selector, model_panel_inputs);
@@ -151,6 +162,7 @@ void McuStartupIo::arm_boundary(std::uint64_t cycles) {
   if (event_faulted()) { return; }
   schedule_usb(cycles);
   schedule_prus(cycles);
+  schedule_i2c0(cycles);
   while (const auto next = scheduler_.next()) {
     if (next->timestamp > cycles) { break; }
     const auto pending = scheduler_.claim();
@@ -177,6 +189,9 @@ void McuStartupIo::dispatch(BoardEvent event) {
   } else if (event.source == midi_receive_event) {
     dispatch_uart(event);
     return;
+  } else if (event.source == i2c0_event) {
+    dispatch_i2c0(event);
+    return;
   } else if (event.source >= first_pru_event) {
     dispatch_pru(event);
     return;
@@ -196,6 +211,40 @@ void McuStartupIo::dispatch(BoardEvent event) {
     if (timer_clock_enabled()) { following = event.timestamp + auxclk_period; }
   }
   complete_event(event, following);
+}
+
+void McuStartupIo::schedule_i2c0(std::uint64_t cycles) {
+  if (scheduler_.state().sources[i2c0_event].next) {
+    if (!i2c0_.transfer()) { scheduler_.park(i2c0_event); }
+  } else if (const auto next = i2c0_.transfer()) {
+    scheduler_.rearm(i2c0_event, cycles + (next->module_cycles * auxclk_period));
+  }
+}
+
+void McuStartupIo::dispatch_i2c0(BoardEvent event) try {
+  const auto request = i2c0_.transfer();
+  if (!request) { throw std::logic_error("I2C0 clock event without a transfer"); }
+  const auto before = i2c0_.pending_interrupts();
+  i2c0_.complete_transfer(panel_adc_.respond(*request));
+  if ((i2c0_.pending_interrupts() & ~before) != 0) { aintc_.pulse(i2c0_interrupt); }
+  std::optional<std::uint64_t> following;
+  if (const auto next = i2c0_.transfer()) {
+    following = event.timestamp + (next->module_cycles * auxclk_period);
+  }
+  complete_event(event, following);
+} catch (...) {
+
+  fault_ = McuIoFault{.operation = "I2C0 clock event",
+                      .access = {.address = i2c0_base, .size = 0},
+                      .cause = std::current_exception()};
+}
+
+void McuStartupIo::acknowledge_i2c0(std::uint32_t prior, bool vector_read) {
+  const auto pending = i2c0_.pending_interrupts();
+  if (pending != 0 && (((pending & ~prior) != 0) || vector_read)) {
+    aintc_.pulse(i2c0_interrupt);
+    if (mcu_ != nullptr) { mcu_->request_yield(); }
+  }
 }
 
 void McuStartupIo::dispatch_uart(BoardEvent event) {
@@ -596,6 +645,8 @@ bool McuStartupIo::access(MemoryAccess access, bool writing, std::uint32_t &valu
   }
   auto &registers = *device->registers;
   const bool uart_access = device->base == uart1_base;
+  const bool i2c0_access = device->base == i2c0_base;
+  const auto i2c0_pending = i2c0_access ? i2c0_.pending_interrupts() : 0U;
   const bool uart_was_pending = uart_access && uart1_.receive_interrupt();
   const MemoryAccess offset{.address = access.address - device->base, .size = access.size};
   try {
@@ -613,6 +664,10 @@ bool McuStartupIo::access(MemoryAccess access, bool writing, std::uint32_t &valu
       throw;
     }
     registers.commit_instruction();
+    if (i2c0_access) {
+      constexpr std::uint32_t interrupt_vector = 0x28;
+      acknowledge_i2c0(i2c0_pending, !writing && offset.address == interrupt_vector && value != 0);
+    }
     if (uart_access && !uart_was_pending && uart1_.receive_interrupt()) {
       aintc_.pulse(uart1_receive_source);
       if (mcu_ != nullptr) { mcu_->request_yield(); }

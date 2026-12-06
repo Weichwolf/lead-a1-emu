@@ -2,6 +2,7 @@
 #pragma once
 
 #include "vi/board/midi_serial.hpp"
+#include "vi/board/panel_adc.hpp"
 #include "vi/board/panel_scan_port.hpp"
 #include "vi/board/pru_runtime.hpp"
 #include "vi/board/scheduler.hpp"
@@ -121,6 +122,9 @@ private:
   mcasp_dma_memory(std::uint32_t address, std::size_t bytes, bool writing) const;
   void complete_event(BoardEvent event, std::optional<std::uint64_t> following);
   void schedule_prus(std::uint64_t cycles);
+  void schedule_i2c0(std::uint64_t cycles);
+  void dispatch_i2c0(BoardEvent event);
+  void acknowledge_i2c0(std::uint32_t prior, bool vector_read);
   void schedule_usb(std::uint64_t cycles);
   void schedule_spi(std::uint64_t cycles);
   void publish_spi_events(DspBoundary boundary);
@@ -152,10 +156,11 @@ private:
   static constexpr std::uint32_t mcasp1_base = 0x01d04000;
   static constexpr std::uint32_t uart1_base = 0x01d0c000;
   static constexpr std::uint32_t usb0_base = 0x01e00000;
+  static constexpr std::uint32_t i2c0_base = 0x01c22000;
   static constexpr std::uint32_t i2c1_base = 0x01e28000;
   static constexpr std::uint32_t gpio_base = 0x01e26000;
   static constexpr std::uint32_t panel_base = 0x60000000;
-  static constexpr std::size_t device_count = 21;
+  static constexpr std::size_t device_count = 22;
   static constexpr unsigned int gpio_register_pins = 144;
   PllResetStatus pll_;
   Edma edma_;
@@ -186,6 +191,8 @@ private:
   std::array<Dsp, 2> dsp_devices_;
   SpiSharcBus spi_bus_;
   bool dsp_reset_released_{};
+  PanelAdc panel_adc_;
+  I2c i2c0_{{.scl = true, .sda = true}, I2cMaster::scheduled};
   I2c i2c1_{{.scl = true, .sda = true}};
   // The ARM0 handoff makes the configuration port accessible.
   Mcasp mcasp1_;
@@ -227,10 +234,11 @@ private:
        {.base = mcasp1_base, .size = Mcasp::bytes, .registers = &mcasp1_},
        {.base = uart1_base, .size = 0x1000, .registers = &uart1_},
        {.base = usb0_base, .size = 0x1000, .registers = &usb0_, .yield_after_write = true},
+       {.base = i2c0_base, .size = 0x1000, .registers = &i2c0_, .yield_after_write = true},
        {.base = i2c1_base, .size = 0x1000, .registers = &i2c1_},
        {.base = gpio_base, .size = 0x1000, .registers = &gpio_, .yield_after_write = true},
        {.base = panel_base, .size = 8, .registers = &panel_}}};
-  static constexpr unsigned int event_sources = 13;
+  static constexpr unsigned int event_sources = 14;
   BoardScheduler scheduler_{BoardScheduleState{.sources = std::vector<BoardSource>(event_sources)}};
   armv5::Core *mcu_{};
   std::array<sharc::Core, 2> *dsps_{};
