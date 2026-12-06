@@ -373,6 +373,12 @@ ID  State    Current evidence / remaining work
              masked event enables and PaRAM. Tests check reset knowledge,
              shadow masks, rollback and faults for unqualified triggers.
              EDMA3 event delivery and data transfers remain open.
+             The ARM0 handoff supplies the McASP1 configuration aperture.
+             Its global control and FIFO configuration start in reset.
+             The board MMIO test checks independent transmit and receive
+             settings, rollback and explicit faults for unsupported widths,
+             reset release and FIFO enable. Serial clocks and data remain
+             open. See SPRS657F Tables 6-41 and 6-43 and SPRUH82C §24.1.
              The application DMA fabric forwards IDP0 completion after
              the final RAM grant to the DAI mask and priority latches.
              An owned test checks read-to-clear at IOP response, the
