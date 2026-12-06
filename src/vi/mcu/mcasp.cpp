@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <span>
 #include <stdexcept>
 
 namespace lead_a1 {
@@ -27,14 +28,18 @@ constexpr std::uint32_t receive_clocks = 0x03;
 constexpr std::uint32_t transmit_clocks = 0x0300;
 constexpr std::uint32_t receive_serializer = 0x04;
 constexpr std::uint32_t transmit_serializer = 0x0400;
-constexpr std::uint32_t startup_reset_mask =
-    receive_clocks | transmit_clocks | receive_serializer | transmit_serializer;
+constexpr std::uint32_t receive_machine = 0x08;
+constexpr std::uint32_t transmit_machine = 0x0800;
+constexpr std::uint32_t receive_frame = 0x10;
+constexpr std::uint32_t transmit_frame = 0x1000;
 constexpr std::uint32_t internal_bit_clock = 1U << 5;
 constexpr std::uint32_t asynchronous_clocks = 1U << 6;
 constexpr unsigned int bit_clock_control_index = 3;
+constexpr unsigned int interrupt_control_index = 6;
 constexpr std::uint32_t write_fifo = 0x1010;
 constexpr std::uint32_t write_fifo_level = 0x1014;
 constexpr std::uint32_t read_fifo = 0x1018;
+constexpr std::uint32_t read_fifo_level = 0x101c;
 constexpr std::uint32_t data_port = 0x2000;
 constexpr std::uint32_t fifo_config_mask = 0x1ffff;
 constexpr std::uint32_t fifo_counts_mask = 0xffff;
@@ -52,6 +57,14 @@ constexpr std::uint32_t status_clear_bits = 0xf7;
 constexpr std::uint32_t status_error_bits = 0x87;
 constexpr std::uint32_t status_error = 0x100;
 constexpr std::uint32_t status_data_ready = 0x20;
+constexpr std::uint32_t status_overrun_or_underrun = 1;
+constexpr std::uint32_t status_frame_start = 1U << 6;
+constexpr std::uint32_t status_dma_error = 1U << 7;
+constexpr std::uint32_t interrupt_aligned_status = 0x37;
+constexpr unsigned int dma_error_enable_shift = 4;
+constexpr unsigned int tdm_slots = 12;
+constexpr unsigned int tdm_word_bits = 32;
+constexpr std::uint32_t tdm_active_mask = 0xff;
 constexpr std::uint32_t serializer_base = 0x180;
 constexpr std::uint32_t serializer_limit = 0x1c0;
 constexpr std::uint32_t serializer_control_mask = 0xf;
@@ -59,6 +72,7 @@ constexpr std::uint32_t serializer_mode_mask = 0x3;
 constexpr std::uint32_t serializer_transmit = 1;
 constexpr std::uint32_t serializer_receive = 2;
 constexpr std::uint32_t transmit_buffer_ready = 0x10;
+constexpr std::uint32_t receive_buffer_ready = 0x20;
 constexpr std::uint32_t all_word_bits = std::numeric_limits<std::uint32_t>::max();
 constexpr std::uint32_t interrupt_mask = 0xbf;
 constexpr std::array receive_masks{
@@ -97,6 +111,21 @@ std::uint32_t status_readback(std::uint32_t flags) noexcept {
   return flags | ((flags & status_error_bits) != 0 ? status_error : 0);
 }
 
+std::uint32_t interrupt_causes(std::uint32_t flags) noexcept {
+  const auto causes = (flags & interrupt_aligned_status) |
+                      ((flags & status_dma_error) >> dma_error_enable_shift) |
+                      ((flags & status_frame_start) << 1);
+  return causes;
+}
+
+bool external_tdm(const std::array<std::uint32_t, 7> &configuration) noexcept {
+  constexpr std::uint32_t msb_first_32bit = 0x80f0;
+  constexpr std::uint32_t external_12_slots = 0x600;
+  return configuration[0] == all_word_bits && configuration[1] == msb_first_32bit &&
+         configuration[2] == external_12_slots && configuration[3] == 0 && configuration[4] == 0 &&
+         configuration[5] == tdm_active_mask;
+}
+
 }
 
 void Mcasp::sample_aclkx(std::optional<bool> input) noexcept {
@@ -110,12 +139,24 @@ void Mcasp::sample_aclkx(std::optional<bool> input) noexcept {
     --current_.transmit_level;
     current_.transmit_status &= ~status_data_ready;
   }
+  if (current_.receive_buffer && current_.receive_level < current_.receive_words.size()) {
+    const auto tail =
+        (current_.receive_head + current_.receive_level) % current_.receive_words.size();
+    current_.receive_words[tail] = *current_.receive_buffer;
+    current_.receive_buffer.reset();
+    ++current_.receive_level;
+    current_.receive_status &= ~status_data_ready;
+  }
   if (latched_control_ == current_.requested_control) { return; }
   if (current_.sync_edges != 0) {
     if (rising) { --current_.sync_edges; }
     return;
   }
   if (--current_.sync_ticks == 0) {
+    if (((latched_control_ ^ current_.requested_control) & receive_serializer) != 0) {
+      current_.receive_buffer.reset();
+      current_.receive_status &= ~status_data_ready;
+    }
     if (((latched_control_ ^ current_.requested_control) & transmit_serializer) != 0) {
       current_.transmit_buffer.reset();
       current_.transmit_status =
@@ -123,6 +164,83 @@ void Mcasp::sample_aclkx(std::optional<bool> input) noexcept {
           ((current_.requested_control & transmit_serializer) != 0 ? status_data_ready : 0);
     }
     latched_control_ = current_.requested_control;
+  }
+}
+
+std::optional<bool> Mcasp::observe(McaspSerialLines lines) {
+  const auto previous_clock = clock_;
+  sample_aclkx(lines.clock);
+  const auto previous_frame = tdm_.frame;
+  tdm_.frame = lines.frame;
+  if ((latched_control_ & (receive_frame | transmit_frame)) == 0) {
+    tdm_.active = false;
+    tdm_.word_started = false;
+    tdm_.output = false;
+    return {};
+  }
+  if (!lines.clock || !lines.frame) {
+    throw std::runtime_error("Unresolved McASP TDM timing pins");
+  }
+  if (previous_frame == false && lines.frame == true) { start_serial_frame(); }
+  if (tdm_.active && previous_clock == true && lines.clock == false) {
+    if (tdm_.receiving && (tdm_active_mask & (1U << tdm_.slot)) != 0) {
+      if (!lines.receive) { throw std::runtime_error("Unresolved McASP TDM receive bit"); }
+      tdm_.receive_word = (tdm_.receive_word << 1) | static_cast<std::uint32_t>(*lines.receive);
+    }
+    if (++tdm_.bit == tdm_word_bits) { finish_serial_word(); }
+  } else if (tdm_.active && previous_clock == false && lines.clock == true) {
+    if (tdm_.bit == 0) { start_serial_word(); }
+    tdm_.output = ((tdm_.transmit_word >> (tdm_word_bits - 1 - tdm_.bit)) & 1U) != 0;
+  }
+  return (latched_control_ & transmit_frame) != 0 ? std::optional{tdm_.output} : std::nullopt;
+}
+
+void Mcasp::start_serial_frame() {
+  if (tdm_.active) { throw std::runtime_error("McASP frame sync interrupted an active frame"); }
+  tdm_.slot = 0;
+  tdm_.bit = 0;
+  tdm_.active = true;
+  tdm_.receiving = (latched_control_ & receive_frame) != 0;
+  tdm_.transmitting = (latched_control_ & transmit_frame) != 0;
+  if (tdm_.receiving) { current_.receive_status |= status_frame_start; }
+  if (tdm_.transmitting) { current_.transmit_status |= status_frame_start; }
+  start_serial_word();
+}
+
+void Mcasp::start_serial_word() {
+  if (tdm_.bit != 0) { return; }
+  const bool selected = (tdm_active_mask & (1U << tdm_.slot)) != 0;
+  // A frame edge and the first rising clock may both qualify this word.
+  if (tdm_.word_started) { return; }
+  tdm_.word_started = true;
+  tdm_.receive_word = 0;
+  tdm_.transmit_word = 0;
+  if (tdm_.transmitting && selected) {
+    if (current_.transmit_buffer) {
+      tdm_.transmit_word = *current_.transmit_buffer;
+      current_.transmit_buffer.reset();
+      current_.transmit_status |= status_data_ready;
+    } else {
+      current_.transmit_status |= status_overrun_or_underrun;
+    }
+  }
+  tdm_.output = (tdm_.transmit_word >> (tdm_word_bits - 1)) != 0;
+}
+
+void Mcasp::finish_serial_word() {
+  if (tdm_.receiving && (tdm_active_mask & (1U << tdm_.slot)) != 0) {
+    if (current_.receive_buffer) {
+      current_.receive_status |= status_overrun_or_underrun;
+    } else {
+      current_.receive_buffer = tdm_.receive_word;
+      current_.receive_status |= status_data_ready;
+    }
+  }
+  tdm_.bit = 0;
+  tdm_.word_started = false;
+  if (++tdm_.slot == tdm_slots) {
+    tdm_.active = false;
+    tdm_.output = false;
   }
 }
 
@@ -137,9 +255,11 @@ std::uint64_t Mcasp::read(MemoryAccess access) {
   }
   if (const auto index = serializer_at(access.address)) {
     const auto control = state.serializers[*index];
-    const bool ready = (control & serializer_mode_mask) == serializer_transmit &&
-                       (latched_control_ & transmit_serializer) != 0 && !state.transmit_buffer;
-    return control | (ready ? transmit_buffer_ready : 0);
+    const auto mode = control & serializer_mode_mask;
+    const bool tx_ready = mode == serializer_transmit &&
+                          (latched_control_ & transmit_serializer) != 0 && !state.transmit_buffer;
+    const bool rx_ready = mode == serializer_receive && state.receive_buffer.has_value();
+    return control | (tx_ready ? transmit_buffer_ready : 0) | (rx_ready ? receive_buffer_ready : 0);
   }
 
   switch (access.address) {
@@ -159,14 +279,12 @@ std::uint64_t Mcasp::read(MemoryAccess access) {
     case write_fifo: return state.write_fifo;
     case write_fifo_level: return state.transmit_level;
     case read_fifo: return state.read_fifo;
+    case read_fifo_level: return state.receive_level;
     default: throw std::runtime_error("Unsupported McASP register read");
   }
 }
 
 void Mcasp::request_reset(State &state, std::uint32_t requested) const {
-  if ((requested & ~startup_reset_mask) != 0) {
-    throw std::runtime_error("Unsupported McASP state machine or frame sync reset release");
-  }
   const auto clock_configuration = state.transmit_format[bit_clock_control_index];
   if (requested != 0 && (!clock_ || (state.pin_direction & (clock_pin | receive_clock_pin)) != 0 ||
                          (state.pin_function & (clock_pin | receive_clock_pin)) != 0 ||
@@ -184,6 +302,14 @@ void Mcasp::request_reset(State &state, std::uint32_t requested) const {
        (state.write_fifo & (fifo_enable | fifo_count_mask)) != (fifo_enable | 1) ||
        !one_serializer(state.serializers, serializer_transmit))) {
     throw std::runtime_error("McASP transmit reset release needs clocks and one FIFO serializer");
+  }
+  if (((requested & receive_frame) != 0 && (requested & receive_machine) == 0) ||
+      ((requested & transmit_frame) != 0 && (requested & transmit_machine) == 0) ||
+      ((requested & (receive_frame | receive_machine)) != 0 &&
+       ((requested & receive_serializer) == 0 || !external_tdm(state.receive_format))) ||
+      ((requested & (transmit_frame | transmit_machine)) != 0 &&
+       ((requested & transmit_serializer) == 0 || !external_tdm(state.transmit_format)))) {
+    throw std::runtime_error("Unsupported McASP TDM state machine release");
   }
   if (requested != state.requested_control) {
     // One serial board event per startup timebase tick. Model the clock
@@ -211,6 +337,9 @@ void Mcasp::configure_fifo(State &state, bool transmitting, std::uint32_t value)
   } else if (transmitting) {
     state.transmit_head = 0;
     state.transmit_level = 0;
+  } else {
+    state.receive_head = 0;
+    state.receive_level = 0;
   }
   configuration = updated;
 }
@@ -219,9 +348,8 @@ void Mcasp::write(MemoryAccess access, std::uint64_t value) {
   if (access.size != word_bytes) { throw std::runtime_error("Invalid McASP register width"); }
   auto &state = pending_ ? *pending_ : current_;
   if (const auto mask = control_mask(access.address); mask != 0) {
-    const auto requested =
-        (state.requested_control & ~mask) | (static_cast<std::uint32_t>(value) & mask);
-    request_reset(state, requested);
+    request_reset(state,
+                  (state.requested_control & ~mask) | (static_cast<std::uint32_t>(value) & mask));
     return;
   }
   if (access.address == receive_status || access.address == transmit_status) {
@@ -264,6 +392,41 @@ void Mcasp::write(MemoryAccess access, std::uint64_t value) {
     throw std::runtime_error("Unsupported McASP register write");
   }
   configure_fifo(state, access.address == write_fifo, static_cast<std::uint32_t>(value));
+}
+
+bool Mcasp::dma_requested(bool transmitting) const noexcept {
+  const auto configuration = transmitting ? current_.write_fifo : current_.read_fifo;
+  const auto threshold = (configuration >> fifo_event_shift) & fifo_count_mask;
+  const auto available = transmitting ? current_.transmit_words.size() - current_.transmit_level
+                                      : current_.receive_level;
+  return (configuration & fifo_enable) != 0 && available >= threshold;
+}
+
+bool Mcasp::interrupt_pending() const noexcept {
+  return (interrupt_causes(current_.receive_status) &
+          current_.receive_format[interrupt_control_index]) != 0 ||
+         (interrupt_causes(current_.transmit_status) &
+          current_.transmit_format[interrupt_control_index]) != 0;
+}
+
+void Mcasp::dma_write(std::span<const std::uint32_t> words) {
+  if (pending_ || (current_.write_fifo & fifo_enable) == 0 ||
+      words.size() > current_.transmit_words.size() - current_.transmit_level) {
+    throw std::runtime_error("McASP transmit FIFO cannot accept the DMA frame");
+  }
+  for (const auto word : words) { write({.address = data_port, .size = word_bytes}, word); }
+}
+
+void Mcasp::dma_read(std::span<std::uint32_t> words) {
+  if (pending_ || (current_.read_fifo & fifo_enable) == 0 ||
+      words.size() > current_.receive_level) {
+    throw std::runtime_error("McASP receive FIFO cannot supply the DMA frame");
+  }
+  for (auto &word : words) {
+    word = current_.receive_words[current_.receive_head];
+    current_.receive_head = (current_.receive_head + 1) % current_.receive_words.size();
+    --current_.receive_level;
+  }
 }
 
 void Mcasp::begin_instruction() {

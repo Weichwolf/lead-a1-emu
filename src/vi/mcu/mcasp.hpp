@@ -7,15 +7,27 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 
 namespace lead_a1 {
 
-// Configuration and FIFO priming before TDM frame synchronization.
+struct McaspSerialLines {
+  std::optional<bool> clock;
+  std::optional<bool> frame;
+  std::optional<bool> receive;
+};
+
+// McASP configuration, synchronous TDM and its two DMA FIFOs.
 class Mcasp final : public MemoryDevice {
 public:
   static constexpr std::uint32_t bytes = 0x2004;
 
   void sample_aclkx(std::optional<bool> input) noexcept;
+  [[nodiscard]] std::optional<bool> observe(McaspSerialLines lines);
+  [[nodiscard]] bool dma_requested(bool transmitting) const noexcept;
+  [[nodiscard]] bool interrupt_pending() const noexcept;
+  void dma_write(std::span<const std::uint32_t> words);
+  void dma_read(std::span<std::uint32_t> words);
 
   [[nodiscard]] std::uint64_t read(MemoryAccess access) override;
   void write(MemoryAccess access, std::uint64_t value) override;
@@ -44,12 +56,33 @@ private:
     std::size_t transmit_head{};
     std::size_t transmit_level{};
     std::optional<std::uint32_t> transmit_buffer;
+    std::array<std::uint32_t, 64> receive_words{};
+    std::size_t receive_head{};
+    std::size_t receive_level{};
+    std::optional<std::uint32_t> receive_buffer;
+  };
+
+  struct Tdm {
+    std::optional<bool> frame;
+    std::uint32_t receive_word{};
+    std::uint32_t transmit_word{};
+    unsigned int slot{};
+    unsigned int bit{};
+    bool receiving{};
+    bool transmitting{};
+    bool active{};
+    bool word_started{};
+    bool output{};
   };
 
   void request_reset(State &state, std::uint32_t requested) const;
   static void configure_fifo(State &state, bool transmitting, std::uint32_t value);
+  void start_serial_frame();
+  void start_serial_word();
+  void finish_serial_word();
 
   State current_;
+  Tdm tdm_;
   std::optional<bool> clock_;
   std::uint32_t latched_control_{};
   std::optional<State> pending_;

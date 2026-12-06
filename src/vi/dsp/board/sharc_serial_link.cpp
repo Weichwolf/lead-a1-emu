@@ -23,6 +23,7 @@ namespace {
 // DAI PB01/02 and PB09/10 are the two data pairs. PB03/04 carry PCG B.
 constexpr std::array linked_pads{0U, 1U, 2U, 3U, 8U, 9U};
 constexpr unsigned int transport1_pb06 = 5;
+constexpr unsigned int transport1_pb05 = 4;
 constexpr unsigned int pcg_timing_source = 28;
 constexpr unsigned int pcg_pin_clock_source = 0x38;
 constexpr unsigned int pcg_pin_frame_source = 0x3a;
@@ -87,7 +88,8 @@ void SharcApplicationIo::sample_pad(unsigned int pin, std::optional<bool> level)
   dai_data_.source(pin, level);
 }
 
-void SharcApplicationIo::sample_serial_pads(SharcApplicationIo &peer) {
+void SharcApplicationIo::sample_serial_pads(SharcApplicationIo &peer,
+                                            std::optional<bool> external_data) {
   const auto first = dai_pin_.drives(dai_enable_);
   const auto second = peer.dai_pin_.drives(peer.dai_enable_);
   for (const auto pin : linked_pads) {
@@ -95,10 +97,11 @@ void SharcApplicationIo::sample_serial_pads(SharcApplicationIo &peer) {
     sample_pad(pin, value);
     peer.sample_pad(pin, value);
   }
-  // The Transport 1 SPORT3 input uses a quiet external source in this VM.
-  // The firmware's SRU settings identify the pad. Its physical source is unresolved.
+  // The VM gives the undriven DSP1 input a low level while McASP is in reset.
   const bool listening = (second.high_impedance & (1U << transport1_pb06)) != 0;
-  const auto pb06 = listening ? std::optional{false} : pin_level(second, {}, transport1_pb06);
+  if (!listening && external_data) { throw std::runtime_error("Conflicting drivers on DSP1 PB06"); }
+  const auto pb06 = listening ? std::optional{external_data.value_or(false)}
+                              : pin_level(second, {}, transport1_pb06);
   peer.sample_pad(transport1_pb06, pb06);
 }
 
@@ -130,7 +133,7 @@ void SharcApplicationIo::observe_sports(bool transmitting) {
   }
 }
 
-void SharcApplicationIo::advance_serial_with(SharcApplicationIo &peer) {
+void SharcApplicationIo::advance_serial_with(SharcApplicationIo &peer, SerialPeer external) {
   if (!serial_dma_ || !peer.serial_dma_) {
     throw std::logic_error("Both SHARC serial DMA fabrics must be active");
   }
@@ -138,7 +141,7 @@ void SharcApplicationIo::advance_serial_with(SharcApplicationIo &peer) {
   auto &second_dma = *peer.serial_dma_;
   route_pcg_outputs();
   peer.route_pcg_outputs();
-  sample_serial_pads(peer);
+  sample_serial_pads(peer, {});
   sample_sport_clocks();
   peer.sample_sport_clocks();
 
@@ -146,7 +149,11 @@ void SharcApplicationIo::advance_serial_with(SharcApplicationIo &peer) {
   peer.observe_sports(true);
   route_sport_outputs();
   peer.route_sport_outputs();
-  sample_serial_pads(peer);
+  // Use transport 1 SPORT0 timing and the direction indicated by the guest SRU.
+  const auto drives = peer.dai_pin_.drives(peer.dai_enable_);
+  auto lines = peer.sport_lines_.front();
+  lines.data = {pin_level(drives, {}, transport1_pb05), std::nullopt};
+  sample_serial_pads(peer, external.observe(external.owner, lines));
   observe_sports(false);
   peer.observe_sports(false);
 

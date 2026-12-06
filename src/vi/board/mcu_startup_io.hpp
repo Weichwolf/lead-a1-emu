@@ -13,6 +13,7 @@
 #include "vi/dsp/peripherals/sharc_control.hpp"
 #include "vi/dsp/peripherals/sharc_spi.hpp"
 #include "vi/dsp/peripherals/sharc_spi_port.hpp"
+#include "vi/dsp/peripherals/sharc_sport.hpp"
 #include "vi/dsp/sharc_startup.hpp"
 #include "vi/mcu/aintc.hpp"
 #include "vi/mcu/edma.hpp"
@@ -59,6 +60,7 @@ public:
 
   void bind_dsps(std::array<sharc::Core, 2> &dsps);
   void bind_pru_system_ram(PruSystemRam ram) noexcept;
+  void bind_mcasp_dma(std::span<const armv5::Memory::Region> ram) noexcept;
 
   void queue_uart1_receive(MidiSerialTiming timing, std::span<const std::uint8_t> bytes);
   void arm_boundary(std::uint64_t cycles);
@@ -112,6 +114,11 @@ private:
   void dispatch_pru(BoardEvent event);
   void dispatch_sharc(BoardEvent event);
   void dispatch_sharc_serial(BoardEvent event);
+  void service_mcasp();
+  static std::optional<bool> exchange_mcasp_serial(void *owner, SharcSportLines lines);
+  static void transfer_mcasp_dma(void *owner, const EdmaFifoFrame &request);
+  [[nodiscard]] std::span<std::byte>
+  mcasp_dma_memory(std::uint32_t address, std::size_t bytes, bool writing) const;
   void complete_event(BoardEvent event, std::optional<std::uint64_t> following);
   void schedule_prus(std::uint64_t cycles);
   void schedule_usb(std::uint64_t cycles);
@@ -182,6 +189,8 @@ private:
   I2c i2c1_{{.scl = true, .sda = true}};
   // The ARM0 handoff makes the configuration port accessible.
   Mcasp mcasp1_;
+  std::span<const armv5::Memory::Region> mcasp_dma_ram_;
+  bool mcasp_irq_{};
   Uart uart1_;
   MidiSerial midi_input_;
   Syscfg syscfg_;

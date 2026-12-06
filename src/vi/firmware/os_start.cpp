@@ -156,6 +156,7 @@ void run_os(std::span<const char> bundle) {
   io.bind_core(mcu);
   io.bind_dsps(processors.dsps);
   io.bind_pru_system_ram(ram.pru_system_ram());
+  io.bind_mcasp_dma(ram.memory().regions);
   mcu.reset(os_arm0_entry);
   auto registers = mcu.registers();
   registers.system.mapping.control = os_arm0_control;

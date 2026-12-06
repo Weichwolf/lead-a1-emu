@@ -158,7 +158,7 @@ constexpr auto mmu_ranges = std::to_array<ArmRange>({
     {.start = 0xc0172a84, .end = 0xc0172b40},
     {.start = 0xc0172b94, .end = 0xc0172d08},
     {.start = 0xc0172e10, .end = 0xc0172e24},
-    {.start = 0xc0173c48, .end = 0xc0173c58},
+    {.start = 0xc0173c48, .end = 0xc0173c60},
     {.start = 0xc018bb68, .end = 0xc018bb6c},
     {.start = 0xc018bd6c, .end = 0xc018bd90},
     {.start = 0xc018bda4, .end = 0xc018be30},
@@ -418,6 +418,11 @@ constexpr auto mmu_ranges = std::to_array<ArmRange>({
     {.start = 0xc018f548, .end = 0xc018f6a4},
     {.start = 0xc018f910, .end = 0xc018fd7c},
     {.start = 0xc0190370, .end = 0xc01906f4},
+    {.start = 0xc00002d0, .end = 0xc00002f4},
+    {.start = 0xc0005c90, .end = 0xc0005c9c},
+    {.start = 0xc0005cf8, .end = 0xc0005d04},
+    {.start = 0xc0005d14, .end = 0xc0005d3c},
+    {.start = 0xc0005e74, .end = 0xc0005e7c},
 });
 
 struct RuntimeJump {
@@ -1170,6 +1175,11 @@ constexpr auto mmu_jumps = std::to_array<RuntimeJump>({
     {.source_group = 0xc0188000, .target = 0xc0172de0},
     {.source_group = 0xc0188000, .target = 0xc0172df0},
     {.source_group = 0xc0188000, .target = 0xc0172e04},
+    {.source_group = 0xc0170000, .target = 0xc00002d0},
+    {.source_group = 0xc0000000, .target = 0xc0005d14},
+    {.source_group = 0xc0000000, .target = 0xc0005d1c},
+    {.source_group = 0xc0000000, .target = 0xc0005d24},
+    {.source_group = 0xc0000000, .target = 0xc0005d2c},
 });
 
 struct RuntimePartition {

@@ -10,10 +10,28 @@
 
 namespace lead_a1 {
 
+struct EdmaFifoFrame {
+  struct Endpoint {
+    std::uint32_t address;
+    std::int16_t array_index;
+    bool fixed;
+  };
+
+  Endpoint source;
+  Endpoint destination;
+  std::uint16_t array_bytes;
+  std::uint16_t arrays;
+};
+
 // AM1705 EDMA3 channel controller configuration and parameter RAM.
 class Edma final : public MemoryDevice {
 public:
   static constexpr std::uint32_t bytes = 0x5000;
+
+  // The owner invokes this once for a hardware event. Its bus operation must
+  // complete the frame or throw before publishing any data.
+  [[nodiscard]] bool
+  transfer_fifo(unsigned int channel, void *owner, void (*transfer)(void *, const EdmaFifoFrame &));
 
   [[nodiscard]] std::uint64_t read(MemoryAccess access) override;
   void write(MemoryAccess access, std::uint64_t value) override;
