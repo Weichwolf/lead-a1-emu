@@ -11,6 +11,7 @@
 #include <exception>
 #include <iostream>
 #include <stdexcept>
+#include <string_view>
 
 namespace {
 
@@ -303,6 +304,96 @@ void check_uart_handoff() {
           "UART1 accepted a byte without a transmit link");
   const auto denied_transmit = board.fault();
   require(denied_transmit && denied_transmit->cause, "UART1 transmit lost its device fault");
+}
+
+void check_uart1_receive() {
+  constexpr std::uint32_t data = 0x01d0c000;
+  constexpr std::uint32_t ier = 0x01d0c004;
+  constexpr std::uint32_t iir = 0x01d0c008;
+  constexpr std::uint32_t lsr = 0x01d0c014;
+  constexpr std::uint32_t power = 0x01d0c030;
+  constexpr std::uint32_t raw_source = 0xfffee204;
+  constexpr std::uint32_t clear = 0xfffee024;
+  constexpr std::uint32_t uart1 = 53;
+  constexpr std::uint32_t uart1_mask = 1U << (uart1 - 32);
+  lead_a1::McuStartupIo board(lead_a1::PllResetCause::power_on);
+  const auto io = board.callbacks();
+  const auto read = [&](std::uint32_t address) {
+    std::uint32_t value{};
+    require(io.read(io.owner, address, word_bytes, value), "UART receive read failed");
+    return value;
+  };
+  const auto write = [&](std::uint32_t address, std::uint32_t value) {
+    require(io.write(io.owner, address, word_bytes, value), "UART receive write failed");
+  };
+  constexpr auto receiver_enabled = 1U << 13;
+  write(power, receiver_enabled);
+  write(ier, 1);
+  require(read(ier) == 1 && read(iir) == 1 && (read(raw_source) & uart1_mask) == 0,
+          "An idle UART with receiver interrupts enabled pulsed the controller");
+  write(ier, 0);
+  constexpr std::array<std::uint8_t, 2> bytes{0x90, 0x40};
+  constexpr auto start = 100U;
+  constexpr auto byte_cycles = 320U;
+  constexpr auto first = start + byte_cycles;
+  constexpr auto second = first + byte_cycles;
+  board.queue_uart1_receive({.start = start, .cycles_per_byte = byte_cycles}, bytes);
+  require(board.next_event_cycle() == first, "UART omitted the first stop-bit deadline");
+  board.arm_boundary(first - 1);
+  require(read(iir) == 1 && (read(raw_source) & uart1_mask) == 0,
+          "UART signaled a byte before its stop bit");
+  board.arm_boundary(first);
+  require(read(iir) == 1 && (read(raw_source) & uart1_mask) == 0,
+          "UART pulsed the controller with its receiver interrupt disabled");
+  write(ier, 1);
+  require(read(iir) == 4 && (read(raw_source) & uart1_mask) != 0,
+          "Enabling an already-ready receiver lost the UART1 interrupt");
+  require(read(data) == bytes.front() && read(iir) == 1,
+          "Reading the UART byte failed to clear the receiver interrupt");
+  write(clear, uart1);
+  board.arm_boundary(second - 1);
+  require((read(raw_source) & uart1_mask) == 0, "UART bytes overlapped on the serial wire");
+  board.arm_boundary(second);
+  require((read(raw_source) & uart1_mask) != 0 && read(data) == bytes.back(),
+          "The second UART byte did not pulse the controller at its stop bit");
+
+  constexpr auto ready_with_overrun = 0x63U;
+  constexpr auto ready_after_status_read = 0x61U;
+  write(clear, uart1);
+  board.queue_uart1_receive({.start = second, .cycles_per_byte = byte_cycles}, bytes);
+  board.arm_boundary(second + (2 * byte_cycles));
+  const auto status_before_read = read(lsr);
+  require(status_before_read == ready_with_overrun && read(lsr) == ready_after_status_read &&
+              read(data) == bytes.back(),
+          "UART overrun did not replace the unread byte and clear on status read");
+}
+
+void check_mcasp_clock_gpio() {
+  constexpr lead_a1::MemoryAccess pin_function{.address = 0x10, .size = word_bytes};
+  constexpr lead_a1::MemoryAccess pin_direction{.address = 0x14, .size = word_bytes};
+  constexpr lead_a1::MemoryAccess pin_input{.address = 0x1c, .size = word_bytes};
+  constexpr std::uint32_t aclkx_pin = 1U << 26;
+  constexpr std::uint32_t reserved_pin = 1U << 24;
+  lead_a1::Mcasp port;
+  port.begin_instruction();
+  port.write(pin_function, aclkx_pin | reserved_pin);
+  require(port.read(pin_function) == aclkx_pin, "McASP PFUNC did not mask its reserved field");
+  port.abort_instruction();
+  require(port.read(pin_function) == 0, "Aborted PFUNC write changed the physical pin function");
+  port.write(pin_function, aclkx_pin);
+  try {
+    static_cast<void>(port.read(pin_input));
+    require(false, "McASP accepted a sample with no ACLKX input");
+  } catch (const std::runtime_error &error) {
+    require(std::string_view(error.what()) ==
+                "McASP pin sample requires the supplied ACLKX GPIO input",
+            "McASP lost the reason for refusing the missing clock sample");
+  }
+  port.sample_aclkx(false);
+  require(port.read(pin_input) == 0, "McASP did not expose the low ACLKX sample");
+  port.sample_aclkx(true);
+  require(port.read(pin_input) == aclkx_pin && port.read(pin_direction) == 0,
+          "McASP did not expose the high ACLKX GPIO input");
 }
 
 void check_mcasp_handoff() {
@@ -687,7 +778,9 @@ int main() {
     check_usb_endpoints();
     check_i2c_handoff();
     check_uart_handoff();
+    check_uart1_receive();
     check_mcasp_handoff();
+    check_mcasp_clock_gpio();
     check_mcasp_transaction();
     check_spi_handoff();
     check_psc_transition();

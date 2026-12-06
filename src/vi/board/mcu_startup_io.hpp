@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 
+#include "vi/board/midi_serial.hpp"
 #include "vi/board/panel_scan_port.hpp"
 #include "vi/board/pru_runtime.hpp"
 #include "vi/board/scheduler.hpp"
@@ -37,6 +38,7 @@
 #include <exception>
 #include <optional>
 #include <sharc/core.hpp>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -58,6 +60,7 @@ public:
   void bind_dsps(std::array<sharc::Core, 2> &dsps);
   void bind_pru_system_ram(PruSystemRam ram) noexcept;
 
+  void queue_uart1_receive(MidiSerialTiming timing, std::span<const std::uint8_t> bytes);
   void arm_boundary(std::uint64_t cycles);
   [[nodiscard]] std::optional<std::uint64_t> next_event_cycle() const;
   [[nodiscard]] bool interrupt_pending() const;
@@ -104,6 +107,7 @@ private:
   swap(void *owner, std::uint32_t address, unsigned int width, std::uint32_t &value) noexcept;
   [[nodiscard]] bool access(MemoryAccess access, bool writing, std::uint32_t &value) noexcept;
   void dispatch(BoardEvent event);
+  void dispatch_uart(BoardEvent event);
   void dispatch_psc(BoardEvent event);
   void dispatch_pru(BoardEvent event);
   void dispatch_sharc(BoardEvent event);
@@ -179,6 +183,7 @@ private:
   // The ARM0 handoff makes the configuration port accessible.
   Mcasp mcasp1_;
   Uart uart1_;
+  MidiSerial midi_input_;
   Syscfg syscfg_;
   Usb usb0_;
   std::array<Device, device_count> devices_{
@@ -216,12 +221,13 @@ private:
        {.base = i2c1_base, .size = 0x1000, .registers = &i2c1_},
        {.base = gpio_base, .size = 0x1000, .registers = &gpio_, .yield_after_write = true},
        {.base = panel_base, .size = 8, .registers = &panel_}}};
-  static constexpr unsigned int event_sources = 12;
+  static constexpr unsigned int event_sources = 13;
   BoardScheduler scheduler_{BoardScheduleState{.sources = std::vector<BoardSource>(event_sources)}};
   armv5::Core *mcu_{};
   std::array<sharc::Core, 2> *dsps_{};
   std::optional<McuIoFault> fault_;
   std::uint64_t completed_{};
+  std::uint64_t arm_cycles_{};
 };
 
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "vi/board/mcu_startup_io.hpp"
 
+#include "vi/board/midi_serial.hpp"
 #include "vi/board/pru_runtime.hpp"
 #include "vi/board/spi_sharc_bus.hpp"
 #include "vi/board/spi_sharc_link.hpp"
@@ -21,6 +22,7 @@
 #include <exception>
 #include <optional>
 #include <sharc/core.hpp>
+#include <span>
 #include <stdexcept>
 #include <string_view>
 
@@ -36,6 +38,8 @@ constexpr unsigned int first_spi_dma_event = 5;
 constexpr unsigned int first_sharc_event = 7;
 constexpr unsigned int sharc_serial_event = 9;
 constexpr unsigned int first_pru_event = 10;
+constexpr unsigned int midi_receive_event = 12;
+constexpr unsigned int uart1_receive_source = 53;
 constexpr std::uint64_t auxclk_period = 19;
 // The VM supplies bounded USB startup timing while the virtual cable is absent.
 constexpr std::uint64_t usb_reset_cycles = 16;
@@ -115,7 +119,20 @@ std::optional<std::uint64_t> McuStartupIo::next_event_cycle() const {
   return event ? std::optional{event->timestamp} : std::nullopt;
 }
 
+void McuStartupIo::queue_uart1_receive(MidiSerialTiming timing,
+                                       std::span<const std::uint8_t> bytes) {
+  if (scheduler_.state().active || timing.start < arm_cycles_) {
+    throw std::invalid_argument("UART input requires an idle, nonpast board boundary");
+  }
+  const bool already_queued = midi_input_.next().has_value();
+  midi_input_.enqueue(timing, bytes);
+  if (const auto next = midi_input_.next(); next && !already_queued) {
+    scheduler_.rearm(midi_receive_event, next->completed_at);
+  }
+}
+
 void McuStartupIo::arm_boundary(std::uint64_t cycles) {
+  arm_cycles_ = std::max(arm_cycles_, cycles);
   if (!scheduler_.state().sources[psc_event].next && psc_.transitioning()) {
     // The VM startup profile uses a one-base-cycle PSC delay after retirement
     // of the command write. Deliver completion at the next ARM boundary.
@@ -151,6 +168,9 @@ void McuStartupIo::dispatch(BoardEvent event) {
     usb0_.complete_reset();
   } else if (event.source == usb_phy_lock_event) {
     syscfg_.complete_usb_phy_lock();
+  } else if (event.source == midi_receive_event) {
+    dispatch_uart(event);
+    return;
   } else if (event.source >= first_pru_event) {
     dispatch_pru(event);
     return;
@@ -170,6 +190,19 @@ void McuStartupIo::dispatch(BoardEvent event) {
     if (timer_clock_enabled()) { following = event.timestamp + auxclk_period; }
   }
   complete_event(event, following);
+}
+
+void McuStartupIo::dispatch_uart(BoardEvent event) {
+  const auto arrived = midi_input_.next();
+  if (!arrived || arrived->completed_at != event.timestamp) {
+    throw std::logic_error("UART receive does not match its wire deadline");
+  }
+  const bool was_pending = uart1_.receive_interrupt();
+  static_cast<void>(uart1_.receive(arrived->value));
+  midi_input_.retire(event.timestamp);
+  if (!was_pending && uart1_.receive_interrupt()) { aintc_.pulse(uart1_receive_source); }
+  const auto next = midi_input_.next();
+  complete_event(event, next ? std::optional{next->completed_at} : std::nullopt);
 }
 
 void McuStartupIo::dispatch_psc(BoardEvent event) {
@@ -257,6 +290,8 @@ void McuStartupIo::dispatch_sharc_serial(BoardEvent event) try {
     }
   }
   first.application.advance_serial_with(second.application);
+  // The VM supplies the shared SPORT bit clock for the McASP1 startup probe.
+  mcasp1_.sample_aclkx(second.application.sport0_clock());
   complete_event(event, event.timestamp + 1);
   for (unsigned int transport = 0; transport < dsp_devices_.size(); ++transport) {
     publish_spi_events({.transport = transport, .cycles = event.timestamp});
@@ -469,6 +504,8 @@ bool McuStartupIo::access(MemoryAccess access, bool writing, std::uint32_t &valu
     return false;
   }
   auto &registers = *device->registers;
+  const bool uart_access = device->base == uart1_base;
+  const bool uart_was_pending = uart_access && uart1_.receive_interrupt();
   const MemoryAccess offset{.address = access.address - device->base, .size = access.size};
   try {
     // The core delivers each completed ARM bus access in program order.
@@ -485,6 +522,10 @@ bool McuStartupIo::access(MemoryAccess access, bool writing, std::uint32_t &valu
       throw;
     }
     registers.commit_instruction();
+    if (uart_access && !uart_was_pending && uart1_.receive_interrupt()) {
+      aintc_.pulse(uart1_receive_source);
+      if (mcu_ != nullptr) { mcu_->request_yield(); }
+    }
     ++completed_;
     return true;
   } catch (...) {

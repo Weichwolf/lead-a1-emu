@@ -8,9 +8,11 @@
 
 namespace lead_a1 {
 
-// Idle AM17xx UART register state. Byte transport requires a board-side link.
+// AM17xx UART register state and one-byte non-FIFO receiver.
 class Uart final : public MemoryDevice {
 public:
+  bool receive(std::uint8_t byte);
+  [[nodiscard]] bool receive_interrupt() const noexcept;
   [[nodiscard]] std::uint64_t read(MemoryAccess access) override;
   void write(MemoryAccess access, std::uint64_t value) override;
   void begin_instruction() override;
@@ -26,6 +28,10 @@ private:
     std::uint32_t modem_control{};
     std::uint32_t power{};
     std::uint32_t mode{};
+    std::uint8_t receiver_byte{};
+    bool receive_interrupt_enabled{};
+    bool data_ready{};
+    bool overrun{};
   };
 
   State current_;
