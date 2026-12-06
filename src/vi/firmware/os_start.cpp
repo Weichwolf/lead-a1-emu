@@ -136,6 +136,12 @@ fail(const NativeProcessors &processors, std::uint32_t variant, const McuStartup
       message << "Hi-Z";
     }
   }
+  const auto pru_pcs = io.pru_running_pcs();
+  for (std::size_t index = 0; index < pru_pcs.size(); ++index) {
+    if (const auto pc = pru_pcs[index]) {
+      message << "\nPRU" << index << " running at word PC 0x" << std::hex << *pc << std::dec;
+    }
+  }
   throw std::runtime_error(message.str());
 }
 

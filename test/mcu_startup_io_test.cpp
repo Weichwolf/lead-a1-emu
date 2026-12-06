@@ -539,6 +539,8 @@ void check_pru_clocked_host_event() {
   require(read(pru1_control) == running && read(pru1_status) == 1 &&
               !io.write(io.owner, pru1_iram, word_bytes, 0),
           "PRU1 did not sample its low host line or lock instruction RAM");
+  const auto running_pcs = board.pru_running_pcs();
+  require(!running_pcs.front() && running_pcs.back() == 1, "PRU1 running PC was not reported");
   board.arm_boundary(4);
   require(read(pru1_status) == 0 && io.write(io.owner, set_event, word_bytes, 7),
           "PRU1 wait loop or ARM event delivery failed");
@@ -552,7 +554,7 @@ void check_pru_clocked_host_event() {
           "PRU1 did not copy DDR output into ARM shared SRAM");
   board.arm_boundary(12);
   require(read(pru1_control) == 1 && read(pru0_status) == 0 && !board.next_event_cycle() &&
-              !board.fault(),
+              !board.fault() && !board.pru_running_pcs().back(),
           "PRU1 HALT or independent PRU0 state differs");
   require(read(pru1_iram) == code.front(), "ARM access did not resume after HALT");
 }
