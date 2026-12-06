@@ -42,6 +42,10 @@ public:
   void advance(std::uint32_t cycles);
   [[nodiscard]] bool serial_clock_running() const;
 
+  [[nodiscard]] std::optional<bool> sport0_clock() const noexcept {
+    return sport_lines_.front().clock;
+  }
+
   [[nodiscard]] bool has_serial_dma() const { return serial_dma_.has_value(); }
 
   void start_serial_dma(SharcControl &control, SharcSpi &spi, const SharcMemoryBusState &bus);

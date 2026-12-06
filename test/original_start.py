@@ -57,13 +57,13 @@ def main(emulator, limit_mib):
     if not bundle.is_file():
         print("SKIP: original reference absent")
         return 77
-    # Reach the ARM caller of the original McASP1 constructor with both DSPs active.
+    # Reach McASP1 FIFO enable after the original UART1 and ACLKX startup accesses.
     expected = (
-        "Firmware run failed: OS 1.36 ARM execution stopped at address 0xc01738d4, "
-        "PC 0xc01738d4, variant 1076, after 19817599 instructions, 30411317 base cycles "
-        "and 4972904 completed MMIO accesses: undeclared instruction target\n"
-        "SHARC transport 0 PC 0x1c5ade after 6524507 instructions, FLAG0=0 FLAG1=0\n"
-        "SHARC transport 1 PC 0x1c5af9 after 10604702 instructions, FLAG0=0 FLAG1=0\n"
+        "Firmware run failed: OS 1.36 ARM MMIO write (4 bytes) at address 0x1d05010, "
+        "PC 0xc018fa74, variant 1073, after 19842762 instructions, 30441093 base cycles "
+        "and 4972995 completed MMIO accesses: McASP FIFO enable requires the serial data path\n"
+        "SHARC transport 0 PC 0x1c4fe9 after 6546414 instructions, FLAG0=0 FLAG1=0\n"
+        "SHARC transport 1 PC 0x1c3d88 after 10626385 instructions, FLAG0=0 FLAG1=0\n"
         "PRU1 running at word PC 0xe"
     )
     for _ in range(2):

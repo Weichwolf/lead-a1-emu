@@ -373,12 +373,17 @@ ID  State    Current evidence / remaining work
              masked event enables and PaRAM. Tests check reset knowledge,
              shadow masks, rollback and faults for unqualified triggers.
              EDMA3 event delivery and data transfers remain open.
+             UART1 accepts non-FIFO receiver data at scheduled stop-bit
+             boundaries and pulses AINTC source 53 when receiver-ready IRQ
+             becomes pending. The owned fixture checks masking, readback,
+             byte ordering, overrun and clearing. Host attachment remains open.
              The ARM0 handoff supplies the McASP1 configuration aperture.
-             Its global control and FIFO configuration start in reset.
-             The board MMIO test checks independent transmit and receive
-             settings, rollback and explicit faults for unsupported widths,
-             reset release and FIFO enable. Serial clocks and data remain
-             open. See SPRS657F Tables 6-41 and 6-43 and SPRUH82C §24.1.
+             The VM routes the modeled transport 1 SPORT0 bit clock to ACLKX
+             for the GPIO startup probe. The A1R wiring remains unverified.
+             The board checks PFUNC/PDIR, both sample levels, reset values,
+             independent FIFO settings, rollback and explicit faults at
+             unsupported widths, reset release and FIFO enable. Serial data
+             and DMA remain open. See SPRUH93D Chapter 23.
              The application DMA fabric forwards IDP0 completion after
              the final RAM grant to the DAI mask and priority latches.
              An owned test checks read-to-clear at IOP response, the
@@ -712,7 +717,13 @@ ID  State    Current evidence / remaining work
              SPORT frame returns on each DSP with the foreground PC and
              MODE1 restored and an empty PC stack. Both DSPs keep running
              through the ARM McASP1 constructor and its five configuration
-             accesses. Live audio, OS readiness and restart remain open.
+             accesses. A subsequent diagnostic filled both original phase
+             tables with 462 and 336 occupied slots, each matching the guest
+             metadata. The original ARM program enabled UART1 receive IRQ,
+             sampled both ACLKX levels across 64 reads and reached the first
+             transmit FIFO enable at 0x01d05010 from PC 0xc018fa74. Both DSPs
+             and PRU1 continued through this boundary. Live audio, OS
+             readiness and restart remain open.
              An isolated replay using SHARC 6588471 and a supplied SPI
              stream reaches the terminal header at PC 0x8c019. It
              processes all 599 ordinary OS transport 1 records and
