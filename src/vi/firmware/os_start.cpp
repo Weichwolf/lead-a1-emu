@@ -165,10 +165,18 @@ void run_os(std::span<const char> bundle) {
   static_cast<void>(mcu.install(image, variant));
   bool irq_prepared = false;
   constexpr std::uint64_t quantum = 100'000;
+  std::uint64_t arm_bus_wait{};
   while (true) {
-    const auto cycles = mcu.state().progress.base_cycles;
+    const auto cycles = mcu.state().progress.base_cycles + arm_bus_wait;
     io.arm_boundary(cycles);
     if (io.fault()) { fail(processors, variant, io); }
+    if (const auto completion = io.cs3_write_completion()) {
+      // The MMIO store has yielded. Advance peripheral clocks through the
+      // asynchronous bus transfer before ARM can issue another access.
+      io.arm_boundary(*completion);
+      arm_bus_wait += *completion - cycles;
+      if (io.fault()) { fail(processors, variant, io); }
+    }
     if (const auto request = io.ready_interrupt()) {
       if (!irq_prepared) {
         // The guest has installed its vector and the SRAM callback code is available.
@@ -181,8 +189,8 @@ void run_os(std::span<const char> bundle) {
     }
     const auto deadline = io.next_event_cycle();
     const bool irq_line = io.interrupt_pending();
-    const auto result =
-        !irq_line && deadline ? mcu.run_until(*deadline) : mcu.run(irq_line ? 1 : quantum);
+    const auto result = !irq_line && deadline ? mcu.run_until(*deadline - arm_bus_wait)
+                                              : mcu.run(irq_line ? 1 : quantum);
     if (result.execution == armv5::ExecutionState::transfer) {
       variant = mcu.state().transition.destination_variant;
       static_cast<void>(mcu.install(image, variant));

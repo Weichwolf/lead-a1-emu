@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 
+#include "vi/board/cs3_command_port.hpp"
 #include "vi/board/midi_serial.hpp"
 #include "vi/board/panel_adc.hpp"
 #include "vi/board/panel_scan_port.hpp"
@@ -66,6 +67,7 @@ public:
   void queue_uart1_receive(MidiSerialTiming timing, std::span<const std::uint8_t> bytes);
   void arm_boundary(std::uint64_t cycles);
   [[nodiscard]] std::optional<std::uint64_t> next_event_cycle() const;
+  [[nodiscard]] std::optional<std::uint64_t> cs3_write_completion() const;
   [[nodiscard]] bool interrupt_pending() const;
   [[nodiscard]] std::optional<armv5::InterruptRequest> ready_interrupt() const;
 
@@ -110,6 +112,7 @@ private:
   swap(void *owner, std::uint32_t address, unsigned int width, std::uint32_t &value) noexcept;
   [[nodiscard]] bool access(MemoryAccess access, bool writing, std::uint32_t &value) noexcept;
   void dispatch(BoardEvent event);
+  void dispatch_cs3(BoardEvent event);
   void dispatch_uart(BoardEvent event);
   void dispatch_psc(BoardEvent event);
   void dispatch_pru(BoardEvent event);
@@ -160,7 +163,8 @@ private:
   static constexpr std::uint32_t i2c1_base = 0x01e28000;
   static constexpr std::uint32_t gpio_base = 0x01e26000;
   static constexpr std::uint32_t panel_base = 0x60000000;
-  static constexpr std::size_t device_count = 22;
+  static constexpr std::uint32_t cs3_command_base = 0x62000000;
+  static constexpr std::size_t device_count = 23;
   static constexpr unsigned int gpio_register_pins = 144;
   PllResetStatus pll_;
   Edma edma_;
@@ -186,6 +190,8 @@ private:
   Timer64p timer1_;
   Gpio gpio_{Gpio::reset_reference(gpio_register_pins)};
   PanelScanPort panel_;
+  // The observed firmware path accepts this provisional idle bus input.
+  Cs3CommandPort cs3_command_{std::uint8_t{0}};
   Spi spi0_{{.chip_selects = 1, .previous_hold = false}};
   SpiNorLink spi_nor_;
   std::array<Dsp, 2> dsp_devices_;
@@ -237,8 +243,12 @@ private:
        {.base = i2c0_base, .size = 0x1000, .registers = &i2c0_, .yield_after_write = true},
        {.base = i2c1_base, .size = 0x1000, .registers = &i2c1_},
        {.base = gpio_base, .size = 0x1000, .registers = &gpio_, .yield_after_write = true},
-       {.base = panel_base, .size = 8, .registers = &panel_}}};
-  static constexpr unsigned int event_sources = 14;
+       {.base = panel_base, .size = 8, .registers = &panel_},
+       {.base = cs3_command_base,
+        .size = Cs3CommandPort::address_span,
+        .registers = &cs3_command_,
+        .yield_after_write = true}}};
+  static constexpr unsigned int event_sources = 15;
   BoardScheduler scheduler_{BoardScheduleState{.sources = std::vector<BoardSource>(event_sources)}};
   armv5::Core *mcu_{};
   std::array<sharc::Core, 2> *dsps_{};

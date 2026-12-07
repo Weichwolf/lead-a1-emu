@@ -257,6 +257,18 @@ mapping, HOLD levels and first producer time are explicit replay inputs.
 Physical wiring and the normal VM command transport remain open. See
 SPRUH93D section 19.2.5, ADSP-214xx HWR chapter 12 and private lead-a1-src #1.
 
+The timed startup model maps EMIFA CS3 words at 0x62000000 and 0x62000004
+to transport 0 and 1 respectively. The scheduled bus posts four byte
+strobes per ARM word and stalls ARM until the last strobe, letting the
+DSP and board clocks proceed. The receiver checks its current DAI routes
+and eight-bit acquisition on every strobe. The model supplies a zero
+idle byte and a 16-board-cycle interval between strobes. An alternate
+panel run observes both original DSPs acknowledge their command header
+on FLAG1. At board cycle 49,722,559, the transport 1 IDP0 grant completes
+the first block. All 884 words in SRAM from 0xbaccc match the ARM writes.
+The transport 0 block is in progress at the next ARM stop. The physical
+pad decode, timing and readback remain open.
+
 The ARM pauses between select windows while the SHARC reference processes each
 captured window. This establishes data and control order with supplied GPIO,
 receive-completion and clock inputs. Fitted-board wiring, strap levels, SPI

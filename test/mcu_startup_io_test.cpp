@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "vi/board/cs3_command_port.hpp"
 #include "vi/board/mcu_startup_io.hpp"
+#include "vi/dsp/board/sharc_application_io.hpp"
+#include "vi/dsp/memory/sharc_memory.hpp"
+#include "vi/dsp/peripherals/sharc_spi.hpp"
+#include "vi/dsp/peripherals/sharc_spi_port.hpp"
 #include "vi/mcu/edma.hpp"
 #include "vi/mcu/mcasp.hpp"
 #include "vi/mcu/pll_reset_status.hpp"
@@ -12,6 +17,7 @@
 #include <exception>
 #include <iostream>
 #include <optional>
+#include <sharc/core.hpp>
 #include <span>
 #include <stdexcept>
 #include <string_view>
@@ -1192,6 +1198,130 @@ void check_a1r_inputs() {
           "Panel sample did not follow the selected A1R profile");
 }
 
+void check_cs3_port_words() {
+  constexpr lead_a1::MemoryAccess first_word{.address = 0, .size = word_bytes};
+  constexpr lead_a1::MemoryAccess second_word{.address = 4, .size = word_bytes};
+  constexpr lead_a1::MemoryAccess idle{.address = 4, .size = 1};
+  constexpr std::uint8_t idle_byte = 0x5a;
+  constexpr std::uint32_t dsp1_value = 0x01020304;
+  constexpr std::uint32_t dsp0_value = 0x08070005;
+  lead_a1::Cs3CommandPort port(idle_byte);
+  port.begin_instruction();
+  port.write(second_word, dsp1_value);
+  require(!port.next_strobe(), "Uncommitted CS3 write became visible");
+  port.abort_instruction();
+  require(!port.next_strobe(), "Aborted CS3 write reached the wire");
+  port.begin_instruction();
+  port.write(second_word, dsp1_value);
+  port.commit_instruction();
+  port.begin_instruction();
+  port.write(first_word, dsp0_value);
+  port.commit_instruction();
+  constexpr std::array<std::uint8_t, 8> wire{4, 3, 2, 1, 5, 0, 7, 8};
+  for (std::size_t index = 0; index < wire.size(); ++index) {
+    const auto strobe = port.next_strobe();
+    require(strobe && strobe->value == wire[index] &&
+                strobe->transport == (index < word_bytes ? 1U : 0U) &&
+                port.remaining_bytes() == wire.size() - index,
+            "CS3 strobes lost little-endian byte order or destination");
+    port.complete_byte();
+  }
+  require(!port.next_strobe() && port.read(idle) == idle_byte,
+          "CS3 bus did not return to its supplied idle state");
+}
+
+void check_cs3_board_schedule() {
+  constexpr std::uint32_t second_port = 0x62000004;
+  constexpr std::uint64_t boundary = 100;
+  constexpr std::uint64_t byte_duration = 16;
+  constexpr std::uint16_t halfword = 0xbeef;
+  constexpr std::uint32_t word = 0xdeadbeef;
+  lead_a1::McuStartupIo board(lead_a1::PllResetCause::power_on);
+  const auto io = board.callbacks();
+  std::uint32_t value{};
+  require(io.read(io.owner, second_port, 1, value) && value == 0 &&
+              !io.write(io.owner, second_port, sizeof(halfword), halfword),
+          "CS3 accepted an unsupported width or lost the supplied idle byte");
+  require(io.write(io.owner, second_port, word_bytes, word),
+          "CS3 did not accept an aligned ARM word");
+  require(!io.read(io.owner, second_port, 1, value),
+          "CS3 returned idle data during an active write");
+  require(!io.read(io.owner, second_port + 1, 1, value), "CS3 accepted an unsupported address");
+  require(io.read(io.owner, rstype, word_bytes, value), "CS3 responses disturbed unrelated MMIO");
+  board.arm_boundary(boundary);
+  require(board.next_event_cycle() == boundary + byte_duration &&
+              board.cs3_write_completion() == boundary + (byte_duration * word_bytes),
+          "CS3 did not schedule four byte strobes after ARM retirement");
+  board.arm_boundary(boundary + byte_duration - 1);
+  require(!board.fault(), "CS3 tried to drive the DSP before the first byte clock");
+  board.arm_boundary(boundary + byte_duration);
+  const auto &failure = board.fault();
+  require(failure && failure->access.address == second_port &&
+              failure->operation == "EMIFA CS3 strobe",
+          "CS3 accepted an absent DSP receiver or lost the failing address");
+}
+
+void check_cs3_sharc_receiver() {
+  constexpr std::uint32_t dai_clock2 = 0x2432;
+  constexpr std::uint32_t dai_frame2 = 0x2452;
+  constexpr std::uint32_t dai_enable2 = 0x247a;
+  constexpr std::uint32_t dai_enable3 = 0x247b;
+  constexpr std::uint32_t ppen = 0x24b0;
+  constexpr std::uint32_t ppctl = 0x24b1;
+  constexpr std::uint32_t ppchan = 0x24b2;
+  constexpr std::uint32_t ppfifo = 0x24d0;
+  constexpr std::uint32_t pdap_global_enable = 0x80;
+  constexpr std::uint32_t pdap_receive_enable = 0x80000000;
+  constexpr std::uint32_t pdap_byte_mask = 0x000ff000;
+  constexpr unsigned int timing_field_shift = 15;
+  constexpr unsigned int pb11 = 10;
+  constexpr unsigned int pb12 = 11;
+  constexpr std::uint32_t synthetic_instruction_pc = 0x90000;
+  constexpr std::uint32_t register_settle_clocks = 11;
+  lead_a1::SharcMemory memory;
+  lead_a1::SharcSpi spi{lead_a1::SharcSpiSlaveBootReference{}};
+  lead_a1::SharcSpiPort spi_port(spi);
+  lead_a1::SharcApplicationIo receiver(memory, spi_port);
+  using Cycle = lead_a1::SharcApplicationIo::Cycle;
+  const auto access = [&](std::uint32_t address, bool write) {
+    const std::array accesses{sharc::AbsoluteDataAccess{
+        .pc = synthetic_instruction_pc, .address = address, .write = write}};
+    receiver.bind_accesses(accesses);
+    memory.set_pc(synthetic_instruction_pc);
+    return receiver.before_instruction(synthetic_instruction_pc);
+  };
+  const auto configure = [&](std::uint32_t address, std::uint32_t value) {
+    require(access(address, true) == Cycle::instruction, "Receiver IOP write did not issue");
+    memory.begin_instruction();
+    memory.write({.address = address}, value);
+    memory.commit_instruction();
+    receiver.advance(register_settle_clocks);
+  };
+  configure(dai_enable2, 0);
+  configure(dai_enable3, 0);
+  configure(dai_clock2, pb11 << timing_field_shift);
+  configure(dai_frame2, pb12 << timing_field_shift);
+  configure(ppctl, pdap_receive_enable | pdap_byte_mask);
+  configure(ppchan, 1);
+  configure(ppen, pdap_global_enable);
+
+  constexpr std::array<std::uint8_t, 4> bytes{0x12, 0x34, 0x56, 0x78};
+  for (const auto byte : bytes) { receiver.sample_cs3_strobe(byte); }
+  constexpr unsigned int iop_read_clocks = 8;
+  require(access(ppfifo, false) == Cycle::waiting, "PDAP FIFO completed before the IOP response");
+  for (unsigned int cycle = 1; cycle < iop_read_clocks - 1; ++cycle) {
+    require(receiver.before_instruction(synthetic_instruction_pc) == Cycle::waiting,
+            "PDAP FIFO response arrived early");
+  }
+  require(receiver.before_instruction(synthetic_instruction_pc) == Cycle::read_response,
+          "PDAP FIFO response did not arrive at eight clocks");
+  memory.begin_instruction();
+  constexpr std::uint32_t assembled_word = 0x78563412;
+  require(memory.read({.address = ppfifo}) == assembled_word,
+          "The PDAP did not pack the real CS3 strobes in order");
+  memory.commit_instruction();
+}
+
 }
 
 int main() {
@@ -1219,6 +1349,9 @@ int main() {
     check_separate_timer_registers();
     check_timer_edges();
     check_a1r_inputs();
+    check_cs3_port_words();
+    check_cs3_board_schedule();
+    check_cs3_sharc_receiver();
   } catch (const std::exception &error) {
     std::cerr << error.what() << '\n';
     return 1;

@@ -52,6 +52,7 @@ public:
 
   void start_serial_dma(SharcControl &control, SharcSpi &spi, const SharcMemoryBusState &bus);
   void advance_serial_with(SharcApplicationIo &peer, SerialPeer external);
+  void sample_cs3_strobe(std::uint8_t byte);
   [[nodiscard]] bool dai_low_p2_pending() const;
   [[nodiscard]] bool sport_frame_pending(unsigned int transport) const;
   [[nodiscard]] bool instruction_pending() const;

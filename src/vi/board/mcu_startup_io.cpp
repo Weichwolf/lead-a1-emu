@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "vi/board/mcu_startup_io.hpp"
 
+#include "vi/board/cs3_command_port.hpp"
 #include "vi/board/midi_serial.hpp"
 #include "vi/board/panel_adc.hpp"
 #include "vi/board/pru_runtime.hpp"
@@ -43,6 +44,9 @@ constexpr unsigned int sharc_serial_event = 9;
 constexpr unsigned int first_pru_event = 10;
 constexpr unsigned int midi_receive_event = 12;
 constexpr unsigned int i2c0_event = 13;
+constexpr unsigned int cs3_event = 14;
+// Candidate EMIFA timing: four asynchronous clocks per byte at SYSCLK4.
+constexpr std::uint64_t cs3_strobe_cycles = 16;
 constexpr unsigned int i2c0_interrupt = 15;
 constexpr unsigned int uart1_receive_source = 53;
 constexpr std::uint64_t auxclk_period = 19;
@@ -163,6 +167,9 @@ void McuStartupIo::arm_boundary(std::uint64_t cycles) {
   schedule_usb(cycles);
   schedule_prus(cycles);
   schedule_i2c0(cycles);
+  if (cs3_command_.remaining_bytes() != 0 && !scheduler_.state().sources[cs3_event].next) {
+    scheduler_.rearm(cs3_event, cycles + cs3_strobe_cycles);
+  }
   while (const auto next = scheduler_.next()) {
     if (next->timestamp > cycles) { break; }
     const auto pending = scheduler_.claim();
@@ -170,6 +177,13 @@ void McuStartupIo::arm_boundary(std::uint64_t cycles) {
     dispatch(pending->event);
     if (event_faulted()) { return; }
   }
+}
+
+std::optional<std::uint64_t> McuStartupIo::cs3_write_completion() const {
+  const auto first = scheduler_.state().sources[cs3_event].next;
+  const auto bytes = cs3_command_.remaining_bytes();
+  if (!first || bytes == 0) { return {}; }
+  return *first + ((bytes - 1) * cs3_strobe_cycles);
 }
 
 void McuStartupIo::dispatch(BoardEvent event) {
@@ -192,6 +206,9 @@ void McuStartupIo::dispatch(BoardEvent event) {
   } else if (event.source == i2c0_event) {
     dispatch_i2c0(event);
     return;
+  } else if (event.source == cs3_event) {
+    dispatch_cs3(event);
+    return;
   } else if (event.source >= first_pru_event) {
     dispatch_pru(event);
     return;
@@ -211,6 +228,28 @@ void McuStartupIo::dispatch(BoardEvent event) {
     if (timer_clock_enabled()) { following = event.timestamp + auxclk_period; }
   }
   complete_event(event, following);
+}
+
+void McuStartupIo::dispatch_cs3(BoardEvent event) {
+  const auto strobe = cs3_command_.next_strobe();
+  const auto offset = strobe ? Cs3CommandPort::port_stride * strobe->transport : 0U;
+  try {
+    if (!strobe) { throw std::logic_error("CS3 event has no posted byte"); }
+    auto &application = dsp_devices_.at(strobe->transport).application;
+    if (!application.has_serial_dma()) {
+      throw std::runtime_error("CS3 transfer precedes startup of the SHARC application DMA");
+    }
+    application.sample_cs3_strobe(strobe->value);
+    cs3_command_.complete_byte();
+    const auto next = cs3_command_.remaining_bytes() != 0
+                          ? std::optional{event.timestamp + cs3_strobe_cycles}
+                          : std::nullopt;
+    complete_event(event, next);
+  } catch (...) {
+    fault_ = McuIoFault{.operation = "EMIFA CS3 strobe",
+                        .access = {.address = cs3_command_base + offset, .size = 0},
+                        .cause = std::current_exception()};
+  }
 }
 
 void McuStartupIo::schedule_i2c0(std::uint64_t cycles) {
