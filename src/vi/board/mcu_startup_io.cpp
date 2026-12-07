@@ -58,6 +58,8 @@ constexpr unsigned int i2c1_interrupt = 51;
 constexpr unsigned int uart1_receive_source = 53;
 constexpr std::uint64_t auxclk_period = 19;
 constexpr std::uint64_t sysclk4_period = 4;
+// The candidate EEPROM programs a page in one millisecond of the ARM clock.
+constexpr std::uint64_t serial_eeprom_write_cycles = arm_reference_hz / 1'000;
 // The VM supplies bounded USB startup timing while the virtual cable is absent.
 constexpr std::uint64_t usb_reset_cycles = 16;
 constexpr std::uint64_t usb_phy_lock_cycles = 4 * auxclk_period;
@@ -108,7 +110,8 @@ std::optional<SerialEeprom> prepare_eeprom(std::span<const std::byte> image) {
   if (image.size() != SerialEeprom::size) {
     throw std::invalid_argument("The virtual EEPROM image must contain 256 KiB");
   }
-  return SerialEeprom(std::span<const std::byte, SerialEeprom::size>(image));
+  return SerialEeprom(std::span<const std::byte, SerialEeprom::size>(image),
+                      serial_eeprom_write_cycles);
 }
 
 }
@@ -324,7 +327,7 @@ void McuStartupIo::dispatch_i2c(BoardEvent event) {
     I2cResponse response;
     if (storage) {
       if (!eeprom_) { throw std::logic_error("I2C1 transfer without a virtual EEPROM"); }
-      response = eeprom_->respond(*request);
+      response = eeprom_->respond(*request, event.timestamp);
     } else {
       response = panel_adc_.respond(*request);
     }

@@ -1238,10 +1238,11 @@ std::array<armv5::CodeSpan, 8> stack_and_bss(std::span<const std::byte> code) {
           span(code, {.start = region_helper, .end = region_helper + instruction_bytes}, system)};
 }
 
-std::map<std::uint32_t, RuntimeGroup> runtime_groups(std::span<const std::byte> code,
-                                                     const RuntimePartition &partition) {
-  std::map<std::uint32_t, RuntimeGroup> groups;
-  for (const auto range : partition.ranges) {
+void add_runtime_ranges(std::map<std::uint32_t, RuntimeGroup> &groups,
+                        std::span<const std::byte> code,
+                        const RuntimePartition &partition,
+                        std::span<const ArmRange> ranges) {
+  for (const auto range : ranges) {
     auto start = range.start;
     while (start < range.end) {
       const auto group_end = (start & ~(runtime_group_size - 1U)) + runtime_group_size;
@@ -1251,6 +1252,12 @@ std::map<std::uint32_t, RuntimeGroup> runtime_groups(std::span<const std::byte> 
       start = end;
     }
   }
+}
+
+std::map<std::uint32_t, RuntimeGroup> runtime_groups(std::span<const std::byte> code,
+                                                     const RuntimePartition &partition) {
+  std::map<std::uint32_t, RuntimeGroup> groups;
+  add_runtime_ranges(groups, code, partition, partition.ranges);
   return groups;
 }
 
@@ -1407,6 +1414,9 @@ armv5::NativeImage prepare_os_irq(const OsArmMemoryView &memory, OsArmProfile pr
   const bool application_profile = profile == OsArmProfile::a1r_application;
   const auto &partition = application_profile ? a1r_post_mmu : post_mmu;
   auto groups = runtime_groups(memory.code, partition);
+  if (application_profile) {
+    add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_eeprom_ranges);
+  }
   std::vector<armv5::CodeTransition> transitions;
   add_runtime_jumps(groups, partition, transitions);
   if (application_profile) {
