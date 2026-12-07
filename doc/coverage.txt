@@ -367,8 +367,12 @@ ID  State    Current evidence / remaining work
              AINTC source 15. The board supplies centered voltage inputs
              to a provisional 8-bit ADC at address 0x65. Owned checks
              exercise repeated START, receive interrupt acknowledgement,
-             STOP scheduling and a disconnected peer's NACK. For the SPI
-             loader, the board binds each SHARC's RAM,
+             STOP scheduling and a disconnected peer's NACK. A supplied
+             256 KiB read-only I2C1 image uses SYSCLK4 and AINTC source 51.
+             The owned bus check selects the EEPROM word address through
+             0x50–0x53, performs a repeated START and reads across the
+             end of the device (Microchip DS20006197, sections 6 and 8).
+             For the SPI loader, the board binds each SHARC's RAM,
              receiver DMA, interrupt latch and GPIO/FLAG wiring to its
              independent core and schedules them on the ARM timeline.
              The SHARC pin covers unconditional MODE1 loads from pre-indexed

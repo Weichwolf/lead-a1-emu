@@ -211,12 +211,14 @@ fail(const NativeProcessors &processors, std::uint32_t variant, const McuStartup
 
 }
 
-void run_os(std::span<const char> bundle, std::optional<OsHostIo> host) {
+void run_os(std::span<const char> bundle,
+            std::optional<OsHostIo> host,
+            std::span<const std::byte> eeprom) {
   const OsRam ram(load_os(bundle));
   const auto [profile, panel] =
       host ? std::pair{OsArmProfile::a1r_application, PanelStartupInput::a1r_alternate}
            : std::pair{OsArmProfile::startup_reference, PanelStartupInput::reference};
-  McuStartupIo io(PllResetCause::power_on, panel);
+  McuStartupIo io(PllResetCause::power_on, panel, eeprom);
   OsHostSession host_session(host, io);
   auto image = prepare_os_arm(ram.code(), ram.arm0(), profile);
   NativeProcessors processors(ram.memory(), io.callbacks(), {});

@@ -10,6 +10,7 @@
 #include "vi/board/panel_scan_port.hpp"
 #include "vi/board/pru_runtime.hpp"
 #include "vi/board/scheduler.hpp"
+#include "vi/board/serial_eeprom.hpp"
 #include "vi/board/spi_nor_link.hpp"
 #include "vi/board/spi_sharc_bus.hpp"
 #include "vi/dsp/board/sharc_application_io.hpp"
@@ -42,6 +43,7 @@
 #include <armv5/core.hpp>
 #include <armv5/memory.hpp>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <exception>
 #include <optional>
@@ -65,7 +67,8 @@ public:
   using DacSink = void (*)(void *, const DacSerialFrame &) noexcept;
 
   explicit McuStartupIo(PllResetCause cause,
-                        PanelStartupInput panel = PanelStartupInput::reference);
+                        PanelStartupInput panel = PanelStartupInput::reference,
+                        std::span<const std::byte> eeprom = {});
   [[nodiscard]] armv5::Io callbacks();
 
   void bind_core(armv5::Core &mcu) noexcept { mcu_ = &mcu; }
@@ -106,6 +109,7 @@ private:
     std::uint32_t size;
     MemoryDevice *registers;
     bool yield_after_write{};
+    const I2c *i2c_controller{};
   };
 
   struct Dsp {
@@ -150,9 +154,9 @@ private:
   mcasp_dma_memory(std::uint32_t address, std::size_t bytes, bool writing) const;
   void complete_event(BoardEvent event, std::optional<std::uint64_t> following);
   void schedule_prus(std::uint64_t cycles);
-  void schedule_i2c0(std::uint64_t cycles);
-  void dispatch_i2c0(BoardEvent event);
-  void acknowledge_i2c0(std::uint32_t prior, bool vector_read);
+  void schedule_i2c(std::uint64_t cycles, unsigned int source);
+  void dispatch_i2c(BoardEvent event);
+  void acknowledge_i2c(const I2c &controller, std::uint32_t prior, bool vector_read);
   void schedule_usb(std::uint64_t cycles);
   void schedule_spi(std::uint64_t cycles);
   void publish_spi_events(DspBoundary boundary);
@@ -230,7 +234,8 @@ private:
   bool dsp_reset_released_{};
   PanelAdc panel_adc_;
   I2c i2c0_{{.scl = true, .sda = true}, I2cMaster::scheduled};
-  I2c i2c1_{{.scl = true, .sda = true}};
+  I2c i2c1_;
+  std::optional<SerialEeprom> eeprom_;
   // The ARM0 handoff makes the configuration port accessible.
   Mcasp mcasp1_;
   std::span<const armv5::Memory::Region> mcasp_dma_ram_;
@@ -282,8 +287,16 @@ private:
        {.base = mcasp1_base, .size = Mcasp::bytes, .registers = &mcasp1_},
        {.base = uart1_base, .size = 0x1000, .registers = &uart1_},
        {.base = usb0_base, .size = 0x1000, .registers = &usb0_, .yield_after_write = true},
-       {.base = i2c0_base, .size = 0x1000, .registers = &i2c0_, .yield_after_write = true},
-       {.base = i2c1_base, .size = 0x1000, .registers = &i2c1_},
+       {.base = i2c0_base,
+        .size = 0x1000,
+        .registers = &i2c0_,
+        .yield_after_write = true,
+        .i2c_controller = &i2c0_},
+       {.base = i2c1_base,
+        .size = 0x1000,
+        .registers = &i2c1_,
+        .yield_after_write = eeprom_.has_value(),
+        .i2c_controller = eeprom_ ? &i2c1_ : nullptr},
        {.base = gpio_base, .size = 0x1000, .registers = &gpio_, .yield_after_write = true},
        {.base = panel_base, .size = 8, .registers = &panel_},
        {.base = ContactScanPort::base,
@@ -293,7 +306,7 @@ private:
         .size = Cs3CommandPort::address_span,
         .registers = &cs3_command_,
         .yield_after_write = true}}};
-  static constexpr unsigned int event_sources = 16;
+  static constexpr unsigned int event_sources = 17;
   BoardScheduler scheduler_{BoardScheduleState{.sources = std::vector<BoardSource>(event_sources)}};
   armv5::Core *mcu_{};
   std::array<sharc::Core, 2> *dsps_{};

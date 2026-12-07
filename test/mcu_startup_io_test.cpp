@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "vi/board/cs3_command_port.hpp"
 #include "vi/board/mcu_startup_io.hpp"
+#include "vi/board/serial_eeprom.hpp"
 #include "vi/dsp/board/sharc_application_io.hpp"
 #include "vi/dsp/memory/sharc_memory.hpp"
 #include "vi/dsp/peripherals/sharc_spi.hpp"
@@ -22,6 +23,7 @@
 #include <span>
 #include <stdexcept>
 #include <string_view>
+#include <vector>
 
 namespace {
 
@@ -564,8 +566,10 @@ void check_i2c_handoff() {
           "I2C1 software reset did not restore transmit-ready status");
 }
 
-class I2c0Fixture {
+class I2cFixture {
 public:
+  static constexpr std::uint32_t i2c0_base = 0x01c22000;
+  static constexpr std::uint32_t i2c1_base = 0x01e28000;
   static constexpr std::uint32_t interrupt_mask = 0x04;
   static constexpr std::uint32_t status = 0x08;
   static constexpr std::uint32_t low_divider = 0x0c;
@@ -578,28 +582,40 @@ public:
   static constexpr std::uint32_t vector = 0x28;
   static constexpr std::uint32_t prescaler = 0x30;
 
+  explicit I2cFixture(std::uint32_t base, std::span<const std::byte> eeprom = {})
+      : base_(base),
+        board_(lead_a1::PllResetCause::power_on, lead_a1::PanelStartupInput::reference, eeprom) {}
+
   void write(std::uint32_t offset, std::uint32_t value) {
     const auto io = board_.callbacks();
-    require(io.write(io.owner, base + offset, word_bytes, value), "I2C0 write failed");
+    require(io.write(io.owner, base_ + offset, word_bytes, value), "I2C write failed");
   }
 
-  [[nodiscard]] std::uint32_t read(std::uint32_t offset) {
+  [[nodiscard]] std::uint32_t read(std::uint32_t offset) { return read_mmio(base_ + offset); }
+
+  [[nodiscard]] std::uint32_t read_mmio(std::uint32_t mmio_address) {
     std::uint32_t value = 0;
     const auto io = board_.callbacks();
-    require(io.read(io.owner, base + offset, word_bytes, value), "I2C0 read failed");
+    require(io.read(io.owner, mmio_address, word_bytes, value), "MMIO read failed during I2C test");
     return value;
   }
 
   void grant(std::uint64_t duration) {
+    clock(duration);
+    require(!board_.fault(), "Scheduled I2C transfer failed");
+  }
+
+  void clock(std::uint64_t duration) {
     board_.arm_boundary(cycles_);
     const auto deadline = cycles_ + duration;
-    require(board_.next_event_cycle() == deadline, "Wrong I2C0 deadline");
+    require(board_.next_event_cycle() == deadline, "Wrong I2C deadline");
     board_.arm_boundary(deadline - 1);
-    require(board_.next_event_cycle() == deadline, "I2C0 byte completed early");
+    require(board_.next_event_cycle() == deadline, "I2C byte completed early");
     board_.arm_boundary(deadline);
-    require(!board_.fault(), "I2C0 scheduled action failed");
     cycles_ = deadline;
   }
+
+  [[nodiscard]] const std::optional<lead_a1::McuIoFault> &fault() const { return board_.fault(); }
 
   void start(std::uint32_t request) {
     write(count, 1);
@@ -607,13 +623,13 @@ public:
   }
 
 private:
-  static constexpr std::uint32_t base = 0x01c22000;
-  lead_a1::McuStartupIo board_{lead_a1::PllResetCause::power_on};
+  std::uint32_t base_;
+  lead_a1::McuStartupIo board_;
   std::uint64_t cycles_{};
 };
 
 void check_panel_adc_bus() {
-  using Bus = I2c0Fixture;
+  using Bus = I2cFixture;
   constexpr std::uint32_t release = 0x20;
   constexpr std::uint32_t enable_receive_irq = 0x08;
   constexpr std::uint32_t receive_event = 4;
@@ -631,7 +647,7 @@ void check_panel_adc_bus() {
   // AUXCLK/3/20 yields a 400 kHz SCL. A byte with ACK takes nine SCL periods.
   constexpr std::uint64_t scl_cycles = 1'140;
   constexpr std::uint64_t byte_cycles = 10'260;
-  Bus bus;
+  Bus bus(Bus::i2c0_base);
   bus.write(Bus::prescaler, 2);
   bus.write(Bus::low_divider, 5);
   bus.write(Bus::high_divider, 5);
@@ -668,6 +684,76 @@ void check_panel_adc_bus() {
   bus.grant(scl_cycles);
   require((bus.read(Bus::status) & (busy | stopped | nack)) == (stopped | nack),
           "I2C0 disconnected address was acknowledged");
+}
+
+void check_eeprom_bus() {
+  using Bus = I2cFixture;
+  constexpr std::uint32_t release = 0x20;
+  constexpr std::uint32_t enable_receive_irq = 0x08;
+  constexpr std::uint32_t receive_event = 4;
+  constexpr std::uint32_t write_repeated_start = 0x2620;
+  constexpr std::uint32_t write_and_stop = 0x2e20;
+  constexpr std::uint32_t read_and_stop = 0x2c20;
+  constexpr std::uint32_t stopped = 0x20;
+  constexpr std::uint32_t nack = 0x02;
+  constexpr std::uint32_t final_bank = 0x53;
+  constexpr std::uint32_t other_bank = 0x51;
+  constexpr std::uint32_t other_device = 0x54;
+  constexpr std::uint32_t address_byte = 0xff;
+  constexpr std::uint32_t aintc_pending_bank1 = 0xfffee204;
+  constexpr unsigned int i2c1_pending_bit = 19; // Global source 51.
+  constexpr std::uint8_t final_byte = 0x36;
+  constexpr std::uint8_t first_byte = 0x8e;
+  // SYSCLK4 is one tick per four ARM base cycles. The selected SCL period is 60 ticks.
+  constexpr std::uint64_t scl_cycles = 240;
+  constexpr std::uint64_t byte_cycles = 2'160;
+  std::vector<std::byte> data(lead_a1::SerialEeprom::size);
+  data.front() = std::byte{first_byte};
+  data.back() = std::byte{final_byte};
+  Bus bus(Bus::i2c1_base, data);
+  bus.write(Bus::prescaler, 2);
+  bus.write(Bus::low_divider, 5);
+  bus.write(Bus::high_divider, 5);
+  bus.write(Bus::mode, release);
+  bus.write(Bus::interrupt_mask, enable_receive_irq);
+  bus.write(Bus::address, final_bank);
+  bus.write(Bus::count, 2);
+  bus.write(Bus::mode, write_repeated_start);
+  bus.write(Bus::transmit, address_byte);
+  bus.grant(byte_cycles);
+  bus.grant(byte_cycles);
+  bus.write(Bus::transmit, address_byte);
+  bus.grant(byte_cycles);
+
+  bus.write(Bus::address, other_bank);
+  bus.write(Bus::count, 2);
+  bus.write(Bus::mode, read_and_stop);
+  bus.grant(byte_cycles);
+  bus.grant(byte_cycles);
+  require(bus.read_mmio(aintc_pending_bank1) == (1U << i2c1_pending_bit),
+          "I2C1 receive-ready did not pulse AINTC source 51");
+  require(bus.read(Bus::vector) == receive_event && bus.read(Bus::receive) == final_byte,
+          "I2C1 current-address read replaced the selected bank");
+  bus.grant(byte_cycles);
+  require(bus.read(Bus::vector) == receive_event && bus.read(Bus::receive) == first_byte,
+          "I2C1 sequential read failed to wrap the device address");
+  bus.grant(scl_cycles);
+  bus.write(Bus::status, stopped);
+
+  bus.write(Bus::address, other_device);
+  bus.start(read_and_stop);
+  bus.grant(byte_cycles);
+  bus.grant(scl_cycles);
+  require((bus.read(Bus::status) & nack) != 0, "I2C1 acknowledged a different A2 device");
+  bus.write(Bus::status, nack | stopped);
+  bus.write(Bus::address, final_bank);
+  constexpr unsigned int write_with_payload = 3;
+  bus.write(Bus::count, write_with_payload);
+  bus.write(Bus::mode, write_and_stop);
+  bus.clock(byte_cycles);
+  const auto &fault = bus.fault();
+  require(fault && fault->access.address == Bus::i2c1_base && fault->cause,
+          "I2C1 lost the contextual fault for a write to the read-only image");
 }
 
 void check_uart_handoff() {
@@ -1520,6 +1606,7 @@ int main() {
     check_usb_reset_and_phy();
     check_usb_endpoints();
     check_i2c_handoff();
+    check_eeprom_bus();
     check_panel_adc_bus();
     check_uart_handoff();
     check_uart1_receive();

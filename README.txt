@@ -94,6 +94,10 @@ The Linux JACK option uses the existing JACK session at the selected rate:
 
   build/release/lead-a1-emu --jack 48000 doc/local/reference/firmware.bin
 
+Both firmware run commands accept --eeprom EEPROM_IMAGE after the bundle
+path. The board reads the supplied 256 KiB image through its I2C1 controller
+and the candidate serial EEPROM. The image is read-only.
+
 The VM opens the JACK ports after the original foreground scheduler, MIDI
 listener and McASP stream reach their ready boundaries. The ports are midi_in
 and out_1 through out_4 under the lead-a1-emu client. The candidate clock
