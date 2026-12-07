@@ -367,11 +367,16 @@ ID  State    Current evidence / remaining work
              AINTC source 15. The board supplies centered voltage inputs
              to a provisional 8-bit ADC at address 0x65. Owned checks
              exercise repeated START, receive interrupt acknowledgement,
-             STOP scheduling and a disconnected peer's NACK. A supplied
-             256 KiB read-only I2C1 image uses SYSCLK4 and AINTC source 51.
-             The owned bus check selects the EEPROM word address through
-             0x50–0x53, performs a repeated START and reads across the
-             end of the device (Microchip DS20006197, sections 6 and 8).
+             STOP scheduling and a disconnected peer's NACK. I2C1 uses
+             SYSCLK4 and AINTC source 51 with a supplied 256 KiB image.
+             The VM copies the image and stages byte and page writes
+             until STOP, then programs the page after a candidate
+             one-millisecond cycle. A zero-count repeat-mode transaction
+             clocks the address and exposes ACK or NACK before STOP.
+             Owned checks cover repeated START, device read wrap,
+             page-write wrap, and the busy-to-ready polling boundary.
+             The candidate uses the AT24CM02 protocol and the C674x
+             controller's I2C register contract.
              For the SPI loader, the board binds each SHARC's RAM,
              receiver DMA, interrupt latch and GPIO/FLAG wiring to its
              independent core and schedules them on the ARM timeline.
@@ -847,6 +852,10 @@ ID  State    Current evidence / remaining work
              ARMv5 continuation fix, the original IRQ returned from
              variant 1068 to 1074 at the same PC and cycle. A separate
              authored three-variant replay checks both nested returns.
+             The diagnostic run next reads I2C1 status at 0xc01745dc.
+             ARM926 replay from the saved return state reads 128 EEPROM
+             bytes, writes a 64-byte payload and polls for readiness
+             with the board's EEPROM and controller models.
              The physical PWM connection, contact levels and A1R straps
              remain open.
              OS readiness, live PCM and restart remain open.

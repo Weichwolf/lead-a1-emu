@@ -605,6 +605,12 @@ public:
     require(!board_.fault(), "Scheduled I2C transfer failed");
   }
 
+  void advance(std::uint64_t duration) {
+    cycles_ += duration;
+    board_.arm_boundary(cycles_);
+    require(!board_.fault(), "I2C advance failed");
+  }
+
   void clock(std::uint64_t duration) {
     board_.arm_boundary(cycles_);
     const auto deadline = cycles_ + duration;
@@ -747,13 +753,96 @@ void check_eeprom_bus() {
   require((bus.read(Bus::status) & nack) != 0, "I2C1 acknowledged a different A2 device");
   bus.write(Bus::status, nack | stopped);
   bus.write(Bus::address, final_bank);
-  constexpr unsigned int write_with_payload = 3;
-  bus.write(Bus::count, write_with_payload);
+  constexpr unsigned int incomplete_word_address = 1;
+  bus.write(Bus::count, incomplete_word_address);
   bus.write(Bus::mode, write_and_stop);
   bus.clock(byte_cycles);
   const auto &fault = bus.fault();
   require(fault && fault->access.address == Bus::i2c1_base && fault->cause,
-          "I2C1 lost the contextual fault for a write to the read-only image");
+          "I2C1 lost the contextual fault for an incomplete EEPROM word address");
+}
+
+constexpr std::uint64_t eeprom_scl_cycles = 240;
+constexpr std::uint64_t eeprom_byte_cycles = 2'160;
+
+void require_eeprom_probe(I2cFixture &bus, bool acknowledged) {
+  using Bus = I2cFixture;
+  constexpr std::uint32_t transmit_probe = 0x26a0;
+  constexpr std::uint32_t register_ready = 0x04;
+  constexpr std::uint32_t stop = 0x0800;
+  constexpr std::uint32_t busy = 0x1000;
+  constexpr std::uint32_t nack = 0x02;
+  constexpr std::uint32_t stopped = 0x20;
+  bus.write(Bus::count, 0);
+  bus.write(Bus::mode, transmit_probe);
+  bus.grant(eeprom_byte_cycles);
+  const auto result = bus.read(Bus::status) & (register_ready | busy | nack);
+  require(result == (register_ready | busy | (acknowledged ? 0 : nack)),
+          "I2C1 address probe completed with the wrong ACK status");
+  bus.write(Bus::mode, bus.read(Bus::mode) | stop);
+  bus.grant(eeprom_scl_cycles);
+  require((bus.read(Bus::status) & (busy | stopped)) == stopped,
+          "I2C1 address probe did not release on STOP");
+  bus.write(Bus::status, nack | stopped);
+}
+
+std::uint32_t read_eeprom_byte(I2cFixture &bus, std::uint16_t address) {
+  using Bus = I2cFixture;
+  constexpr unsigned int address_shift = 8;
+  constexpr std::uint16_t byte_mask = 0xff;
+  constexpr std::uint32_t select_word = 0x2620;
+  constexpr std::uint32_t read_and_stop = 0x2c20;
+  bus.write(Bus::count, 2);
+  bus.write(Bus::mode, select_word);
+  bus.write(Bus::transmit, address >> address_shift);
+  bus.grant(eeprom_byte_cycles);
+  bus.grant(eeprom_byte_cycles);
+  bus.write(Bus::transmit, address & byte_mask);
+  bus.grant(eeprom_byte_cycles);
+  bus.start(read_and_stop);
+  bus.grant(eeprom_byte_cycles);
+  bus.grant(eeprom_byte_cycles);
+  const auto value = bus.read(Bus::receive);
+  bus.grant(eeprom_scl_cycles);
+  return value;
+}
+
+void check_eeprom_page_write() {
+  using Bus = I2cFixture;
+  constexpr std::uint32_t release = 0x20;
+  constexpr std::uint32_t eeprom_address = 0x50;
+  constexpr std::uint32_t write_and_stop = 0x2e20;
+  constexpr std::uint16_t end_of_page = 0x00ff;
+  constexpr std::uint16_t next_page = 0x0100;
+  constexpr std::uint8_t untouched = 0x71;
+  constexpr std::uint8_t last = 0xa7;
+  constexpr std::uint8_t first = 0x21;
+  constexpr std::uint8_t second = 0x3c;
+  constexpr std::uint64_t write_cycles = 456'000;
+  constexpr std::array bytes{std::uint8_t{0}, std::uint8_t{0xff}, last, first, second};
+  std::vector<std::byte> image(lead_a1::SerialEeprom::size, std::byte{untouched});
+  Bus bus(Bus::i2c1_base, image);
+  bus.write(Bus::prescaler, 2);
+  bus.write(Bus::low_divider, 5);
+  bus.write(Bus::high_divider, 5);
+  bus.write(Bus::mode, release);
+  bus.write(Bus::address, eeprom_address);
+  bus.write(Bus::count, bytes.size());
+  bus.write(Bus::mode, write_and_stop);
+  bus.grant(eeprom_byte_cycles);
+  for (const auto byte : bytes) {
+    bus.write(Bus::transmit, byte);
+    bus.grant(eeprom_byte_cycles);
+  }
+  bus.grant(eeprom_scl_cycles);
+  bus.advance(write_cycles - eeprom_byte_cycles - 1);
+  require_eeprom_probe(bus, false);
+  require_eeprom_probe(bus, true);
+  require(read_eeprom_byte(bus, end_of_page) == last && read_eeprom_byte(bus, 0) == first &&
+              read_eeprom_byte(bus, 1) == second && read_eeprom_byte(bus, next_page) == untouched,
+          "EEPROM programming did not preserve its physical page boundary");
+  require(image[end_of_page] == std::byte{untouched} && image[0] == std::byte{untouched},
+          "EEPROM programming changed the supplied image");
 }
 
 void check_uart_handoff() {
@@ -1616,6 +1705,7 @@ int main() {
     check_usb_endpoints();
     check_i2c_handoff();
     check_eeprom_bus();
+    check_eeprom_page_write();
     check_panel_adc_bus();
     check_uart_handoff();
     check_uart1_receive();

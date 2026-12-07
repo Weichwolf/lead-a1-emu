@@ -29,6 +29,7 @@ constexpr std::uint32_t sda = 2;
 constexpr std::uint32_t reset_release = 0x20;
 constexpr std::uint32_t start = 0x2000;
 constexpr std::uint32_t stop = 0x0800;
+constexpr std::uint32_t repeat = 0x0080;
 constexpr std::uint32_t master = 0x0400;
 constexpr std::uint32_t transmit = 0x0200;
 constexpr std::uint32_t receive_ready = 0x08;
@@ -36,7 +37,8 @@ constexpr std::uint32_t register_ready = 0x04;
 constexpr std::uint32_t transmit_ready = 0x10;
 constexpr std::uint32_t stopped = 0x20;
 constexpr std::uint32_t missing_ack = 0x02;
-constexpr std::uint32_t transfer_mode_bits = reset_release | master | transmit | start | stop;
+constexpr std::uint32_t transfer_mode_bits =
+    reset_release | master | transmit | start | stop | repeat;
 constexpr std::uint32_t slave_address_mask = 0x7f;
 constexpr std::uint32_t scl_busy = 0x1000;
 constexpr std::uint32_t low_interrupt_events = 0x3f;
@@ -100,7 +102,7 @@ void I2c::complete_transfer(I2cResponse response) {
   if (state.address_pending) {
     state.address_pending = false;
     state.mode &= ~start;
-    if (response.accepted) { return; }
+    if (response.accepted && state.remaining != 0) { return; }
   } else {
     if (response.data) {
       state.input = response.data;
@@ -238,9 +240,14 @@ void I2c::write_mode(State &state, std::uint32_t value) {
   }
   if (master_ == I2cMaster::unbound) { throw std::runtime_error("I2C master is unbound"); }
   constexpr auto master_start = reset_release | master | start;
+  const auto repeated = (value & repeat) != 0;
+  // A zero-count repeat-mode transmit clocks only the address. The owner issues STOP.
+  const bool address_probe =
+      repeated && (value & (transmit | stop)) == transmit && state.count == 0;
   if ((value & master_start) == master_start && (value & ~transfer_mode_bits) == 0 &&
-      (state.mode & reset_release) != 0 && state.count != 0 && state.remaining == 0 &&
-      !state.address_pending && !state.stop_pending && lines_.scl == true && lines_.sda == true) {
+      (state.mode & reset_release) != 0 && (address_probe || (!repeated && state.count != 0)) &&
+      state.remaining == 0 && !state.address_pending && !state.stop_pending && lines_.scl == true &&
+      lines_.sda == true) {
     state.mode = value;
     state.status = (state.status & ~register_ready) | scl_busy | transmit_ready;
     state.remaining = state.count;
