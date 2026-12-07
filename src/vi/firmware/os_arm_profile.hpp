@@ -15,8 +15,11 @@ inline constexpr std::uint32_t os_arm0_entry = 0xffff0020;
 inline constexpr std::uint32_t os_arm0_control =
     armv5::Registers::System::Mapping::reset_control | 0x2000;
 
+enum class OsArmProfile : std::uint8_t { startup_reference, a1r_application };
+
 [[nodiscard]] armv5::NativeImage prepare_os_arm(std::span<const std::byte> code,
-                                                std::span<const std::byte> arm0);
+                                                std::span<const std::byte> arm0,
+                                                OsArmProfile profile);
 
 struct OsArmMemoryView {
   std::span<const std::byte> code;
@@ -24,6 +27,7 @@ struct OsArmMemoryView {
   std::span<const std::byte> shared;
 };
 
-[[nodiscard]] armv5::NativeImage prepare_os_irq(const OsArmMemoryView &memory);
+[[nodiscard]] armv5::NativeImage prepare_os_irq(const OsArmMemoryView &memory,
+                                                OsArmProfile profile);
 
 }

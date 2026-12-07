@@ -24,6 +24,7 @@
 #include <span>
 #include <sstream>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace lead_a1 {
@@ -212,9 +213,12 @@ fail(const NativeProcessors &processors, std::uint32_t variant, const McuStartup
 
 void run_os(std::span<const char> bundle, std::optional<OsHostIo> host) {
   const OsRam ram(load_os(bundle));
-  McuStartupIo io(PllResetCause::power_on);
+  const auto [profile, panel] =
+      host ? std::pair{OsArmProfile::a1r_application, PanelStartupInput::a1r_alternate}
+           : std::pair{OsArmProfile::startup_reference, PanelStartupInput::reference};
+  McuStartupIo io(PllResetCause::power_on, panel);
   OsHostSession host_session(host, io);
-  auto image = prepare_os_arm(ram.code(), ram.arm0());
+  auto image = prepare_os_arm(ram.code(), ram.arm0(), profile);
   NativeProcessors processors(ram.memory(), io.callbacks(), {});
   auto &mcu = processors.mcu;
   io.bind_core(mcu);
@@ -247,7 +251,7 @@ void run_os(std::span<const char> bundle, std::optional<OsHostIo> host) {
     if (const auto request = io.ready_interrupt()) {
       if (!irq_prepared) {
         // The guest has installed its vector and the SRAM callback code is available.
-        image = prepare_os_irq(ram.arm_memory());
+        image = prepare_os_irq(ram.arm_memory(), profile);
         static_cast<void>(mcu.install(image, variant));
         irq_prepared = true;
       }

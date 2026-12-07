@@ -56,11 +56,14 @@ struct McuIoFault {
   std::exception_ptr cause;
 };
 
+enum class PanelStartupInput : std::uint8_t { reference, a1r_alternate };
+
 class McuStartupIo {
 public:
   using DacSink = void (*)(void *, const DacSerialFrame &) noexcept;
 
-  explicit McuStartupIo(PllResetCause cause);
+  explicit McuStartupIo(PllResetCause cause,
+                        PanelStartupInput panel = PanelStartupInput::reference);
   [[nodiscard]] armv5::Io callbacks();
 
   void bind_core(armv5::Core &mcu) noexcept { mcu_ = &mcu; }
