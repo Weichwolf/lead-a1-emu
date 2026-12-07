@@ -775,7 +775,14 @@ ID  State    Current evidence / remaining work
              ARM reached its caller with both DSPs and PRU1 running.
              The JACK entry selects the alternate panel sample and the
              matching authenticated ARM ranges and interrupt continuations.
-             The panel strap remains a VM input hypothesis.
+             A coupled run with CS2 set and GP4[6] high reached ARM PC
+             0xc0160ac0 after 56,934,240 ARM instructions. The original
+             application attempted a byte read at 0x8 using the zero board
+             service pointer at offset 0x74. With CS2 clear and GP4[6] high,
+             the original ARM reached PC 0xc015a5e0 after 19,843,693 ARM
+             instructions with a zero board object pointer at offset 0x40.
+             Both DSPs and PRU1 were running at each stop. The modeled
+             panel and GPIO samples remain input hypotheses.
              OS readiness, live PCM and restart remain open.
              An isolated replay using SHARC 6588471 and a supplied SPI
              stream reaches the terminal header at PC 0x8c019. It

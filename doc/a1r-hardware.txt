@@ -1156,6 +1156,15 @@ for the keyless A1R. The first missing device evidence is the CS2 and
 GP4[6] state at the original startup samples on an identified board. The P6
 continuity, device model reply and assembly revision remain open.
 
+In the 1.36 OS board object, byte +4 holds the CS2 sample and byte +5 holds
+GP4[6]. Two coupled ARM0 runs held GP4[6] high while varying CS2 and observed
+the separate fields in guest RAM. The CS2-set branch constructs the
+application object at +0x40 and rejoins common initialization. The common
+GP4[6] check permits the type-8 constructor at +0x74 when the GPIO is low.
+The CS2-clear and GPIO-high run reached the original application call with
++0x40 empty. The CS2-set and GPIO-high run reached a later call with +0x74
+empty. See coverage.txt for the two native stop points.
+
 Separate bounded probes ran the original Note Trig handler and note store
 with supplied logical panel events and voice queue state. With the handler
 active, a shifted press queued a press and release queued the matching note
