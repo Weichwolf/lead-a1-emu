@@ -77,6 +77,7 @@ constexpr std::uint8_t model_panel_selector = 1;
 constexpr std::uint8_t model_panel_inputs = 0x3f;
 constexpr std::uint8_t alternate_panel_inputs = 0x40;
 constexpr std::array<std::uint8_t, 4> alternate_panel_rows{2, 4, 8, 16};
+constexpr std::array<std::uint8_t, 9> contact_selectors{0, 1, 2, 4, 8, 16, 32, 64, 128};
 constexpr std::uint32_t panel_reference_mv = 2'500;
 // The VM supplies a centered analog profile until the panel is measured.
 constexpr auto panel_input_mv = [] {
@@ -136,11 +137,17 @@ McuStartupIo::McuStartupIo(PllResetCause cause,
       i2c1_({.scl = true, .sda = true}, eeprom.empty() ? I2cMaster::unbound : I2cMaster::scheduled),
       eeprom_(prepare_eeprom(eeprom)) {
   pll_.latch(cause);
-  gpio_.sample(model_gpio_bank, {.value = model_gpio_inputs, .known = all_gpio_inputs});
-  const bool alternate = panel == PanelStartupInput::a1r_alternate;
+  const bool contact_scan = panel == PanelStartupInput::a1r_contact_scan;
+  const std::uint16_t gpio_inputs = contact_scan ? 0 : model_gpio_inputs;
+  gpio_.sample(model_gpio_bank, {.value = gpio_inputs, .known = all_gpio_inputs});
+  const bool alternate = panel != PanelStartupInput::reference;
   panel_.sample(model_panel_selector, alternate ? alternate_panel_inputs : model_panel_inputs);
   if (alternate) {
     for (const auto selector : alternate_panel_rows) { panel_.sample(selector, 0); }
+  }
+  // These raw contact levels are a VM input hypothesis.
+  if (contact_scan) {
+    for (const auto selector : contact_selectors) { contacts_.sample(selector, 0); }
   }
 }
 
