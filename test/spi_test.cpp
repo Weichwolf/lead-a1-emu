@@ -401,6 +401,35 @@ void nor_read_requires_three_address_bytes() {
   }
 }
 
+void nor_read_maps_only_supplied_range() {
+  constexpr auto first = std::byte{0xd3};
+  constexpr auto last = std::byte{0x95};
+  constexpr std::array image{first, last};
+  constexpr std::uint32_t address = 0x080002;
+  constexpr std::uint32_t format = 8 | 0x200 | phase;
+  const auto open_read = [&](lead_a1::Spi &spi, lead_a1::SpiNorLink &nor, std::uint32_t low) {
+    for (const auto byte : std::array{0x03U, 0x08U, 0U, low}) {
+      require(nor_exchange(spi, nor, data1, hold | byte, false) == pullup_byte);
+    }
+  };
+  lead_a1::Spi spi({.chip_selects = 1, .previous_hold = false});
+  rejected(
+      [&] {
+        static_cast<void>(
+            lead_a1::SpiNorLink(spi, image, true, {}, lead_a1::SpiNorLink::capacity - 1));
+      },
+      "outside the 4 MiB array");
+  lead_a1::SpiNorLink nor(spi, image, true, {}, address);
+  configure(spi, format, false);
+  open_read(spi, nor, 2);
+  require(nor_exchange(spi, nor, data0, 0, true) == std::to_integer<std::uint32_t>(first));
+  require(nor_exchange(spi, nor, data1, 0, true) == std::to_integer<std::uint32_t>(last) &&
+          !nor.selected());
+  open_read(spi, nor, 1);
+  rejected([&] { static_cast<void>(nor_exchange(spi, nor, data1, 0, true)); },
+           "read outside capture at 0x80001");
+}
+
 void nor_read_id_uses_captured_bytes() {
   constexpr std::uint32_t manufacturer = 0x8b;
   constexpr std::uint32_t family = 0x65;
@@ -465,6 +494,7 @@ int main() {
     transactional_reads();
     explicit_previous_hold();
     nor_read_requires_three_address_bytes();
+    nor_read_maps_only_supplied_range();
     nor_read_id_uses_captured_bytes();
     nor_read_id_guards_unknown_bytes();
   } catch (const std::exception &error) {

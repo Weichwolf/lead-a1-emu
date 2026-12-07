@@ -37,6 +37,8 @@
 namespace lead_a1 {
 namespace {
 
+constexpr std::size_t os_bundle_flash_address = 0x080000;
+
 constexpr unsigned int psc_event = 0;
 constexpr unsigned int auxclk_event = 1;
 constexpr unsigned int spi_event = 2;
@@ -123,8 +125,8 @@ McuStartupIo::Dsp::Dsp() {
 
 McuStartupIo::McuStartupIo(PllResetCause cause,
                            PanelStartupInput panel,
-                           std::span<const std::byte> eeprom)
-    : spi_nor_(spi0_, {}, true, flash_id),
+                           StartupStorageInput storage)
+    : spi_nor_(spi0_, storage.firmware_bundle, true, flash_id, os_bundle_flash_address),
       spi_bus_(spi0_,
                gpio_,
                std::array{SpiSharcEndpoint{.receiver = &dsp_devices_[0].spi,
@@ -137,8 +139,9 @@ McuStartupIo::McuStartupIo(PllResetCause cause,
                                            .held_in_reset = true}},
                &spi_nor_),
       panel_adc_(panel_reference_mv, panel_input_mv),
-      i2c1_({.scl = true, .sda = true}, eeprom.empty() ? I2cMaster::unbound : I2cMaster::scheduled),
-      eeprom_(prepare_eeprom(eeprom)) {
+      i2c1_({.scl = true, .sda = true},
+            storage.eeprom.empty() ? I2cMaster::unbound : I2cMaster::scheduled),
+      eeprom_(prepare_eeprom(storage.eeprom)) {
   pll_.latch(cause);
   const bool contact_scan = panel == PanelStartupInput::a1r_contact_scan;
   const std::uint16_t gpio_inputs = contact_scan ? 0 : model_gpio_inputs;

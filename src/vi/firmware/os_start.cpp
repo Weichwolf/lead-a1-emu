@@ -218,7 +218,8 @@ void run_os(std::span<const char> bundle,
   const auto [profile, panel] =
       host ? std::pair{OsArmProfile::a1r_application, PanelStartupInput::a1r_contact_scan}
            : std::pair{OsArmProfile::startup_reference, PanelStartupInput::reference};
-  McuStartupIo io(PllResetCause::power_on, panel, eeprom);
+  McuStartupIo io(
+      PllResetCause::power_on, panel, {.eeprom = eeprom, .firmware_bundle = std::as_bytes(bundle)});
   OsHostSession host_session(host, io);
   auto image = prepare_os_arm(ram.code(), ram.arm0(), profile);
   NativeProcessors processors(ram.memory(), io.callbacks(), {});

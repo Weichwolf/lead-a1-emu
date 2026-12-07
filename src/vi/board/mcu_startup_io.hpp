@@ -62,13 +62,18 @@ struct McuIoFault {
 
 enum class PanelStartupInput : std::uint8_t { reference, a1r_alternate, a1r_contact_scan };
 
+struct StartupStorageInput {
+  std::span<const std::byte> eeprom;
+  std::span<const std::byte> firmware_bundle;
+};
+
 class McuStartupIo {
 public:
   using DacSink = void (*)(void *, const DacSerialFrame &) noexcept;
 
   explicit McuStartupIo(PllResetCause cause,
                         PanelStartupInput panel = PanelStartupInput::reference,
-                        std::span<const std::byte> eeprom = {});
+                        StartupStorageInput storage = {});
   [[nodiscard]] armv5::Io callbacks();
 
   void bind_core(armv5::Core &mcu) noexcept { mcu_ = &mcu; }

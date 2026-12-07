@@ -1416,6 +1416,8 @@ armv5::NativeImage prepare_os_irq(const OsArmMemoryView &memory, OsArmProfile pr
   auto groups = runtime_groups(memory.code, partition);
   if (application_profile) {
     add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_eeprom_ranges);
+    add_runtime_ranges(
+        groups, memory.code, partition, arm_profile::a1r_storage_continuation_ranges);
   }
   std::vector<armv5::CodeTransition> transitions;
   add_runtime_jumps(groups, partition, transitions);

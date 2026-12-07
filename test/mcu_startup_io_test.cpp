@@ -584,7 +584,9 @@ public:
 
   explicit I2cFixture(std::uint32_t base, std::span<const std::byte> eeprom = {})
       : base_(base),
-        board_(lead_a1::PllResetCause::power_on, lead_a1::PanelStartupInput::reference, eeprom) {}
+        board_(lead_a1::PllResetCause::power_on,
+               lead_a1::PanelStartupInput::reference,
+               {.eeprom = eeprom, .firmware_bundle = {}}) {}
 
   void write(std::uint32_t offset, std::uint32_t value) {
     const auto io = board_.callbacks();
