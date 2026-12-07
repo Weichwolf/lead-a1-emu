@@ -764,8 +764,12 @@ ID  State    Current evidence / remaining work
              McASP RX DMA wrote three 32-word zero frames to ARM DDR from
              0xc03345c0. The original ARM and DSP1 transferred 884 CS3
              words with an exact match in DSP SRAM. DSP0 raised FLAG1 in
-             response to its own command header. Its block was in progress
-             when ARM stopped at an undeclared interrupt continuation.
+             response to its own command header. A later paired run with
+             both reviewed core pins verified all 16 startup CS3 blocks.
+             All 11,168 words read from the two live DSP memories matched
+             the original ARM writes. The firmware then used both FLAG
+             handshakes to finish its individual address/value upload.
+             ARM reached its caller with both DSPs and PRU1 running.
              OS readiness, live PCM and restart remain open.
              An isolated replay using SHARC 6588471 and a supplied SPI
              stream reaches the terminal header at PC 0x8c019. It
@@ -824,8 +828,13 @@ ID  State    Current evidence / remaining work
              lanes through both frame halves and verify their output bits.
              The VM's paired SPORT0/1 replay with original DSP programs
              compares 237 startup words per lane and direction. These
-             words are zero. Guest PCM from host MIDI and delivery through
-             the host audio stack remain open. See dsp-roles.txt.
+             words are zero. The board can publish complete two-lane DAC
+             frames from the candidate DSP0 PB05/06 data and PB07/08 clock
+             and frame wiring. Owned checks verify 32 rising edges per
+             half, exact words and edge timestamps, and recovery after an
+             incomplete frame or missing clock. Guest PCM from host MIDI
+             and delivery through the host audio stack remain open. See
+             dsp-roles.txt.
 6   optional Searchable GTK parameter table covers slots A-D. Snapshot checks
              cover missing, invalid and stale state. A firmware-state producer
              and live parameter qualification remain open (parameter-ui.txt).

@@ -2,6 +2,7 @@
 #pragma once
 
 #include "vi/board/cs3_command_port.hpp"
+#include "vi/board/dac_serial.hpp"
 #include "vi/board/midi_serial.hpp"
 #include "vi/board/panel_adc.hpp"
 #include "vi/board/panel_scan_port.hpp"
@@ -55,6 +56,8 @@ struct McuIoFault {
 
 class McuStartupIo {
 public:
+  using DacSink = void (*)(void *, const DacSerialFrame &) noexcept;
+
   explicit McuStartupIo(PllResetCause cause);
   [[nodiscard]] armv5::Io callbacks();
 
@@ -63,6 +66,7 @@ public:
   void bind_dsps(std::array<sharc::Core, 2> &dsps);
   void bind_pru_system_ram(PruSystemRam ram) noexcept;
   void bind_mcasp_dma(std::span<const armv5::Memory::Region> ram) noexcept;
+  void bind_dac(void *owner, DacSink sink) noexcept;
 
   void queue_uart1_receive(MidiSerialTiming timing, std::span<const std::uint8_t> bytes);
   void arm_boundary(std::uint64_t cycles);
@@ -120,6 +124,7 @@ private:
   void dispatch_sharc_serial(BoardEvent event);
   void service_mcasp();
   static std::optional<bool> exchange_mcasp_serial(void *owner, SharcSportLines lines);
+  static void sample_dac(void *owner, DacSerialPins pins, std::uint64_t timestamp) noexcept;
   static void transfer_mcasp_dma(void *owner, const EdmaFifoFrame &request);
   [[nodiscard]] std::span<std::byte>
   mcasp_dma_memory(std::uint32_t address, std::size_t bytes, bool writing) const;
@@ -204,6 +209,9 @@ private:
   Mcasp mcasp1_;
   std::span<const armv5::Memory::Region> mcasp_dma_ram_;
   bool mcasp_irq_{};
+  DacSerial dac_;
+  void *dac_owner_{};
+  DacSink dac_sink_{};
   Uart uart1_;
   MidiSerial midi_input_;
   Syscfg syscfg_;

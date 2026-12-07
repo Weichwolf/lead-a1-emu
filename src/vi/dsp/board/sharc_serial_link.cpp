@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "vi/board/dac_serial.hpp"
 #include "vi/dsp/board/sharc_application_io.hpp"
 #include "vi/dsp/board/sharc_dma_fabric.hpp"
 #include "vi/dsp/memory/sharc_memory_bus.hpp"
@@ -175,7 +176,9 @@ void SharcApplicationIo::observe_sports(bool transmitting) {
   }
 }
 
-void SharcApplicationIo::advance_serial_with(SharcApplicationIo &peer, SerialPeer external) {
+void SharcApplicationIo::advance_serial_with(SharcApplicationIo &peer,
+                                             SerialPeer external,
+                                             std::uint64_t timestamp) {
   if (!serial_dma_ || !peer.serial_dma_) {
     throw std::logic_error("Both SHARC serial DMA fabrics must be active");
   }
@@ -191,6 +194,18 @@ void SharcApplicationIo::advance_serial_with(SharcApplicationIo &peer, SerialPee
   peer.observe_sports(true);
   route_sport_outputs();
   peer.route_sport_outputs();
+  if (external.observe_dac != nullptr) {
+    // The candidate DAC input follows the first DSP's driven DAI pads.
+    constexpr unsigned int pb05 = 4;
+    constexpr unsigned int pb06 = 5;
+    constexpr unsigned int pb07 = 6;
+    constexpr unsigned int pb08 = 7;
+    const auto pins = dai_pin_.drives(dai_enable_);
+    const DacSerialPins dac{.clock = pin_level(pins, {}, pb07),
+                            .frame = pin_level(pins, {}, pb08),
+                            .data = {pin_level(pins, {}, pb05), pin_level(pins, {}, pb06)}};
+    external.observe_dac(external.owner, dac, timestamp);
+  }
   // Use transport 1 SPORT0 timing and the direction indicated by the guest SRU.
   const auto drives = peer.dai_pin_.drives(peer.dai_enable_);
   auto lines = peer.sport_lines_.front();
