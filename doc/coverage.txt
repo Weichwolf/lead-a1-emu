@@ -373,9 +373,10 @@ ID  State    Current evidence / remaining work
              independent core and schedules them on the ARM timeline.
              The SHARC pin covers unconditional MODE1 loads from pre-indexed
              and post-modified DM and PM in Classic Type 3a and VISA Types
-             3a and 3b. The core fixtures check parcel advance, old-bank
-             circular writeback, Decode hold and subsequent bank selection
-             in Strict and FastFP32.
+             3a and 3b. Types 15a and 15b also apply an immediate offset
+             without index writeback. The core fixtures check parcel
+             advance, negative offsets, old-bank circular writeback, Decode
+             hold and subsequent bank selection in Strict and FastFP32.
              The board schedules PRU instructions, binds PRUSS event routing
              and shares MCU DDR and SRAM views with each PRU. A scheduled
              fixture moves a word from DDR to SRAM after a PRUSS event and
@@ -809,6 +810,14 @@ ID  State    Current evidence / remaining work
              zero contact samples passed the original scan-ready check and
              stopped at the next virtual call, PC 0xc0175f50, after 22,146,945 ARM
              instructions. PRU0 was running and both DSPs were still in reset.
+             With the observed virtual call edges present, a later run
+             constructs the original board service, registers the UART
+             MIDI listener and returns from McASP startup. It reaches an
+             undeclared timer callback at SRAM 0x80000030 after 39,922,527
+             ARM instructions and 51,195,587 base cycles with both DSPs
+             and both PRUs running. The native dispatch table names that
+             callback in 256 of 512 slots. The replay authenticates its SRAM
+             instructions against the supplied original segment.
              The physical PWM connection, contact levels and A1R straps
              remain open.
              OS readiness, live PCM and restart remain open.
