@@ -38,6 +38,11 @@ inline constexpr auto a1r_timer_callbacks = std::to_array<ArmRange>({
     {.start = 0x80001838, .end = 0x8000183c},
 });
 
+inline constexpr auto a1r_contact_scan_veneers = std::to_array<ArmRange>({
+    {.start = 0x800017b0, .end = 0x800017b4},
+    {.start = 0x800017f0, .end = 0x800017f4},
+});
+
 inline constexpr auto a1r_uart_receive_sram = std::to_array<ArmRange>({
     {.start = 0x800012bc, .end = 0x800012dc},
     {.start = 0x800017c8, .end = 0x800017cc},
@@ -291,7 +296,8 @@ inline constexpr auto a1r_mmu_ranges = std::to_array<ArmRange>({
     {.start = 0xc019c2a4, .end = 0xc019c2c8}, {.start = 0xc019d404, .end = 0xc019d460},
     {.start = 0xc019d4f4, .end = 0xc019d544}, {.start = 0xc019d588, .end = 0xc019d5a0},
     {.start = 0xc01a55a0, .end = 0xc01a55d0}, {.start = 0xc01a560c, .end = 0xc01a5618},
-    {.start = 0xc01a6124, .end = 0xc01a6134},
+    {.start = 0xc01a6124, .end = 0xc01a6134}, {.start = 0xc01607a0, .end = 0xc01608b0},
+    {.start = 0xc0175f78, .end = 0xc0175f84}, {.start = 0xc018ba38, .end = 0xc018ba5c},
 });
 
 inline constexpr auto a1r_mmu_jumps = std::to_array<RuntimeJump>({
@@ -1601,6 +1607,9 @@ inline constexpr auto a1r_mmu_jumps = std::to_array<RuntimeJump>({
     {.source_group = 0xc01b8000, .target = 0xc016b27c},
     {.source_group = 0xc01b8000, .target = 0xc016b774},
     {.source_group = 0xc01b8000, .target = 0xc016fec0},
+    {.source_group = 0xc0190000, .target = 0xc0175f78},
+    {.source_group = 0xc0170000, .target = 0xc018ba38},
+    {.source_group = 0xc0188000, .target = 0xc01607a0},
 });
 
 inline constexpr std::size_t a1r_startup_mmu_range_count = 85;

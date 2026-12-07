@@ -1306,6 +1306,34 @@ void add_panel_interrupt(std::map<std::uint32_t, RuntimeGroup> &groups,
   }
 }
 
+void add_contact_scan_callback(std::map<std::uint32_t, RuntimeGroup> &groups,
+                               const RuntimePartition &partition,
+                               std::span<const std::byte> shared,
+                               std::vector<armv5::CodeTransition> &transitions) {
+  constexpr ArmRange callback{.start = 0x80000030, .end = 0x8000019c};
+  constexpr std::uint32_t return_address = 0x80000054;
+  const auto entry_variant = partition.variant(0xc0190000);
+  const auto return_variant = partition.variant(0xc018ba38);
+  // The timer dispatcher sees the registered SRAM entry from any runtime region.
+  for (const auto &[id, group] : groups) {
+    if (id != entry_variant) {
+      transitions.push_back(
+          {.source_variant = id, .destination_variant = entry_variant, .address = callback.start});
+    }
+  }
+  for (const auto id : {entry_variant, return_variant}) {
+    auto &group = groups.at(id);
+    const auto start = id == entry_variant ? callback.start : return_address;
+    group.spans.push_back(
+        span(shared, {.start = start, .end = callback.end}, system, os_arm_shared_base));
+    for (const auto range : arm_profile::a1r_contact_scan_veneers) {
+      group.spans.push_back(span(shared, range, system, os_arm_shared_base));
+    }
+    group.entries.push_back(start);
+    std::ranges::sort(group.entries);
+  }
+}
+
 }
 
 armv5::NativeImage prepare_os_arm(std::span<const std::byte> code,
@@ -1381,7 +1409,10 @@ armv5::NativeImage prepare_os_irq(const OsArmMemoryView &memory, OsArmProfile pr
   auto groups = runtime_groups(memory.code, partition);
   std::vector<armv5::CodeTransition> transitions;
   add_runtime_jumps(groups, partition, transitions);
-  if (application_profile) { add_panel_interrupt(groups, partition, transitions); }
+  if (application_profile) {
+    add_panel_interrupt(groups, partition, transitions);
+    add_contact_scan_callback(groups, partition, memory.shared, transitions);
+  }
   const auto local = [&memory](ArmRange range, const std::uint32_t &mode) {
     return span(memory.local, range, mode, os_arm_local_base);
   };
