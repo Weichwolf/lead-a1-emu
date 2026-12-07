@@ -383,6 +383,9 @@ ID  State    Current evidence / remaining work
              Classic and full-width VISA Type 17a and compact VISA Type 17b
              write FLAGS with the existing delayed driver effect. The
              core fixtures check mixed-width advance and input retention.
+             Classic and VISA Type 14a apply the same effect after an
+             absolute DM or PM load. The core checks the upper word of a
+             long transfer and refuses conflicting direction and level writes.
              The pinned core also supports TPERIOD and TCOUNT transfers
              while the SHARC timer is disabled. Enabled countdown and
              interrupt delivery remain open in the core.
@@ -821,20 +824,14 @@ ID  State    Current evidence / remaining work
              instructions. PRU0 was running and both DSPs were still in reset.
              With the observed virtual call edges present, a later run
              constructs the original board service, registers the UART
-             MIDI listener and returns from McASP startup. It reaches an
-             undeclared timer callback at SRAM 0x80000030 after 39,922,527
-             ARM instructions and 51,195,587 base cycles with both DSPs
-             and both PRUs running. The native dispatch table names that
-             callback in 256 of 512 slots. The replay authenticates its SRAM
-             instructions against the supplied original segment. A local
-             profile with the first callback entry admitted passed that
-             boundary. McASP EDMA moved 32 zero words in each direction
-             before the same callback stopped in another ARM runtime
-             region at 51,233,369 base cycles.
-             The A1R prepared profile now routes the shared timer callback
-             from each runtime region to one entry. Native replays of two
-             captured dispatches match all 142 ARM926 replay PCs from that
-             entry through the start of the original IRQ return routine.
+             MIDI listener and returns from McASP startup. The A1R profile
+             routes the shared timer callback at 0x80000030 from each runtime
+             region to one entry. Two native callback replays match all
+             142 ARM926 replay PCs through the start of the IRQ return.
+             The coupled run then checks all 16 CS3 uploads. All 11,168
+             words read from both DSP memories match the ARM payloads.
+             The application reaches undeclared CODE at 0xc0109ca4 after
+             64,945,453 ARM base cycles with both DSPs and PRUs running.
              The physical PWM connection, contact levels and A1R straps
              remain open.
              OS readiness, live PCM and restart remain open.
