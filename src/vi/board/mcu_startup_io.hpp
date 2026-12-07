@@ -2,6 +2,7 @@
 #pragma once
 
 #include "vi/board/audio_clock.hpp"
+#include "vi/board/contact_scan_port.hpp"
 #include "vi/board/cs3_command_port.hpp"
 #include "vi/board/dac_serial.hpp"
 #include "vi/board/midi_serial.hpp"
@@ -71,6 +72,11 @@ public:
 
   void bind_dsps(std::array<sharc::Core, 2> &dsps);
   void bind_pru_system_ram(PruSystemRam ram) noexcept;
+
+  void sample_contact(std::uint8_t selector, std::optional<std::uint16_t> value) {
+    contacts_.sample(selector, value);
+  }
+
   void bind_mcasp_dma(std::span<const armv5::Memory::Region> ram) noexcept;
   void bind_dac(void *owner, DacSink sink) noexcept;
   void select_audio_clock(std::uint32_t sample_rate);
@@ -185,7 +191,7 @@ private:
   static constexpr std::uint32_t ehrpwm0_base = 0x01f00000;
   static constexpr std::uint32_t panel_base = 0x60000000;
   static constexpr std::uint32_t cs3_command_base = 0x62000000;
-  static constexpr std::size_t device_count = 25;
+  static constexpr std::size_t device_count = 26;
   static constexpr unsigned int gpio_register_pins = 144;
   PllResetStatus pll_;
   Edma edma_;
@@ -193,6 +199,7 @@ private:
   Psc psc_{PscInstance::psc0, 0, {.spi = ModuleState::enabled}};
   Psc psc1_{PscInstance::psc1, std::nullopt, {.ehrpwm = ModuleState::enabled}};
   PrussIntc pruss_{ModuleState::reset_disabled};
+  ContactScanPort contacts_;
   std::array<PruControl, 2> pru_controls_;
   PruRam pru0_data_{psc_, pru_data_bytes};
   PruRam pru1_data_{psc_, pru_data_bytes};
@@ -202,12 +209,14 @@ private:
                                                .instruction = pru0_instructions_,
                                                .local = pru0_data_,
                                                .peer = pru1_data_,
-                                               .interrupts = pruss_}),
+                                               .interrupts = pruss_,
+                                               .contacts = contacts_}),
                                    PruRuntime({.control = pru_controls_.back(),
                                                .instruction = pru1_instructions_,
                                                .local = pru1_data_,
                                                .peer = pru0_data_,
-                                               .interrupts = pruss_})}};
+                                               .interrupts = pruss_,
+                                               .contacts = contacts_})}};
   Timer64p timer0_;
   Timer64p timer1_;
   Gpio gpio_{Gpio::reset_reference(gpio_register_pins)};
@@ -277,6 +286,9 @@ private:
        {.base = i2c1_base, .size = 0x1000, .registers = &i2c1_},
        {.base = gpio_base, .size = 0x1000, .registers = &gpio_, .yield_after_write = true},
        {.base = panel_base, .size = 8, .registers = &panel_},
+       {.base = ContactScanPort::base,
+        .size = ContactScanPort::sample_bytes,
+        .registers = &contacts_},
        {.base = cs3_command_base,
         .size = Cs3CommandPort::address_span,
         .registers = &cs3_command_,

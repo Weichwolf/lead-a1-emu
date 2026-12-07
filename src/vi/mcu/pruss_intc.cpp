@@ -86,6 +86,13 @@ void PrussIntc::require_enabled() const {
   }
 }
 
+void PrussIntc::pulse(unsigned int event) {
+  if (pending_) { throw std::logic_error("PRUSS event during an active instruction"); }
+  if (module_ == ModuleState::enabled) {
+    update_index(current_.raw_status, event, event_count, true);
+  }
+}
+
 std::uint32_t PrussIntc::prioritized(const State &state, unsigned int host) {
   auto active = known(state.raw_status) & known(state.event_enable);
   auto best_channel = host_count;

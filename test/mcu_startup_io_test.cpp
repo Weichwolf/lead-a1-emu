@@ -1248,6 +1248,84 @@ void check_separate_timer_registers() {
           "The two timer instances share register state");
 }
 
+void check_clocked_contact_scan() {
+  constexpr std::uint32_t psc_command = 0x01c10120;
+  constexpr std::uint32_t psc_pru_control = 0x01c10a34;
+  constexpr std::uint32_t pru0_control = 0x01c37000;
+  constexpr std::uint32_t pru0_iram = 0x01c38000;
+  constexpr std::uint32_t sample_slot = 0x01c30010;
+  constexpr std::uint32_t global_enable = 0x01c34010;
+  constexpr std::uint32_t enable_event = 0x01c34028;
+  constexpr std::uint32_t enable_host = 0x01c34034;
+  constexpr std::uint32_t priority = 0x01c34900;
+  constexpr std::uint32_t timer_period = 0x01c20018;
+  constexpr std::uint32_t timer_control = 0x01c20020;
+  constexpr std::uint32_t timer_global = 0x01c20024;
+  constexpr std::uint32_t contact_port = 0x62004000;
+  constexpr std::uint32_t no_pending = 0x80000000;
+  constexpr std::uint32_t continuous12 = 0x80;
+  constexpr std::uint64_t first_match = 38;
+  constexpr unsigned int halfword_bytes = 2;
+  constexpr std::uint16_t sample0 = 0x75d2;
+  constexpr std::uint16_t sample1 = 0x3c96;
+  constexpr std::array code{
+      0xd11eff02U, // QBBS 2, r31, 30
+      0x21000000U, // JMP 0
+      0x240003e0U, // LDI r0, 3
+      0x81242080U, // SBCO &r0, c0, 0x24, 4
+      0x246200c1U, // LDI r1.w2, 0x6200
+      0x24400081U, // LDI r1.w0, 0x4000
+      0x240000e3U, // LDI r3, 0
+      0xf1000183U, // LBBO &r3.b0, r1, 0, 2
+      0x81102383U, // SBCO &r3.b0, c3, 16, 4
+      0x24008002U, // LDI r2.b0, 0x80
+      0xe1000102U, // SBBO &r2.b0, r1, 0, 1
+      0x2a000000U, // HALT
+  };
+  lead_a1::McuStartupIo board(lead_a1::PllResetCause::power_on);
+  const auto io = board.callbacks();
+  const auto wr = [&](std::uint32_t addr, std::uint32_t value) {
+    require(io.write(io.owner, addr, word_bytes, value), "Contact fixture write failed");
+  };
+  std::uint32_t result{};
+  require(io.write(io.owner, contact_port, 1, 0) &&
+              !io.read(io.owner, contact_port, halfword_bytes, result),
+          "Unsupplied contact sample became known");
+  board.sample_contact(0, sample0);
+  board.sample_contact(0x80, sample1);
+  require(!io.write(io.owner, contact_port, 1, 3) &&
+              io.read(io.owner, contact_port, halfword_bytes, result) && result == sample0,
+          "Invalid selector changed the ARM contact sample");
+
+  wr(psc_pru_control, 3);
+  wr(psc_command, 1);
+  board.arm_boundary(0);
+  board.arm_boundary(1);
+  for (unsigned int index = 0; index < code.size(); ++index) {
+    wr(pru0_iram + (index * word_bytes), code[index]);
+  }
+  wr(global_enable, 1);
+  wr(enable_event, 3);
+  wr(enable_host, 0);
+  wr(timer_global, 5);
+  wr(timer_period, 2);
+  wr(timer_control, continuous12);
+  wr(pru0_control, 3);
+  board.arm_boundary(2);
+  board.arm_boundary(first_match - 1);
+  require(io.read(io.owner, priority, word_bytes, result) && result == no_pending,
+          "Contact PRU event arrived before the Timer0 compare");
+  board.arm_boundary(first_match);
+  require(io.read(io.owner, priority, word_bytes, result) && result == 3,
+          "Timer0 match did not route to contact PRU event 3");
+  board.arm_boundary(first_match + 12);
+  require(!board.pru_running_pcs().front() && io.read(io.owner, priority, word_bytes, result) &&
+              result == no_pending && io.read(io.owner, sample_slot, word_bytes, result) &&
+              result == sample0 && io.read(io.owner, contact_port, halfword_bytes, result) &&
+              result == sample1,
+          "PRU0 did not acknowledge the timer, copy the sample and select the next phase");
+}
+
 void check_timer_edges() {
   constexpr std::uint32_t timer0_counter34 = 0x01c20014;
   constexpr std::uint32_t timer0_period34 = 0x01c2001c;
@@ -1456,6 +1534,7 @@ int main() {
     check_psc_transition();
     check_pru_memory();
     check_pru_clocked_host_event();
+    check_clocked_contact_scan();
     check_separate_timer_registers();
     check_timer_edges();
     constexpr std::uint32_t reference_panel = 0x3f;

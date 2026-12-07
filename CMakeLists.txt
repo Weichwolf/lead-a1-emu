@@ -67,6 +67,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 endif()
 
 add_library(lead_a1_hardware STATIC
+  src/vi/board/contact_scan_port.cpp
   src/vi/board/cs3_command_port.cpp
   src/vi/board/dac_serial.cpp
   src/vi/board/midi_serial.cpp
