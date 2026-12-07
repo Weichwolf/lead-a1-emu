@@ -377,6 +377,9 @@ ID  State    Current evidence / remaining work
              without index writeback. The core fixtures check parcel
              advance, negative offsets, old-bank circular writeback, Decode
              hold and subsequent bank selection in Strict and FastFP32.
+             Classic Type 5a and compact VISA Type 5b also load MODE1 from
+             the selected R or S bank before the Decode hold. The fixtures
+             check writable bits, parcel advance and snapshot replay.
              The pinned core also supports TPERIOD and TCOUNT transfers
              while the SHARC timer is disabled. Enabled countdown and
              interrupt delivery remain open in the core.
@@ -820,7 +823,11 @@ ID  State    Current evidence / remaining work
              ARM instructions and 51,195,587 base cycles with both DSPs
              and both PRUs running. The native dispatch table names that
              callback in 256 of 512 slots. The replay authenticates its SRAM
-             instructions against the supplied original segment.
+             instructions against the supplied original segment. A local
+             profile with the first callback entry admitted passed that
+             boundary. McASP EDMA moved 32 zero words in each direction
+             before the same callback stopped in another ARM runtime
+             region at 51,233,369 base cycles.
              The physical PWM connection, contact levels and A1R straps
              remain open.
              OS readiness, live PCM and restart remain open.
