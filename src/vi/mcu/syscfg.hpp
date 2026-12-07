@@ -13,12 +13,16 @@ namespace lead_a1 {
 // power-on profile. The board supplies the sampled pins at reset release.
 class Syscfg final : public MemoryDevice {
 public:
+  static constexpr std::uint32_t cfgchip1_offset = 0x180;
+
   explicit Syscfg(std::optional<std::uint16_t> pins = std::nullopt, bool usb_vbus = false);
 
   void latch(std::optional<std::uint16_t> pins);
   [[nodiscard]] bool usb_phy_can_lock() const noexcept;
 
   [[nodiscard]] bool usb_phy_locked() const noexcept { return current_.usb_phy_locked; }
+
+  [[nodiscard]] bool pwm_timebase_enabled() const noexcept { return current_.pwm_timebase; }
 
   void complete_usb_phy_lock();
   [[nodiscard]] std::uint16_t spi_output_mask(unsigned int controller) const;
@@ -38,6 +42,7 @@ private:
     std::array<std::uint32_t, 3> pinmux{};
     std::uint32_t usb_config{usb_reset_configuration};
     bool usb_phy_locked{};
+    bool pwm_timebase{};
     Protection protection{Protection::locked};
   };
 

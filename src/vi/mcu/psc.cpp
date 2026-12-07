@@ -18,6 +18,7 @@ constexpr std::uint32_t mdstat_base = 0x800;
 constexpr std::uint32_t mdctl_base = 0xa00;
 constexpr unsigned int word_bytes = 4;
 constexpr unsigned int pru_module = 13;
+constexpr unsigned int ehrpwm_module = 17;
 
 unsigned int spi_module(PscInstance instance) {
   switch (instance) {
@@ -43,24 +44,33 @@ Psc::Psc(PscInstance instance,
          std::optional<std::uint32_t> idle_ptcmd_sample,
          PscModuleStates initial)
     : spi_module_(spi_module(instance)),
-      has_pru_(instance == PscInstance::psc0),
+      is_psc0_(instance == PscInstance::psc0),
       idle_ptcmd_sample_(idle_ptcmd_sample),
       current_{.modules = {Module{.requested = initial.spi, .applied = initial.spi},
-                           Module{.requested = initial.pru, .applied = initial.pru}}} {
+                           Module{.requested = initial.pru, .applied = initial.pru},
+                           Module{.requested = initial.ehrpwm, .applied = initial.ehrpwm}}} {
   if (initial.spi > ModuleState::enabled || initial.pru > ModuleState::enabled ||
-      (!has_pru_ && initial.pru != ModuleState::reset_disabled)) {
+      initial.ehrpwm > ModuleState::enabled ||
+      (!is_psc0_ && (initial.pru != ModuleState::reset_disabled ||
+                     initial.ehrpwm != ModuleState::reset_disabled))) {
     throw std::invalid_argument("Invalid PSC initial module states");
   }
 }
 
 std::optional<ModuleState> Psc::pru_state() const {
-  if (!has_pru_) { return {}; }
+  if (!is_psc0_) { return {}; }
   return current_.modules[1].applied;
+}
+
+std::optional<ModuleState> Psc::ehrpwm_state() const {
+  if (!is_psc0_) { return {}; }
+  return current_.modules[2].applied;
 }
 
 std::optional<std::size_t> Psc::module_index(MemoryAccess access, std::uint32_t base) const {
   if (access.address == base + (spi_module_ * word_bytes)) { return 0; }
-  if (has_pru_ && access.address == base + (pru_module * word_bytes)) { return 1; }
+  if (is_psc0_ && access.address == base + (pru_module * word_bytes)) { return 1; }
+  if (is_psc0_ && access.address == base + (ehrpwm_module * word_bytes)) { return 2; }
   return {};
 }
 

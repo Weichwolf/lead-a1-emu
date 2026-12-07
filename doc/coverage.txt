@@ -388,6 +388,12 @@ ID  State    Current evidence / remaining work
              boundaries and pulses AINTC source 53 when receiver-ready IRQ
              becomes pending. The owned fixture checks masking, readback,
              byte ordering, overrun and clearing. Host attachment remains open.
+             eHRPWM0 uses SYSCLK2, PSC0 module 17 and CFGCHIP1.TBCLKSYNC.
+             The VM handoff supplies the initial module enable. The up-count
+             model implements immediate period and compare B and the observed
+             output B actions. Owned checks cover prescaling, compare and
+             zero priority, gate timing, PSC reset and access rollback.
+             See SPRS657F Table 6-71 and SPRUH93D Table 6-2 and Chapter 15.
              The ARM0 handoff supplies the McASP1 configuration aperture.
              The VM routes the modeled transport 1 SPORT0 bit clock to ACLKX
              for the GPIO startup probe. The A1R wiring remains unverified.
@@ -784,6 +790,11 @@ ID  State    Current evidence / remaining work
              instructions with a zero board object pointer at offset 0x40.
              Both DSPs and PRU1 were running at each stop. The modeled
              panel and GPIO samples remain input hypotheses.
+             With CS2 set and GP4[6] low, the native ARM reached the original
+             constructor at 0xc0173398 before DSP release. Replay from its
+             saved state configures eHRPWM0, sets CFGCHIP1.TBCLKSYNC and
+             reaches the I2C0 interrupt-vector read. An external connection
+             from the PWM output remains open.
              OS readiness, live PCM and restart remain open.
              An isolated replay using SHARC 6588471 and a supplied SPI
              stream reaches the terminal header at PC 0x8c019. It
