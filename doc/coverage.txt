@@ -826,6 +826,11 @@ ID  State    Current evidence / remaining work
              zero contact samples passed the original scan-ready check and
              stopped at the next virtual call, PC 0xc0175f50, after 22,146,945 ARM
              instructions. PRU0 was running and both DSPs were still in reset.
+             The A1R runtime profile includes 476 CODE words and 46 region
+             transfers observed at native stops and in the PWM, ADC and
+             contact-scan replays.
+             The contact-scan board profile supplies GP4[6] low, CS2
+             selector 1 at 0x40 and nine zero contact-row samples.
              With the observed virtual call edges present, a later run
              constructs the original board service, registers the UART
              MIDI listener and returns from McASP startup. The A1R profile

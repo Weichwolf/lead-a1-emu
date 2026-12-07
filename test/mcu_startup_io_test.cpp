@@ -1448,11 +1448,14 @@ void check_a1r_inputs(lead_a1::PanelStartupInput panel, std::uint32_t panel_bits
   constexpr std::uint32_t gpio_inputs = 0x01e26070;
   constexpr std::uint32_t panel_sample = 0x60000000;
   constexpr std::uint32_t panel_selector = 0x60000007;
+  constexpr std::uint32_t contact_port = 0x62004000;
   constexpr std::uint32_t rack_pin = 0x0040;
+  const bool contact_scan = panel == lead_a1::PanelStartupInput::a1r_contact_scan;
+  const auto gpio_sample = contact_scan ? 0U : rack_pin;
   lead_a1::McuStartupIo board(lead_a1::PllResetCause::power_on, panel);
   const auto io = board.callbacks();
   std::uint32_t value = 0;
-  require(io.read(io.owner, gpio_inputs, 2, value) && value == rack_pin,
+  require(io.read(io.owner, gpio_inputs, 2, value) && value == gpio_sample,
           "A1R GPIO model input changed");
   require(!io.read(io.owner, panel_sample, 1, value), "Panel accepted an unknown selector");
   require(io.write(io.owner, panel_selector, 1, 1) && io.read(io.owner, panel_sample, 1, value) &&
@@ -1462,11 +1465,17 @@ void check_a1r_inputs(lead_a1::PanelStartupInput panel, std::uint32_t panel_bits
   for (const auto row : alternate_rows) {
     require(io.write(io.owner, panel_selector, 1, row), "Select a panel scan row");
     const bool resolved = io.read(io.owner, panel_sample, 1, value);
-    if (panel == lead_a1::PanelStartupInput::a1r_alternate) {
+    if (panel != lead_a1::PanelStartupInput::reference) {
       require(resolved && value == 0, "Alternate A1R scan row differs from its idle sample");
     } else {
       require(!resolved, "Reference panel unexpectedly supplied another scan row");
     }
+  }
+  for (const auto selector : std::array{0U, 1U, 2U, 4U, 8U, 16U, 32U, 64U, 128U}) {
+    require(io.write(io.owner, contact_port, 1, selector), "Select a contact scan row");
+    const bool resolved = io.read(io.owner, contact_port, 2, value);
+    require(resolved == contact_scan && (!resolved || value == 0),
+            "Contact scan row differs from the supplied idle model");
   }
 }
 
@@ -1628,6 +1637,7 @@ int main() {
     constexpr std::uint32_t alternate_panel = 0x40;
     check_a1r_inputs(lead_a1::PanelStartupInput::reference, reference_panel);
     check_a1r_inputs(lead_a1::PanelStartupInput::a1r_alternate, alternate_panel);
+    check_a1r_inputs(lead_a1::PanelStartupInput::a1r_contact_scan, alternate_panel);
     check_cs3_port_words();
     check_cs3_board_schedule();
     check_cs3_sharc_receiver();

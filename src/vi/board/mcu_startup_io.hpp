@@ -60,7 +60,7 @@ struct McuIoFault {
   std::exception_ptr cause;
 };
 
-enum class PanelStartupInput : std::uint8_t { reference, a1r_alternate };
+enum class PanelStartupInput : std::uint8_t { reference, a1r_alternate, a1r_contact_scan };
 
 class McuStartupIo {
 public:
