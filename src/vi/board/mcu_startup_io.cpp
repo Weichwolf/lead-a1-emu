@@ -2,6 +2,7 @@
 #include "vi/board/mcu_startup_io.hpp"
 
 #include "vi/board/cs3_command_port.hpp"
+#include "vi/board/dac_serial.hpp"
 #include "vi/board/midi_serial.hpp"
 #include "vi/board/panel_adc.hpp"
 #include "vi/board/pru_runtime.hpp"
@@ -133,6 +134,12 @@ void McuStartupIo::bind_pru_system_ram(PruSystemRam ram) noexcept {
 
 void McuStartupIo::bind_mcasp_dma(std::span<const armv5::Memory::Region> ram) noexcept {
   mcasp_dma_ram_ = ram;
+}
+
+void McuStartupIo::bind_dac(void *owner, DacSink sink) noexcept {
+  dac_ = {};
+  dac_owner_ = owner;
+  dac_sink_ = sink;
 }
 
 std::optional<std::uint64_t> McuStartupIo::next_event_cycle() const {
@@ -383,8 +390,12 @@ void McuStartupIo::dispatch_sharc_serial(BoardEvent event) try {
       dsp.application.start_serial_dma(dsp.control, dsp.spi, dsp.ram_bus.state());
     }
   }
-  first.application.advance_serial_with(second.application,
-                                        {.owner = this, .observe = exchange_mcasp_serial});
+  first.application.advance_serial_with(
+      second.application,
+      {.owner = this,
+       .observe = exchange_mcasp_serial,
+       .observe_dac = dac_sink_ != nullptr ? sample_dac : nullptr},
+      event.timestamp);
   service_mcasp();
   complete_event(event, event.timestamp + 1);
   for (unsigned int transport = 0; transport < dsp_devices_.size(); ++transport) {
@@ -415,6 +426,13 @@ void McuStartupIo::service_mcasp() {
 std::optional<bool> McuStartupIo::exchange_mcasp_serial(void *owner, SharcSportLines lines) {
   return static_cast<McuStartupIo *>(owner)->mcasp1_.observe(
       {.clock = lines.clock, .frame = lines.frame, .receive = lines.data.front()});
+}
+
+void McuStartupIo::sample_dac(void *owner, DacSerialPins pins, std::uint64_t timestamp) noexcept {
+  auto &board = *static_cast<McuStartupIo *>(owner);
+  if (const auto frame = board.dac_.sample(pins, timestamp)) {
+    board.dac_sink_(board.dac_owner_, *frame);
+  }
 }
 
 std::span<std::byte>

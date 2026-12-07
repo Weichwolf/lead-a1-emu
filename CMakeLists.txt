@@ -54,6 +54,7 @@ target_link_libraries(lead-a1-emu PRIVATE lead_a1_vm LLVM lead_a1_core lead_a1_b
 
 add_library(lead_a1_hardware STATIC
   src/vi/board/cs3_command_port.cpp
+  src/vi/board/dac_serial.cpp
   src/vi/board/midi_serial.cpp
   src/vi/board/panel_scan_port.cpp
   src/vi/board/pru_runtime.cpp
@@ -125,6 +126,7 @@ if(BUILD_TESTING)
   endfunction()
 
   lead_a1_test(lead-a1-board-scheduler-test test/board_scheduler_test.cpp board_causal_event_scheduler lead_a1_hardware)
+  lead_a1_test(lead-a1-dac-serial-test test/dac_serial_test.cpp board_dac_serial lead_a1_hardware)
   lead_a1_test(lead-a1-panel-scan-test test/panel_scan_port_test.cpp board_panel_scan_port lead_a1_hardware)
   lead_a1_test(lead-a1-spi-sharc-bus-test test/spi_sharc_bus_test.cpp processor_shared_spi_sharc_bus lead_a1_hardware)
   lead_a1_test(lead-a1-spi-slave-boot-test test/spi_slave_boot_test.cpp sharc_spi_slave_boot_profile lead_a1_hardware)

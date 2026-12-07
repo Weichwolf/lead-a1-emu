@@ -28,6 +28,8 @@
 
 namespace lead_a1 {
 
+struct DacSerialPins;
+
 class SharcApplicationIo {
 public:
   enum class Cycle : std::uint8_t { instruction, waiting, read_response };
@@ -35,6 +37,7 @@ public:
   struct SerialPeer {
     void *owner;
     std::optional<bool> (*observe)(void *, SharcSportLines);
+    void (*observe_dac)(void *, DacSerialPins, std::uint64_t) noexcept {};
   };
 
   static constexpr std::uint32_t low_iop_zero_words = 2;
@@ -51,7 +54,7 @@ public:
   [[nodiscard]] bool has_serial_dma() const { return serial_dma_.has_value(); }
 
   void start_serial_dma(SharcControl &control, SharcSpi &spi, const SharcMemoryBusState &bus);
-  void advance_serial_with(SharcApplicationIo &peer, SerialPeer external);
+  void advance_serial_with(SharcApplicationIo &peer, SerialPeer external, std::uint64_t timestamp);
   void sample_cs3_strobe(std::uint8_t byte);
   [[nodiscard]] bool dai_low_p2_pending() const;
   [[nodiscard]] bool sport_frame_pending(unsigned int transport) const;
