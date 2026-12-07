@@ -101,9 +101,9 @@ and the candidate serial EEPROM. The image is read-only.
 The VM opens the JACK ports after the original foreground scheduler, MIDI
 listener and McASP stream reach their ready boundaries. The ports are midi_in
 and out_1 through out_4 under the lead-a1-emu client. The candidate clock
-profiles are 44.1 and 48 kHz. This run uses the provisional alternate A1R
-panel samples, with 0x40 for selector 1 and idle zero for selectors 2, 4, 8
-and 16, and the corresponding ARM profile.
+profiles are 44.1 and 48 kHz. The run uses the provisional A1R contact-scan
+profile with GP4[6] low, the CS2 panel sample 0x40 at selector 1, and raw
+zero contact samples. The original ARM initializes its clocked scan.
 Firmware readiness and MIDI-generated audio remain under qualification.
 
 Native parameter UI

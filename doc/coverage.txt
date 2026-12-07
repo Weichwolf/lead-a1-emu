@@ -804,8 +804,8 @@ ID  State    Current evidence / remaining work
              the original ARM writes. The firmware then used both FLAG
              handshakes to finish its individual address/value upload.
              ARM reached its caller with both DSPs and PRU1 running.
-             The JACK entry selects the alternate panel sample and the
-             matching authenticated ARM ranges and interrupt continuations.
+             The JACK entry selects the contact-scan profile and prepares
+             the authenticated ARM startup and application control flow.
              A coupled run with CS2 set and GP4[6] high reached ARM PC
              0xc0160ac0 after 56,934,240 ARM instructions. The original
              application attempted a byte read at 0x8 using the zero board
@@ -831,6 +831,9 @@ ID  State    Current evidence / remaining work
              contact-scan replays.
              The contact-scan board profile supplies GP4[6] low, CS2
              selector 1 at 0x40 and nine zero contact-row samples.
+             An ARM-only run from ARM0 with the application graph and this
+             board profile reached the same call after 23,499,278 base
+             cycles and checked one completed scan from the original PRU0.
              With the observed virtual call edges present, a later run
              constructs the original board service, registers the UART
              MIDI listener and returns from McASP startup. The A1R profile
@@ -839,12 +842,11 @@ ID  State    Current evidence / remaining work
              142 ARM926 replay PCs through the start of the IRQ return.
              The coupled run then checks all 16 CS3 uploads. All 11,168
              words read from both DSP memories match the ARM payloads.
-             With the observed application continuations prepared, the
-             diagnostic run stops on a variant return to 0xc0192548 after
-             70,896,383 ARM base cycles with both DSPs and PRUs running.
-             The return target is inside the prepared CODE span. The
-             pinned ARMv5 core preserves the exact outer continuation
-             across a nested IRQ in an authored three-variant replay.
+             The earlier diagnostic run stopped on the variant return to
+             0xc0192548 at 70,896,383 ARM base cycles. With the pinned
+             ARMv5 continuation fix, the original IRQ returned from
+             variant 1068 to 1074 at the same PC and cycle. A separate
+             authored three-variant replay checks both nested returns.
              The physical PWM connection, contact levels and A1R straps
              remain open.
              OS readiness, live PCM and restart remain open.
