@@ -4,6 +4,14 @@
 #include "vi/firmware/image.hpp"
 #include "vi/firmware/os_start.hpp"
 
+#if defined(LEAD_A1_HAVE_JACK)
+#include "app/jack_runtime.hpp"
+
+#include <charconv>
+#include <cstdint>
+#include <system_error>
+#endif
+
 #include <array>
 #include <cstddef>
 #include <exception>
@@ -18,6 +26,18 @@
 #include <vector>
 
 namespace {
+
+#if defined(LEAD_A1_HAVE_JACK)
+std::uint32_t parse_rate(const char *argument) {
+  std::uint32_t rate{};
+  const auto *end = argument + std::string_view(argument).size();
+  const auto [next, error] = std::from_chars(argument, end, rate);
+  if (error != std::errc{} || next != end) {
+    throw std::invalid_argument("Expected a JACK sample rate in Hz");
+  }
+  return rate;
+}
+#endif
 
 std::vector<char> read_bundle(const std::filesystem::path &path) {
   std::ifstream stream(path, std::ios::binary | std::ios::ate);
@@ -80,6 +100,9 @@ int main(int argc, char **argv) {
   const std::span<char *> arguments(argv, static_cast<std::size_t>(argc));
   if (arguments.size() == 2 && std::string_view(arguments[1]) == "--help") {
     std::cout << "Usage: lead-a1-emu FIRMWARE_BUNDLE\n"
+#if defined(LEAD_A1_HAVE_JACK)
+                 "       lead-a1-emu --jack SAMPLE_RATE FIRMWARE_BUNDLE\n"
+#endif
                  "       lead-a1-emu --inspect FIRMWARE_BUNDLE\n"
                  "       lead-a1-emu --extract FIRMWARE_BUNDLE LOCAL_DIRECTORY\n"
                  "       lead-a1-emu --check-cores\n"
@@ -87,6 +110,19 @@ int main(int argc, char **argv) {
                  "Development build with incomplete firmware runtime.\n";
     return 0;
   }
+#if defined(LEAD_A1_HAVE_JACK)
+  if (arguments.size() == 4 && std::string_view(arguments[1]) == "--jack") {
+    try {
+      const auto sample_rate = parse_rate(arguments[2]);
+      const auto bundle = read_bundle(arguments[3]);
+      lead_a1::run_jack_os(bundle, sample_rate);
+      return 0;
+    } catch (const std::exception &error) {
+      std::cerr << "Firmware run failed: " << error.what() << '\n';
+      return 1;
+    }
+  }
+#endif
   if (arguments.size() == 2 && !std::string_view(arguments[1]).starts_with('-')) {
     try {
       const auto bundle = read_bundle(arguments[1]);

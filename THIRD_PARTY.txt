@@ -24,6 +24,10 @@ LZO 2.10 / miniLZO, Markus F. X. J. Oberhumer, GPL-2.0-or-later:
   LZO_CFG_NO_UNALIGNED=1 selects bytewise access and retains sanitizer checks.
   Include corresponding source and notices when redistributing binaries.
 
-Python and GTK4/PyGObject are host prerequisites. Preserve their licenses if
-packaging them. Official firmware, manuals and derived manufacturer assets
-remain local inputs. reference/1.36.json records factual download identities.
+Python and GTK4/PyGObject are host prerequisites. Linux uses the system JACK
+client library, such as JACK2 libjack (LGPL-2.1-or-later).
+Source: https://github.com/jackaudio/jack2
+Preserve these dependencies' licenses if packaging them.
+
+Official firmware, manuals and derived manufacturer assets remain local
+inputs. reference/1.36.json records factual download identities.

@@ -52,6 +52,20 @@ add_executable(lead-a1-emu src/app/main.cpp src/app/native_core_check.cpp)
 # Resolve LLVM through one shared library before the SHARC component archives.
 target_link_libraries(lead-a1-emu PRIVATE lead_a1_vm LLVM lead_a1_core lead_a1_board)
 
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  find_package(PkgConfig REQUIRED)
+  pkg_check_modules(JACK REQUIRED IMPORTED_TARGET jack)
+  add_library(lead_a1_jack STATIC
+    src/host/linux/jack/dac_pcm.cpp
+    src/host/linux/jack/endpoint.cpp
+    src/host/linux/jack/midi_timing.cpp)
+  target_include_directories(lead_a1_jack PUBLIC src)
+  target_link_libraries(lead_a1_jack PUBLIC lead_a1_quality PRIVATE PkgConfig::JACK)
+  target_sources(lead-a1-emu PRIVATE src/app/jack_runtime.cpp)
+  target_compile_definitions(lead-a1-emu PRIVATE LEAD_A1_HAVE_JACK=1)
+  target_link_libraries(lead-a1-emu PRIVATE lead_a1_jack)
+endif()
+
 add_library(lead_a1_hardware STATIC
   src/vi/board/cs3_command_port.cpp
   src/vi/board/dac_serial.cpp
@@ -127,6 +141,9 @@ if(BUILD_TESTING)
 
   lead_a1_test(lead-a1-board-scheduler-test test/board_scheduler_test.cpp board_causal_event_scheduler lead_a1_hardware)
   lead_a1_test(lead-a1-dac-serial-test test/dac_serial_test.cpp board_dac_serial lead_a1_hardware)
+  if(TARGET lead_a1_jack)
+    lead_a1_test(lead-a1-jack-clock-test test/jack_clock_test.cpp jack_pcm_and_midi_clock lead_a1_jack)
+  endif()
   lead_a1_test(lead-a1-panel-scan-test test/panel_scan_port_test.cpp board_panel_scan_port lead_a1_hardware)
   lead_a1_test(lead-a1-spi-sharc-bus-test test/spi_sharc_bus_test.cpp processor_shared_spi_sharc_bus lead_a1_hardware)
   lead_a1_test(lead-a1-spi-slave-boot-test test/spi_slave_boot_test.cpp sharc_spi_slave_boot_profile lead_a1_hardware)

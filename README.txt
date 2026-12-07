@@ -27,7 +27,8 @@ Build and checks (Linux, regular user)
 
 Requires Git, LLVM 19 development libraries and tools (clang++, clang-tidy,
 clang-format, llvm-nm, llvm-readelf and sanitizer runtimes), CMake >= 3.25,
-Ninja and Python >= 3.11. The GTK viewer needs python3-gi and gir1.2-gtk-4.0.
+Ninja and Python >= 3.11. Linux builds also require pkg-config and the JACK
+development library. The GTK viewer needs python3-gi and gir1.2-gtk-4.0.
 Its smoke test uses xvfb and dbus-run-session.
 
 Prepare local Git checkouts of both repositories at the exact revisions in
@@ -88,6 +89,16 @@ memory with the local bundle.
 
   ctest --preset release -V -R '^original_arm0_start$'
   ctest --preset strict -V -R '^original_arm0_start$'
+
+The Linux JACK option uses the existing JACK session at the selected rate:
+
+  build/release/lead-a1-emu --jack 48000 doc/local/reference/firmware.bin
+
+The VM opens the JACK ports after the original foreground scheduler, MIDI
+listener and McASP stream reach their ready boundaries. The ports are midi_in
+and out_1 through out_4 under the lead-a1-emu client. The candidate clock
+profiles are 44.1 and 48 kHz. Firmware readiness and MIDI-generated audio
+remain under qualification.
 
 Native parameter UI
 
