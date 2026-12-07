@@ -53,6 +53,7 @@ add_executable(lead-a1-emu src/app/main.cpp src/app/native_core_check.cpp)
 target_link_libraries(lead-a1-emu PRIVATE lead_a1_vm LLVM lead_a1_core lead_a1_board)
 
 add_library(lead_a1_hardware STATIC
+  src/vi/board/cs3_command_port.cpp
   src/vi/board/midi_serial.cpp
   src/vi/board/panel_scan_port.cpp
   src/vi/board/pru_runtime.cpp

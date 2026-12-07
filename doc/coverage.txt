@@ -402,6 +402,15 @@ ID  State    Current evidence / remaining work
              application scheduler delivers this route and completes a held
              IOP access before entering the interrupt. Further interrupt
              routes and SPORT need runtime qualification.
+             The EMIFA CS3 command ports serialize ARM word writes to
+             their selected DSP as four little-endian PDAP strobes. ARM
+             waits for the bus while board events continue. Owned checks
+             cover byte order across both ports, transaction abort and
+             refusal before a DSP receiver has started. They also configure
+             the receiving DAI and PDAP through timed SHARC IOP writes and
+             read the assembled word at the FIFO response. The port
+             decode, 16-cycle byte interval and zero idle input are startup
+             model assumptions. See processor-links.txt for original evidence.
              ARM cache/write-buffer support is tracked in armv5 #3.
              Lead A1 #2, #4 and #5 track composition and
              the processor bindings.
@@ -750,8 +759,14 @@ ID  State    Current evidence / remaining work
              listener installed. Startup continued to the application call
              at 0xc00002f4 after 19,843,678 ARM instructions, with both DSPs
              and PRU1 still executing. Owned tests check signed PaRAM strides,
-             linked TX frames, RX word order and failed-transfer rollback. Original
-             RX DMA, OS readiness, live PCM and restart remain open.
+             linked TX frames, RX word order and failed-transfer rollback.
+             In a separate timed run with the alternate CS2 panel sample,
+             McASP RX DMA wrote three 32-word zero frames to ARM DDR from
+             0xc03345c0. The original ARM and DSP1 transferred 884 CS3
+             words with an exact match in DSP SRAM. DSP0 raised FLAG1 in
+             response to its own command header. Its block was in progress
+             when ARM stopped at an undeclared interrupt continuation.
+             OS readiness, live PCM and restart remain open.
              An isolated replay using SHARC 6588471 and a supplied SPI
              stream reaches the terminal header at PC 0x8c019. It
              processes all 599 ordinary OS transport 1 records and
