@@ -377,6 +377,9 @@ ID  State    Current evidence / remaining work
              without index writeback. The core fixtures check parcel
              advance, negative offsets, old-bank circular writeback, Decode
              hold and subsequent bank selection in Strict and FastFP32.
+             The pinned core also supports TPERIOD and TCOUNT transfers
+             while the SHARC timer is disabled. Enabled countdown and
+             interrupt delivery remain open in the core.
              The board schedules PRU instructions, binds PRUSS event routing
              and shares MCU DDR and SRAM views with each PRU. A scheduled
              fixture moves a word from DDR to SRAM after a PRUSS event and
