@@ -371,6 +371,9 @@ ID  State    Current evidence / remaining work
              loader, the board binds each SHARC's RAM,
              receiver DMA, interrupt latch and GPIO/FLAG wiring to its
              independent core and schedules them on the ARM timeline.
+             The SHARC pin covers unconditional Classic Type 3a MODE1 loads
+             from pre-indexed DM. The core fixtures check the old DAG operands,
+             Decode hold and bank selection in Strict and FastFP32.
              The board schedules PRU instructions, binds PRUSS event routing
              and shares MCU DDR and SRAM views with each PRU. A scheduled
              fixture moves a word from DDR to SRAM after a PRUSS event and
