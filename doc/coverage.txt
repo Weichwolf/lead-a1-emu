@@ -831,6 +831,10 @@ ID  State    Current evidence / remaining work
              boundary. McASP EDMA moved 32 zero words in each direction
              before the same callback stopped in another ARM runtime
              region at 51,233,369 base cycles.
+             The A1R prepared profile now routes the shared timer callback
+             from each runtime region to one entry. Native replays of two
+             captured dispatches match all 142 ARM926 replay PCs from that
+             entry through the start of the original IRQ return routine.
              The physical PWM connection, contact levels and A1R straps
              remain open.
              OS readiness, live PCM and restart remain open.
