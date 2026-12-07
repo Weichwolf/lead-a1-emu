@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -108,9 +109,11 @@ private:
 
 }
 
-void run_jack_os(std::span<const char> bundle, std::uint32_t sample_rate) {
+void run_jack_os(std::span<const char> bundle,
+                 std::uint32_t sample_rate,
+                 std::span<const std::byte> eeprom) {
   JackRun host(sample_rate);
-  run_os(bundle, host.callbacks());
+  run_os(bundle, host.callbacks(), eeprom);
 }
 
 }

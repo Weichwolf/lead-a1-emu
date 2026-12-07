@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "app/native_core_check.hpp"
+#include "vi/board/serial_eeprom.hpp"
 #include "vi/firmware/firmware.hpp"
 #include "vi/firmware/image.hpp"
 #include "vi/firmware/os_start.hpp"
@@ -54,6 +55,24 @@ std::vector<char> read_bundle(const std::filesystem::path &path) {
   return data;
 }
 
+std::vector<std::byte> read_eeprom(std::span<char *const> arguments) {
+  if (arguments.empty()) { return {}; }
+  if (arguments.size() != 2 || std::string_view(arguments[0]) != "--eeprom") {
+    throw std::invalid_argument("Expected --eeprom EEPROM_IMAGE");
+  }
+  std::ifstream stream(arguments[1], std::ios::binary | std::ios::ate);
+  const auto length = static_cast<std::streamoff>(lead_a1::SerialEeprom::size);
+  if (!stream || stream.tellg() != length) {
+    throw std::runtime_error("The virtual EEPROM requires a readable 256 KiB image");
+  }
+  std::vector<std::byte> data(lead_a1::SerialEeprom::size);
+  stream.seekg(0);
+  if (!stream.read(reinterpret_cast<char *>(data.data()), length)) {
+    throw std::runtime_error("Cannot read the complete EEPROM image");
+  }
+  return data;
+}
+
 void export_section(const std::filesystem::path &directory,
                     std::size_t index,
                     const lead_a1::ImageSection &section) {
@@ -99,9 +118,9 @@ void inspect(const std::filesystem::path &path,
 int main(int argc, char **argv) {
   const std::span<char *> arguments(argv, static_cast<std::size_t>(argc));
   if (arguments.size() == 2 && std::string_view(arguments[1]) == "--help") {
-    std::cout << "Usage: lead-a1-emu FIRMWARE_BUNDLE\n"
+    std::cout << "Usage: lead-a1-emu FIRMWARE_BUNDLE [--eeprom EEPROM_IMAGE]\n"
 #if defined(LEAD_A1_HAVE_JACK)
-                 "       lead-a1-emu --jack SAMPLE_RATE FIRMWARE_BUNDLE\n"
+                 "       lead-a1-emu --jack SAMPLE_RATE FIRMWARE_BUNDLE [--eeprom EEPROM_IMAGE]\n"
 #endif
                  "       lead-a1-emu --inspect FIRMWARE_BUNDLE\n"
                  "       lead-a1-emu --extract FIRMWARE_BUNDLE LOCAL_DIRECTORY\n"
@@ -111,11 +130,13 @@ int main(int argc, char **argv) {
     return 0;
   }
 #if defined(LEAD_A1_HAVE_JACK)
-  if (arguments.size() == 4 && std::string_view(arguments[1]) == "--jack") {
+  if ((arguments.size() == 4 || arguments.size() == 6) &&
+      std::string_view(arguments[1]) == "--jack") {
     try {
       const auto sample_rate = parse_rate(arguments[2]);
       const auto bundle = read_bundle(arguments[3]);
-      lead_a1::run_jack_os(bundle, sample_rate);
+      const auto eeprom = read_eeprom(arguments.subspan(4));
+      lead_a1::run_jack_os(bundle, sample_rate, eeprom);
       return 0;
     } catch (const std::exception &error) {
       std::cerr << "Firmware run failed: " << error.what() << '\n';
@@ -123,10 +144,12 @@ int main(int argc, char **argv) {
     }
   }
 #endif
-  if (arguments.size() == 2 && !std::string_view(arguments[1]).starts_with('-')) {
+  if ((arguments.size() == 2 || arguments.size() == 4) &&
+      !std::string_view(arguments[1]).starts_with('-')) {
     try {
       const auto bundle = read_bundle(arguments[1]);
-      lead_a1::run_os(bundle);
+      const auto eeprom = read_eeprom(arguments.subspan(2));
+      lead_a1::run_os(bundle, {}, eeprom);
       return 0;
     } catch (const std::exception &error) {
       std::cerr << "Firmware run failed: " << error.what() << '\n';
