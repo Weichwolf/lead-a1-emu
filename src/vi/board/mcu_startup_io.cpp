@@ -47,6 +47,7 @@ constexpr unsigned int first_pru_event = 10;
 constexpr unsigned int midi_receive_event = 12;
 constexpr unsigned int i2c0_event = 13;
 constexpr unsigned int cs3_event = 14;
+constexpr unsigned int psc1_event = 15;
 // Candidate EMIFA timing: four asynchronous clocks per byte at SYSCLK4.
 constexpr std::uint64_t cs3_strobe_cycles = 16;
 constexpr unsigned int i2c0_interrupt = 15;
@@ -180,6 +181,9 @@ void McuStartupIo::arm_boundary(std::uint64_t cycles) {
     // of the command write. Deliver completion at the next ARM boundary.
     scheduler_.rearm(psc_event, cycles + 1);
   }
+  if (!scheduler_.state().sources[psc1_event].next && psc1_.transitioning()) {
+    scheduler_.rearm(psc1_event, cycles + 1);
+  }
   if (!scheduler_.state().sources[auxclk_event].next && timer_clock_enabled()) {
     scheduler_.rearm(auxclk_event, cycles + (auxclk_period - (cycles % auxclk_period)));
   }
@@ -229,6 +233,9 @@ void McuStartupIo::dispatch(BoardEvent event) {
     return;
   } else if (event.source == cs3_event) {
     dispatch_cs3(event);
+    return;
+  } else if (event.source == psc1_event) {
+    dispatch_psc1(event);
     return;
   } else if (event.source >= first_pru_event) {
     dispatch_pru(event);
@@ -321,10 +328,7 @@ void McuStartupIo::dispatch_uart(BoardEvent event) {
 }
 
 void McuStartupIo::dispatch_psc(BoardEvent event) {
-  synchronize_pwm(event.timestamp);
   psc_.complete_transition();
-  const auto pwm = psc_.ehrpwm_state();
-  if (pwm == ModuleState::reset_disabled || pwm == ModuleState::sync_reset) { ehrpwm0_.reset(); }
   const auto pru = psc_.pru_state();
   if (!pru) { throw std::logic_error("PSC0 lacks its PRU module"); }
   pruss_.set_module_state(*pru);
@@ -340,11 +344,19 @@ void McuStartupIo::dispatch_psc(BoardEvent event) {
   schedule_prus(event.timestamp);
 }
 
+void McuStartupIo::dispatch_psc1(BoardEvent event) {
+  synchronize_pwm(event.timestamp);
+  psc1_.complete_transition();
+  const auto pwm = psc1_.ehrpwm_state();
+  if (pwm == ModuleState::reset_disabled || pwm == ModuleState::sync_reset) { ehrpwm0_.reset(); }
+  complete_event(event, std::nullopt);
+}
+
 void McuStartupIo::synchronize_pwm(std::uint64_t cycles) {
   // SYSCLK2 is the eHRPWM module input at one clock per two ARM base cycles.
   const auto clocks = cycles / 2;
   if (clocks < ehrpwm_clocks_) { throw std::logic_error("eHRPWM time went backwards"); }
-  if (syscfg_.pwm_timebase_enabled() && psc_.ehrpwm_state() == ModuleState::enabled) {
+  if (syscfg_.pwm_timebase_enabled() && psc1_.ehrpwm_state() == ModuleState::enabled) {
     ehrpwm0_.advance(clocks - ehrpwm_clocks_);
   }
   ehrpwm_clocks_ = clocks;
@@ -746,7 +758,7 @@ bool McuStartupIo::access(MemoryAccess access, bool writing, std::uint32_t &valu
       const auto cycles = mcu_ != nullptr ? mcu_->state().progress.base_cycles : arm_cycles_;
       synchronize_pwm(cycles);
     }
-    if (pwm && psc_.ehrpwm_state() != ModuleState::enabled) {
+    if (pwm && psc1_.ehrpwm_state() != ModuleState::enabled) {
       throw std::runtime_error("eHRPWM access while its PSC module is disabled");
     }
     // The core delivers each completed ARM bus access in program order.
