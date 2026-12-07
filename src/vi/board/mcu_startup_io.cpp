@@ -59,6 +59,7 @@ constexpr std::uint64_t usb_phy_lock_cycles = 4 * auxclk_period;
 // One VM-supplied DSP peripheral clock per IOD0 word grant.
 constexpr std::uint64_t spi_dma_period = 3;
 constexpr unsigned int timer0_source12 = 21;
+constexpr unsigned int timer0_pruss_event12 = 3;
 constexpr unsigned int timer1_source12 = 23;
 constexpr unsigned int model_gpio_bank = 4;
 constexpr unsigned int dsp_handshake_bank = 3;
@@ -251,7 +252,10 @@ void McuStartupIo::dispatch(BoardEvent event) {
     if (advance_spi_dma(transport)) { following = event.timestamp + spi_dma_period; }
     if (event_faulted()) { return; }
   } else {
-    pulse_timer(timer0_.clock(), timer0_source12);
+    const auto timer0_matches = timer0_.clock();
+    pulse_timer(timer0_matches, timer0_source12);
+    // SPRUH82C Table 13-27, with the inherited PRUSSEVTSEL reset route.
+    if (timer0_matches.timer12) { pruss_.pulse(timer0_pruss_event12); }
     pulse_timer(timer1_.clock(), timer1_source12);
     if (timer_clock_enabled()) { following = event.timestamp + auxclk_period; }
   }

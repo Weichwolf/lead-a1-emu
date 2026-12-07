@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "vi/board/pru_runtime.hpp"
 
+#include "vi/board/contact_scan_port.hpp"
 #include "vi/mcu/pru_control.hpp"
 #include "vi/mcu/pru_ram.hpp"
 #include "vi/mcu/pruss_intc.hpp"
@@ -108,6 +109,10 @@ void PruRuntime::load(std::uint32_t address, std::span<std::uint8_t> bytes) {
   try {
     if (const auto port = local_ram(address)) {
       port->ram.load(port->offset, bytes);
+    } else if (address == ContactScanPort::base) {
+      const auto value = devices_.contacts.read({.address = 0, .size = access.size});
+      bytes[0] = static_cast<std::uint8_t>(value);
+      bytes[1] = static_cast<std::uint8_t>(value >> bits_per_byte);
     } else if (address >= intc_base && address < intc_limit && bytes.size() == word_bytes) {
       const auto value =
           devices_.interrupts.read({.address = address - intc_base, .size = word_bytes});
@@ -128,6 +133,8 @@ void PruRuntime::store(std::uint32_t address, std::span<const std::uint8_t> byte
   try {
     if (const auto port = local_ram(address)) {
       port->ram.store(port->offset, bytes);
+    } else if (address == ContactScanPort::base && bytes.size() == 1) {
+      devices_.contacts.write({.address = 0, .size = access.size}, bytes.front());
     } else if (address >= intc_base && address < intc_limit && bytes.size() == word_bytes) {
       devices_.interrupts.write({.address = address - intc_base, .size = word_bytes},
                                 assemble(bytes));

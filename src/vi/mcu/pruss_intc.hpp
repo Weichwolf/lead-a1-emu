@@ -16,6 +16,7 @@ class PrussIntc final : public MemoryDevice {
 public:
   explicit PrussIntc(ModuleState initial);
   void set_module_state(ModuleState state);
+  void pulse(unsigned int event);
   [[nodiscard]] bool host_asserted(unsigned int host) const;
 
   [[nodiscard]] std::uint64_t read(MemoryAccess access) override;

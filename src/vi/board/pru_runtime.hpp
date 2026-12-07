@@ -12,6 +12,7 @@
 
 namespace lead_a1 {
 
+class ContactScanPort;
 class PruControl;
 class PruRam;
 class PrussIntc;
@@ -22,6 +23,7 @@ struct PruDevices {
   PruRam &local;
   PruRam &peer;
   PrussIntc &interrupts;
+  ContactScanPort &contacts;
 };
 
 struct PruRamWindow {

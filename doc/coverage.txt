@@ -379,6 +379,12 @@ ID  State    Current evidence / remaining work
              and shares MCU DDR and SRAM views with each PRU. A scheduled
              fixture moves a word from DDR to SRAM after a PRUSS event and
              verifies event acknowledgement and independent PRU state.
+             Timer0 TIM12 also pulses PRUSS event 3 under the supplied reset
+             route, PRUSSEVTSEL=0 (SPRUH82C Table 13-27). ARM0 and PRU0 share
+             the CS3 contact selector byte and 16-bit sample at 0x62004000.
+             An owned fixture observes the timed interrupt, PRU acknowledgement,
+             little-endian sample and next selector. The port requires supplied
+             raw samples. Contact polarity and wiring remain open.
              The AM1705 EDMA3CC binds region access, queue selections,
              masked event enables and PaRAM. Tests check reset knowledge,
              shadow masks, rollback and faults for unqualified triggers.
@@ -793,8 +799,13 @@ ID  State    Current evidence / remaining work
              With CS2 set and GP4[6] low, the native ARM reached the original
              constructor at 0xc0173398 before DSP release. Replay from its
              saved state configures eHRPWM0, sets CFGCHIP1.TBCLKSYNC and
-             reaches the I2C0 interrupt-vector read. An external connection
-             from the PWM output remains open.
+             reaches the I2C0 interrupt-vector read. A later native run
+             consumes ADC replies and reaches the contact setup at
+             0xc0005b28 after 22,101,254 ARM instructions. Replay from its
+             saved state writes selector zero at 0x62004000, configures
+             Timer0 TIM12 with period 250, uploads the PRU0 program and
+             polls its completed-scan counter. The physical PWM connection,
+             contact samples and A1R strap levels remain open.
              OS readiness, live PCM and restart remain open.
              An isolated replay using SHARC 6588471 and a supplied SPI
              stream reaches the terminal header at PC 0x8c019. It
