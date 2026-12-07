@@ -839,8 +839,12 @@ ID  State    Current evidence / remaining work
              142 ARM926 replay PCs through the start of the IRQ return.
              The coupled run then checks all 16 CS3 uploads. All 11,168
              words read from both DSP memories match the ARM payloads.
-             The application reaches undeclared CODE at 0xc0109ca4 after
-             64,945,453 ARM base cycles with both DSPs and PRUs running.
+             With the observed application continuations prepared, the
+             diagnostic run stops on a variant return to 0xc0192548 after
+             70,896,383 ARM base cycles with both DSPs and PRUs running.
+             The return target is inside the prepared CODE span. The
+             pinned ARMv5 core preserves the exact outer continuation
+             across a nested IRQ in an authored three-variant replay.
              The physical PWM connection, contact levels and A1R straps
              remain open.
              OS readiness, live PCM and restart remain open.
