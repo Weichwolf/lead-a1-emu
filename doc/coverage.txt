@@ -770,6 +770,9 @@ ID  State    Current evidence / remaining work
              the original ARM writes. The firmware then used both FLAG
              handshakes to finish its individual address/value upload.
              ARM reached its caller with both DSPs and PRU1 running.
+             The JACK entry selects the alternate panel sample and the
+             matching authenticated ARM ranges and interrupt continuations.
+             The panel strap remains a VM input hypothesis.
              OS readiness, live PCM and restart remain open.
              An isolated replay using SHARC 6588471 and a supplied SPI
              stream reaches the terminal header at PC 0x8c019. It

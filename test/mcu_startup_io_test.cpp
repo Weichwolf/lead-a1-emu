@@ -1181,13 +1181,12 @@ void check_timer_edges() {
           "Timer match did not pulse its AINTC source");
 }
 
-void check_a1r_inputs() {
+void check_a1r_inputs(lead_a1::PanelStartupInput panel, std::uint32_t panel_bits) {
   constexpr std::uint32_t gpio_inputs = 0x01e26070;
   constexpr std::uint32_t panel_sample = 0x60000000;
   constexpr std::uint32_t panel_selector = 0x60000007;
   constexpr std::uint32_t rack_pin = 0x0040;
-  constexpr std::uint32_t panel_bits = 0x3f;
-  lead_a1::McuStartupIo board(lead_a1::PllResetCause::power_on);
+  lead_a1::McuStartupIo board(lead_a1::PllResetCause::power_on, panel);
   const auto io = board.callbacks();
   std::uint32_t value = 0;
   require(io.read(io.owner, gpio_inputs, 2, value) && value == rack_pin,
@@ -1196,6 +1195,16 @@ void check_a1r_inputs() {
   require(io.write(io.owner, panel_selector, 1, 1) && io.read(io.owner, panel_sample, 1, value) &&
               value == panel_bits,
           "Panel sample did not follow the selected A1R profile");
+  constexpr std::array<std::uint8_t, 4> alternate_rows{2, 4, 8, 16};
+  for (const auto row : alternate_rows) {
+    require(io.write(io.owner, panel_selector, 1, row), "Select a panel scan row");
+    const bool resolved = io.read(io.owner, panel_sample, 1, value);
+    if (panel == lead_a1::PanelStartupInput::a1r_alternate) {
+      require(resolved && value == 0, "Alternate A1R scan row differs from its idle sample");
+    } else {
+      require(!resolved, "Reference panel unexpectedly supplied another scan row");
+    }
+  }
 }
 
 void check_cs3_port_words() {
@@ -1348,7 +1357,10 @@ int main() {
     check_pru_clocked_host_event();
     check_separate_timer_registers();
     check_timer_edges();
-    check_a1r_inputs();
+    constexpr std::uint32_t reference_panel = 0x3f;
+    constexpr std::uint32_t alternate_panel = 0x40;
+    check_a1r_inputs(lead_a1::PanelStartupInput::reference, reference_panel);
+    check_a1r_inputs(lead_a1::PanelStartupInput::a1r_alternate, alternate_panel);
     check_cs3_port_words();
     check_cs3_board_schedule();
     check_cs3_sharc_receiver();

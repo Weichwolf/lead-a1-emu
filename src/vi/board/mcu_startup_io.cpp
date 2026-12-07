@@ -68,6 +68,8 @@ constexpr std::uint16_t model_gpio_inputs = 0x0040;
 constexpr std::uint16_t all_gpio_inputs = 0xffff;
 constexpr std::uint8_t model_panel_selector = 1;
 constexpr std::uint8_t model_panel_inputs = 0x3f;
+constexpr std::uint8_t alternate_panel_inputs = 0x40;
+constexpr std::array<std::uint8_t, 4> alternate_panel_rows{2, 4, 8, 16};
 constexpr std::uint32_t panel_reference_mv = 2'500;
 // The VM supplies a centered analog profile until the panel is measured.
 constexpr auto panel_input_mv = [] {
@@ -100,7 +102,7 @@ McuStartupIo::Dsp::Dsp() {
   memory.map_io({.first_word = sharc_sysctl_word, .words = 1}, control);
 }
 
-McuStartupIo::McuStartupIo(PllResetCause cause)
+McuStartupIo::McuStartupIo(PllResetCause cause, PanelStartupInput panel)
     : spi_nor_(spi0_, {}, true, flash_id),
       spi_bus_(spi0_,
                gpio_,
@@ -116,7 +118,11 @@ McuStartupIo::McuStartupIo(PllResetCause cause)
       panel_adc_(panel_reference_mv, panel_input_mv) {
   pll_.latch(cause);
   gpio_.sample(model_gpio_bank, {.value = model_gpio_inputs, .known = all_gpio_inputs});
-  panel_.sample(model_panel_selector, model_panel_inputs);
+  const bool alternate = panel == PanelStartupInput::a1r_alternate;
+  panel_.sample(model_panel_selector, alternate ? alternate_panel_inputs : model_panel_inputs);
+  if (alternate) {
+    for (const auto selector : alternate_panel_rows) { panel_.sample(selector, 0); }
+  }
 }
 
 armv5::Io McuStartupIo::callbacks() {

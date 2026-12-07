@@ -2,6 +2,7 @@
 #include "vi/firmware/os_arm_profile.hpp"
 
 #include "host/arm_native.hpp"
+#include "vi/firmware/os_arm_application_tables.hpp"
 
 #include <algorithm>
 #include <armv5/core.hpp>
@@ -9,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <set>
 #include <span>
 #include <vector>
 
@@ -56,10 +58,8 @@ constexpr std::uint32_t mmu_base_variant = 1024;
 constexpr unsigned int runtime_group_shift = 15;
 constexpr std::uint32_t runtime_group_size = 1U << runtime_group_shift;
 
-struct ArmRange {
-  std::uint32_t start;
-  std::uint32_t end;
-};
+using arm_profile::ArmRange;
+using arm_profile::RuntimeJump;
 
 constexpr auto timer_callbacks = std::to_array<ArmRange>({
     {.start = 0x80000000, .end = 0x80000004},
@@ -424,11 +424,6 @@ constexpr auto mmu_ranges = std::to_array<ArmRange>({
     {.start = 0xc0005d14, .end = 0xc0005d3c},
     {.start = 0xc0005e74, .end = 0xc0005e7c},
 });
-
-struct RuntimeJump {
-  std::uint32_t source_group;
-  std::uint32_t target;
-};
 
 // The pre-MMU runtime has many indirect returns. Smaller declared regions
 // bound native dispatch size. Cross-region entries come from the same trace.
@@ -1206,6 +1201,17 @@ constexpr RuntimePartition startup_mmu{
     .jumps = std::span(mmu_jumps).first<startup_mmu_jump_count>()};
 constexpr RuntimePartition post_mmu{
     .base = mmu_base_variant, .entry = mmu_enable_return, .ranges = mmu_ranges, .jumps = mmu_jumps};
+constexpr RuntimePartition a1r_startup_mmu{
+    .base = mmu_base_variant,
+    .entry = mmu_enable_return,
+    .ranges =
+        std::span(arm_profile::a1r_mmu_ranges).first<arm_profile::a1r_startup_mmu_range_count>(),
+    .jumps =
+        std::span(arm_profile::a1r_mmu_jumps).first<arm_profile::a1r_startup_mmu_jump_count>()};
+constexpr RuntimePartition a1r_post_mmu{.base = mmu_base_variant,
+                                        .entry = mmu_enable_return,
+                                        .ranges = arm_profile::a1r_mmu_ranges,
+                                        .jumps = arm_profile::a1r_mmu_jumps};
 
 struct RuntimeGroup {
   std::vector<armv5::CodeSpan> spans;
@@ -1266,10 +1272,46 @@ void add_runtime_jumps(std::map<std::uint32_t, RuntimeGroup> &groups,
   }
 }
 
+void add_panel_interrupt(std::map<std::uint32_t, RuntimeGroup> &groups,
+                         const RuntimePartition &partition,
+                         std::vector<armv5::CodeTransition> &transitions) {
+  // The interrupt handler crosses into the original I2C0 driver from any running region.
+  constexpr std::uint32_t dispatch = 0xc018c2d4;
+  const auto handler = partition.variant(dispatch);
+  auto &entries = groups.at(handler).entries;
+  if (std::ranges::find(entries, dispatch) == entries.end()) { entries.push_back(dispatch); }
+  for (const auto &[id, group] : groups) {
+    if (id == handler || std::ranges::any_of(transitions, [id](const auto &edge) {
+          return edge.source_variant == id && edge.address == dispatch;
+        })) {
+      continue;
+    }
+    transitions.push_back(
+        {.source_variant = id, .destination_variant = handler, .address = dispatch});
+  }
+
+  // The firmware's software return into another region requires a declared entry.
+  std::set<std::uint32_t> returns;
+  for (const auto &edge : transitions) {
+    if (edge.source_variant == handler) { returns.insert(edge.address); }
+  }
+  for (const auto range : partition.ranges) {
+    for (auto pc = range.start; pc < range.end; pc += instruction_bytes) {
+      const auto destination = partition.variant(pc);
+      if (destination == handler || !returns.insert(pc).second) { continue; }
+      groups.at(destination).entries.push_back(pc);
+      transitions.push_back(
+          {.source_variant = handler, .destination_variant = destination, .address = pc});
+    }
+  }
+}
+
 }
 
 armv5::NativeImage prepare_os_arm(std::span<const std::byte> code,
-                                  std::span<const std::byte> arm0) {
+                                  std::span<const std::byte> arm0,
+                                  OsArmProfile profile) {
+  const bool application_profile = profile == OsArmProfile::a1r_application;
   constexpr std::size_t trampoline_bytes = 8;
   const std::array initial{
       span(code, {.start = os_code_base, .end = cache_enable_return}, supervisor),
@@ -1277,7 +1319,8 @@ armv5::NativeImage prepare_os_arm(std::span<const std::byte> code,
           .address = os_arm0_entry, .bytes = arm0.first(trampoline_bytes), .processor_modes = {}}};
   const auto bss = stack_and_bss(code);
   auto pre_groups = runtime_groups(code, pre_mmu);
-  auto post_groups = runtime_groups(code, startup_mmu);
+  const auto &startup = application_profile ? a1r_startup_mmu : startup_mmu;
+  auto post_groups = runtime_groups(code, startup);
   const std::array ttbr{span(code, {.start = ttbr_return, .end = domains_return}, system)};
   const std::array domains{span(code, {.start = domains_return, .end = mmu_enable_return}, system)};
 
@@ -1312,10 +1355,10 @@ armv5::NativeImage prepare_os_arm(std::span<const std::byte> code,
           .source_variant = 2, .destination_variant = 3, .address = domains_return},
       armv5::CodeTransition{.source_variant = 3, .destination_variant = 3, .address = tlb_return},
       armv5::CodeTransition{.source_variant = 3,
-                            .destination_variant = startup_mmu.variant(mmu_enable_return),
+                            .destination_variant = startup.variant(mmu_enable_return),
                             .address = mmu_enable_return}};
   add_runtime_jumps(pre_groups, pre_mmu, transitions);
-  add_runtime_jumps(post_groups, startup_mmu, transitions);
+  add_runtime_jumps(post_groups, startup, transitions);
   for (const auto &[id, group] : pre_groups) {
     variants.push_back(
         {.id = id, .spans = group.spans, .entries = group.entries, .mapping = cache_mapping});
@@ -1324,17 +1367,21 @@ armv5::NativeImage prepare_os_arm(std::span<const std::byte> code,
     variants.push_back(
         {.id = id, .spans = group.spans, .entries = group.entries, .mapping = os_runtime_mapping});
   }
-  return prepare_arm({.identity = "lead-a1-os-1.36-arm0",
-                      .variants = variants,
-                      .layouts = {},
-                      .transitions = transitions,
-                      .interrupt_vectors = {}});
+  return prepare_arm(
+      {.identity = application_profile ? "lead-a1-os-1.36-a1r-arm0" : "lead-a1-os-1.36-arm0",
+       .variants = variants,
+       .layouts = {},
+       .transitions = transitions,
+       .interrupt_vectors = {}});
 }
 
-armv5::NativeImage prepare_os_irq(const OsArmMemoryView &memory) {
-  auto groups = runtime_groups(memory.code, post_mmu);
+armv5::NativeImage prepare_os_irq(const OsArmMemoryView &memory, OsArmProfile profile) {
+  const bool application_profile = profile == OsArmProfile::a1r_application;
+  const auto &partition = application_profile ? a1r_post_mmu : post_mmu;
+  auto groups = runtime_groups(memory.code, partition);
   std::vector<armv5::CodeTransition> transitions;
-  add_runtime_jumps(groups, post_mmu, transitions);
+  add_runtime_jumps(groups, partition, transitions);
+  if (application_profile) { add_panel_interrupt(groups, partition, transitions); }
   const auto local = [&memory](ArmRange range, const std::uint32_t &mode) {
     return span(memory.local, range, mode, os_arm_local_base);
   };
@@ -1348,20 +1395,32 @@ armv5::NativeImage prepare_os_irq(const OsArmMemoryView &memory) {
                            span(memory.shared, timer_queue_poll, system, os_arm_shared_base)};
   std::vector<armv5::CodeVariant> variants;
   variants.reserve(groups.size());
+  const auto callbacks = application_profile
+                             ? std::span<const ArmRange>(arm_profile::a1r_timer_callbacks)
+                             : std::span<const ArmRange>(timer_callbacks);
   for (auto &[id, group] : groups) {
     group.spans.insert(group.spans.end(), handler.begin(), handler.end());
-    for (const auto callback : timer_callbacks) {
+    for (const auto callback : callbacks) {
       group.spans.push_back(span(memory.shared, callback, system, os_arm_shared_base));
+    }
+    if (application_profile) {
+      for (const auto range : arm_profile::a1r_uart_receive_sram) {
+        group.spans.push_back(span(memory.shared, range, system, os_arm_shared_base));
+      }
+      for (const auto range : arm_profile::a1r_uart_receive_code) {
+        group.spans.push_back(span(memory.code, range, system));
+      }
     }
     variants.push_back(
         {.id = id, .spans = group.spans, .entries = group.entries, .mapping = os_runtime_mapping});
   }
   const std::array vectors{irq_vector};
-  return prepare_arm({.identity = "lead-a1-os-1.36-runtime",
-                      .variants = variants,
-                      .layouts = {},
-                      .transitions = transitions,
-                      .interrupt_vectors = vectors});
+  return prepare_arm(
+      {.identity = application_profile ? "lead-a1-os-1.36-a1r-runtime" : "lead-a1-os-1.36-runtime",
+       .variants = variants,
+       .layouts = {},
+       .transitions = transitions,
+       .interrupt_vectors = vectors});
 }
 
 }

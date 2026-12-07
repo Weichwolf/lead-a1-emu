@@ -12,8 +12,8 @@ See doc/a1r-hardware.txt for the entry contract and physical reference findings.
 The application links armv5::core from Weichwolf/armv5 and sharc::core from
 Weichwolf/sharc. The integration check executes owned test programs on one ARMv5
 instance and both SHARC instances. Lead A1 memory, peripherals and scheduling
-live under src/vi. The CLI lives under src/app, and future host audio and MIDI
-transport belongs under src/host.
+live under src/vi. The CLI lives under src/app. The host audio and MIDI
+transport lives under src/host.
 
 Image parsing, verified local references and the GTK snapshot viewer are usable.
 The normal command starts original OS 1.36 at ARM0, runs the original Timer0
@@ -97,8 +97,10 @@ The Linux JACK option uses the existing JACK session at the selected rate:
 The VM opens the JACK ports after the original foreground scheduler, MIDI
 listener and McASP stream reach their ready boundaries. The ports are midi_in
 and out_1 through out_4 under the lead-a1-emu client. The candidate clock
-profiles are 44.1 and 48 kHz. Firmware readiness and MIDI-generated audio
-remain under qualification.
+profiles are 44.1 and 48 kHz. This run uses the provisional alternate A1R
+panel samples, with 0x40 for selector 1 and idle zero for selectors 2, 4, 8
+and 16, and the corresponding ARM profile.
+Firmware readiness and MIDI-generated audio remain under qualification.
 
 Native parameter UI
 
