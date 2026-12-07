@@ -29,7 +29,7 @@ constexpr std::uint32_t rstype = 0x01c110e4;
 constexpr std::uint32_t aintc_control = 0xfffee004;
 constexpr std::uint32_t spi_control = 0x01c41000;
 constexpr std::uint32_t usb_control = 0x01e00004;
-constexpr std::uint32_t unmapped_psc1 = 0x01e27000;
+constexpr std::uint32_t unmapped_address = 0x50000000;
 constexpr unsigned int word_bytes = 4;
 
 void require(bool condition, const char *message) {
@@ -243,10 +243,10 @@ void check_startup_bus() {
           "Rejected write changed AINTC state");
   require(io.read(io.owner, spi_control, word_bytes, value) && value == 0,
           "SPI0 module missing or outside its register reset state");
-  require(!io.write(io.owner, unmapped_psc1, word_bytes, 0), "Unmapped device accepted a write");
+  require(!io.write(io.owner, unmapped_address, word_bytes, 0), "Unmapped device accepted a write");
   const auto missing_write = board.fault();
   require(missing_write && missing_write->operation == "write" &&
-              missing_write->access.address == unmapped_psc1 &&
+              missing_write->access.address == unmapped_address &&
               missing_write->access.size == word_bytes && !missing_write->cause,
           "Unmapped device did not preserve the failing write");
   require(board.completed() == 4, "Rejected access counted as completed");
@@ -294,8 +294,11 @@ void check_pwm_clock_gate() {
   constexpr std::uint32_t kick0 = 0x01c14038;
   constexpr std::uint32_t kick1 = 0x01c1403c;
   constexpr std::uint32_t clock_gate = 0x01c14180;
-  constexpr std::uint32_t psc_command = 0x01c10120;
-  constexpr std::uint32_t pwm_power = 0x01c10a44;
+  constexpr std::uint32_t psc0_status = 0x01c10128;
+  constexpr std::uint32_t psc0_module17 = 0x01c10a44;
+  constexpr std::uint32_t psc_command = 0x01e27120;
+  constexpr std::uint32_t psc_status = 0x01e27128;
+  constexpr std::uint32_t pwm_power = 0x01e27a44;
   constexpr std::uint32_t key0 = 0x83e70b13;
   constexpr std::uint32_t key1 = 0x95a4f1e0;
   constexpr std::uint32_t pwm_sync = 1U << 12;
@@ -327,10 +330,15 @@ void check_pwm_clock_gate() {
   require(!io.write(io.owner, clock_gate, word_bytes, pwm_sync | 1U) &&
               !io.read(io.owner, pwm0, word_bytes, value),
           "Unsupported SYSCFG fields or eHRPWM width were accepted");
+  require(!io.write(io.owner, psc0_module17, word_bytes, 0),
+          "PSC0 accepted the eHRPWM module index");
   require(io.write(io.owner, pwm_power, word_bytes, 0) &&
               io.write(io.owner, psc_command, word_bytes, 1),
           "The eHRPWM PSC reset was not accepted");
   board.arm_boundary(reset_requested_at);
+  require(io.read(io.owner, psc_status, word_bytes, value) && value == 1 &&
+              io.read(io.owner, psc0_status, word_bytes, value) && value == 0,
+          "The eHRPWM transition did not stay in PSC1");
   board.arm_boundary(reset_completed_at);
   require(!io.read(io.owner, pwm0, halfword_bytes, value), "PSC reset still allowed eHRPWM access");
   require(io.write(io.owner, pwm_power, word_bytes, 3) &&

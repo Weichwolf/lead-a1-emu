@@ -51,8 +51,8 @@ Psc::Psc(PscInstance instance,
                            Module{.requested = initial.ehrpwm, .applied = initial.ehrpwm}}} {
   if (initial.spi > ModuleState::enabled || initial.pru > ModuleState::enabled ||
       initial.ehrpwm > ModuleState::enabled ||
-      (!is_psc0_ && (initial.pru != ModuleState::reset_disabled ||
-                     initial.ehrpwm != ModuleState::reset_disabled))) {
+      (!is_psc0_ && initial.pru != ModuleState::reset_disabled) ||
+      (is_psc0_ && initial.ehrpwm != ModuleState::reset_disabled)) {
     throw std::invalid_argument("Invalid PSC initial module states");
   }
 }
@@ -63,14 +63,14 @@ std::optional<ModuleState> Psc::pru_state() const {
 }
 
 std::optional<ModuleState> Psc::ehrpwm_state() const {
-  if (!is_psc0_) { return {}; }
+  if (is_psc0_) { return {}; }
   return current_.modules[2].applied;
 }
 
 std::optional<std::size_t> Psc::module_index(MemoryAccess access, std::uint32_t base) const {
   if (access.address == base + (spi_module_ * word_bytes)) { return 0; }
   if (is_psc0_ && access.address == base + (pru_module * word_bytes)) { return 1; }
-  if (is_psc0_ && access.address == base + (ehrpwm_module * word_bytes)) { return 2; }
+  if (!is_psc0_ && access.address == base + (ehrpwm_module * word_bytes)) { return 2; }
   return {};
 }
 

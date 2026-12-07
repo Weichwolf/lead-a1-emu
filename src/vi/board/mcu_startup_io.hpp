@@ -131,6 +131,7 @@ private:
   void dispatch_cs3(BoardEvent event);
   void dispatch_uart(BoardEvent event);
   void dispatch_psc(BoardEvent event);
+  void dispatch_psc1(BoardEvent event);
   void synchronize_pwm(std::uint64_t cycles);
   void dispatch_pru(BoardEvent event);
   void dispatch_sharc(BoardEvent event);
@@ -180,15 +181,17 @@ private:
   static constexpr std::uint32_t i2c0_base = 0x01c22000;
   static constexpr std::uint32_t i2c1_base = 0x01e28000;
   static constexpr std::uint32_t gpio_base = 0x01e26000;
+  static constexpr std::uint32_t psc1_base = 0x01e27000;
   static constexpr std::uint32_t ehrpwm0_base = 0x01f00000;
   static constexpr std::uint32_t panel_base = 0x60000000;
   static constexpr std::uint32_t cs3_command_base = 0x62000000;
-  static constexpr std::size_t device_count = 24;
+  static constexpr std::size_t device_count = 25;
   static constexpr unsigned int gpio_register_pins = 144;
   PllResetStatus pll_;
   Edma edma_;
   Aintc aintc_{Aintc::reset_reference()};
-  Psc psc_{PscInstance::psc0, 0, {.spi = ModuleState::enabled, .ehrpwm = ModuleState::enabled}};
+  Psc psc_{PscInstance::psc0, 0, {.spi = ModuleState::enabled}};
+  Psc psc1_{PscInstance::psc1, std::nullopt, {.ehrpwm = ModuleState::enabled}};
   PrussIntc pruss_{ModuleState::reset_disabled};
   std::array<PruControl, 2> pru_controls_;
   PruRam pru0_data_{psc_, pru_data_bytes};
@@ -241,6 +244,7 @@ private:
        {.base = edma_base, .size = Edma::bytes, .registers = &edma_},
        {.base = aintc_base, .size = 0x2000, .registers = &aintc_, .yield_after_write = true},
        {.base = psc_base, .size = 0x1000, .registers = &psc_, .yield_after_write = true},
+       {.base = psc1_base, .size = 0x1000, .registers = &psc1_, .yield_after_write = true},
        {.base = syscfg_base, .size = 0x1000, .registers = &syscfg_, .yield_after_write = true},
        {.base = ehrpwm0_base, .size = Ehrpwm::bytes, .registers = &ehrpwm0_},
        {.base = pruss_base,
@@ -277,7 +281,7 @@ private:
         .size = Cs3CommandPort::address_span,
         .registers = &cs3_command_,
         .yield_after_write = true}}};
-  static constexpr unsigned int event_sources = 15;
+  static constexpr unsigned int event_sources = 16;
   BoardScheduler scheduler_{BoardScheduleState{.sources = std::vector<BoardSource>(event_sources)}};
   armv5::Core *mcu_{};
   std::array<sharc::Core, 2> *dsps_{};
