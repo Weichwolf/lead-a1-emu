@@ -16,9 +16,10 @@ enum class ModuleState : std::uint8_t { reset_disabled, sync_reset, disabled, en
 struct PscModuleStates {
   ModuleState spi{ModuleState::reset_disabled};
   ModuleState pru{ModuleState::reset_disabled};
+  ModuleState ehrpwm{ModuleState::reset_disabled};
 };
 
-// AM1705 always-on domain subset for SPI0, SPI1 and PSC0's PRU.
+// AM1705 always-on domain subset for SPI, PRUSS and eHRPWM.
 // The board owns transition timing and delivers completion explicitly.
 class Psc final : public MemoryDevice {
 public:
@@ -31,6 +32,7 @@ public:
   [[nodiscard]] ModuleState spi_state() const { return current_.modules[0].applied; }
 
   [[nodiscard]] std::optional<ModuleState> pru_state() const;
+  [[nodiscard]] std::optional<ModuleState> ehrpwm_state() const;
 
   void complete_transition();
 
@@ -49,14 +51,14 @@ private:
   };
 
   struct State {
-    std::array<Module, 2> modules;
+    std::array<Module, 3> modules;
     bool in_transition{};
   };
 
   [[nodiscard]] std::optional<std::size_t> module_index(MemoryAccess access,
                                                         std::uint32_t base) const;
   unsigned int spi_module_;
-  bool has_pru_;
+  bool is_psc0_;
   std::optional<std::uint32_t> idle_ptcmd_sample_;
   State current_;
   std::optional<State> pending_;

@@ -321,7 +321,10 @@ void McuStartupIo::dispatch_uart(BoardEvent event) {
 }
 
 void McuStartupIo::dispatch_psc(BoardEvent event) {
+  synchronize_pwm(event.timestamp);
   psc_.complete_transition();
+  const auto pwm = psc_.ehrpwm_state();
+  if (pwm == ModuleState::reset_disabled || pwm == ModuleState::sync_reset) { ehrpwm0_.reset(); }
   const auto pru = psc_.pru_state();
   if (!pru) { throw std::logic_error("PSC0 lacks its PRU module"); }
   pruss_.set_module_state(*pru);
@@ -335,6 +338,16 @@ void McuStartupIo::dispatch_psc(BoardEvent event) {
        .reset_asserted = spi == ModuleState::reset_disabled || spi == ModuleState::sync_reset});
   complete_event(event, std::nullopt);
   schedule_prus(event.timestamp);
+}
+
+void McuStartupIo::synchronize_pwm(std::uint64_t cycles) {
+  // SYSCLK2 is the eHRPWM module input at one clock per two ARM base cycles.
+  const auto clocks = cycles / 2;
+  if (clocks < ehrpwm_clocks_) { throw std::logic_error("eHRPWM time went backwards"); }
+  if (syscfg_.pwm_timebase_enabled() && psc_.ehrpwm_state() == ModuleState::enabled) {
+    ehrpwm0_.advance(clocks - ehrpwm_clocks_);
+  }
+  ehrpwm_clocks_ = clocks;
 }
 
 void McuStartupIo::dispatch_pru(BoardEvent event) {
@@ -728,6 +741,14 @@ bool McuStartupIo::access(MemoryAccess access, bool writing, std::uint32_t &valu
   const bool uart_was_pending = uart_access && uart1_.receive_interrupt();
   const MemoryAccess offset{.address = access.address - device->base, .size = access.size};
   try {
+    const bool pwm = device->base == ehrpwm0_base;
+    if (pwm || (device->base == syscfg_base && offset.address == Syscfg::cfgchip1_offset)) {
+      const auto cycles = mcu_ != nullptr ? mcu_->state().progress.base_cycles : arm_cycles_;
+      synchronize_pwm(cycles);
+    }
+    if (pwm && psc_.ehrpwm_state() != ModuleState::enabled) {
+      throw std::runtime_error("eHRPWM access while its PSC module is disabled");
+    }
     // The core delivers each completed ARM bus access in program order.
     registers.begin_instruction();
     try {

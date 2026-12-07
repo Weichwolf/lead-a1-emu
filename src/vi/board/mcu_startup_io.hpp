@@ -22,6 +22,7 @@
 #include "vi/dsp/sharc_startup.hpp"
 #include "vi/mcu/aintc.hpp"
 #include "vi/mcu/edma.hpp"
+#include "vi/mcu/ehrpwm.hpp"
 #include "vi/mcu/gpio.hpp"
 #include "vi/mcu/i2c.hpp"
 #include "vi/mcu/mcasp.hpp"
@@ -130,6 +131,7 @@ private:
   void dispatch_cs3(BoardEvent event);
   void dispatch_uart(BoardEvent event);
   void dispatch_psc(BoardEvent event);
+  void synchronize_pwm(std::uint64_t cycles);
   void dispatch_pru(BoardEvent event);
   void dispatch_sharc(BoardEvent event);
   void dispatch_sharc_serial(BoardEvent event);
@@ -178,14 +180,15 @@ private:
   static constexpr std::uint32_t i2c0_base = 0x01c22000;
   static constexpr std::uint32_t i2c1_base = 0x01e28000;
   static constexpr std::uint32_t gpio_base = 0x01e26000;
+  static constexpr std::uint32_t ehrpwm0_base = 0x01f00000;
   static constexpr std::uint32_t panel_base = 0x60000000;
   static constexpr std::uint32_t cs3_command_base = 0x62000000;
-  static constexpr std::size_t device_count = 23;
+  static constexpr std::size_t device_count = 24;
   static constexpr unsigned int gpio_register_pins = 144;
   PllResetStatus pll_;
   Edma edma_;
   Aintc aintc_{Aintc::reset_reference()};
-  Psc psc_{PscInstance::psc0, 0, {.spi = ModuleState::enabled}};
+  Psc psc_{PscInstance::psc0, 0, {.spi = ModuleState::enabled, .ehrpwm = ModuleState::enabled}};
   PrussIntc pruss_{ModuleState::reset_disabled};
   std::array<PruControl, 2> pru_controls_;
   PruRam pru0_data_{psc_, pru_data_bytes};
@@ -230,6 +233,8 @@ private:
   Uart uart1_;
   MidiSerial midi_input_;
   Syscfg syscfg_;
+  Ehrpwm ehrpwm0_;
+  std::uint64_t ehrpwm_clocks_{};
   Usb usb0_;
   std::array<Device, device_count> devices_{
       {{.base = pll_base, .size = 0x1000, .registers = &pll_},
@@ -237,6 +242,7 @@ private:
        {.base = aintc_base, .size = 0x2000, .registers = &aintc_, .yield_after_write = true},
        {.base = psc_base, .size = 0x1000, .registers = &psc_, .yield_after_write = true},
        {.base = syscfg_base, .size = 0x1000, .registers = &syscfg_, .yield_after_write = true},
+       {.base = ehrpwm0_base, .size = Ehrpwm::bytes, .registers = &ehrpwm0_},
        {.base = pruss_base,
         .size = pruss_intc_bytes,
         .registers = &pruss_,

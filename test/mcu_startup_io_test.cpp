@@ -6,6 +6,7 @@
 #include "vi/dsp/peripherals/sharc_spi.hpp"
 #include "vi/dsp/peripherals/sharc_spi_port.hpp"
 #include "vi/mcu/edma.hpp"
+#include "vi/mcu/ehrpwm.hpp"
 #include "vi/mcu/mcasp.hpp"
 #include "vi/mcu/pll_reset_status.hpp"
 #include "vi/memory.hpp"
@@ -249,6 +250,96 @@ void check_startup_bus() {
               missing_write->access.size == word_bytes && !missing_write->cause,
           "Unmapped device did not preserve the failing write");
   require(board.completed() == 4, "Rejected access counted as completed");
+}
+
+constexpr std::uint32_t pwm_reset_control = 0x83;
+constexpr std::uint32_t pwm_up_count_divide_two = 0x88;
+
+void check_pwm_output() {
+  constexpr lead_a1::MemoryAccess control{.address = 0, .size = 2};
+  constexpr lead_a1::MemoryAccess counter{.address = 8, .size = 2};
+  constexpr lead_a1::MemoryAccess period{.address = 0xa, .size = 2};
+  constexpr lead_a1::MemoryAccess compare_control{.address = 0xe, .size = 2};
+  constexpr lead_a1::MemoryAccess compare_b{.address = 0x14, .size = 2};
+  constexpr lead_a1::MemoryAccess action_b{.address = 0x18, .size = 2};
+  constexpr std::uint32_t immediate_compare = 0x50;
+  constexpr std::uint32_t set_at_zero_clear_at_compare = 0x102;
+  lead_a1::Ehrpwm pwm;
+  require(pwm.read(control) == pwm_reset_control && pwm.read(counter) == 0 && !pwm.output_b(),
+          "eHRPWM did not reset with a frozen counter and no output observation");
+  pwm.write(control, pwm_up_count_divide_two);
+  pwm.write(period, 3);
+  pwm.write(compare_control, immediate_compare);
+  pwm.write(compare_b, 2);
+  pwm.write(action_b, set_at_zero_clear_at_compare);
+  pwm.advance(7);
+  require(pwm.read(counter) == 3 && pwm.output_b() == false, "Lost compare B clear edge");
+  pwm.advance(1);
+  require(pwm.read(counter) == 0 && pwm.output_b() == true, "Lost zero-count set edge");
+  pwm.begin_instruction();
+  pwm.write(compare_b, 1);
+  pwm.abort_instruction();
+  pwm.advance(3);
+  require(pwm.read(counter) == 1 && pwm.output_b() == true, "Aborted PWM write changed its edge");
+  pwm.advance(1);
+  require(pwm.read(counter) == 2 && pwm.output_b() == false, "Lost prescaler phase at compare B");
+  pwm.write(compare_b, 0);
+  pwm.advance(4);
+  require(pwm.read(counter) == 0 && pwm.output_b() == false,
+          "Coincident compare B and zero edges lost the documented priority");
+}
+
+void check_pwm_clock_gate() {
+  constexpr std::uint32_t pwm0 = 0x01f00000;
+  constexpr std::uint32_t kick0 = 0x01c14038;
+  constexpr std::uint32_t kick1 = 0x01c1403c;
+  constexpr std::uint32_t clock_gate = 0x01c14180;
+  constexpr std::uint32_t psc_command = 0x01c10120;
+  constexpr std::uint32_t pwm_power = 0x01c10a44;
+  constexpr std::uint32_t key0 = 0x83e70b13;
+  constexpr std::uint32_t key1 = 0x95a4f1e0;
+  constexpr std::uint32_t pwm_sync = 1U << 12;
+  constexpr std::uint64_t clock_opened_at = 16;
+  constexpr std::uint64_t clock_closed_at = 24;
+  constexpr std::uint64_t reset_requested_at = 40;
+  constexpr auto reset_completed_at = reset_requested_at + 1;
+  constexpr unsigned int halfword_bytes = 2;
+  lead_a1::McuStartupIo board(lead_a1::PllResetCause::power_on);
+  const auto io = board.callbacks();
+  std::uint32_t value = 0;
+  const auto at_counter = [&](std::uint64_t cycle, std::uint32_t expected) {
+    board.arm_boundary(cycle);
+    require(io.read(io.owner, pwm0 + 8, halfword_bytes, value) && value == expected,
+            "eHRPWM counter did not follow the qualified SYSCLK2 and gate edges");
+  };
+  require(io.write(io.owner, pwm0, halfword_bytes, pwm_up_count_divide_two) &&
+              io.write(io.owner, pwm0 + 0xa, halfword_bytes, 3),
+          "eHRPWM time-base setup was not mapped");
+  require(!io.write(io.owner, clock_gate, word_bytes, pwm_sync), "KICK lock allowed eHRPWM clocks");
+  at_counter(clock_opened_at, 0);
+  require(io.write(io.owner, kick0, word_bytes, key0) &&
+              io.write(io.owner, kick1, word_bytes, key1) &&
+              io.write(io.owner, clock_gate, word_bytes, pwm_sync),
+          "The protected time-base clock gate did not open");
+  at_counter(clock_closed_at, 2);
+  require(io.write(io.owner, clock_gate, word_bytes, 0), "The time-base clock gate did not close");
+  at_counter(reset_requested_at, 2);
+  require(!io.write(io.owner, clock_gate, word_bytes, pwm_sync | 1U) &&
+              !io.read(io.owner, pwm0, word_bytes, value),
+          "Unsupported SYSCFG fields or eHRPWM width were accepted");
+  require(io.write(io.owner, pwm_power, word_bytes, 0) &&
+              io.write(io.owner, psc_command, word_bytes, 1),
+          "The eHRPWM PSC reset was not accepted");
+  board.arm_boundary(reset_requested_at);
+  board.arm_boundary(reset_completed_at);
+  require(!io.read(io.owner, pwm0, halfword_bytes, value), "PSC reset still allowed eHRPWM access");
+  require(io.write(io.owner, pwm_power, word_bytes, 3) &&
+              io.write(io.owner, psc_command, word_bytes, 1),
+          "The eHRPWM PSC enable was not accepted");
+  board.arm_boundary(reset_completed_at);
+  board.arm_boundary(reset_completed_at + 1);
+  require(io.read(io.owner, pwm0, halfword_bytes, value) && value == pwm_reset_control,
+          "PSC enable did not restore the eHRPWM reset state");
 }
 
 void check_edma_configuration() {
@@ -1336,6 +1427,8 @@ void check_cs3_sharc_receiver() {
 int main() {
   try {
     check_startup_bus();
+    check_pwm_output();
+    check_pwm_clock_gate();
     check_edma_configuration();
     check_edma_transaction();
     check_usb_reset_and_phy();
