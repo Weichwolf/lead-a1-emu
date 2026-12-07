@@ -380,6 +380,9 @@ ID  State    Current evidence / remaining work
              Classic Type 5a and compact VISA Type 5b also load MODE1 from
              the selected R or S bank before the Decode hold. The fixtures
              check writable bits, parcel advance and snapshot replay.
+             Classic and full-width VISA Type 17a and compact VISA Type 17b
+             write FLAGS with the existing delayed driver effect. The
+             core fixtures check mixed-width advance and input retention.
              The pinned core also supports TPERIOD and TCOUNT transfers
              while the SHARC timer is disabled. Enabled countdown and
              interrupt delivery remain open in the core.
