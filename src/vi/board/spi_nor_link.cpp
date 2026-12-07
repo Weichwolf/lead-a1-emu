@@ -34,10 +34,18 @@ std::optional<bool> level(SpiPins pins, std::uint16_t mask) {
 SpiNorLink::SpiNorLink(Spi &master,
                        std::span<const std::byte> image,
                        std::optional<bool> select_pull,
-                       std::span<const std::byte> identification)
-    : master_(master), image_(image), identification_(identification), select_pull_(select_pull) {
-  if ((!image.empty() && image.size() != capacity) || (master.state().chip_selects & cs0) == 0) {
-    throw std::invalid_argument("N25Q032 needs SPI CS0 and any supplied image must be 4 MiB");
+                       std::span<const std::byte> identification,
+                       std::size_t image_address)
+    : master_(master),
+      image_(image),
+      image_address_(image_address),
+      identification_(identification),
+      select_pull_(select_pull) {
+  if ((master.state().chip_selects & cs0) == 0) {
+    throw std::invalid_argument("N25Q032 needs SPI CS0");
+  }
+  if (image_address >= capacity || image.size() > capacity - image_address) {
+    throw std::invalid_argument("N25Q032 image lies outside the 4 MiB array");
   }
   if (identification.size() > max_id_bytes) {
     throw std::invalid_argument("N25Q032 READ ID accepts at most 20 identification bytes");
@@ -71,19 +79,16 @@ void SpiNorLink::receive_bit(State &next, std::optional<bool> mosi) const {
 }
 
 void SpiNorLink::drive_bit(State &next) const {
-  const auto data = identifying(next) ? identification_ : image_;
-  if (identifying(next) && next.address == data.size()) {
-    // The last bit has already been sampled. The master may deassert CS now.
-    // Report exhaustion only if it samples another bit.
+  const bool id = identifying(next);
+  const auto data = id ? identification_ : image_;
+  const auto base = id ? 0 : image_address_;
+  if (next.address < base || next.address - base >= data.size()) {
+    // The master can deassert CS after the last supplied byte. Report an
+    // unavailable byte only if another data bit is sampled.
     next.miso.reset();
     return;
   }
-  if (next.address >= data.size()) {
-    std::ostringstream message;
-    message << "N25Q032 read outside capture at 0x" << std::hex << next.address;
-    throw std::runtime_error(message.str());
-  }
-  const auto byte = std::to_integer<unsigned int>(data[next.address]);
+  const auto byte = std::to_integer<unsigned int>(data[next.address - base]);
   const auto shift = byte_bits - next.output_bit - 1;
   next.miso = ((byte >> shift) & 1) != 0;
   ++next.output_bit;
@@ -125,9 +130,11 @@ SpiInput SpiNorLink::input() const {
     throw std::logic_error("SPI NOR input before current select/clock observation");
   }
   if (!master_.samples_external_input()) { return {}; }
-  if (identifying(state_) && !state_.miso && state_.address == identification_.size()) {
+  if (!state_.miso && data_phase(state_)) {
+    const bool id = identifying(state_);
     std::ostringstream message;
-    message << "N25Q032 READ ID beyond captured byte 0x" << std::hex << state_.address;
+    message << "N25Q032 " << (id ? "READ ID beyond captured byte 0x" : "read outside capture at 0x")
+            << std::hex << state_.address;
     throw std::runtime_error(message.str());
   }
   return {.received = state_.miso, .observed_output = level(master_.pins(), dq0)};

@@ -97,6 +97,16 @@ The Linux JACK option uses the existing JACK session at the selected rate:
 Both firmware run commands accept --eeprom EEPROM_IMAGE after the bundle
 path. The board supplies a 256 KiB serial EEPROM through I2C1. The VM
 loads the image into per-run storage and applies the firmware's writes there.
+Prepare a fresh image from the pinned factory restore archive listed in
+reference/nord-support.json:
+
+  python3 tools/factory_eeprom.py doc/local/references/factory-restore.nlab doc/local/references/vm-eeprom.bin
+  build/release/lead-a1-emu --jack 48000 doc/local/reference/firmware.bin --eeprom doc/local/references/vm-eeprom.bin
+
+The image uses a VM-assigned serial value, factory settings and sounds,
+and the format version accepted by OS 1.36.
+The board exposes the verified bundle at SPI NOR offset 0x080000. An
+array read outside the supplied bytes reports the missing range.
 
 The VM opens the JACK ports after the original foreground scheduler, MIDI
 listener and McASP stream reach their ready boundaries. The ports are midi_in

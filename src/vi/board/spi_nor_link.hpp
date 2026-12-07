@@ -11,8 +11,7 @@
 namespace lead_a1 {
 
 // N25Q032 extended SPI on the TI master's functional CS0, SCLK and data pads.
-// The board supplies the attachment, idle CS level and any captured array and
-// identification bytes.
+// The board supplies the attachment, idle CS level, array range and identification bytes.
 class SpiNorLink final {
 public:
   static constexpr std::size_t capacity = std::size_t{4} * 1024 * 1024;
@@ -20,7 +19,8 @@ public:
   SpiNorLink(Spi &master,
              std::span<const std::byte> image,
              std::optional<bool> select_pull,
-             std::span<const std::byte> identification = {});
+             std::span<const std::byte> identification = {},
+             std::size_t image_address = 0);
 
   [[nodiscard]] bool selected() const { return state_.selected; }
 
@@ -49,6 +49,7 @@ private:
 
   Spi &master_;
   std::span<const std::byte> image_;
+  std::size_t image_address_;
   std::span<const std::byte> identification_;
   std::optional<bool> select_pull_;
   State state_;
