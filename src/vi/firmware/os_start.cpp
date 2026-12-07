@@ -18,7 +18,9 @@
 #include <exception>
 #include <ios>
 #include <llvm/ADT/StringExtras.h>
+#include <llvm/Support/Endian.h>
 #include <llvm/Support/SHA256.h>
+#include <optional>
 #include <span>
 #include <sstream>
 #include <stdexcept>
@@ -55,6 +57,14 @@ public:
 
   [[nodiscard]] std::span<const std::byte> code() const { return code_; }
 
+  [[nodiscard]] std::optional<std::uint32_t> arm_word(std::uint32_t address) const {
+    constexpr auto word_bytes = sizeof(std::uint32_t);
+    if (address < os_code_base || address % word_bytes != 0) { return {}; }
+    const auto offset = address - os_code_base;
+    if (offset > code_.size() - word_bytes) { return {}; }
+    return llvm::support::endian::read32le(code_.data() + offset);
+  }
+
   [[nodiscard]] PruSystemRam pru_system_ram() const {
     return {{
         {.base = regions_[0].address, .bytes = regions_[0].bytes},
@@ -89,6 +99,59 @@ private:
       {{.address = os_arm_shared_base, .bytes = shared_, .executable = true},
        {.address = os_code_base, .bytes = code_, .executable = true},
        {.address = os_arm_local_base, .bytes = local_, .executable = true}}};
+};
+
+bool original_midi_listener(const OsRam &ram) {
+  constexpr std::uint32_t parser_slot = 0xc0767fe8;
+  constexpr std::uint32_t note_on = 0xc0163580;
+  constexpr std::uint32_t note_off = 0xc0163508;
+  constexpr std::uint32_t word_bytes = sizeof(std::uint32_t);
+  const auto parser = ram.arm_word(parser_slot);
+  if (!parser) { return false; }
+  const auto listener = ram.arm_word(*parser);
+  if (!listener) { return false; }
+  const auto methods = ram.arm_word(*listener);
+  return methods && ram.arm_word(*methods) == note_on &&
+         ram.arm_word(*methods + word_bytes) == note_off;
+}
+
+class OsHostSession {
+public:
+  OsHostSession(std::optional<OsHostIo> callbacks, McuStartupIo &board)
+      : callbacks_(callbacks), board_(board) {
+    if (!callbacks_) { return; }
+    if (callbacks_->start == nullptr || callbacks_->poll == nullptr ||
+        callbacks_->frame == nullptr) {
+      throw std::invalid_argument("Host I/O requires start, poll and frame callbacks");
+    }
+    board_.select_audio_clock(callbacks_->sample_rate);
+  }
+
+  void poll(const OsRam &ram, const armv5::Registers &registers, std::uint64_t cycles) {
+    if (!callbacks_) { return; }
+    constexpr std::uint32_t foreground_pc = 0xc0159da4;
+    constexpr std::uint32_t foreground_link = 0xc0173ca0;
+    foreground_entered_ |=
+        registers.r.back() == foreground_pc && registers.r[14] == foreground_link;
+    if (!started_ && foreground_entered_ && board_.mcasp_streaming() &&
+        original_midi_listener(ram)) {
+      callbacks_->start(callbacks_->owner);
+      board_.bind_dac(callbacks_->owner, callbacks_->frame);
+      started_ = true;
+    }
+    if (started_ && cycles >= next_poll_) {
+      callbacks_->poll(callbacks_->owner, board_, cycles);
+      constexpr std::uint64_t poll_interval = 1'024;
+      next_poll_ = cycles + poll_interval;
+    }
+  }
+
+private:
+  std::optional<OsHostIo> callbacks_;
+  McuStartupIo &board_;
+  std::uint64_t next_poll_{};
+  bool foreground_entered_{};
+  bool started_{};
 };
 
 [[noreturn]] void
@@ -147,10 +210,11 @@ fail(const NativeProcessors &processors, std::uint32_t variant, const McuStartup
 
 }
 
-void run_os(std::span<const char> bundle) {
+void run_os(std::span<const char> bundle, std::optional<OsHostIo> host) {
   const OsRam ram(load_os(bundle));
-  auto image = prepare_os_arm(ram.code(), ram.arm0());
   McuStartupIo io(PllResetCause::power_on);
+  OsHostSession host_session(host, io);
+  auto image = prepare_os_arm(ram.code(), ram.arm0());
   NativeProcessors processors(ram.memory(), io.callbacks(), {});
   auto &mcu = processors.mcu;
   io.bind_core(mcu);
@@ -167,7 +231,8 @@ void run_os(std::span<const char> bundle) {
   constexpr std::uint64_t quantum = 100'000;
   std::uint64_t arm_bus_wait{};
   while (true) {
-    const auto cycles = mcu.state().progress.base_cycles + arm_bus_wait;
+    const auto &state = mcu.state();
+    auto cycles = state.progress.base_cycles + arm_bus_wait;
     io.arm_boundary(cycles);
     if (io.fault()) { fail(processors, variant, io); }
     if (const auto completion = io.cs3_write_completion()) {
@@ -175,8 +240,10 @@ void run_os(std::span<const char> bundle) {
       // asynchronous bus transfer before ARM can issue another access.
       io.arm_boundary(*completion);
       arm_bus_wait += *completion - cycles;
+      cycles = *completion;
       if (io.fault()) { fail(processors, variant, io); }
     }
+    host_session.poll(ram, state.registers, cycles);
     if (const auto request = io.ready_interrupt()) {
       if (!irq_prepared) {
         // The guest has installed its vector and the SRAM callback code is available.

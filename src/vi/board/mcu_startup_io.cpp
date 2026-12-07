@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "vi/board/mcu_startup_io.hpp"
 
+#include "vi/board/audio_clock.hpp"
 #include "vi/board/cs3_command_port.hpp"
 #include "vi/board/dac_serial.hpp"
 #include "vi/board/midi_serial.hpp"
@@ -140,6 +141,13 @@ void McuStartupIo::bind_dac(void *owner, DacSink sink) noexcept {
   dac_ = {};
   dac_owner_ = owner;
   dac_sink_ = sink;
+}
+
+void McuStartupIo::select_audio_clock(std::uint32_t sample_rate) {
+  if (arm_cycles_ != 0 || audio_clock_) {
+    throw std::logic_error("Select the audio clock before board execution");
+  }
+  audio_clock_ = application_clock(sample_rate);
 }
 
 std::optional<std::uint64_t> McuStartupIo::next_event_cycle() const {
@@ -359,7 +367,12 @@ void McuStartupIo::dispatch_sharc(BoardEvent event) {
   auto &core = dsps_->at(transport);
   const bool booting = !dsp.startup.started();
   sample_sharc_handshake(transport, core);
-  const auto following_at = event.timestamp + dsp.startup.advance(core, transport);
+  auto elapsed = dsp.startup.advance(core, transport);
+  if (audio_clock_ && dsp.application.has_serial_dma()) {
+    if (!dsp.cadence) { dsp.cadence.emplace(*audio_clock_); }
+    elapsed = dsp.cadence->advance(elapsed);
+  }
+  const auto following_at = event.timestamp + elapsed;
   if (booting) { dsp.spi.acknowledge_interrupt(); }
 
   std::optional<std::uint64_t> following;
@@ -397,7 +410,9 @@ void McuStartupIo::dispatch_sharc_serial(BoardEvent event) try {
        .observe_dac = dac_sink_ != nullptr ? sample_dac : nullptr},
       event.timestamp);
   service_mcasp();
-  complete_event(event, event.timestamp + 1);
+  if (audio_clock_ && !serial_cadence_) { serial_cadence_.emplace(*audio_clock_); }
+  const auto elapsed = serial_cadence_ ? serial_cadence_->advance(1) : 1;
+  complete_event(event, event.timestamp + elapsed);
   for (unsigned int transport = 0; transport < dsp_devices_.size(); ++transport) {
     publish_spi_events({.transport = transport, .cycles = event.timestamp});
   }
@@ -411,10 +426,10 @@ void McuStartupIo::service_mcasp() {
   constexpr unsigned int receive_channel = 2;
   constexpr unsigned int transmit_channel = 3;
   if (mcasp1_.dma_requested(false)) {
-    static_cast<void>(edma_.transfer_fifo(receive_channel, this, transfer_mcasp_dma));
+    mcasp_rx_serviced_ |= edma_.transfer_fifo(receive_channel, this, transfer_mcasp_dma);
   }
   if (mcasp1_.dma_requested(true)) {
-    static_cast<void>(edma_.transfer_fifo(transmit_channel, this, transfer_mcasp_dma));
+    mcasp_tx_serviced_ |= edma_.transfer_fifo(transmit_channel, this, transfer_mcasp_dma);
   }
   // AM1705 SPRS657F Table 6-6 routes combined McASP RX/TX interrupts to source 54.
   constexpr unsigned int mcasp_source = 54;

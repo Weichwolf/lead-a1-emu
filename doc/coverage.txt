@@ -819,6 +819,9 @@ ID  State    Current evidence / remaining work
              TP descriptor replies through the send call. Host MIDI,
              electrical enumeration, firmware USB-MIDI communication and
              Sound Manager transfers remain open.
+             The Linux JACK inlet preserves event offsets within each host
+             period and serializes bytes at 31,250 baud on UART1. An owned
+             JACK graph checks both test messages and their frame offsets.
 5   partial  Owned SPORT serial/framing, DMA and buffer checks cover component
              behavior. Firmware and family timing establish conditional
              PCG frame/bit ratios. The four original DSP streams establish
@@ -832,9 +835,11 @@ ID  State    Current evidence / remaining work
              frames from the candidate DSP0 PB05/06 data and PB07/08 clock
              and frame wiring. Owned checks verify 32 rising edges per
              half, exact words and edge timestamps, and recovery after an
-             incomplete frame or missing clock. Guest PCM from host MIDI
-             and delivery through the host audio stack remain open. See
-             dsp-roles.txt.
+             incomplete frame or missing clock. The Linux JACK endpoint
+             exposes four float32 outputs through a bounded handoff. An
+             owned JACK graph verifies channel order and port reopening
+             under ASan/UBSan and TSan. Original MIDI-driven PCM and live
+             timing remain open. See dsp-roles.txt.
 6   optional Searchable GTK parameter table covers slots A-D. Snapshot checks
              cover missing, invalid and stale state. A firmware-state producer
              and live parameter qualification remain open (parameter-ui.txt).

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 
+#include "vi/board/audio_clock.hpp"
 #include "vi/board/cs3_command_port.hpp"
 #include "vi/board/dac_serial.hpp"
 #include "vi/board/midi_serial.hpp"
@@ -13,6 +14,7 @@
 #include "vi/dsp/board/sharc_application_io.hpp"
 #include "vi/dsp/memory/sharc_memory.hpp"
 #include "vi/dsp/memory/sharc_memory_bus.hpp"
+#include "vi/dsp/peripherals/sharc_clock.hpp"
 #include "vi/dsp/peripherals/sharc_control.hpp"
 #include "vi/dsp/peripherals/sharc_spi.hpp"
 #include "vi/dsp/peripherals/sharc_spi_port.hpp"
@@ -67,6 +69,11 @@ public:
   void bind_pru_system_ram(PruSystemRam ram) noexcept;
   void bind_mcasp_dma(std::span<const armv5::Memory::Region> ram) noexcept;
   void bind_dac(void *owner, DacSink sink) noexcept;
+  void select_audio_clock(std::uint32_t sample_rate);
+
+  [[nodiscard]] bool mcasp_streaming() const noexcept {
+    return mcasp_rx_serviced_ && mcasp_tx_serviced_;
+  }
 
   void queue_uart1_receive(MidiSerialTiming timing, std::span<const std::uint8_t> bytes);
   void arm_boundary(std::uint64_t cycles);
@@ -101,6 +108,7 @@ private:
     SharcApplicationIo application{memory, port};
     SharcMemoryBus ram_bus{memory, SharcPeripheralPhase::active};
     SharcStartup startup{memory, control, application};
+    std::optional<DspCadence> cadence;
   };
 
   struct DspBoundary {
@@ -209,6 +217,10 @@ private:
   Mcasp mcasp1_;
   std::span<const armv5::Memory::Region> mcasp_dma_ram_;
   bool mcasp_irq_{};
+  bool mcasp_rx_serviced_{};
+  bool mcasp_tx_serviced_{};
+  std::optional<SharcClockRatio> audio_clock_;
+  std::optional<DspCadence> serial_cadence_;
   DacSerial dac_;
   void *dac_owner_{};
   DacSink dac_sink_{};

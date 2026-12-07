@@ -1,10 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 
+#include <cstdint>
+#include <optional>
 #include <span>
 
 namespace lead_a1 {
 
-void run_os(std::span<const char> bundle);
+class McuStartupIo;
+struct DacSerialFrame;
+
+struct OsHostIo {
+  std::uint32_t sample_rate;
+  void *owner;
+  void (*start)(void *);
+  void (*poll)(void *, McuStartupIo &, std::uint64_t);
+  void (*frame)(void *, const DacSerialFrame &) noexcept;
+};
+
+void run_os(std::span<const char> bundle, std::optional<OsHostIo> host = {});
 
 }
