@@ -873,6 +873,15 @@ ID  State    Current evidence / remaining work
              first bank-3 readiness poll. The ARM926 continuation records
              the CS3 and GPIO writes and checks both possible levels of
              the first sample before the next DSP-dependent read.
+             The next coupled run reads the expected low level from each
+             DSP on GPIO3 and stops at the undeclared ARM instruction
+             0xc009484c after 85,278,826 base cycles. The isolated ARM926
+             continuation supplies five additional candidate readiness
+             samples, AINTC nesting level 0x64 without pending interrupts
+             and detached USB0. The original code enters the foreground
+             scheduler at 0xc0159da4 and reaches its idle poll. The added
+             spans and transfers cover this replay. Coupled foreground
+             entry and the remaining readiness samples are unverified.
              The physical PWM connection, contact levels and A1R straps
              remain open.
              OS readiness, live PCM and restart remain open.
