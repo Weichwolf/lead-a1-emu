@@ -897,6 +897,9 @@ ID  State    Current evidence / remaining work
              ARM926 and native replays use the observed table entries and
              match 2,830 PCs. Three callbacks return to the foreground.
              The fourth reaches its first CS3 write at 0xc0176484.
+             The normal ARM runtime image prepares and binds from saved
+             original memory. Its isolated Release preparation peaks at
+             15.5 GiB RSS and exceeds the startup regression's 3 GiB limit.
              The physical PWM connection, contact levels and A1R straps
              remain open.
              OS readiness, live PCM and restart remain open.
