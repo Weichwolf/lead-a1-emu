@@ -901,9 +901,11 @@ ID  State    Current evidence / remaining work
              normal runtime profile from saved original memory and peaked
              at 15.5 GiB RSS. The pinned ARMv5 native builder prepares and
              binds all 196 runtime units individually from the same memory
-             at 3.5 GiB RSS in a Release process. The Release launch limit
-             is 3 GiB. The four original callback replays still match all
-             2,830 independent ARM926 PCs through the same boundaries.
+             at 3.5 GiB RSS in a Release process. The reference profile
+             used by the non-JACK regression binds at 1.24 GiB in the same
+             isolated measurement. The four original callback replays
+             still match all 2,830 independent ARM926 PCs through the
+             same boundaries.
              The physical PWM connection, contact levels and A1R straps
              remain open.
              OS readiness, live PCM and restart remain open.
