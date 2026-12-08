@@ -394,6 +394,10 @@ ID  State    Current evidence / remaining work
              without index writeback. The core fixtures check parcel
              advance, negative offsets, old-bank circular writeback, Decode
              hold and subsequent bank selection in Strict and FastFP32.
+             Classic and full-width VISA Type 3a also admit predicated
+             natural-width MODE1 loads without parallel compute. The core
+             fixtures check the PEx write and Decode hold, either-lane DAG
+             updates and snapshot replay.
              Classic Type 5a and compact VISA Type 5b also load MODE1 from
              the selected R or S bank before the Decode hold. The fixtures
              check writable bits, parcel advance and snapshot replay.
@@ -915,6 +919,17 @@ ID  State    Current evidence / remaining work
              select panel row 0x10.
              A replay with provisional AINTC nesting matches 238 PCs to
              the IRQ epilogue, with nesting restored from 5 to 0x64.
+             The regular Release run with the same firmware and EEPROM
+             opened JACK at board cycle 88,564,163 with both SHARCs active.
+             ARM passed the UART callback and stopped at the next original
+             timer target 0xc0003b1c after 86,783,289 ARM base cycles.
+             It stopped before the peer sent its MIDI note. The timer slot
+             in the saved original table enters the SPI0 clock service via
+             the GPIO3 handshake. Independent replays use provisional
+             GPIO samples and SPI words to exercise the original service
+             and its return. Native and ARM926 traces agree at 1,315 PCs
+             across four supplied clock words. Coupled execution uses the
+             board GPIO and SPI models connected to the two DSP instances.
              The previous whole-image Release ARM preparation bound the
              normal runtime profile from saved original memory and peaked
              at 15.5 GiB RSS. The pinned ARMv5 native builder prepares and
@@ -928,7 +943,7 @@ ID  State    Current evidence / remaining work
              Release and ASan/UBSan repeat the original callback traces.
              The physical PWM connection, contact levels and A1R straps
              remain open.
-             OS readiness, live PCM and restart remain open.
+             Sustained OS readiness, live PCM and restart remain open.
              An isolated replay using SHARC 6588471 and a supplied SPI
              stream reaches the terminal header at PC 0x8c019. It
              processes all 599 ordinary OS transport 1 records and
