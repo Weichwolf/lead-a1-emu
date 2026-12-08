@@ -1341,6 +1341,51 @@ void add_contact_scan_callback(std::map<std::uint32_t, RuntimeGroup> &groups,
   }
 }
 
+void add_application_timer_dispatch(std::map<std::uint32_t, RuntimeGroup> &groups,
+                                    const RuntimePartition &partition,
+                                    std::span<const std::byte> shared,
+                                    std::vector<armv5::CodeTransition> &transitions) {
+  constexpr auto dispatch_tail = 0x800010d0U;
+  const auto owner = partition.variant(timer_runtime_helper.start);
+  constexpr std::array shared_code{
+      ArmRange{.start = dispatch_tail, .end = 0x80001260},
+      ArmRange{.start = 0x800013a8, .end = 0x800013c4},
+      ArmRange{.start = 0x800017a0, .end = 0x800017a4},
+      ArmRange{.start = 0x800017e8, .end = 0x800017ec},
+      ArmRange{.start = 0x800017f8, .end = 0x800017fc},
+      ArmRange{.start = 0x80001810, .end = 0x80001814},
+  };
+  for (const auto range : shared_code) {
+    groups.at(owner).spans.push_back(span(shared, range, system, os_arm_shared_base));
+  }
+  const auto transfer = [&](std::uint32_t from, std::uint32_t to, std::uint32_t pc) {
+    auto &entries = groups.at(to).entries;
+    if (!std::ranges::contains(entries, pc)) { entries.push_back(pc); }
+    if (from == to) { return; }
+    const armv5::CodeTransition edge{
+        .source_variant = from, .destination_variant = to, .address = pc};
+    if (!std::ranges::contains(transitions, edge)) { transitions.push_back(edge); }
+  };
+  // The nested prefix stays local. The outer dispatch resumes in the timer
+  // helper's region from whichever region the hardware IRQ interrupted.
+  for (const auto &[id, group] : groups) { transfer(id, owner, dispatch_tail); }
+  for (const auto pc : {0xc0158350U, 0xc0159c9cU, 0xc0172224U, 0xc0172228U, 0xc017245cU}) {
+    transfer(owner, partition.variant(pc), pc);
+  }
+  constexpr auto returns = std::to_array<RuntimeJump>({
+      {.source_group = 0xc0170000, .target = 0x800010ec},
+      {.source_group = 0xc0170000, .target = 0x80001150},
+      {.source_group = 0xc0170000, .target = 0x80001160},
+      {.source_group = 0xc0170000, .target = 0x80001228},
+      {.source_group = 0xc0158000, .target = 0x80001140},
+      {.source_group = 0xc01b8000, .target = 0x800013a8},
+  });
+  for (const auto entry : returns) {
+    transfer(partition.variant(entry.source_group), owner, entry.target);
+  }
+  for (auto &[id, group] : groups) { std::ranges::sort(group.entries); }
+}
+
 }
 
 armv5::NativeImage prepare_os_arm(std::span<const std::byte> code,
@@ -1420,12 +1465,14 @@ armv5::NativeImage prepare_os_irq(const OsArmMemoryView &memory, OsArmProfile pr
         groups, memory.code, partition, arm_profile::a1r_storage_continuation_ranges);
     add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_post_command_ranges);
     add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_foreground_ranges);
+    add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_timer_dispatch_ranges);
   }
   std::vector<armv5::CodeTransition> transitions;
   add_runtime_jumps(groups, partition, transitions);
   if (application_profile) {
     add_panel_interrupt(groups, partition, transitions);
     add_contact_scan_callback(groups, partition, memory.shared, transitions);
+    add_application_timer_dispatch(groups, partition, memory.shared, transitions);
   }
   const auto local = [&memory](ArmRange range, const std::uint32_t &mode) {
     return span(memory.local, range, mode, os_arm_local_base);

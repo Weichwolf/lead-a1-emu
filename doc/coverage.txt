@@ -879,9 +879,17 @@ ID  State    Current evidence / remaining work
              continuation supplies five additional candidate readiness
              samples, AINTC nesting level 0x64 without pending interrupts
              and detached USB0. The original code enters the foreground
-             scheduler at 0xc0159da4 and reaches its idle poll. The added
-             spans and transfers cover this replay. Coupled foreground
-             entry and the remaining readiness samples are unverified.
+             scheduler at 0xc0159da4 and reaches its idle poll. A coupled
+             diagnostic run reaches that scheduler at cycle 86,705,475,
+             using the live DSP signals. The VM opens its JACK ports after
+             the original MIDI listener and McASP stream become ready.
+             The ARM enters the outer timer dispatcher and stops at the
+             undeclared target 0x800010d0 after 86,709,003 base cycles.
+             Both DSPs are running with FLAG0 and FLAG1 high. An ARM926
+             replay from the saved state with AINTC nesting level 0x64
+             and no pending IRQ returns to interrupted PC 0xc0159e04.
+             Native replay of the added spans and transfers agrees at all
+             5,605 PCs through the start of the original IRQ epilogue.
              The physical PWM connection, contact levels and A1R straps
              remain open.
              OS readiness, live PCM and restart remain open.

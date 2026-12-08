@@ -17,10 +17,13 @@
 #include <cstdint>
 #include <exception>
 #include <ios>
+#include <iostream>
 #include <llvm/ADT/StringExtras.h>
 #include <llvm/Support/Endian.h>
 #include <llvm/Support/SHA256.h>
 #include <optional>
+#include <ostream>
+#include <sharc/core.hpp>
 #include <span>
 #include <sstream>
 #include <stdexcept>
@@ -116,6 +119,25 @@ bool original_midi_listener(const OsRam &ram) {
          ram.arm_word(*methods + word_bytes) == note_off;
 }
 
+void append_sharc_state(std::ostream &output, std::span<const sharc::Core> dsps) {
+  constexpr std::uint32_t flag0 = 1U;
+  constexpr std::uint32_t flag1 = 1U << 2;
+  constexpr std::uint32_t flag1_output = flag1 << 1;
+  for (std::size_t transport = 0; transport < dsps.size(); ++transport) {
+    const auto &dsp = dsps[transport];
+    const auto &dsp_state = dsp.state();
+    const auto outputs = dsp.flag_outputs();
+    output << "\nSHARC transport " << transport << " PC 0x" << std::hex << dsp_state.registers.pc
+           << std::dec << " after " << dsp_state.progress.instructions
+           << " instructions, FLAG0=" << ((dsp_state.registers.flags & flag0) != 0) << " FLAG1=";
+    if ((outputs & flag1_output) != 0) {
+      output << ((outputs & flag1) != 0);
+    } else {
+      output << "Hi-Z";
+    }
+  }
+}
+
 class OsHostSession {
 public:
   OsHostSession(std::optional<OsHostIo> callbacks, McuStartupIo &board)
@@ -128,8 +150,9 @@ public:
     board_.select_audio_clock(callbacks_->sample_rate);
   }
 
-  void poll(const OsRam &ram, const armv5::Registers &registers, std::uint64_t cycles) {
+  void poll(const OsRam &ram, const NativeProcessors &processors, std::uint64_t cycles) {
     if (!callbacks_) { return; }
+    const auto &registers = processors.mcu.state().registers;
     constexpr std::uint32_t foreground_pc = 0xc0159da4;
     constexpr std::uint32_t foreground_link = 0xc0173ca0;
     foreground_entered_ |=
@@ -139,6 +162,9 @@ public:
       callbacks_->start(callbacks_->owner);
       board_.bind_dac(callbacks_->owner, callbacks_->frame);
       started_ = true;
+      std::clog << "OS 1.36 foreground and MIDI listener ready at board cycle " << cycles;
+      append_sharc_state(std::clog, processors.dsps);
+      std::clog << '\n' << std::flush;
     }
     if (started_ && cycles >= next_poll_) {
       callbacks_->poll(callbacks_->owner, board_, cycles);
@@ -184,22 +210,7 @@ fail(const NativeProcessors &processors, std::uint32_t variant, const McuStartup
   } else {
     message << (fault ? "unsupported device access" : state.fault.reason);
   }
-  constexpr std::uint32_t flag0 = 1U;
-  constexpr std::uint32_t flag1 = 1U << 2;
-  constexpr std::uint32_t flag1_output = flag1 << 1;
-  for (std::size_t transport = 0; transport < processors.dsps.size(); ++transport) {
-    const auto &dsp = processors.dsps[transport];
-    const auto &dsp_state = dsp.state();
-    const auto outputs = dsp.flag_outputs();
-    message << "\nSHARC transport " << transport << " PC 0x" << std::hex << dsp_state.registers.pc
-            << std::dec << " after " << dsp_state.progress.instructions
-            << " instructions, FLAG0=" << ((dsp_state.registers.flags & flag0) != 0) << " FLAG1=";
-    if ((outputs & flag1_output) != 0) {
-      message << ((outputs & flag1) != 0);
-    } else {
-      message << "Hi-Z";
-    }
-  }
+  append_sharc_state(message, processors.dsps);
   const auto pru_pcs = io.pru_running_pcs();
   for (std::size_t index = 0; index < pru_pcs.size(); ++index) {
     if (const auto pc = pru_pcs[index]) {
@@ -250,7 +261,7 @@ void run_os(std::span<const char> bundle,
       cycles = *completion;
       if (io.fault()) { fail(processors, variant, io); }
     }
-    host_session.poll(ram, state.registers, cycles);
+    host_session.poll(ram, processors, cycles);
     if (const auto request = io.ready_interrupt()) {
       if (!irq_prepared) {
         // The guest has installed its vector and the SRAM callback code is available.
