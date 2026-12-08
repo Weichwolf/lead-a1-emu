@@ -897,9 +897,13 @@ ID  State    Current evidence / remaining work
              ARM926 and native replays use the observed table entries and
              match 2,830 PCs. Three callbacks return to the foreground.
              The fourth reaches its first CS3 write at 0xc0176484.
-             The normal ARM runtime image prepares and binds from saved
-             original memory. Its isolated Release preparation peaks at
-             15.5 GiB RSS and exceeds the startup regression's 3 GiB limit.
+             The previous whole-image Release ARM preparation bound the
+             normal runtime profile from saved original memory and peaked
+             at 15.5 GiB RSS. The pinned ARMv5 native builder prepares and
+             binds all 196 runtime units individually from the same memory
+             at 3.5 GiB RSS in a Release process. The Release launch limit
+             is 3 GiB. The four original callback replays still match all
+             2,830 independent ARM926 PCs through the same boundaries.
              The physical PWM connection, contact levels and A1R straps
              remain open.
              OS readiness, live PCM and restart remain open.

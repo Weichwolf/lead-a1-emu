@@ -86,11 +86,14 @@ ctest --preset strict -V -R '^original_arm0_start$'
 
 The Linux startup regression runs the normal command twice and reports the
 peak resident memory. It stops a launch above 3 GiB in Release or 5 GiB with
-sanitizer instrumentation. The expanded A1R application profile exceeds the
-Release budget. Preparing and binding the current ARM runtime profile from
-saved original memory took 824 seconds and peaked at 15.5 GiB RSS in an
-isolated Release process. This measurement excludes guest execution and SHARC
-preparation.
+sanitizer instrumentation. The former whole-image ARM preparation took
+824 seconds and peaked at 15.5 GiB RSS in an isolated Release process using
+the expanded A1R profile and saved original memory. The normal launcher
+lowers, compiles and links one ARM unit at a time. Each unit keeps its original
+variant and mode in the native binding. The same isolated profile takes
+689 seconds and peaks at 3.5 GiB RSS with this path, above the 3 GiB Release
+limit. A full application measurement also includes guest execution and
+SHARC preparation.
 
 The SHARC startup adapter binds separate prepared images for the boot kernel, loader setup, record handling, finalizer and restored arithmetic loop. It checks the live P1I vector against the prepared word after DMA and executes the retained delay slot from the earlier image. After RTI it prepares the restored loop from executable SRAM with the live LADDR condition, MODE1 and effective SYSCTL width. The chosen VM response completes the conflicting fetch after the parallel PM write. The next pass uses the replacement word read from SRAM, and the core retains the buffered loop tail across the new binding. The delayed SYSCTL change takes effect through the following real instruction. [SHARC startup adapter](../src/vi/dsp/sharc_startup.cpp) · [Deferred memory response reference](sharc-fetch-memory.txt)
 
