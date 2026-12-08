@@ -900,12 +900,11 @@ ID  State    Current evidence / remaining work
              The previous whole-image Release ARM preparation bound the
              normal runtime profile from saved original memory and peaked
              at 15.5 GiB RSS. The pinned ARMv5 native builder prepares and
-             binds all 196 runtime units individually from the same memory
-             at 3.5 GiB RSS in a Release process. The reference profile
-             used by the non-JACK regression binds at 1.24 GiB in the same
-             isolated measurement. The four original callback replays
-             still match all 2,830 independent ARM926 PCs through the
-             same boundaries.
+             binds all 196 runtime units individually from the same memory.
+             The isolated Release peak drops from 3.5 GiB to 3,146,092 KiB
+             with compact predicate lowering. The non-JACK reference
+             runtime binds at 1.05 GiB in isolation with the current pin.
+             Release and ASan/UBSan repeat the original callback traces.
              The physical PWM connection, contact levels and A1R straps
              remain open.
              OS readiness, live PCM and restart remain open.
