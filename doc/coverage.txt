@@ -890,6 +890,13 @@ ID  State    Current evidence / remaining work
              and no pending IRQ returns to interrupted PC 0xc0159e04.
              Native replay of the added spans and transfers agrees at all
              5,605 PCs through the start of the original IRQ epilogue.
+             The next coupled diagnostic run passes that target, advances
+             the foreground tick from 3420 to 3421 and reaches the missing
+             callback transition to 0xc0137eb0 at base cycle 86,719,259.
+             The saved foreground table contains four distinct callbacks.
+             ARM926 and native replays use the observed table entries and
+             match 2,830 PCs. Three callbacks return to the foreground.
+             The fourth reaches its first CS3 write at 0xc0176484.
              The physical PWM connection, contact levels and A1R straps
              remain open.
              OS readiness, live PCM and restart remain open.
@@ -944,6 +951,12 @@ ID  State    Current evidence / remaining work
              The Linux JACK inlet preserves event offsets within each host
              period and serializes bytes at 31,250 baud on UART1. An owned
              JACK graph checks both test messages and their frame offsets.
+             In an isolated replay, the original UART1 listener consumes
+             the note bytes and queues the event. Native execution matches
+             1,590 dispatch PCs through the first GPIO3 read. A native
+             note-off replay uses the isolated UART input and provisional
+             AINTC nesting state. It matches 101 PCs and 128 bytes of the
+             event ring. A coupled host MIDI note remains to be verified.
 5   partial  Owned SPORT serial/framing, DMA and buffer checks cover component
              behavior. Firmware and family timing establish conditional
              PCG frame/bit ratios. The four original DSP streams establish
@@ -960,7 +973,9 @@ ID  State    Current evidence / remaining work
              incomplete frame or missing clock. The Linux JACK endpoint
              exposes four float32 outputs through a bounded handoff. An
              owned JACK graph verifies channel order and port reopening
-             under ASan/UBSan and TSan. Original MIDI-driven PCM and live
+             under ASan/UBSan and TSan. The coupled 48 kHz run captures one
+             complete DAC frame containing zero on all four channels before
+             the ARM callback stop. Original MIDI-driven PCM and live
              timing remain open. See dsp-roles.txt.
 6   optional Searchable GTK parameter table covers slots A-D. Snapshot checks
              cover missing, invalid and stale state. A firmware-state producer
