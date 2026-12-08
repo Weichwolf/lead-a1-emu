@@ -1349,7 +1349,8 @@ void add_application_timer_dispatch(std::map<std::uint32_t, RuntimeGroup> &group
   const auto owner = partition.variant(timer_runtime_helper.start);
   constexpr std::array shared_code{
       ArmRange{.start = dispatch_tail, .end = 0x80001260},
-      ArmRange{.start = 0x800013a8, .end = 0x800013c4},
+      ArmRange{.start = 0x800013a8, .end = 0x80001418},
+      ArmRange{.start = 0x80001454, .end = 0x80001468},
       ArmRange{.start = 0x800017a0, .end = 0x800017a4},
       ArmRange{.start = 0x800017e8, .end = 0x800017ec},
       ArmRange{.start = 0x800017f8, .end = 0x800017fc},
@@ -1383,6 +1384,20 @@ void add_application_timer_dispatch(std::map<std::uint32_t, RuntimeGroup> &group
   for (const auto entry : returns) {
     transfer(partition.variant(entry.source_group), owner, entry.target);
   }
+  // The foreground timer table also calls a shared SRAM veneer in place.
+  constexpr auto foreground_resume = 0xc0159f08U;
+  constexpr auto shared_callback = 0x800013a4U;
+  const auto foreground = partition.variant(foreground_resume);
+  transfer(foreground, foreground, shared_callback);
+  constexpr auto panel_dispatch = 0xc0162690U;
+  constexpr auto panel_callback = 0x80000894U;
+  const auto panel = partition.variant(panel_dispatch);
+  transfer(panel, panel, panel_callback);
+  constexpr auto queue_callback = 0xc016f9bcU;
+  constexpr auto queue_resume = 0x80001408U;
+  const auto queue = partition.variant(queue_callback);
+  transfer(owner, queue, queue_callback);
+  transfer(queue, owner, queue_resume);
   for (auto &[id, group] : groups) { std::ranges::sort(group.entries); }
 }
 
@@ -1466,6 +1481,8 @@ armv5::NativeImage prepare_os_irq(const OsArmMemoryView &memory, OsArmProfile pr
     add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_post_command_ranges);
     add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_foreground_ranges);
     add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_timer_dispatch_ranges);
+    add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_midi_dispatch_ranges);
+    add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_foreground_callback_ranges);
   }
   std::vector<armv5::CodeTransition> transitions;
   add_runtime_jumps(groups, partition, transitions);
