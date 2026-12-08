@@ -424,7 +424,13 @@ ID  State    Current evidence / remaining work
              UART1 accepts non-FIFO receiver data at scheduled stop-bit
              boundaries and pulses AINTC source 53 when receiver-ready IRQ
              becomes pending. The owned fixture checks masking, readback,
-             byte ordering, overrun and clearing. Host attachment remains open.
+             byte ordering, overrun and clearing. UART1 also shifts non-FIFO
+             8N1 data from THR with SYSCLK2 timing. Release of THR and
+             completion of the stop bit drive distinct LSR bits. At the
+             original divisor 456 and 16x oversampling a byte takes 145,920
+             ARM base cycles. Owned checks cover both stages, exact deadlines,
+             byte order and transmitter reset. JACK MIDI output remains open.
+             See SPRUH93D Table 6-2 and section 27.2.5.1.
              eHRPWM0 uses SYSCLK2, PSC1 module 17 and CFGCHIP1.TBCLKSYNC.
              The VM handoff supplies the initial module enable. The up-count
              model implements immediate period and compare B and the observed
@@ -897,6 +903,18 @@ ID  State    Current evidence / remaining work
              ARM926 and native replays use the observed table entries and
              match 2,830 PCs. Three callbacks return to the foreground.
              The fourth reaches its first CS3 write at 0xc0176484.
+             A later coupled 48 kHz diagnostic enters the foreground at
+             0xc0159da4, opens JACK and advances past the timer callback.
+             It stops at UART veneer 0xc01745b8 after 86,747,067 ARM base
+             cycles with both SHARCs at VISA PC 0x1c47d7. The saved state
+             identifies the original LSR read at 0x01d0c014 and first THR
+             write of 0xb0 before a host MIDI event. Isolated ARM926 and
+             native replays match 154 PCs through the UART dispatch and
+             panel callback to the AINTC nesting read at 0xc0172698.
+             Both modeled initial panel levels take the same path and
+             select panel row 0x10.
+             A replay with provisional AINTC nesting matches 238 PCs to
+             the IRQ epilogue, with nesting restored from 5 to 0x64.
              The previous whole-image Release ARM preparation bound the
              normal runtime profile from saved original memory and peaked
              at 15.5 GiB RSS. The pinned ARMv5 native builder prepares and
@@ -904,6 +922,9 @@ ID  State    Current evidence / remaining work
              The isolated Release peak drops from 3.5 GiB to 3,146,092 KiB
              with compact predicate lowering. The non-JACK reference
              runtime binds at 1.05 GiB in isolation with the current pin.
+             Two complete Release reference launches with this pin reach
+             the same startup stop and peak at 2,491.9 MiB RSS across both
+             processes under the 3,072 MiB gate.
              Release and ASan/UBSan repeat the original callback traces.
              The physical PWM connection, contact levels and A1R straps
              remain open.
@@ -981,10 +1002,11 @@ ID  State    Current evidence / remaining work
              incomplete frame or missing clock. The Linux JACK endpoint
              exposes four float32 outputs through a bounded handoff. An
              owned JACK graph verifies channel order and port reopening
-             under ASan/UBSan and TSan. The coupled 48 kHz run captures one
-             complete DAC frame containing zero on all four channels before
-             the ARM callback stop. Original MIDI-driven PCM and live
-             timing remain open. See dsp-roles.txt.
+             under ASan/UBSan and TSan. The latest coupled 48 kHz diagnostic
+             captures four complete DAC frames before the UART callback stop.
+             All channels are zero and the frames are 9,500 board ticks apart.
+             Original MIDI-driven PCM and live timing remain open.
+             See dsp-roles.txt.
 6   optional Searchable GTK parameter table covers slots A-D. Snapshot checks
              cover missing, invalid and stale state. A firmware-state producer
              and live parameter qualification remain open (parameter-ui.txt).

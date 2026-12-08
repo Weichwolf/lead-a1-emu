@@ -53,6 +53,7 @@ constexpr unsigned int i2c0_event = 13;
 constexpr unsigned int i2c1_event = 14;
 constexpr unsigned int cs3_event = 15;
 constexpr unsigned int psc1_event = 16;
+constexpr unsigned int uart_transmit_event = 17;
 // Candidate EMIFA timing: four asynchronous clocks per byte at SYSCLK4.
 constexpr std::uint64_t cs3_strobe_cycles = 16;
 constexpr unsigned int i2c0_interrupt = 15;
@@ -205,6 +206,11 @@ void McuStartupIo::queue_uart1_receive(MidiSerialTiming timing,
   }
 }
 
+void McuStartupIo::bind_uart1_transmit(void *owner, Uart1TransmitSink sink) noexcept {
+  uart1_transmit_owner_ = owner;
+  uart1_transmit_sink_ = sink;
+}
+
 void McuStartupIo::arm_boundary(std::uint64_t cycles) {
   arm_cycles_ = std::max(arm_cycles_, cycles);
   if (!scheduler_.state().sources[psc_event].next && psc_.transitioning()) {
@@ -222,6 +228,7 @@ void McuStartupIo::arm_boundary(std::uint64_t cycles) {
   if (event_faulted()) { return; }
   schedule_usb(cycles);
   schedule_prus(cycles);
+  schedule_uart_transmit(cycles);
   schedule_i2c(cycles, i2c0_event);
   if (eeprom_) { schedule_i2c(cycles, i2c1_event); }
   if (cs3_command_.remaining_bytes() != 0 && !scheduler_.state().sources[cs3_event].next) {
@@ -248,6 +255,7 @@ void McuStartupIo::dispatch(BoardEvent event) {
     case psc_event: dispatch_psc(event); return;
     case psc1_event: dispatch_psc1(event); return;
     case midi_receive_event: dispatch_uart(event); return;
+    case uart_transmit_event: dispatch_uart_transmit(event); return;
     case i2c0_event:
     case i2c1_event: dispatch_i2c(event); return;
     case cs3_event: dispatch_cs3(event); return;
@@ -370,6 +378,31 @@ void McuStartupIo::dispatch_uart(BoardEvent event) {
   if (!was_pending && uart1_.receive_interrupt()) { aintc_.pulse(uart1_receive_source); }
   const auto next = midi_input_.next();
   complete_event(event, next ? std::optional{next->completed_at} : std::nullopt);
+}
+
+void McuStartupIo::schedule_uart_transmit(std::uint64_t cycles) {
+  const auto scheduled = scheduler_.state().sources[uart_transmit_event].next;
+  if (scheduled) {
+    if (!uart1_.transmit_active()) { scheduler_.park(uart_transmit_event); }
+  } else if (uart1_.transmit_active()) {
+    const auto deadline = uart1_.schedule_transmit(cycles);
+    if (!deadline) { throw std::logic_error("Pending UART transmit has no deadline"); }
+    scheduler_.rearm(uart_transmit_event, *deadline);
+  }
+}
+
+void McuStartupIo::dispatch_uart_transmit(BoardEvent event) {
+  const auto byte = uart1_.complete_transmit(event.timestamp);
+  complete_event(event, uart1_.schedule_transmit(event.timestamp));
+  if (uart1_transmit_sink_ != nullptr) { uart1_transmit_sink_(uart1_transmit_owner_, byte); }
+}
+
+void McuStartupIo::publish_uart_access(bool was_pending, bool was_transmitting) {
+  const bool interrupt = !was_pending && uart1_.receive_interrupt();
+  if (interrupt) { aintc_.pulse(uart1_receive_source); }
+  if (mcu_ != nullptr && (interrupt || was_transmitting != uart1_.transmit_active())) {
+    mcu_->request_yield();
+  }
 }
 
 void McuStartupIo::dispatch_psc(BoardEvent event) {
@@ -796,6 +829,7 @@ bool McuStartupIo::access(MemoryAccess access, bool writing, std::uint32_t &valu
   const auto *i2c = device->i2c_controller;
   const auto i2c_pending = i2c != nullptr ? i2c->pending_interrupts() : 0U;
   const bool uart_was_pending = uart_access && uart1_.receive_interrupt();
+  const bool uart_was_transmitting = uart_access && uart1_.transmit_active();
   const MemoryAccess offset{.address = access.address - device->base, .size = access.size};
   try {
     const bool pwm = device->base == ehrpwm0_base;
@@ -825,10 +859,7 @@ bool McuStartupIo::access(MemoryAccess access, bool writing, std::uint32_t &valu
       acknowledge_i2c(
           *i2c, i2c_pending, !writing && offset.address == interrupt_vector && value != 0);
     }
-    if (uart_access && !uart_was_pending && uart1_.receive_interrupt()) {
-      aintc_.pulse(uart1_receive_source);
-      if (mcu_ != nullptr) { mcu_->request_yield(); }
-    }
+    if (uart_access) { publish_uart_access(uart_was_pending, uart_was_transmitting); }
     ++completed_;
     return true;
   } catch (...) {

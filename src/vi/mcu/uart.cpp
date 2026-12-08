@@ -4,6 +4,8 @@
 #include "vi/memory.hpp"
 
 #include <cstdint>
+#include <limits>
+#include <optional>
 #include <stdexcept>
 
 namespace lead_a1 {
@@ -30,11 +32,16 @@ constexpr std::uint32_t fifo_enabled_status = 0xc0;
 constexpr std::uint32_t no_interrupt = 1;
 constexpr std::uint32_t receiver_data_interrupt = 4;
 constexpr std::uint32_t receiver_reset_release = 1U << 13;
+constexpr std::uint32_t transmitter_reset_release = 1U << 14;
 constexpr std::uint32_t receiver_interrupt_enable = 1;
 constexpr std::uint32_t receiver_data_ready = 1;
 constexpr std::uint32_t receiver_overrun = 2;
 
-constexpr std::uint32_t transmitter_empty = 0x60;
+constexpr std::uint32_t transmitter_holding_empty = 0x20;
+constexpr std::uint32_t transmitter_empty = 0x40;
+constexpr std::uint32_t loopback_enable = 0x10;
+constexpr std::uint32_t format_8n1 = 3;
+constexpr std::uint64_t frame_bits = 10;
 constexpr unsigned int word_bytes = 4;
 
 }
@@ -53,6 +60,33 @@ bool Uart::receive(std::uint8_t byte) {
 
 bool Uart::receive_interrupt() const noexcept {
   return current_.receive_interrupt_enabled && current_.data_ready;
+}
+
+bool Uart::transmit_active() const noexcept {
+  return current_.transmit_hold.has_value() || current_.transmit_shift.has_value();
+}
+
+std::optional<std::uint64_t> Uart::schedule_transmit(std::uint64_t cycles) {
+  if (pending_) { throw std::logic_error("UART transmit during an active transaction"); }
+  if (current_.transmit_shift) { return current_.transmit_shift->completed_at; }
+  if (!current_.transmit_hold) { return {}; }
+  const auto held = *current_.transmit_hold;
+  if (held.duration > std::numeric_limits<std::uint64_t>::max() - cycles) {
+    throw std::overflow_error("UART transmit stop bit exceeds the board clock");
+  }
+  current_.transmit_shift =
+      TransmittedByte{.completed_at = cycles + held.duration, .value = held.value};
+  current_.transmit_hold.reset();
+  return current_.transmit_shift->completed_at;
+}
+
+Uart::TransmittedByte Uart::complete_transmit(std::uint64_t cycles) {
+  if (pending_ || !current_.transmit_shift || current_.transmit_shift->completed_at != cycles) {
+    throw std::logic_error("UART transmit does not match its wire deadline");
+  }
+  const auto byte = *current_.transmit_shift;
+  current_.transmit_shift.reset();
+  return byte;
 }
 
 std::uint64_t Uart::read(MemoryAccess access) {
@@ -74,8 +108,12 @@ std::uint64_t Uart::read(MemoryAccess access) {
     case line_control: return state.line_control;
     case modem_control: return state.modem_control;
     case line_status: {
-      const auto status = transmitter_empty | (state.data_ready ? receiver_data_ready : 0) |
-                          (state.overrun ? receiver_overrun : 0);
+      auto status = state.data_ready ? receiver_data_ready : 0;
+      if (state.overrun) { status |= receiver_overrun; }
+      if (!state.transmit_hold) {
+        status |= transmitter_holding_empty;
+        if (!state.transmit_shift) { status |= transmitter_empty; }
+      }
       state.overrun = false;
       return status;
     }
@@ -87,6 +125,19 @@ std::uint64_t Uart::read(MemoryAccess access) {
   }
 }
 
+void Uart::write_transmit(State &state, std::uint8_t byte) const {
+  const auto divisor = (state.dlh << 8) | state.dll;
+  if ((state.power & transmitter_reset_release) == 0 || divisor == 0 ||
+      state.line_control != format_8n1 || (state.fifo_control & fifo_enable) != 0 ||
+      (state.modem_control & loopback_enable) != 0) {
+    throw std::runtime_error("Unsupported UART transmitter configuration");
+  }
+  if (state.transmit_hold) { throw std::runtime_error("UART transmit holding register is full"); }
+  const auto oversampling = state.mode == 0 ? 16U : 13U;
+  state.transmit_hold = HoldingRegister{
+      .duration = frame_bits * oversampling * divisor * input_clock_period_, .value = byte};
+}
+
 void Uart::write(MemoryAccess access, std::uint64_t value) {
   if (access.size != word_bytes) { throw std::runtime_error("Invalid UART register width"); }
   auto &state = pending_ ? *pending_ : current_;
@@ -94,8 +145,11 @@ void Uart::write(MemoryAccess access, std::uint64_t value) {
   const auto byte = static_cast<std::uint32_t>(value & byte_mask);
   switch (access.address) {
     case data:
-      if (!latch) { throw std::runtime_error("UART transmit link is unavailable"); }
-      state.dll = byte;
+      if (latch) {
+        state.dll = byte;
+      } else {
+        write_transmit(state, static_cast<std::uint8_t>(byte));
+      }
       break;
     case interrupt_enable:
       if (latch) {
@@ -108,6 +162,9 @@ void Uart::write(MemoryAccess access, std::uint64_t value) {
       }
       break;
     case interrupt_fifo:
+      if ((byte & fifo_enable) != 0 && (state.transmit_hold || state.transmit_shift)) {
+        throw std::runtime_error("Unsupported UART FIFO switch during transmission");
+      }
       // FIFO reset bits are commands. An idle UART has no buffered bytes.
       state.fifo_control = (byte & fifo_enable) != 0 ? byte & fifo_config_mask : 0;
       break;
@@ -117,6 +174,10 @@ void Uart::write(MemoryAccess access, std::uint64_t value) {
     case divisor_high: state.dlh = byte; break;
     case power:
       state.power = static_cast<std::uint32_t>(value & power_control_mask);
+      if ((state.power & transmitter_reset_release) == 0) {
+        state.transmit_hold.reset();
+        state.transmit_shift.reset();
+      }
       if ((state.power & receiver_reset_release) == 0) {
         state.data_ready = false;
         state.overrun = false;

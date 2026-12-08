@@ -70,6 +70,7 @@ struct StartupStorageInput {
 class McuStartupIo {
 public:
   using DacSink = void (*)(void *, const DacSerialFrame &) noexcept;
+  using Uart1TransmitSink = void (*)(void *, const Uart::TransmittedByte &) noexcept;
 
   explicit McuStartupIo(PllResetCause cause,
                         PanelStartupInput panel = PanelStartupInput::reference,
@@ -94,6 +95,7 @@ public:
   }
 
   void queue_uart1_receive(MidiSerialTiming timing, std::span<const std::uint8_t> bytes);
+  void bind_uart1_transmit(void *owner, Uart1TransmitSink sink) noexcept;
   void arm_boundary(std::uint64_t cycles);
   [[nodiscard]] std::optional<std::uint64_t> next_event_cycle() const;
   [[nodiscard]] std::optional<std::uint64_t> cs3_write_completion() const;
@@ -145,6 +147,9 @@ private:
   void dispatch(BoardEvent event);
   void dispatch_cs3(BoardEvent event);
   void dispatch_uart(BoardEvent event);
+  void dispatch_uart_transmit(BoardEvent event);
+  void schedule_uart_transmit(std::uint64_t cycles);
+  void publish_uart_access(bool was_pending, bool was_transmitting);
   void dispatch_psc(BoardEvent event);
   void dispatch_psc1(BoardEvent event);
   void synchronize_pwm(std::uint64_t cycles);
@@ -252,7 +257,10 @@ private:
   DacSerial dac_;
   void *dac_owner_{};
   DacSink dac_sink_{};
-  Uart uart1_;
+  // UART1 uses SYSCLK2, one input tick per two ARM base cycles.
+  Uart uart1_{2};
+  void *uart1_transmit_owner_{};
+  Uart1TransmitSink uart1_transmit_sink_{};
   MidiSerial midi_input_;
   Syscfg syscfg_;
   Ehrpwm ehrpwm0_;
@@ -311,7 +319,7 @@ private:
         .size = Cs3CommandPort::address_span,
         .registers = &cs3_command_,
         .yield_after_write = true}}};
-  static constexpr unsigned int event_sources = 17;
+  static constexpr unsigned int event_sources = 18;
   BoardScheduler scheduler_{BoardScheduleState{.sources = std::vector<BoardSource>(event_sources)}};
   armv5::Core *mcu_{};
   std::array<sharc::Core, 2> *dsps_{};

@@ -1389,6 +1389,10 @@ void add_application_timer_dispatch(std::map<std::uint32_t, RuntimeGroup> &group
   constexpr auto shared_callback = 0x800013a4U;
   const auto foreground = partition.variant(foreground_resume);
   transfer(foreground, foreground, shared_callback);
+  constexpr auto panel_dispatch = 0xc0162690U;
+  constexpr auto panel_callback = 0x80000894U;
+  const auto panel = partition.variant(panel_dispatch);
+  transfer(panel, panel, panel_callback);
   constexpr auto queue_callback = 0xc016f9bcU;
   constexpr auto queue_resume = 0x80001408U;
   const auto queue = partition.variant(queue_callback);

@@ -1163,7 +1163,7 @@ inline constexpr auto a1r_midi_dispatch_ranges = std::to_array<ArmRange>({
     {.start = 0xc016dbd8, .end = 0xc016dc38},
 });
 
-// Foreground timer tasks observed in the original dispatch table.
+// Foreground timer and UART tasks reached by the original application.
 inline constexpr auto a1r_foreground_callback_ranges = std::to_array<ArmRange>({
     {.start = 0xc0017034, .end = 0xc0017058},
     {.start = 0xc0018600, .end = 0xc0018624},
@@ -1179,6 +1179,8 @@ inline constexpr auto a1r_foreground_callback_ranges = std::to_array<ArmRange>({
     {.start = 0xc016e324, .end = 0xc016e370},
     {.start = 0xc016e38c, .end = 0xc016e3dc},
     {.start = 0xc016f9bc, .end = 0xc016fa10},
+    {.start = 0xc01745b0, .end = 0xc01745c0},
+    {.start = 0xc018bd18, .end = 0xc018bd3c},
 });
 
 inline constexpr auto a1r_mmu_jumps = std::to_array<RuntimeJump>({
@@ -7169,6 +7171,12 @@ inline constexpr auto a1r_mmu_jumps = std::to_array<RuntimeJump>({
     {.source_group = 0xc0158000, .target = 0xc00261e8},
     {.source_group = 0xc0158000, .target = 0xc0159c48},
     {.source_group = 0xc0158000, .target = 0xc0159c8c},
+    {.source_group = 0xc0160000, .target = 0xc01745b0},
+    {.source_group = 0xc0160000, .target = 0xc01745b8},
+    {.source_group = 0xc0170000, .target = 0xc018bd18},
+    {.source_group = 0xc0170000, .target = 0xc018bd30},
+    {.source_group = 0xc0188000, .target = 0xc0162478},
+    {.source_group = 0xc0188000, .target = 0xc01628b4},
 });
 
 inline constexpr std::size_t a1r_startup_mmu_range_count = 85;

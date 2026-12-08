@@ -10,6 +10,7 @@
 #include "vi/mcu/ehrpwm.hpp"
 #include "vi/mcu/mcasp.hpp"
 #include "vi/mcu/pll_reset_status.hpp"
+#include "vi/mcu/uart.hpp"
 #include "vi/memory.hpp"
 
 #include <algorithm>
@@ -884,10 +885,92 @@ void check_uart_handoff() {
               io.read(io.owner, lsr, word_bytes, value) && value == transmitter_empty &&
               io.read(io.owner, fifo, word_bytes, value) && value == 1,
           "UART1 did not expose an idle, non-FIFO port");
-  require(!io.write(io.owner, buffer, word_bytes, 0),
-          "UART1 accepted a byte without a transmit link");
+  require(io.write(io.owner, fifo, word_bytes, fifo_reset_enable) &&
+              !io.write(io.owner, buffer, word_bytes, 0),
+          "UART1 accepted an unqualified FIFO transmission");
   const auto denied_transmit = board.fault();
   require(denied_transmit && denied_transmit->cause, "UART1 transmit lost its device fault");
+}
+
+void check_uart1_transmit() {
+  constexpr std::uint32_t data = 0x01d0c000;
+  constexpr std::uint32_t lcr = 0x01d0c00c;
+  constexpr std::uint32_t lsr = 0x01d0c014;
+  constexpr std::uint32_t dll = 0x01d0c020;
+  constexpr std::uint32_t dlh = 0x01d0c024;
+  constexpr std::uint32_t power = 0x01d0c030;
+  constexpr auto transmitter_enabled = 1U << 14;
+  constexpr std::uint32_t divisor_low = 0xc8;
+  constexpr std::uint32_t transmitter_empty = 0x60;
+  constexpr std::uint32_t holding_empty = 0x20;
+  constexpr std::uint64_t byte_cycles = 145'920;
+  constexpr std::uint64_t start = 101;
+  constexpr auto first = start + byte_cycles;
+  constexpr auto second = first + byte_cycles;
+  constexpr std::uint8_t first_byte = 0xb0;
+  constexpr std::uint8_t second_byte = 0x40;
+  constexpr std::uint8_t extra_byte = 0x7f;
+  constexpr std::uint8_t held_on_reset = 0xfe;
+
+  struct Capture {
+    std::array<lead_a1::Uart::TransmittedByte, 3> bytes{};
+    std::size_t count{};
+  };
+
+  Capture capture;
+  lead_a1::McuStartupIo board(lead_a1::PllResetCause::power_on);
+  board.bind_uart1_transmit(&capture,
+                            [](void *owner, const lead_a1::Uart::TransmittedByte &byte) noexcept {
+                              auto &output = *static_cast<Capture *>(owner);
+                              if (output.count < output.bytes.size()) {
+                                output.bytes[output.count] = byte;
+                              }
+                              ++output.count;
+                            });
+  const auto io = board.callbacks();
+  const auto status = [&] {
+    std::uint32_t value{};
+    require(io.read(io.owner, lsr, word_bytes, value), "UART transmit status read failed");
+    return value;
+  };
+  const auto write = [&](std::uint32_t address, std::uint32_t value) {
+    require(io.write(io.owner, address, word_bytes, value), "UART transmit write failed");
+  };
+  require(!io.write(io.owner, data, word_bytes, first_byte),
+          "UART transmitted while held in reset");
+  write(dll, divisor_low);
+  write(dlh, 1);
+  write(lcr, 3);
+  write(power, transmitter_enabled);
+  require(status() == transmitter_empty, "Enabled UART transmitter was not empty");
+  write(data, first_byte);
+  require(status() == 0, "Writing THR did not clear THRE and TEMT");
+  board.arm_boundary(start);
+  require(board.next_event_cycle() == first && status() == holding_empty,
+          "UART did not start the first shift or release THR");
+  write(data, second_byte);
+  require(status() == 0 && !io.write(io.owner, data, word_bytes, extra_byte),
+          "UART accepted a third byte in non-FIFO mode");
+  board.arm_boundary(first - 1);
+  require(capture.count == 0 && status() == 0, "UART completed before the first stop bit");
+  board.arm_boundary(first);
+  require(capture.count == 1 && capture.bytes[0].value == first_byte &&
+              capture.bytes[0].completed_at == first && board.next_event_cycle() == second &&
+              status() == holding_empty,
+          "UART did not publish the first byte and shift the held byte");
+  board.arm_boundary(second);
+  require(capture.count == 2 && capture.bytes[1].value == second_byte &&
+              capture.bytes[1].completed_at == second && !board.next_event_cycle() &&
+              status() == transmitter_empty,
+          "UART did not publish the second byte and return to idle");
+
+  write(data, extra_byte);
+  board.arm_boundary(second);
+  write(data, held_on_reset);
+  write(power, 0);
+  board.arm_boundary(second + byte_cycles);
+  require(capture.count == 2 && !board.next_event_cycle() && status() == transmitter_empty,
+          "Transmitter reset left an active shift or held byte");
 }
 
 void check_uart1_receive() {
@@ -1711,6 +1794,7 @@ int main() {
     check_panel_adc_bus();
     check_uart_handoff();
     check_uart1_receive();
+    check_uart1_transmit();
     check_mcasp_handoff();
     check_mcasp_clock_gpio();
     check_mcasp_transaction();
