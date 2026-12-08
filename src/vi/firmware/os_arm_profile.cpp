@@ -1297,19 +1297,19 @@ void add_panel_interrupt(std::map<std::uint32_t, RuntimeGroup> &groups,
         {.source_variant = id, .destination_variant = handler, .address = dispatch});
   }
 
-  // The firmware's software return into another region requires a declared entry.
+  // Retain the panel delay's software returns. The core resumes an interrupted
+  // instruction in its saved region on architectural IRQ return.
   std::set<std::uint32_t> returns;
   for (const auto &edge : transitions) {
     if (edge.source_variant == handler) { returns.insert(edge.address); }
   }
-  for (const auto range : partition.ranges) {
-    for (auto pc = range.start; pc < range.end; pc += instruction_bytes) {
-      const auto destination = partition.variant(pc);
-      if (destination == handler || !returns.insert(pc).second) { continue; }
-      groups.at(destination).entries.push_back(pc);
-      transitions.push_back(
-          {.source_variant = handler, .destination_variant = destination, .address = pc});
-    }
+  constexpr ArmRange panel_delay{.start = 0xc0005eec, .end = 0xc00065cc};
+  const auto destination = partition.variant(panel_delay.start);
+  for (auto pc = panel_delay.start; pc < panel_delay.end; pc += instruction_bytes) {
+    if (destination == handler || !returns.insert(pc).second) { continue; }
+    groups.at(destination).entries.push_back(pc);
+    transitions.push_back(
+        {.source_variant = handler, .destination_variant = destination, .address = pc});
   }
 }
 
@@ -1418,6 +1418,7 @@ armv5::NativeImage prepare_os_irq(const OsArmMemoryView &memory, OsArmProfile pr
     add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_eeprom_ranges);
     add_runtime_ranges(
         groups, memory.code, partition, arm_profile::a1r_storage_continuation_ranges);
+    add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_post_command_ranges);
   }
   std::vector<armv5::CodeTransition> transitions;
   add_runtime_jumps(groups, partition, transitions);

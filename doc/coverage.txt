@@ -864,6 +864,15 @@ ID  State    Current evidence / remaining work
              ARM926 replay from the saved return state reads 128 EEPROM
              bytes, writes a 64-byte payload and polls for readiness
              with the board's EEPROM and controller models.
+             With the formatted EEPROM and the original bundle on SPI NOR,
+             the next coupled run reads its first I2C1 EEPROM byte at
+             79,175,069 ARM base cycles and returns from an application
+             DSP command to 0xc0071530 at 84,812,531 cycles. Both SHARCs
+             and both PRUs are running at the return. The runtime graph
+             includes the following authenticated control flow through the
+             first bank-3 readiness poll. The ARM926 continuation records
+             the CS3 and GPIO writes and checks both possible levels of
+             the first sample before the next DSP-dependent read.
              The physical PWM connection, contact levels and A1R straps
              remain open.
              OS readiness, live PCM and restart remain open.
