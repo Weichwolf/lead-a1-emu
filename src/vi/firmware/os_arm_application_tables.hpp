@@ -1163,6 +1163,28 @@ inline constexpr auto a1r_midi_dispatch_ranges = std::to_array<ArmRange>({
     {.start = 0xc016dbd8, .end = 0xc016dc38},
 });
 
+// Original note dispatch after the first DSP SPI service returns.
+inline constexpr auto a1r_midi_dispatch_continuation = std::to_array<ArmRange>({
+    {.start = 0xc001bf5c, .end = 0xc001bf90},
+    {.start = 0xc001d9b4, .end = 0xc001d9cc},
+    {.start = 0xc001da08, .end = 0xc001da7c},
+    {.start = 0xc001dac4, .end = 0xc001dad8},
+    {.start = 0xc001f148, .end = 0xc001f160},
+    {.start = 0xc0031b84, .end = 0xc0031ba4},
+    {.start = 0xc0035eec, .end = 0xc0035f78},
+    {.start = 0xc0035f80, .end = 0xc0035fcc},
+    {.start = 0xc005c4b8, .end = 0xc005c4d0},
+    {.start = 0xc007029c, .end = 0xc00702b4},
+    {.start = 0xc00702c0, .end = 0xc00702c4},
+    {.start = 0xc0193774, .end = 0xc0193780},
+    {.start = 0xc019379c, .end = 0xc01937b8},
+    {.start = 0xc019385c, .end = 0xc019389c},
+    {.start = 0xc01938dc, .end = 0xc0193980},
+    {.start = 0xc0193998, .end = 0xc01939d0},
+    {.start = 0xc01939e4, .end = 0xc01939fc},
+    {.start = 0xc0193a04, .end = 0xc0193a18},
+});
+
 // Foreground timer and UART tasks reached by the original application.
 inline constexpr auto a1r_foreground_callback_ranges = std::to_array<ArmRange>({
     {.start = 0xc00037a8, .end = 0xc0003820}, {.start = 0xc0003844, .end = 0xc0003854},
@@ -7165,6 +7187,15 @@ inline constexpr auto a1r_mmu_jumps = std::to_array<RuntimeJump>({
     {.source_group = 0xc0190000, .target = 0xc0016a3c},
     {.source_group = 0xc01a0000, .target = 0xc001b784},
     {.source_group = 0xc01a0000, .target = 0xc001b7a8},
+    // Note dispatch continuation after the first DSP transaction.
+    {.source_group = 0xc0030000, .target = 0xc001bf5c},
+    {.source_group = 0xc0030000, .target = 0xc007029c},
+    {.source_group = 0xc0030000, .target = 0xc0193774},
+    {.source_group = 0xc0048000, .target = 0xc0035eec},
+    {.source_group = 0xc0058000, .target = 0xc01769f0},
+    {.source_group = 0xc0070000, .target = 0xc005c4b8},
+    {.source_group = 0xc0170000, .target = 0xc0035f40},
+    {.source_group = 0xc0190000, .target = 0xc0035f1c},
     {.source_group = 0xc0158000, .target = 0xc0137eb0},
     {.source_group = 0xc0130000, .target = 0xc0159f08},
     {.source_group = 0xc0018000, .target = 0xc0016ed8},
