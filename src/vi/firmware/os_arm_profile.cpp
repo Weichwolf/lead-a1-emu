@@ -1497,6 +1497,8 @@ armv5::NativeImage prepare_os_irq(const OsArmMemoryView &memory, OsArmProfile pr
     add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_midi_dispatch_voices);
     add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_voice_list_completion);
     add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_voice_dispatch_followup);
+    add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_voice_irq_return);
+    add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_panel_followup);
     add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_foreground_callback_ranges);
   }
   std::vector<armv5::CodeTransition> transitions;

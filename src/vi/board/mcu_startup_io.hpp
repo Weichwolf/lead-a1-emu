@@ -144,6 +144,7 @@ private:
   static bool
   swap(void *owner, std::uint32_t address, unsigned int width, std::uint32_t &value) noexcept;
   [[nodiscard]] bool access(MemoryAccess access, bool writing, std::uint32_t &value) noexcept;
+  [[nodiscard]] bool null_leaf_bus_cycle(MemoryAccess access, bool writing, std::uint32_t &value);
   void dispatch(BoardEvent event);
   void dispatch_cs3(BoardEvent event);
   void dispatch_uart(BoardEvent event);
@@ -321,6 +322,7 @@ private:
         .yield_after_write = true}}};
   static constexpr unsigned int event_sources = 18;
   BoardScheduler scheduler_{BoardScheduleState{.sources = std::vector<BoardSource>(event_sources)}};
+  const PanelStartupInput panel_input_;
   armv5::Core *mcu_{};
   std::array<sharc::Core, 2> *dsps_{};
   std::optional<McuIoFault> fault_;
