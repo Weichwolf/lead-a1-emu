@@ -1375,6 +1375,7 @@ void add_application_timer_dispatch(std::map<std::uint32_t, RuntimeGroup> &group
   }
   constexpr auto returns = std::to_array<RuntimeJump>({
       {.source_group = 0xc0000000, .target = 0x80001218},
+      {.source_group = 0xc0018000, .target = 0x80001218},
       {.source_group = 0xc0170000, .target = 0x800010ec},
       {.source_group = 0xc0170000, .target = 0x80001150},
       {.source_group = 0xc0170000, .target = 0x80001160},
