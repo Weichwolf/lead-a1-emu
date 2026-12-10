@@ -945,6 +945,19 @@ ID  State    Current evidence / remaining work
              The replay requires no MMIO read inputs. The profile adds
              the observed CODE ranges, transfers and the existing SRAM
              queue return entry. The live board supplies DSP behavior.
+             A fresh launch reached the same readiness cycle and both
+             running DSPs, then passed 0xc0017058. The JACK callback
+             published its note-on. The ARM stopped at undeclared
+             transfer 0xc01626c8 from variant 1073 at 86,820,885 base
+             cycles. The diagnostic logged no completed UART1 MIDI byte.
+             The DAC capture contains eleven silent four-channel frames
+             with 9,500 board ticks between frames. The process peak was
+             3,884,608 KiB RSS. Original state identifies the UART write
+             veneer returning into its caller. ARM926 and native replays
+             match 106 or 60 PCs with two supplied panel selectors. Both
+             select panel input 8 and restore IRQ nesting to 0x64. Extended
+             ARM926 traces reach the foreground return through the existing
+             CS3 path. The VM profile adds the one missing UART return.
              The previous whole-image Release ARM preparation bound the
              normal runtime profile from saved original memory and peaked
              at 15.5 GiB RSS. The pinned ARMv5 native builder prepares and

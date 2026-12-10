@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "host/sharc_native.hpp"
 
+#include "host/compiler_heap.hpp"
+
 #include <cstdint>
 #include <llvm/ADT/StringRef.h>
 #include <llvm/Analysis/CGSCCPassManager.h>
@@ -66,6 +68,7 @@ sharc::NativeImage prepare_sharc(const sharc::CodeImage &code,
                                  const std::vector<std::uint32_t> &mode1_contexts) {
   const auto semantic =
       sharc::Core::lower(code, {.callbacks = {}, .mode1_contexts = mode1_contexts});
+  detail::release_compiler_heap();
   static const bool native_ready =
       !llvm::InitializeNativeTarget() && !llvm::InitializeNativeTargetAsmPrinter();
   if (!native_ready) { throw std::runtime_error("LLVM native target initialization failed"); }
@@ -92,6 +95,7 @@ sharc::NativeImage prepare_sharc(const sharc::CodeImage &code,
     }
   }
   simplify(*module, *machine);
+  detail::release_compiler_heap();
   check(jit->addIRModule(llvm::orc::ThreadSafeModule(std::move(module), std::move(context))));
   std::vector<sharc::NativeSymbol> symbols;
   symbols.reserve(semantic.exports().size());
@@ -99,7 +103,10 @@ sharc::NativeImage prepare_sharc(const sharc::CodeImage &code,
     const auto address = unwrap(jit->lookup(name));
     symbols.push_back({.name = name, .address = static_cast<std::uintptr_t>(address.getValue())});
   }
-  return sharc::Core::bind(semantic, {.entries = std::move(symbols), .lifetime = std::move(jit)});
+  auto native =
+      sharc::Core::bind(semantic, {.entries = std::move(symbols), .lifetime = std::move(jit)});
+  detail::release_compiler_heap();
+  return native;
 }
 
 }
