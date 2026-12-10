@@ -1028,9 +1028,22 @@ ID  State    Current evidence / remaining work
              In an isolated continuation, ARM926 and native execution
              match 7,310 PCs, 32 CS3 stores, two sampled GPIO reads,
              final registers and relevant RAM through the next GPIO
-             read. The replay holds the last observed handshakes. The
-             original DSP response to the additional stores remains
-             open in the coupled run.
+             read. The replay holds the last observed handshakes.
+             The launch with SHARC 1f03871 reaches the original
+             foreground with both DSPs running and reads all three
+             JACK note bytes. The live CS3 trace matches the 16 ordered
+             replay stores to each DSP port. Both DSPs continue running
+             and ARM stops at the original return 0xc0020f5c in
+             variant 1027. The captured link, stack and pinned code
+             indicate a return through 0xc001d400.
+             ARM926 and native replays match 107 PCs with the last
+             observed FLAG1 levels held low and 132 PCs with a
+             candidate high sample. They match GPIO operations,
+             registers, descriptor, voice and note RAM, and stack
+             through the next SPI0 store. The high sample clears the
+             DSP1 FLAG0 output. The profile adds six original words
+             and the cross-variant return. The coupled GPIO response
+             and original DSP-generated PCM remain open.
              The previous whole-image Release ARM preparation bound the
              normal runtime profile from saved original memory and peaked
              at 15.5 GiB RSS. The pinned ARMv5 native builder prepares and
@@ -1053,7 +1066,10 @@ ID  State    Current evidence / remaining work
              The voice-dispatch launch with SHARC b8bc369 peaks at
              3,333,708 KiB during ARM preparation and 3,473,252 KiB
              during SHARC preparation. A failed JACK port-list query
-             ends the test before foreground readiness.
+             ends the test before foreground readiness. The completed
+             note-on run with SHARC 1f03871 peaks at 3,333,400 KiB
+             during ARM preparation and 3,530,436 KiB during SHARC
+             preparation, then settles near 1.58 GiB before foreground.
              Release and ASan/UBSan repeat the original callback traces.
              The physical PWM connection, contact levels and A1R straps
              remain open.
@@ -1137,8 +1153,8 @@ ID  State    Current evidence / remaining work
              exposes four float32 outputs through a bounded handoff. An
              owned JACK graph verifies channel order and port reopening
              under ASan/UBSan and TSan. The latest coupled 48 kHz capture
-             has 56 silent four-channel DAC frames with 9,500 board
-             ticks between frames. Eleven complete frames follow the
+             has 58 silent four-channel DAC frames with 9,500 board
+             ticks between frames. Thirteen complete frames follow the
              original UART1 arrival of the note velocity.
              Original MIDI-driven PCM and live timing remain open.
              See dsp-roles.txt.
