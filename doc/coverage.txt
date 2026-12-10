@@ -930,6 +930,21 @@ ID  State    Current evidence / remaining work
              and its return. Native and ARM926 traces agree at 1,315 PCs
              across four supplied clock words. Coupled execution uses the
              board GPIO and SPI models connected to the two DSP instances.
+             The next coupled diagnostic launch used the same normal
+             firmware path and opened JACK at the same board cycle with
+             both SHARCs running. The JACK process callback published
+             channel 1 note-on, note 64 at velocity 111. ARM stopped
+             at undeclared transfer 0xc0017058 from variant 1035 after
+             65,023,687 instructions and 86,819,354 ARM base cycles.
+             The coupled process peaked at 3,304,320 KiB RSS. UART
+             receipt of the note remains unverified in this run.
+             The saved stack reconstructs the return from 0xc0058478.
+             ARM926 and native replays match 3,148 PCs, the final
+             architectural registers and eight ordered writes on the
+             original CS3 ports through foreground return 0xc0159f08.
+             The replay requires no MMIO read inputs. The profile adds
+             the observed CODE ranges, transfers and the existing SRAM
+             queue return entry. The live board supplies DSP behavior.
              The previous whole-image Release ARM preparation bound the
              normal runtime profile from saved original memory and peaked
              at 15.5 GiB RSS. The pinned ARMv5 native builder prepares and

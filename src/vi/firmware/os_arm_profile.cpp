@@ -1399,6 +1399,8 @@ void add_application_timer_dispatch(std::map<std::uint32_t, RuntimeGroup> &group
   const auto queue = partition.variant(queue_callback);
   transfer(owner, queue, queue_callback);
   transfer(queue, owner, queue_resume);
+  const auto poll_result = partition.variant(0xc0018624);
+  transfer(poll_result, poll_result, timer_queue_poll.end - instruction_bytes);
   for (auto &[id, group] : groups) { std::ranges::sort(group.entries); }
 }
 
