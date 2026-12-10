@@ -1021,6 +1021,16 @@ ID  State    Current evidence / remaining work
              transition matches 57 PCs, five GPIO accesses and the
              final registers and relevant RAM through the next SPI
              setup. The VM prepares the missing wait-loop instruction.
+             The next normal launch sees the original DSP1 FLAG1 go
+             low at board cycle 89,064,261. ARM reads the new level,
+             raises the matching FLAG0 and continues its SPI accesses.
+             ARM stops at 0xc001f160 while processing the pending note.
+             In an isolated continuation, ARM926 and native execution
+             match 7,310 PCs, 32 CS3 stores, two sampled GPIO reads,
+             final registers and relevant RAM through the next GPIO
+             read. The replay holds the last observed handshakes. The
+             original DSP response to the additional stores remains
+             open in the coupled run.
              The previous whole-image Release ARM preparation bound the
              normal runtime profile from saved original memory and peaked
              at 15.5 GiB RSS. The pinned ARMv5 native builder prepares and
@@ -1123,8 +1133,8 @@ ID  State    Current evidence / remaining work
              exposes four float32 outputs through a bounded handoff. An
              owned JACK graph verifies channel order and port reopening
              under ASan/UBSan and TSan. The latest coupled 48 kHz capture
-             has 49 silent four-channel DAC frames with 9,500 board
-             ticks between frames. Four complete frames follow the
+             has 56 silent four-channel DAC frames with 9,500 board
+             ticks between frames. Eleven complete frames follow the
              original UART1 arrival of the note velocity.
              Original MIDI-driven PCM and live timing remain open.
              See dsp-roles.txt.
