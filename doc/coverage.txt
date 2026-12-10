@@ -1051,7 +1051,19 @@ ID  State    Current evidence / remaining work
              the next two stores to the transport 0 CS3 port, and
              registers, note and voice RAM and stack through the next
              GPIO read. The profile prepares 455 additional words and
-             seven transfers. Original DSP-generated PCM remains open.
+             seven transfers. The next coupled launch repeats all previous
+             stores and reaches the next GPIO sample with FLAG1 low. It sends
+             sixteen more ordered words to DSP0 with both DSPs running.
+             The original ARM stops at the undeclared return 0xc002fc84.
+             All 69 DAC frames are silent, including 24 after velocity.
+             From that actual stop, native Release and ASan/UBSan match
+             82,808 or 82,858 ARM926 PCs, 717 or 719 bus exchanges, and
+             registers, note and voice RAM and stack. The replays use prior
+             SPI transactions from the coupled bus and supplied FLAG1
+             changes at blocking polls. They stop before the next ARM
+             access to 0x0000004c. The profile prepares 4,272 original words
+             and 450 owner transfers through that boundary. Live completion
+             of the extended path and original PCM remain open.
              The previous whole-image Release ARM preparation bound the
              normal runtime profile from saved original memory and peaked
              at 15.5 GiB RSS. The pinned ARMv5 native builder prepares and
