@@ -958,6 +958,20 @@ ID  State    Current evidence / remaining work
              select panel input 8 and restore IRQ nesting to 0x64. Extended
              ARM926 traces reach the foreground return through the existing
              CS3 path. The VM profile adds the one missing UART return.
+             The next normal launch reached the same readiness cycle and
+             queued the three JACK note-on bytes on UART1. ARM stopped at
+             0xc015d14c from variant 1072 after 86,839,790 base cycles,
+             before the first wire byte completed. Thirteen complete DAC
+             frames were silent. The original queue record selects that
+             storage callback through SRAM BLX at 0x80001404. An isolated
+             I2C1 replay assumes the previously observed idle-controller
+             status and reads 128 EEPROM bytes each at offsets 0x80 and
+             0x100. The original ARM926 and native executions match 4,925
+             PCs, all final visible registers and 818 ordered I2C1 accesses
+             through foreground return 0xc0159f08. A separately provisioned
+             EEPROM candidate changes 177 data bytes and keeps the ARM926
+             PC trace and final registers identical. The profile prepares
+             the observed callback blocks and returns.
              The previous whole-image Release ARM preparation bound the
              normal runtime profile from saved original memory and peaked
              at 15.5 GiB RSS. The pinned ARMv5 native builder prepares and
@@ -968,6 +982,9 @@ ID  State    Current evidence / remaining work
              Two complete Release reference launches with this pin reach
              the same startup stop and peak at 2,491.9 MiB RSS across both
              processes under the 3,072 MiB gate.
+             With compiler heap reclamation at the SHARC preparation
+             boundaries, the coupled JACK run peaks at 3,508,976 KiB RSS
+             and uses 1,633,548 KiB at the foreground boundary.
              Release and ASan/UBSan repeat the original callback traces.
              The physical PWM connection, contact levels and A1R straps
              remain open.

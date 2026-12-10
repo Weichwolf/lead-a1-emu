@@ -1183,6 +1183,7 @@ inline constexpr auto a1r_foreground_callback_ranges = std::to_array<ArmRange>({
     {.start = 0xc0028478, .end = 0xc002848c}, {.start = 0xc00284bc, .end = 0xc0028500},
     {.start = 0xc002853c, .end = 0xc0028558}, {.start = 0xc00286a8, .end = 0xc00286dc},
     {.start = 0xc0159c48, .end = 0xc0159c54}, {.start = 0xc0159c8c, .end = 0xc0159c98},
+    {.start = 0xc015d14c, .end = 0xc015d1bc}, {.start = 0xc015d1e4, .end = 0xc015d1fc},
     {.start = 0xc016d998, .end = 0xc016da54}, {.start = 0xc016e324, .end = 0xc016e370},
     {.start = 0xc016e38c, .end = 0xc016e3dc}, {.start = 0xc016f9bc, .end = 0xc016fa10},
     {.start = 0xc01745b0, .end = 0xc01745c0}, {.start = 0xc01769f0, .end = 0xc0176b94},
@@ -7222,6 +7223,11 @@ inline constexpr auto a1r_mmu_jumps = std::to_array<RuntimeJump>({
     {.source_group = 0xc0058000, .target = 0xc0017058},
     {.source_group = 0xc0158000, .target = 0xc002677c},
     {.source_group = 0xc0158000, .target = 0xc00267b8},
+    // Original foreground storage queue callback.
+    {.source_group = 0xc0158000, .target = 0xc015c1fc},
+    {.source_group = 0xc0158000, .target = 0xc015d198},
+    {.source_group = 0xc0190000, .target = 0xc015d1ac},
+    {.source_group = 0xc0190000, .target = 0xc0192364},
 });
 
 inline constexpr std::size_t a1r_startup_mmu_range_count = 85;
