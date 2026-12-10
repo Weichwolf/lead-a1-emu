@@ -14,6 +14,7 @@
 #include "vi/memory.hpp"
 
 #include <algorithm>
+#include <armv5/core.hpp>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -253,6 +254,60 @@ void check_startup_bus() {
               missing_write->access.size == word_bytes && !missing_write->cause,
           "Unmapped device did not preserve the failing write");
   require(board.completed() == 4, "Rejected access counted as completed");
+}
+
+void check_null_leaf_bus() {
+  constexpr std::uint32_t read_address = 0x4c;
+  constexpr std::uint32_t write_address = 0x50;
+  constexpr std::uint32_t read_pc = 0xc001c9a0;
+  constexpr std::uint32_t write_pc = 0xc001c9b8;
+  constexpr std::uint32_t tree = 0xc0307c88;
+  constexpr std::uint32_t leaf = 0xc0307c8c;
+  lead_a1::McuStartupIo board(lead_a1::PllResetCause::power_on,
+                              lead_a1::PanelStartupInput::a1r_contact_scan);
+  const auto io = board.callbacks();
+  std::uint32_t value = ~0U;
+  require(!io.read(io.owner, read_address, word_bytes, value) && board.fault(),
+          "The low bus model accepted an access without an ARM context");
+
+  armv5::Core mcu;
+  mcu.reset(read_pc);
+  board.bind_core(mcu);
+  auto registers = mcu.registers();
+  registers.r[7] = tree;
+  mcu.set_registers(registers);
+  require(!io.read(io.owner, read_address, word_bytes, value) && board.fault(),
+          "The low bus model accepted a different tree state");
+  registers.r[12] = leaf;
+  mcu.set_registers(registers);
+  require(!io.read(io.owner, read_address, 2, value) && board.fault(),
+          "The low bus model accepted a halfword read");
+  require(io.read(io.owner, read_address, word_bytes, value) && value == 0 && !board.fault(),
+          "The original null-parent read did not get the VM response");
+  require(!io.write(io.owner, write_address, word_bytes, 0) && board.fault(),
+          "The low bus model accepted a store at the read PC");
+
+  registers.r.back() = write_pc;
+  registers.r[0] = write_address;
+  mcu.set_registers(registers);
+  require(!io.write(io.owner, write_address, word_bytes, 1) && board.fault(),
+          "The low bus model accepted a nonzero store");
+  require(io.write(io.owner, write_address, word_bytes, 0) && !board.fault() &&
+              board.completed() == 2,
+          "The original null-parent store did not complete exactly once");
+  require(!io.read(io.owner, write_address, word_bytes, value),
+          "The low bus model accepted an unrelated read");
+  const auto denied_read = board.fault();
+  require(denied_read && denied_read->operation == "read" &&
+              denied_read->access.address == write_address,
+          "An unassigned read after the store lost its fault location");
+
+  lead_a1::McuStartupIo reference(lead_a1::PllResetCause::power_on);
+  reference.bind_core(mcu);
+  const auto reference_io = reference.callbacks();
+  require(!reference_io.write(reference_io.owner, write_address, word_bytes, 0) &&
+              reference.fault() && reference.completed() == 0,
+          "The reference profile enabled the A1R low bus response");
 }
 
 constexpr std::uint32_t pwm_reset_control = 0x83;
@@ -1782,6 +1837,7 @@ void check_cs3_sharc_receiver() {
 int main() {
   try {
     check_startup_bus();
+    check_null_leaf_bus();
     check_pwm_output();
     check_pwm_clock_gate();
     check_edma_configuration();

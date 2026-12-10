@@ -1360,6 +1360,25 @@ inline constexpr auto a1r_voice_dispatch_followup = std::to_array<ArmRange>({
     {.start = 0xc0176144, .end = 0xc0176154},
 });
 
+inline constexpr auto a1r_voice_irq_return = std::to_array<ArmRange>({
+    {.start = 0xc00016b4, .end = 0xc00016d0}, {.start = 0xc00016f4, .end = 0xc0001710},
+    {.start = 0xc0002af8, .end = 0xc0002b18}, {.start = 0xc0002b3c, .end = 0xc0002b50},
+    {.start = 0xc0016880, .end = 0xc0016888}, {.start = 0xc001b418, .end = 0xc001b420},
+    {.start = 0xc001c968, .end = 0xc001c998}, {.start = 0xc001c9a4, .end = 0xc001c9c8},
+    {.start = 0xc002eac8, .end = 0xc002eacc}, {.start = 0xc002eb40, .end = 0xc002eb48},
+    {.start = 0xc002f0f8, .end = 0xc002f0fc}, {.start = 0xc0031a04, .end = 0xc0031a0c},
+    {.start = 0xc01211e8, .end = 0xc0121270}, {.start = 0xc01396c4, .end = 0xc01396d0},
+    {.start = 0xc0145dd0, .end = 0xc0145dd4}, {.start = 0xc01463c8, .end = 0xc01463cc},
+    {.start = 0xc014678c, .end = 0xc01467a8}, {.start = 0xc01467bc, .end = 0xc01467c4},
+    {.start = 0xc01481c4, .end = 0xc0148248},
+});
+
+inline constexpr auto a1r_panel_followup = std::to_array<ArmRange>({
+    {.start = 0xc0035fe4, .end = 0xc0036000},
+    {.start = 0xc0036280, .end = 0xc00362a0},
+    {.start = 0xc00362a8, .end = 0xc00362ac},
+});
+
 // Foreground timer and UART tasks reached by the original application.
 inline constexpr auto a1r_foreground_callback_ranges = std::to_array<ArmRange>({
     {.start = 0xc00037a8, .end = 0xc0003820}, {.start = 0xc0003844, .end = 0xc0003854},
@@ -7876,6 +7895,27 @@ inline constexpr auto a1r_mmu_jumps = std::to_array<RuntimeJump>({
     {.source_group = 0xc0190000, .target = 0xc0038364},
     {.source_group = 0xc01a0000, .target = 0xc001c174},
     {.source_group = 0xc01a0000, .target = 0xc001c194},
+    {.source_group = 0xc0000000, .target = 0xc012123c},
+    {.source_group = 0xc0000000, .target = 0xc0121258},
+    {.source_group = 0xc0000000, .target = 0xc012126c},
+    {.source_group = 0xc0010000, .target = 0xc01463c8},
+    {.source_group = 0xc0018000, .target = 0xc0016880},
+    {.source_group = 0xc0018000, .target = 0xc002f0f8},
+    {.source_group = 0xc0030000, .target = 0xc001b418},
+    {.source_group = 0xc0120000, .target = 0xc00016b4},
+    {.source_group = 0xc0120000, .target = 0xc00016f4},
+    {.source_group = 0xc0120000, .target = 0xc0002af8},
+    {.source_group = 0xc0120000, .target = 0xc01467bc},
+    {.source_group = 0xc0140000, .target = 0xc01211e8},
+    {.source_group = 0xc0140000, .target = 0xc01396c4},
+    {.source_group = 0xc0140000, .target = 0xc01481c4},
+    {.source_group = 0xc0150000, .target = 0xc0148220},
+    {.source_group = 0xc0170000, .target = 0xc00049d8},
+    {.source_group = 0xc0170000, .target = 0xc0148230},
+    {.source_group = 0xc0030000, .target = 0xc00183d0},
+    {.source_group = 0xc0030000, .target = 0xc00183dc},
+    {.source_group = 0xc0030000, .target = 0xc006b5f4},
+    {.source_group = 0xc0170000, .target = 0xc0036294},
     {.source_group = 0xc0158000, .target = 0xc0137eb0},
     {.source_group = 0xc0130000, .target = 0xc0159f08},
     {.source_group = 0xc0018000, .target = 0xc0016ed8},

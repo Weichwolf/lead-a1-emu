@@ -1088,7 +1088,18 @@ ID  State    Current evidence / remaining work
              SPORT output sections now declare the callback. The isolated
              original transport routines check independent history and
              output values and retire 32 instructions through the VISA
-             return. Coupled PCM and restart remain open.
+             return. The coupled diagnostic passes both filter callbacks.
+             The original ARM reads physical 0x4c with a null parent at
+             0xc001c9a0 and issues a zero store to 0x50 at 0xc001c9b8.
+             The A1R VM assumes a zero read and discarded zero write for
+             this singleton tree context and logs both accesses. The
+             physical bus response remains open. The original panel loop
+             continues to undeclared ARM target 0xc0035fe4. ARM926 and
+             pinned native replays from that stop agree on 1,037 PCs, six
+             ordered CS3/GPIO exchanges and final registers and RAM. The
+             profile declares the 139-word IRQ return and 16-word panel
+             continuation. The 99 DAC frames before the panel stop are
+             silent. Coupled PCM and restart remain open.
              The previous whole-image Release ARM preparation bound the
              normal runtime profile from saved original memory and peaked
              at 15.5 GiB RSS. The pinned ARMv5 native builder prepares and

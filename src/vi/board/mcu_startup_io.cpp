@@ -28,9 +28,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <iostream>
 #include <optional>
 #include <sharc/core.hpp>
 #include <span>
+#include <sstream>
 #include <stdexcept>
 #include <string_view>
 
@@ -142,7 +144,8 @@ McuStartupIo::McuStartupIo(PllResetCause cause,
       panel_adc_(panel_reference_mv, panel_input_mv),
       i2c1_({.scl = true, .sda = true},
             storage.eeprom.empty() ? I2cMaster::unbound : I2cMaster::scheduled),
-      eeprom_(prepare_eeprom(storage.eeprom)) {
+      eeprom_(prepare_eeprom(storage.eeprom)),
+      panel_input_(panel) {
   pll_.latch(cause);
   const bool contact_scan = panel == PanelStartupInput::a1r_contact_scan;
   const std::uint16_t gpio_inputs = contact_scan ? 0 : model_gpio_inputs;
@@ -813,6 +816,36 @@ bool McuStartupIo::swap(void *owner,
   return false;
 }
 
+bool McuStartupIo::null_leaf_bus_cycle(MemoryAccess access, bool writing, std::uint32_t &value) {
+  // The original singleton removal in OS 1.36 issues two null-parent accesses.
+  // The A1R VM supplies the observed continuation's provisional bus response.
+  constexpr std::uint32_t read_address = 0x4c;
+  constexpr std::uint32_t write_address = 0x50;
+  const auto address = writing ? write_address : read_address;
+  if (panel_input_ != PanelStartupInput::a1r_contact_scan || mcu_ == nullptr ||
+      access.address != address || access.size != sizeof(std::uint32_t)) {
+    return false;
+  }
+  constexpr std::uint32_t read_pc = 0xc001c9a0;
+  constexpr std::uint32_t write_pc = 0xc001c9b8;
+  constexpr std::uint32_t tree = 0xc0307c88;
+  constexpr std::uint32_t leaf = 0xc0307c8c;
+  const auto registers = mcu_->registers();
+  const auto pc = registers.r.back();
+  if (pc != (writing ? write_pc : read_pc) || registers.r[0] != (writing ? address : 0) ||
+      registers.r[7] != tree || registers.r[12] != leaf || (writing && value != 0)) {
+    return false;
+  }
+  std::ostringstream log;
+  log << "A1R VM provisional low bus " << (writing ? "write" : "read") << " at 0x" << std::hex
+      << access.address << " from PC 0x" << pc << std::dec << " at board cycle " << arm_cycles_
+      << " value 0";
+  std::cerr << log.view() << '\n';
+  value = 0;
+  ++completed_;
+  return true;
+}
+
 bool McuStartupIo::access(MemoryAccess access, bool writing, std::uint32_t &value) noexcept {
   fault_.reset();
   const std::string_view operation = writing ? "write" : "read";
@@ -820,18 +853,19 @@ bool McuStartupIo::access(MemoryAccess access, bool writing, std::uint32_t &valu
     return access.address >= mapping.base && access.address - mapping.base < mapping.size &&
            access.size <= mapping.size - (access.address - mapping.base);
   });
-  if (device == devices_.end()) {
-    fault_ = McuIoFault{.operation = operation, .access = access, .cause = {}};
-    return false;
-  }
-  auto &registers = *device->registers;
-  const bool uart_access = device->base == uart1_base;
-  const auto *i2c = device->i2c_controller;
-  const auto i2c_pending = i2c != nullptr ? i2c->pending_interrupts() : 0U;
-  const bool uart_was_pending = uart_access && uart1_.receive_interrupt();
-  const bool uart_was_transmitting = uart_access && uart1_.transmit_active();
-  const MemoryAccess offset{.address = access.address - device->base, .size = access.size};
   try {
+    if (device == devices_.end()) {
+      if (null_leaf_bus_cycle(access, writing, value)) { return true; }
+      fault_ = McuIoFault{.operation = operation, .access = access, .cause = {}};
+      return false;
+    }
+    auto &registers = *device->registers;
+    const bool uart_access = device->base == uart1_base;
+    const auto *i2c = device->i2c_controller;
+    const auto i2c_pending = i2c != nullptr ? i2c->pending_interrupts() : 0U;
+    const bool uart_was_pending = uart_access && uart1_.receive_interrupt();
+    const bool uart_was_transmitting = uart_access && uart1_.transmit_active();
+    const MemoryAccess offset{.address = access.address - device->base, .size = access.size};
     const bool pwm = device->base == ehrpwm0_base;
     if (pwm || (device->base == syscfg_base && offset.address == Syscfg::cfgchip1_offset)) {
       const auto cycles = mcu_ != nullptr ? mcu_->state().progress.base_cycles : arm_cycles_;
