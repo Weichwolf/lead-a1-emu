@@ -1381,6 +1381,7 @@ void add_application_timer_dispatch(std::map<std::uint32_t, RuntimeGroup> &group
       {.source_group = 0xc0170000, .target = 0x80001160},
       {.source_group = 0xc0170000, .target = 0x80001228},
       {.source_group = 0xc0158000, .target = 0x80001140},
+      {.source_group = 0xc0158000, .target = 0x80001218},
       {.source_group = 0xc01b8000, .target = 0x800013a8},
   });
   for (const auto entry : returns) {
@@ -1391,6 +1392,7 @@ void add_application_timer_dispatch(std::map<std::uint32_t, RuntimeGroup> &group
   constexpr auto shared_callback = 0x800013a4U;
   const auto foreground = partition.variant(foreground_resume);
   transfer(foreground, foreground, shared_callback);
+  transfer(foreground, foreground, timer_queue_poll.start);
   constexpr auto panel_dispatch = 0xc0162690U;
   constexpr auto panel_callback = 0x80000894U;
   const auto panel = partition.variant(panel_dispatch);

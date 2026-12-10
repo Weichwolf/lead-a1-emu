@@ -1200,6 +1200,7 @@ inline constexpr auto a1r_foreground_callback_ranges = std::to_array<ArmRange>({
     {.start = 0xc0036040, .end = 0xc0036280}, {.start = 0xc00362d0, .end = 0xc00362d8},
     {.start = 0xc005e7cc, .end = 0xc005e7e8}, {.start = 0xc0068c3c, .end = 0xc0068c5c},
     {.start = 0xc006c348, .end = 0xc006c364}, {.start = 0xc0070948, .end = 0xc0070968},
+    {.start = 0xc0159c58, .end = 0xc0159c64},
 });
 
 inline constexpr auto a1r_mmu_jumps = std::to_array<RuntimeJump>({
@@ -7079,6 +7080,7 @@ inline constexpr auto a1r_mmu_jumps = std::to_array<RuntimeJump>({
     {.source_group = 0xc0170000, .target = 0xc0161c28},
     {.source_group = 0xc0170000, .target = 0xc0161c38},
     {.source_group = 0xc0170000, .target = 0xc0161c40},
+    {.source_group = 0xc0180000, .target = 0xc0159c58},
     {.source_group = 0xc0180000, .target = 0xc0159c9c},
     {.source_group = 0xc0000000, .target = 0xc0148174},
     {.source_group = 0xc0000000, .target = 0xc0148270},
