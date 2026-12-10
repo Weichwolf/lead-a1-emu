@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "host/arm_native.hpp"
 
+#include "host/compiler_heap.hpp"
+
 #include <armv5/core.hpp>
 #include <cstddef>
 #include <cstdint>
@@ -25,10 +27,6 @@
 #include <utility>
 #include <vector>
 
-#if defined(__GLIBC__)
-#include <malloc.h>
-#endif
-
 namespace lead_a1 {
 namespace {
 
@@ -50,13 +48,6 @@ std::shared_ptr<llvm::orc::LLJIT> create_jit() {
   return unwrap(llvm::orc::LLJITBuilder().setJITTargetMachineBuilder(std::move(target)).create());
 }
 
-void release_compiler_heap() {
-#if defined(__GLIBC__)
-  // LLVM's released IR allocations can leave whole pages in glibc's arenas.
-  static_cast<void>(malloc_trim(0));
-#endif
-}
-
 class ArmObjects {
 public:
   armv5::NativeBuilder builder() noexcept {
@@ -67,7 +58,7 @@ private:
   static void emit(void *owner, std::string_view name, std::span<const std::byte> bitcode) {
     auto &self = *static_cast<ArmObjects *>(owner);
     self.add(name, bitcode);
-    release_compiler_heap();
+    detail::release_compiler_heap();
     // Materialize each object before the compiler allocates the next unit.
     const auto address = unwrap(self.jit_->lookup(llvm::StringRef(name)));
     self.symbols_.push_back(
@@ -92,7 +83,7 @@ private:
 
   static armv5::NativeSymbols finish(void *owner, std::span<const std::string> /*exports*/) {
     auto &self = *static_cast<ArmObjects *>(owner);
-    release_compiler_heap();
+    detail::release_compiler_heap();
     return {.symbols = self.symbols_, .lifetime = std::move(self.jit_), .report = {}};
   }
 

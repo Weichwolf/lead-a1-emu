@@ -100,6 +100,13 @@ with the current pin takes 41 seconds and peaks at 1.05 GiB from saved
 original memory. The regression also measures guest execution and SHARC
 preparation.
 
+The SHARC host preparer returns unused glibc arena pages after lowering,
+simplifying and binding. In an isolated Release comparison on Linux x86-64,
+preparing two variants of one original SPORT section leaves 203,420 KiB
+resident after the second bind, down from 650,748 KiB. Peak preparation RSS
+is 1,616,144 KiB, compared with 1,627,644 KiB before reclamation. The two
+native object hashes and the declared access counts match across runs.
+
 The SHARC startup adapter binds separate prepared images for the boot kernel, loader setup, record handling, finalizer and restored arithmetic loop. It checks the live P1I vector against the prepared word after DMA and executes the retained delay slot from the earlier image. After RTI it prepares the restored loop from executable SRAM with the live LADDR condition, MODE1 and effective SYSCTL width. The chosen VM response completes the conflicting fetch after the parallel PM write. The next pass uses the replacement word read from SRAM, and the core retains the buffered loop tail across the new binding. The delayed SYSCTL change takes effect through the following real instruction. [SHARC startup adapter](../src/vi/dsp/sharc_startup.cpp) · [Deferred memory response reference](sharc-fetch-memory.txt)
 
 At the native-to-VISA jump the adapter reads the jump and the short-word code from executable SRAM. The prepared image binds the native instruction and the VISA parcels as separate executable views. The core selects the instruction set from the branch target and preserves the short-word return PC across the clock routine. The VM clock device receives the routine's original PMCTL accesses. [SHARC startup adapter](../src/vi/dsp/sharc_startup.cpp) · [Original clock routine reference](sharc-visa-execution.txt)
