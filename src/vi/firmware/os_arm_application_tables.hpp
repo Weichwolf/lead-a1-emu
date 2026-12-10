@@ -1208,7 +1208,7 @@ inline constexpr auto a1r_foreground_callback_ranges = std::to_array<ArmRange>({
     {.start = 0xc015d14c, .end = 0xc015d1bc}, {.start = 0xc015d1e4, .end = 0xc015d1fc},
     {.start = 0xc016d998, .end = 0xc016da54}, {.start = 0xc016e324, .end = 0xc016e370},
     {.start = 0xc016e38c, .end = 0xc016e3dc}, {.start = 0xc016f9bc, .end = 0xc016fa10},
-    {.start = 0xc01745b0, .end = 0xc01745c0}, {.start = 0xc01769f0, .end = 0xc0176b94},
+    {.start = 0xc01745b0, .end = 0xc01745c0}, {.start = 0xc01769f0, .end = 0xc0176b98},
     {.start = 0xc0176b98, .end = 0xc0176c94}, {.start = 0xc018bd18, .end = 0xc018bd3c},
     {.start = 0xc0018028, .end = 0xc0018068}, {.start = 0xc00180d4, .end = 0xc00180dc},
     {.start = 0xc001810c, .end = 0xc0018140}, {.start = 0xc00181c0, .end = 0xc00181c8},
