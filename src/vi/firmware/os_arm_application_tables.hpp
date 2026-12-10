@@ -7197,6 +7197,7 @@ inline constexpr auto a1r_mmu_jumps = std::to_array<RuntimeJump>({
     {.source_group = 0xc0188000, .target = 0xc0162478},
     {.source_group = 0xc0188000, .target = 0xc01626c8},
     {.source_group = 0xc0188000, .target = 0xc01628b4},
+    {.source_group = 0xc0188000, .target = 0xc01629ac},
     {.source_group = 0xc0000000, .target = 0xc0018578},
     {.source_group = 0xc0000000, .target = 0xc01769f0},
     {.source_group = 0xc0000000, .target = 0xc0192260},
