@@ -1062,8 +1062,17 @@ ID  State    Current evidence / remaining work
              SPI transactions from the coupled bus and supplied FLAG1
              changes at blocking polls. They stop before the next ARM
              access to 0x0000004c. The profile prepares 4,272 original words
-             and 450 owner transfers through that boundary. Live completion
-             of the extended path and original PCM remain open.
+             and 450 owner transfers through that boundary. The next live
+             launch reaches the same foreground and consumes the full
+             JACK note-on. It matches the next 32 ordered CS3 writes
+             across both running DSPs and reaches the original phase
+             routine at DSP0 PC 0x1c0656 before stopping on the missing
+             entry. All 72 DAC frames are silent, including 27 after
+             velocity. The VM now declares the phase preparation entry
+             and the two live-selected phase continuation entries. An
+             isolated original routine check verifies the mixed-width
+             VISA return and history stores in SISD and SIMD. Coupled PCM
+             and restart verification remain open.
              The previous whole-image Release ARM preparation bound the
              normal runtime profile from saved original memory and peaked
              at 15.5 GiB RSS. The pinned ARMv5 native builder prepares and
