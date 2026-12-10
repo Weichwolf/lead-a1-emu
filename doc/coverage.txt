@@ -1042,8 +1042,16 @@ ID  State    Current evidence / remaining work
              registers, descriptor, voice and note RAM, and stack
              through the next SPI0 store. The high sample clears the
              DSP1 FLAG0 output. The profile adds six original words
-             and the cross-variant return. The coupled GPIO response
-             and original DSP-generated PCM remain open.
+             and the cross-variant return. The next normal launch
+             repeats all 32 CS3 stores across both ports. The original DSPs
+             publish further FLAG1 changes on the live bus and ARM
+             continues through SPI0 to the list exit at 0xc0020f74.
+             Its cursor equals the calculated list end. From that
+             stopped state, ARM926 and native replay match 6,802 PCs,
+             the next two stores to the transport 0 CS3 port, and
+             registers, note and voice RAM and stack through the next
+             GPIO read. The profile prepares 455 additional words and
+             seven transfers. Original DSP-generated PCM remains open.
              The previous whole-image Release ARM preparation bound the
              normal runtime profile from saved original memory and peaked
              at 15.5 GiB RSS. The pinned ARMv5 native builder prepares and
@@ -1070,6 +1078,9 @@ ID  State    Current evidence / remaining work
              note-on run with SHARC 1f03871 peaks at 3,333,400 KiB
              during ARM preparation and 3,530,436 KiB during SHARC
              preparation, then settles near 1.58 GiB before foreground.
+             The following original launch with SHARC bb69edb peaks
+             near 3.17 GiB during ARM preparation and 3,910,736 KiB
+             during SHARC preparation.
              Release and ASan/UBSan repeat the original callback traces.
              The physical PWM connection, contact levels and A1R straps
              remain open.
@@ -1153,8 +1164,8 @@ ID  State    Current evidence / remaining work
              exposes four float32 outputs through a bounded handoff. An
              owned JACK graph verifies channel order and port reopening
              under ASan/UBSan and TSan. The latest coupled 48 kHz capture
-             has 58 silent four-channel DAC frames with 9,500 board
-             ticks between frames. Thirteen complete frames follow the
+             has 68 silent four-channel DAC frames with 9,500 board
+             ticks between frames. Twenty-three complete frames follow the
              original UART1 arrival of the note velocity.
              Original MIDI-driven PCM and live timing remain open.
              See dsp-roles.txt.
