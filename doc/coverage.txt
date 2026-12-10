@@ -1050,6 +1050,10 @@ ID  State    Current evidence / remaining work
              3,314,380 KiB during ARM preparation and 3,861,848 KiB during
              later SHARC preparation, then settles near 1.56 GiB before
              foreground growth.
+             The voice-dispatch launch with SHARC b8bc369 peaks at
+             3,333,708 KiB during ARM preparation and 3,473,252 KiB
+             during SHARC preparation. A failed JACK port-list query
+             ends the test before foreground readiness.
              Release and ASan/UBSan repeat the original callback traces.
              The physical PWM connection, contact levels and A1R straps
              remain open.
