@@ -1081,7 +1081,14 @@ ID  State    Current evidence / remaining work
              admits the observed full-width DM modifier load as a narrow
              compatibility assumption. Isolated original execution in
              Release and ASan/UBSan verifies the coefficients and both
-             return-slot updates. Coupled PCM and restart remain open.
+             return-slot updates. The next coupled launch repeats the
+             note-on and command stream, passes coefficient preparation,
+             and reaches the recursive DSP0 callback at 0x1c3e8a with
+             continuation 0x1c585f. Its 85 DAC frames are silent. Both
+             SPORT output sections now declare the callback. The isolated
+             original transport routines check independent history and
+             output values and retire 32 instructions through the VISA
+             return. Coupled PCM and restart remain open.
              The previous whole-image Release ARM preparation bound the
              normal runtime profile from saved original memory and peaked
              at 15.5 GiB RSS. The pinned ARMv5 native builder prepares and
