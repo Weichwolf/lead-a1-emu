@@ -105,14 +105,18 @@ constexpr std::uint32_t idp_block_count = 0x1c03af;
 constexpr CodeRange idp_block_callbacks{.first = idp_block_setup, .end = 0x1c03b3};
 constexpr std::uint32_t sport_handler_pey = 0x200000;
 constexpr CodeRange sport_phase_callback{.first = 0x1c085e, .end = 0x1c0884};
+constexpr CodeRange sport_wave_shape{.first = 0x1c0656, .end = 0x1c0677};
+constexpr CodeRange sport_advance_phase{.first = 0x1c2b16, .end = 0x1c2b29};
 constexpr CodeRange sport_descriptor_callback{.first = 0x1c448e, .end = 0x1c4495};
 constexpr CodeRange sport_setup_callback{.first = 0x1c4495, .end = 0x1c44be};
 constexpr CodeRange sport_level_callback{.first = 0x1c4772, .end = 0x1c47b7};
 constexpr CodeRange sport_transport0_mix{.first = 0x1c648f, .end = 0x1c6490};
 constexpr CodeRange sport_transport1_mix{.first = 0x1c6447, .end = 0x1c6448};
-constexpr std::array sport_first_calls{CodeRange{.first = 0x1c058c, .end = 0x1c05ad},
-                                       sport_phase_callback};
-constexpr std::array sport_phase_loop_targets{CodeRange{.first = 0x1c3c7c, .end = 0x1c3e14},
+constexpr std::array sport_phase_targets{sport_wave_shape, sport_phase_callback};
+constexpr std::array sport_transport1_first_calls{
+    CodeRange{.first = 0x1c058c, .end = 0x1c05ad}, sport_wave_shape, sport_phase_callback};
+constexpr std::array sport_phase_loop_targets{CodeRange{.first = 0x1c3c7b, .end = 0x1c3c7c},
+                                              CodeRange{.first = 0x1c3c7c, .end = 0x1c3e14},
                                               CodeRange{.first = 0x1c33e5, .end = 0x1c33e6},
                                               CodeRange{.first = 0x1c33fc, .end = 0x1c33fd}};
 constexpr std::array sport_transport0_effects{sport_level_callback, sport_transport0_mix};
@@ -120,6 +124,7 @@ constexpr std::array sport_transport1_effects{sport_level_callback, sport_transp
 constexpr std::array sport_shared_output_targets{CodeRange{.first = 0x1c17c2, .end = 0x1c17c5},
                                                  CodeRange{.first = 0x1c17c5, .end = 0x1c17c8},
                                                  CodeRange{.first = 0x1c2768, .end = 0x1c2791},
+                                                 sport_advance_phase,
                                                  CodeRange{.first = 0x1c3e1b, .end = 0x1c3e4e},
                                                  CodeRange{.first = 0x1c452d, .end = 0x1c4530},
                                                  CodeRange{.first = 0x1c47d0, .end = 0x1c47d1}};
@@ -154,10 +159,10 @@ constexpr std::array transport0_sport_body{
     sport_section(0x1c4ad1, 0x1c4c06),
     sport_section(0x1c4c06, 0x1c4d3b),
     sport_section(0x1c4d3b, 0x1c4e3a),
-    sport_section(0x1c4e3a, 0x1c502e, {&sport_phase_callback, 1}),
-    sport_section(0x1c502e, 0x1c5222, {&sport_phase_callback, 1}),
-    sport_section(0x1c5222, 0x1c5416, {&sport_phase_callback, 1}),
-    sport_section(0x1c5416, 0x1c5493, {&sport_phase_callback, 1}),
+    sport_section(0x1c4e3a, 0x1c502e, sport_phase_targets),
+    sport_section(0x1c502e, 0x1c5222, sport_phase_targets),
+    sport_section(0x1c5222, 0x1c5416, sport_phase_targets),
+    sport_section(0x1c5416, 0x1c5493, sport_phase_targets),
     SportSection{.code = {.first = 0x1c5493, .end = 0x1c550b},
                  .targets = {&sport_descriptor_callback, 1},
                  .set_mode = sport_handler_simd_bits | sport_handler_alusat},
@@ -182,10 +187,10 @@ constexpr std::array transport1_sport_body{
     sport_section(0x1c4ab7, 0x1c4bec),
     sport_section(0x1c4bec, 0x1c4d21),
     sport_section(0x1c4d21, 0x1c4e06),
-    sport_section(0x1c4e06, 0x1c4efc, sport_first_calls),
-    sport_section(0x1c4efc, 0x1c50f0, {&sport_phase_callback, 1}),
-    sport_section(0x1c50f0, 0x1c52e4, {&sport_phase_callback, 1}),
-    sport_section(0x1c52e4, 0x1c54d8, {&sport_phase_callback, 1}),
+    sport_section(0x1c4e06, 0x1c4efc, sport_transport1_first_calls),
+    sport_section(0x1c4efc, 0x1c50f0, sport_phase_targets),
+    sport_section(0x1c50f0, 0x1c52e4, sport_phase_targets),
+    sport_section(0x1c52e4, 0x1c54d8, sport_phase_targets),
     SportSection{.code = {.first = 0x1c54d8, .end = 0x1c54ea},
                  .targets = {},
                  .set_mode = sport_handler_alusat},
