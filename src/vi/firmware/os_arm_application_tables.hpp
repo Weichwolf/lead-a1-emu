@@ -1209,6 +1209,28 @@ inline constexpr auto a1r_midi_dispatch_voices = std::to_array<ArmRange>({
     {.start = 0xc0070188, .end = 0xc00701b8}, {.start = 0xc0070640, .end = 0xc0070668},
 });
 
+// Original voice list completion through the next CS3 address/value pair.
+inline constexpr auto a1r_voice_list_completion = std::to_array<ArmRange>({
+    {.start = 0xc001d3a0, .end = 0xc001d3ac},
+    {.start = 0xc001d404, .end = 0xc001d424},
+    {.start = 0xc001f714, .end = 0xc001f780},
+    {.start = 0xc001f78c, .end = 0xc001f8f0},
+    {.start = 0xc001fa0c, .end = 0xc001fa48},
+    {.start = 0xc001fa84, .end = 0xc001fae0},
+    {.start = 0xc001fb28, .end = 0xc001fbb0},
+    {.start = 0xc001fbc4, .end = 0xc001fc90},
+    {.start = 0xc001fce8, .end = 0xc001fd54},
+    {.start = 0xc001fe0c, .end = 0xc001fe28},
+    {.start = 0xc0020028, .end = 0xc0020044},
+    {.start = 0xc0020508, .end = 0xc0020518},
+    {.start = 0xc0020f74, .end = 0xc0020fb4},
+    {.start = 0xc0020fc8, .end = 0xc0021058},
+    {.start = 0xc0021060, .end = 0xc0021184},
+    {.start = 0xc0021194, .end = 0xc00211dc},
+    {.start = 0xc00211f0, .end = 0xc0021210},
+    {.start = 0xc002fc60, .end = 0xc002fc84},
+});
+
 // Foreground timer and UART tasks reached by the original application.
 inline constexpr auto a1r_foreground_callback_ranges = std::to_array<ArmRange>({
     {.start = 0xc00037a8, .end = 0xc0003820}, {.start = 0xc0003844, .end = 0xc0003854},
@@ -7266,6 +7288,14 @@ inline constexpr auto a1r_mmu_jumps = std::to_array<RuntimeJump>({
     {.source_group = 0xc0170000, .target = 0xc00388c0},
     {.source_group = 0xc01a0000, .target = 0xc003883c},
     {.source_group = 0xc01a0000, .target = 0xc003885c},
+    // Original voice list completion and descriptor processing.
+    {.source_group = 0xc0018000, .target = 0xc0020028},
+    {.source_group = 0xc0018000, .target = 0xc0020fcc},
+    {.source_group = 0xc0018000, .target = 0xc0021004},
+    {.source_group = 0xc0018000, .target = 0xc00211f4},
+    {.source_group = 0xc0020000, .target = 0xc001d34c},
+    {.source_group = 0xc0020000, .target = 0xc001f714},
+    {.source_group = 0xc0020000, .target = 0xc002fc60},
     {.source_group = 0xc0158000, .target = 0xc0137eb0},
     {.source_group = 0xc0130000, .target = 0xc0159f08},
     {.source_group = 0xc0018000, .target = 0xc0016ed8},
