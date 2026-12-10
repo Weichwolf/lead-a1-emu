@@ -1071,8 +1071,17 @@ ID  State    Current evidence / remaining work
              velocity. The VM now declares the phase preparation entry
              and the two live-selected phase continuation entries. An
              isolated original routine check verifies the mixed-width
-             VISA return and history stores in SISD and SIMD. Coupled PCM
-             and restart verification remain open.
+             VISA return and history stores in SISD and SIMD. The next
+             normal launch passes that callback and sends 308 CS3 words
+             after velocity, 160 to transport 0 and 148 to transport 1.
+             DSP0 reaches the original coefficient callback at 0x1c424c
+             with saved VISA continuation 0x1c54ad. All 84 DAC frames are
+             silent, including 39 after velocity. The VM declares this
+             entry in both table-preparation sections. The pinned core
+             admits the observed full-width DM modifier load as a narrow
+             compatibility assumption. Isolated original execution in
+             Release and ASan/UBSan verifies the coefficients and both
+             return-slot updates. Coupled PCM and restart remain open.
              The previous whole-image Release ARM preparation bound the
              normal runtime profile from saved original memory and peaked
              at 15.5 GiB RSS. The pinned ARMv5 native builder prepares and
@@ -1150,10 +1159,14 @@ ID  State    Current evidence / remaining work
              dispatch. Separate logical-event probes cover press, release
              and note selection through the internal voice queue.
              Physical scan, continuous dispatch and sound remain open.
-4   partial  Bounded original standard USB request probes verify the OS and
-             TP descriptor replies through the send call. Further host MIDI,
-             electrical enumeration, firmware USB-MIDI communication and
-             Sound Manager transfers remain open.
+4   partial  Normal JACK launches deliver a complete note-on through UART1
+             to the unmodified OS. An isolated original dispatcher using
+             captured ARM state and supplied FLAG1 responses processes all
+             128 values of oscillator CC 30 and yields 47 distinct selectors.
+             Playback coverage for those selectors remains open. Bounded
+             original standard USB requests verify the OS and TP descriptor
+             replies through the send call. Note-off, program/bank changes,
+             clock, SysEx, USB enumeration and Sound Manager remain open.
              The Linux JACK inlet preserves event offsets within each host
              period and serializes bytes at 31,250 baud on UART1. An owned
              JACK graph checks both test messages and their frame offsets.
