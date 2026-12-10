@@ -1188,6 +1188,18 @@ inline constexpr auto a1r_foreground_callback_ranges = std::to_array<ArmRange>({
     {.start = 0xc016e38c, .end = 0xc016e3dc}, {.start = 0xc016f9bc, .end = 0xc016fa10},
     {.start = 0xc01745b0, .end = 0xc01745c0}, {.start = 0xc01769f0, .end = 0xc0176b94},
     {.start = 0xc0176b98, .end = 0xc0176c94}, {.start = 0xc018bd18, .end = 0xc018bd3c},
+    {.start = 0xc0018028, .end = 0xc0018068}, {.start = 0xc00180d4, .end = 0xc00180dc},
+    {.start = 0xc001810c, .end = 0xc0018140}, {.start = 0xc00181c0, .end = 0xc00181c8},
+    {.start = 0xc00181f8, .end = 0xc001822c}, {.start = 0xc00182ac, .end = 0xc00182b4},
+    {.start = 0xc00182e4, .end = 0xc0018318}, {.start = 0xc0018358, .end = 0xc0018388},
+    {.start = 0xc00183b8, .end = 0xc0018428}, {.start = 0xc00184f0, .end = 0xc0018568},
+    {.start = 0xc001a580, .end = 0xc001a598}, {.start = 0xc001a5a4, .end = 0xc001a5c4},
+    {.start = 0xc0023240, .end = 0xc0023260}, {.start = 0xc0030380, .end = 0xc0030398},
+    {.start = 0xc00304c4, .end = 0xc00304cc}, {.start = 0xc00304f4, .end = 0xc00304fc},
+    {.start = 0xc0035fcc, .end = 0xc0035fe4}, {.start = 0xc0036000, .end = 0xc0036010},
+    {.start = 0xc0036040, .end = 0xc0036280}, {.start = 0xc00362d0, .end = 0xc00362d8},
+    {.start = 0xc005e7cc, .end = 0xc005e7e8}, {.start = 0xc0068c3c, .end = 0xc0068c5c},
+    {.start = 0xc006c348, .end = 0xc006c364}, {.start = 0xc0070948, .end = 0xc0070968},
 });
 
 inline constexpr auto a1r_mmu_jumps = std::to_array<RuntimeJump>({
@@ -7228,6 +7240,27 @@ inline constexpr auto a1r_mmu_jumps = std::to_array<RuntimeJump>({
     {.source_group = 0xc0158000, .target = 0xc015d198},
     {.source_group = 0xc0190000, .target = 0xc015d1ac},
     {.source_group = 0xc0190000, .target = 0xc0192364},
+    // Timer callback that interrupted the foreground I2C1 read.
+    {.source_group = 0xc0018000, .target = 0xc00184f8},
+    {.source_group = 0xc0018000, .target = 0xc001851c},
+    {.source_group = 0xc0018000, .target = 0xc0018528},
+    {.source_group = 0xc0018000, .target = 0xc001854c},
+    {.source_group = 0xc0018000, .target = 0xc00304f4},
+    {.source_group = 0xc0018000, .target = 0xc00362d0},
+    {.source_group = 0xc0018000, .target = 0xc01865ac},
+    {.source_group = 0xc0020000, .target = 0xc0036050},
+    {.source_group = 0xc0030000, .target = 0xc0018038},
+    {.source_group = 0xc0030000, .target = 0xc0023240},
+    {.source_group = 0xc0030000, .target = 0xc005e7cc},
+    {.source_group = 0xc0030000, .target = 0xc0070948},
+    {.source_group = 0xc0068000, .target = 0xc01762d0},
+    {.source_group = 0xc0070000, .target = 0xc0068c3c},
+    {.source_group = 0xc0070000, .target = 0xc006c348},
+    {.source_group = 0xc0170000, .target = 0xc00183d0},
+    {.source_group = 0xc0170000, .target = 0xc00183dc},
+    {.source_group = 0xc0170000, .target = 0xc00360d4},
+    {.source_group = 0xc0170000, .target = 0xc00361b0},
+    {.source_group = 0xc0180000, .target = 0xc0018028},
 });
 
 inline constexpr std::size_t a1r_startup_mmu_range_count = 85;

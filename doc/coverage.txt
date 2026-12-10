@@ -972,6 +972,16 @@ ID  State    Current evidence / remaining work
              EEPROM candidate changes 177 data bytes and keeps the ARM926
              PC trace and final registers identical. The profile prepares
              the observed callback blocks and returns.
+             The next normal launch passed the storage callback and stopped
+             at 0xc0018028 from variant 1072 after 86,877,644 base cycles.
+             The original timer queue slot and saved link identify the call
+             from 0xc01865a8. The IRQ interrupted the I2C1 data poll at
+             0xc017475c. The ARM926 replay starts with the observed DSP
+             handshakes and supplies acknowledgements at blocking polls
+             and the previously observed AINTC nesting level. Release and
+             ASan/UBSan native replays match 7,702 PCs, 185 ordered board
+             accesses and final registers through IRQ epilogue 0xffff0124.
+             The profile prepares the timer callback and SRAM return.
              The previous whole-image Release ARM preparation bound the
              normal runtime profile from saved original memory and peaked
              at 15.5 GiB RSS. The pinned ARMv5 native builder prepares and
@@ -984,7 +994,9 @@ ID  State    Current evidence / remaining work
              processes under the 3,072 MiB gate.
              With compiler heap reclamation at the SHARC preparation
              boundaries, the coupled JACK run peaks at 3,508,976 KiB RSS
-             and uses 1,633,548 KiB at the foreground boundary.
+             and uses 1,633,548 KiB at the foreground boundary. The next
+             launch with SHARC 9800cbb peaks at 3,446,672 KiB and uses
+             1,633,560 KiB at the foreground boundary.
              Release and ASan/UBSan repeat the original callback traces.
              The physical PWM connection, contact levels and A1R straps
              remain open.
@@ -1045,7 +1057,8 @@ ID  State    Current evidence / remaining work
              1,590 dispatch PCs through the first GPIO3 read. A native
              note-off replay uses the isolated UART input and provisional
              AINTC nesting state. It matches 101 PCs and 128 bytes of the
-             event ring. A coupled host MIDI note remains to be verified.
+             event ring. A coupled JACK run queued the note-on on UART1 and
+             stopped before the first serial byte reached the listener.
 5   partial  Owned SPORT serial/framing, DMA and buffer checks cover component
              behavior. Firmware and family timing establish conditional
              PCG frame/bit ratios. The four original DSP streams establish
@@ -1062,9 +1075,9 @@ ID  State    Current evidence / remaining work
              incomplete frame or missing clock. The Linux JACK endpoint
              exposes four float32 outputs through a bounded handoff. An
              owned JACK graph verifies channel order and port reopening
-             under ASan/UBSan and TSan. The latest coupled 48 kHz diagnostic
-             captures four complete DAC frames before the UART callback stop.
-             All channels are zero and the frames are 9,500 board ticks apart.
+             under ASan/UBSan and TSan. The coupled 48 kHz capture through
+             the timer callback stop contains 17 silent four-channel DAC
+             frames with 9,500 board ticks between frames.
              Original MIDI-driven PCM and live timing remain open.
              See dsp-roles.txt.
 6   optional Searchable GTK parameter table covers slots A-D. Snapshot checks
