@@ -982,6 +982,15 @@ ID  State    Current evidence / remaining work
              ASan/UBSan native replays match 7,702 PCs, 185 ordered board
              accesses and final registers through IRQ epilogue 0xffff0124.
              The profile prepares the timer callback and SRAM return.
+             With the JACK peer connected at foreground readiness, the
+             original ARM reads note status 0x90 and note 0x40 from UART1.
+             It stops at 0xc01629ac from variant 1073 after 87,038,652 base
+             cycles, before the velocity byte completes. The transmit
+             veneer at 0xc018bd38 supplies the saved return. ARM926 and
+             native replays match 177 PCs, seven panel and interrupt-nesting
+             accesses and the final registers through 0xffff0124. The trace
+             uses the observed panel selector and starts from nesting level
+             0x64. The profile adds the authenticated return edge.
              The previous whole-image Release ARM preparation bound the
              normal runtime profile from saved original memory and peaked
              at 15.5 GiB RSS. The pinned ARMv5 native builder prepares and
@@ -1057,8 +1066,11 @@ ID  State    Current evidence / remaining work
              1,590 dispatch PCs through the first GPIO3 read. A native
              note-off replay uses the isolated UART input and provisional
              AINTC nesting state. It matches 101 PCs and 128 bytes of the
-             event ring. A coupled JACK run queued the note-on on UART1 and
-             stopped before the first serial byte reached the listener.
+             event ring. A coupled JACK run delivered the first two bytes
+             from the host into the original UART1 listener. In an isolated
+             replay of the partial live message, the original handler reads
+             the remaining velocity byte and queues note 64 on channel 1.
+             Live velocity delivery and note-off verification remain open.
 5   partial  Owned SPORT serial/framing, DMA and buffer checks cover component
              behavior. Firmware and family timing establish conditional
              PCG frame/bit ratios. The four original DSP streams establish
@@ -1075,9 +1087,9 @@ ID  State    Current evidence / remaining work
              incomplete frame or missing clock. The Linux JACK endpoint
              exposes four float32 outputs through a bounded handoff. An
              owned JACK graph verifies channel order and port reopening
-             under ASan/UBSan and TSan. The coupled 48 kHz capture through
-             the timer callback stop contains 17 silent four-channel DAC
-             frames with 9,500 board ticks between frames.
+             under ASan/UBSan and TSan. The coupled 48 kHz capture after
+             the first two note-on bytes contains 35 silent four-channel
+             DAC frames with 9,500 board ticks between frames.
              Original MIDI-driven PCM and live timing remain open.
              See dsp-roles.txt.
 6   optional Searchable GTK parameter table covers slots A-D. Snapshot checks
