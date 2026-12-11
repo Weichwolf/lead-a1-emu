@@ -1391,8 +1391,14 @@ ID  State    Current evidence / remaining work
              profile adds 61 original words and four runtime transfers.
              Release and ASan/UBSan match 9,330 original PCs, four ordered
              interrupt-controller accesses, final registers and all three
-             RAM hashes through the queue poll. Live note-off and other
-             MIDI messages remain open.
+             RAM hashes through the queue poll. The next normal launch
+             passes that point, confirms Slot A and reaches another
+             foreground timer callback. The profile adds its 12 original
+             words and two return entries. Release and ASan/UBSan match
+             976 original PCs from the captured stop through the queue
+             poll, including registers and all RAM hashes. The JACK
+             note follows the original slot-state check. Live note-off
+             and other MIDI messages remain open.
 5   partial  Owned SPORT serial/framing, DMA and buffer checks cover component
              behavior. Firmware and family timing establish conditional
              PCG frame/bit ratios. The four original DSP streams establish
