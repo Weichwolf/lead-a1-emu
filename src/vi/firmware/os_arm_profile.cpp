@@ -1393,6 +1393,10 @@ void add_application_timer_dispatch(std::map<std::uint32_t, RuntimeGroup> &group
   const auto foreground = partition.variant(foreground_resume);
   transfer(foreground, foreground, shared_callback);
   transfer(foreground, foreground, timer_queue_poll.start);
+  constexpr auto foreground_callback = 0xc000157cU;
+  const auto callback_region = partition.variant(foreground_callback);
+  transfer(foreground, callback_region, foreground_callback);
+  transfer(callback_region, foreground, foreground_resume);
   constexpr auto panel_dispatch = 0xc0162690U;
   constexpr auto panel_callback = 0x80000894U;
   const auto panel = partition.variant(panel_dispatch);
@@ -1500,6 +1504,8 @@ armv5::NativeImage prepare_os_irq(const OsArmMemoryView &memory, OsArmProfile pr
     add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_voice_irq_return);
     add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_panel_followup);
     add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_startup_table_followup);
+    add_runtime_ranges(
+        groups, memory.code, partition, arm_profile::a1r_foreground_timer_callback_ranges);
     add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_foreground_callback_ranges);
   }
   std::vector<armv5::CodeTransition> transitions;

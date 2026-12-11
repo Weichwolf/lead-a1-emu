@@ -1108,6 +1108,18 @@ ID  State    Current evidence / remaining work
              all final registers and RAM through the foreground loop at
              0xc0159e40, without a peripheral access. The profile adds
              the 155 missing original words and 26 region transfers.
+             The next coupled run passes the continuation and reaches
+             the timer queue callback at 0xc000157c. All 414 DAC frames
+             remain silent, and the observed DSP0 SPORT2 transmit
+             buffers peak at the raw value 1. Native Release and ASan/UBSan
+             from the reconstructed call site match 706 ARM926 observations
+             and four ordered GPIO/CS3 accesses under two FLAG1 inputs.
+             The callback writes the original DSP1 delay network target.
+             The VM prepares 50 original words and ten region transfers
+             for the callback, plus the selected DSP delay routine.
+             Both original DSP streams carry identical routine bytes.
+             An isolated original execution with a qualified same-DAG
+             load verifies the cursor and ring writes in SISD and SIMD.
              Audible PCM, note-off and restart remain open.
              The previous whole-image Release ARM preparation bound the
              normal runtime profile from saved original memory and peaked
