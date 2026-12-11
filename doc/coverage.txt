@@ -1411,8 +1411,22 @@ ID  State    Current evidence / remaining work
              original foreground consumes a queued Note-off and
              sends 20 CS3 words across the two DSP ports. Release and
              ASan/UBSan match all 3,831 original PCs and 34 exchanges
-             at both candidate AINTC thresholds. Live Note-off and
-             other MIDI messages remain open.
+             at both candidate AINTC thresholds. The next normal run
+             reaches the held-note callback continuation at 0xc0046300.
+             The profile adds 39 original words and three transfers.
+             Release and ASan/UBSan match 10,487/10,462 original PCs
+             and six/five ordered exchanges from the live state.
+             A bounded foreground replay supplies 49 successive clock
+             publications after the original return. Its additional
+             128 original words, 24 region transfers and shared SRAM
+             queue call and return are prepared in the application
+             profile. Release and ASan/UBSan match 22,684 original
+             PCs and 16 I/O exchanges. With MIDI phase 5 supplied at
+             the end of that replay, the foreground consumes Note-off
+             and writes 20 CS3 words across both ports. Both native
+             builds match 3,751 PCs and 30 exchanges through its
+             return. All replays compare registers and three RAM hashes.
+             Live Note-off and other MIDI messages remain open.
 5   partial  Owned SPORT serial/framing, DMA and buffer checks cover component
              behavior. Firmware and family timing establish conditional
              PCG frame/bit ratios. The four original DSP streams establish
@@ -1441,9 +1455,13 @@ ID  State    Current evidence / remaining work
              peaks 0.001219 and 0.001384 on outputs 1 and 2. The JACK tap
              receives all 166 frames bit-for-bit in order. The guest
              interval is 3.46 ms and the host delivery spans about 28 s.
-             117 frames reach the 0.0003 threshold. The ARM callback stop
-             precedes the required 256 held frames and the Note-off.
-             Sustained PCM, real-time playback and restart remain open.
+             117 frames reach the 0.0003 threshold. The launch with
+             the timer continuation produces 178 nonzero DAC frames
+             after the same Slot A note. JACK captures all 178 bit-for-bit
+             in order. 129 reach 0.0003 and the first pair peaks at
+             0.001534 and 0.001384. The next ARM stop occurs before
+             the 256 required held frames and Note-off. Sustained PCM,
+             real-time playback and restart remain open.
              See dsp-roles.txt.
 6   optional Searchable GTK parameter table covers slots A-D. Snapshot checks
              cover missing, invalid and stale state. A firmware-state producer

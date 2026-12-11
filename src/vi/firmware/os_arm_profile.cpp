@@ -1410,15 +1410,12 @@ void add_application_timer_dispatch(std::map<std::uint32_t, RuntimeGroup> &group
   constexpr auto panel_callback = 0x80000894U;
   const auto panel = partition.variant(panel_dispatch);
   transfer(panel, panel, panel_callback);
-  constexpr auto queue_callback = 0xc016f9bcU;
   constexpr auto queue_resume = 0x80001408U;
-  const auto queue = partition.variant(queue_callback);
-  transfer(owner, queue, queue_callback);
-  transfer(queue, owner, queue_resume);
-  constexpr auto storage_callback = 0xc015d14cU;
-  const auto storage = partition.variant(storage_callback);
-  transfer(owner, storage, storage_callback);
-  transfer(storage, owner, queue_resume);
+  for (const auto pc : {0xc016f9bcU, 0xc015d14cU, 0xc00042b0U}) {
+    const auto queue = partition.variant(pc);
+    transfer(owner, queue, pc);
+    transfer(queue, owner, queue_resume);
+  }
   transfer(owner, owner, timer_runtime_helper.end - instruction_bytes);
   const auto poll_result = partition.variant(0xc0018624);
   transfer(poll_result, poll_result, timer_queue_poll.end - instruction_bytes);
