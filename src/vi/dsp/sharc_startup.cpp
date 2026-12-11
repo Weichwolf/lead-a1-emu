@@ -136,7 +136,10 @@ constexpr std::array sport_table_callbacks{CodeRange{.first = 0x1c424c, .end = 0
 constexpr std::array sport_phase_loop_targets{CodeRange{.first = 0x1c3c7b, .end = 0x1c3c7c},
                                               CodeRange{.first = 0x1c3c7c, .end = 0x1c3e14},
                                               CodeRange{.first = 0x1c33e5, .end = 0x1c33e6},
-                                              CodeRange{.first = 0x1c33fc, .end = 0x1c33fd}};
+                                              CodeRange{.first = 0x1c33fc, .end = 0x1c33fd},
+                                              CodeRange{.first = 0x1c34ec, .end = 0x1c3502},
+                                              CodeRange{.first = 0x1c366b, .end = 0x1c3713},
+                                              CodeRange{.first = 0x1c3abc, .end = 0x1c3bd9}};
 constexpr CodeRange sport_transport0_delay_prepare{.first = 0x1c6100, .end = 0x1c614a};
 constexpr CodeRange sport_transport0_delay_process{.first = 0x1c614a, .end = 0x1c61b5};
 constexpr std::array sport_transport0_effects{
