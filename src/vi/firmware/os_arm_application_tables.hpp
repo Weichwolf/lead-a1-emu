@@ -1209,16 +1209,23 @@ inline constexpr auto a1r_midi_dispatch_voices = std::to_array<ArmRange>({
     {.start = 0xc0070188, .end = 0xc00701b8}, {.start = 0xc0070640, .end = 0xc0070668},
 });
 
-// Original voice list completion through the next CS3 address/value pair.
+// Note-on and note-off after loading the first factory program.
 inline constexpr auto a1r_loaded_program_note_ranges = std::to_array<ArmRange>({
-    {.start = 0xc001d434, .end = 0xc001d454},
-    {.start = 0xc001d490, .end = 0xc001d4bc},
-    {.start = 0xc001f1a0, .end = 0xc001f1b4},
-    {.start = 0xc001f35c, .end = 0xc001f36c},
-    {.start = 0xc0020fb4, .end = 0xc0020fc8},
-    {.start = 0xc0021184, .end = 0xc0021194},
+    {.start = 0xc00015d4, .end = 0xc00015e0}, {.start = 0xc001664c, .end = 0xc0016678},
+    {.start = 0xc0018664, .end = 0xc001867c}, {.start = 0xc0019538, .end = 0xc0019588},
+    {.start = 0xc00195e0, .end = 0xc0019620}, {.start = 0xc0019680, .end = 0xc00196b0},
+    {.start = 0xc0019744, .end = 0xc00197c8}, {.start = 0xc00198b8, .end = 0xc00198c4},
+    {.start = 0xc001d434, .end = 0xc001d454}, {.start = 0xc001d490, .end = 0xc001d4bc},
+    {.start = 0xc001f1a0, .end = 0xc001f1b4}, {.start = 0xc001f35c, .end = 0xc001f36c},
+    {.start = 0xc0020fb4, .end = 0xc0020fc8}, {.start = 0xc0021184, .end = 0xc0021194},
+    {.start = 0xc00217f8, .end = 0xc0021808}, {.start = 0xc0021828, .end = 0xc0021834},
+    {.start = 0xc0121188, .end = 0xc01211e4}, {.start = 0xc013971c, .end = 0xc0139780},
+    {.start = 0xc0145dd4, .end = 0xc0145df0}, {.start = 0xc0145e8c, .end = 0xc0145ea0},
+    {.start = 0xc0146188, .end = 0xc01461f8}, {.start = 0xc01462cc, .end = 0xc01462f4},
+    {.start = 0xc0146380, .end = 0xc0146398},
 });
 
+// Original voice list completion through the next CS3 address/value pair.
 inline constexpr auto a1r_voice_list_completion = std::to_array<ArmRange>({
     {.start = 0xc001d3a0, .end = 0xc001d3ac},
     {.start = 0xc001d404, .end = 0xc001d424},
@@ -8828,6 +8835,21 @@ inline constexpr auto a1r_mmu_jumps = std::to_array<RuntimeJump>({
     {.source_group = 0xc0170000, .target = 0xc00360d4},
     {.source_group = 0xc0170000, .target = 0xc00361b0},
     {.source_group = 0xc0180000, .target = 0xc0018028},
+    // Loaded-program note-off dispatch.
+    {.source_group = 0xc0000000, .target = 0xc01211e0},
+    {.source_group = 0xc0010000, .target = 0xc0019538},
+    {.source_group = 0xc0010000, .target = 0xc0146394},
+    {.source_group = 0xc0018000, .target = 0xc0016670},
+    {.source_group = 0xc0018000, .target = 0xc0030500},
+    {.source_group = 0xc0030000, .target = 0xc0019618},
+    {.source_group = 0xc0120000, .target = 0xc00015d4},
+    {.source_group = 0xc0120000, .target = 0xc01462f0},
+    {.source_group = 0xc0138000, .target = 0xc0145dd4},
+    {.source_group = 0xc0140000, .target = 0xc001664c},
+    {.source_group = 0xc0140000, .target = 0xc0121188},
+    {.source_group = 0xc0140000, .target = 0xc0139730},
+    {.source_group = 0xc0140000, .target = 0xc0139760},
+    {.source_group = 0xc0160000, .target = 0xc013973c},
 });
 
 inline constexpr std::size_t a1r_startup_mmu_range_count = 85;
