@@ -1262,8 +1262,15 @@ ID  State    Current evidence / remaining work
              dispatch. With candidate memory operands and the observed
              callback order, original 0x1c3abc clips two controls to 16
              and -4 and returns to 0x1c55a8 after 113 instructions in
-             Release and ASan/UBSan. The coupled check remains open.
-             Audible PCM, note-off and restart remain open.
+             Release and ASan/UBSan. With SHARC e2d11ae the next coupled
+             launch repeats readiness and both phase traces. After the
+             original UART1 receives note velocity, 221 DSP0 and 170 DSP1
+             ordered CS3 write pairs match the isolated ARM926 prefix and
+             both first-lane DSP gains become nonzero. DSP0 stops at VISA
+             PC 0x1c36f6 on data read 0x3489401e at board clock
+             109,288,492. Original ARM writes supply modifier 0x34800000.
+             The address response is unresolved. Audible PCM, note-off
+             and restart remain open.
              The previous whole-image Release ARM preparation bound the
              normal runtime profile from saved original memory and peaked
              at 15.5 GiB RSS. The pinned ARMv5 native builder prepares and
@@ -1382,11 +1389,15 @@ ID  State    Current evidence / remaining work
              incomplete frame or missing clock. The Linux JACK endpoint
              exposes four float32 outputs through a bounded handoff. An
              owned JACK graph verifies channel order and port reopening
-             under ASan/UBSan and TSan. The latest coupled 48 kHz capture
-             has 68 silent four-channel DAC frames with 9,500 board
-             ticks between frames. Twenty-three complete frames follow the
-             original UART1 arrival of the note velocity.
-             Original MIDI-driven PCM and live timing remain open.
+             under ASan/UBSan and TSan. The coupled 48 kHz capture with
+             SHARC e2d11ae contains 2,180 four-channel DAC frames spaced
+             by 9,500 board ticks. The pre-note baseline is silent. A
+             JACK note-on generates 16 nonzero original DAC frames from
+             board clock 109,139,007 before the DSP0 data access stop.
+             Peak amplitudes are 0.00022793 and 0.00017369 on the first
+             pair. The JACK check requires a level of 0.0003 across at
+             least 256 frames. Sustained PCM, note-off and restart remain
+             open.
              See dsp-roles.txt.
 6   optional Searchable GTK parameter table covers slots A-D. Snapshot checks
              cover missing, invalid and stale state. A firmware-state producer
