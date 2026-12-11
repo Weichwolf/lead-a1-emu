@@ -1522,6 +1522,7 @@ armv5::NativeImage prepare_os_irq(const OsArmMemoryView &memory, OsArmProfile pr
     add_runtime_ranges(
         groups, memory.code, partition, arm_profile::a1r_foreground_timer_callback_ranges);
     add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_foreground_callback_ranges);
+    add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_held_note_callback_ranges);
   }
   std::vector<armv5::CodeTransition> transitions;
   add_runtime_jumps(groups, partition, transitions);
