@@ -1197,6 +1197,9 @@ ID  State    Current evidence / remaining work
              SHARC a83519b independently qualifies delayed full-width
              VISA branches with mixed-width slots and three-instruction
              full-width VISA loops with immediate counts of at least two.
+             SHARC e2d11ae adds register and short immediate counts for the
+             three-instruction bodies and qualifies the single-turn stall
+             in a full-width four-instruction body.
              An isolated run checks the original delay prepare arithmetic
              against independent phase, tap position and weight values.
              Both DSP variants return to their declared callers after
@@ -1246,6 +1249,20 @@ ID  State    Current evidence / remaining work
              265,313 note-on PCs and 7,887 note-off PCs, ordered MMIO,
              final registers and all three RAM hashes. The profile adds
              47 CODE words, eight CODE transfers and two timer returns.
+             The next coupled launch matches readiness and all 5,200
+             phase call and return records per DSP through that point.
+             The original ARM reads all three JACK note-on bytes and
+             sends the first 60 DSP0 and 16 DSP1 CS3 write pairs exactly
+             as in the isolated ARM926 replay. DSP0 then selects the
+             undeclared 0x1c3abc control routine at board clock
+             108,855,156. The factory program and CRC match. The 2,135
+             DAC frames are silent, including 30 after velocity.
+             Both phase-loop callers now bind the observed control entry
+             and two remaining entries selected by the isolated note
+             dispatch. With candidate memory operands and the observed
+             callback order, original 0x1c3abc clips two controls to 16
+             and -4 and returns to 0x1c55a8 after 113 instructions in
+             Release and ASan/UBSan. The coupled check remains open.
              Audible PCM, note-off and restart remain open.
              The previous whole-image Release ARM preparation bound the
              normal runtime profile from saved original memory and peaked
