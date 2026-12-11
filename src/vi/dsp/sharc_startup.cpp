@@ -114,38 +114,64 @@ constexpr std::array sport_phase_entries{
     0x1c11a4U, 0x1c11bcU, 0x1c1218U,
 };
 constexpr CodeRange sport_phase_bank{.first = sport_phase_entries.front(), .end = 0x1c126f};
-constexpr CodeRange sport_advance_phase{.first = 0x1c2b16, .end = 0x1c2b29};
+constexpr std::array sport_shaper_entries{
+    0x1c126fU, 0x1c12d2U, 0x1c1335U, 0x1c1377U, 0x1c13dcU, 0x1c1446U, 0x1c14abU, 0x1c14f3U,
+    0x1c1559U, 0x1c15c0U, 0x1c160eU, 0x1c1661U, 0x1c1694U, 0x1c16cfU, 0x1c1706U, 0x1c1730U,
+    0x1c1761U, 0x1c17b0U, 0x1c17c2U, 0x1c17c5U, 0x1c17c8U, 0x1c181cU, 0x1c18a2U, 0x1c18f6U,
+    0x1c1949U, 0x1c19ceU, 0x1c1a21U, 0x1c1a71U, 0x1c1af8U, 0x1c1b48U, 0x1c1b98U, 0x1c1be8U,
+    0x1c1c38U, 0x1c1cbfU, 0x1c1d46U, 0x1c1dcdU, 0x1c1e1dU, 0x1c1e6dU, 0x1c1ebdU, 0x1c1f05U,
+    0x1c1f84U, 0x1c1fccU, 0x1c2014U, 0x1c205cU, 0x1c20a4U, 0x1c2123U, 0x1c21a2U, 0x1c2221U,
+    0x1c2269U, 0x1c22b1U, 0x1c22f9U, 0x1c2366U, 0x1c23beU, 0x1c242bU, 0x1c2498U, 0x1c2538U,
+    0x1c25d8U, 0x1c2678U, 0x1c26c8U, 0x1c2718U,
+};
+constexpr CodeRange sport_shaper_bank{.first = sport_shaper_entries.front(), .end = 0x1c2768};
 constexpr CodeRange sport_setup_callback{.first = 0x1c4495, .end = 0x1c44be};
 constexpr CodeRange sport_level_callback{.first = 0x1c4772, .end = 0x1c47b7};
 constexpr CodeRange sport_transport0_mix{.first = 0x1c648f, .end = 0x1c6490};
 constexpr CodeRange sport_transport1_mix{.first = 0x1c6447, .end = 0x1c6448};
 constexpr std::array sport_table_callbacks{CodeRange{.first = 0x1c424c, .end = 0x1c4309},
+                                           CodeRange{.first = 0x1c4309, .end = 0x1c43c4},
+                                           CodeRange{.first = 0x1c43c4, .end = 0x1c448e},
                                            CodeRange{.first = 0x1c448e, .end = 0x1c4495}};
 constexpr std::array sport_phase_loop_targets{CodeRange{.first = 0x1c3c7b, .end = 0x1c3c7c},
                                               CodeRange{.first = 0x1c3c7c, .end = 0x1c3e14},
                                               CodeRange{.first = 0x1c33e5, .end = 0x1c33e6},
                                               CodeRange{.first = 0x1c33fc, .end = 0x1c33fd}};
-constexpr std::array sport_transport0_effects{sport_level_callback, sport_transport0_mix};
-constexpr std::array sport_transport1_effects{sport_level_callback, sport_transport1_mix};
-constexpr std::array sport_shared_output_targets{CodeRange{.first = 0x1c17c2, .end = 0x1c17c5},
-                                                 CodeRange{.first = 0x1c17c5, .end = 0x1c17c8},
-                                                 CodeRange{.first = 0x1c2768, .end = 0x1c2791},
-                                                 sport_advance_phase,
-                                                 CodeRange{.first = 0x1c3e1b, .end = 0x1c3e4e},
-                                                 CodeRange{.first = 0x1c3e8a, .end = 0x1c3edc},
-                                                 CodeRange{.first = 0x1c452d, .end = 0x1c4530},
-                                                 CodeRange{.first = 0x1c47b7, .end = 0x1c47d0},
-                                                 CodeRange{.first = 0x1c47d0, .end = 0x1c47d1}};
+constexpr CodeRange sport_transport0_delay_prepare{.first = 0x1c6100, .end = 0x1c614a};
+constexpr CodeRange sport_transport0_delay_process{.first = 0x1c614a, .end = 0x1c61b5};
+constexpr std::array sport_transport0_effects{
+    sport_level_callback, sport_transport0_mix, sport_transport0_delay_prepare};
+constexpr CodeRange sport_transport1_delay_prepare{.first = 0x1c60b8, .end = 0x1c6102};
+constexpr CodeRange sport_transport1_delay_process{.first = 0x1c6102, .end = 0x1c616d};
+constexpr std::array sport_transport1_effects{
+    sport_level_callback, sport_transport1_mix, sport_transport1_delay_prepare};
+constexpr std::array sport_shared_output_targets{
+    CodeRange{.first = 0x1c2768, .end = 0x1c2791}, CodeRange{.first = 0x1c2791, .end = 0x1c27ba},
+    CodeRange{.first = 0x1c27ba, .end = 0x1c2808}, CodeRange{.first = 0x1c2808, .end = 0x1c283f},
+    CodeRange{.first = 0x1c283f, .end = 0x1c2868}, CodeRange{.first = 0x1c2868, .end = 0x1c28a6},
+    CodeRange{.first = 0x1c28a6, .end = 0x1c28e7}, CodeRange{.first = 0x1c28e7, .end = 0x1c28fd},
+    CodeRange{.first = 0x1c28fd, .end = 0x1c2913}, CodeRange{.first = 0x1c2913, .end = 0x1c29af},
+    CodeRange{.first = 0x1c29af, .end = 0x1c2a4e}, CodeRange{.first = 0x1c2a4e, .end = 0x1c2b16},
+    CodeRange{.first = 0x1c2b16, .end = 0x1c2b29}, CodeRange{.first = 0x1c3e1b, .end = 0x1c3e4e},
+    CodeRange{.first = 0x1c3e8a, .end = 0x1c3edc}, CodeRange{.first = 0x1c3edc, .end = 0x1c3f48},
+    CodeRange{.first = 0x1c3f48, .end = 0x1c3fc3}, CodeRange{.first = 0x1c3fc3, .end = 0x1c401c},
+    CodeRange{.first = 0x1c401c, .end = 0x1c408e}, CodeRange{.first = 0x1c408e, .end = 0x1c40e0},
+    CodeRange{.first = 0x1c40e0, .end = 0x1c414c}, CodeRange{.first = 0x1c414c, .end = 0x1c41c9},
+    CodeRange{.first = 0x1c41c9, .end = 0x1c424c}, CodeRange{.first = 0x1c452d, .end = 0x1c4530},
+    CodeRange{.first = 0x1c47b7, .end = 0x1c47d0}, CodeRange{.first = 0x1c47d0, .end = 0x1c47d1}};
 
-constexpr auto sport_output_targets(CodeRange mix) {
-  std::array<CodeRange, sport_shared_output_targets.size() + 1> targets{};
+constexpr auto sport_output_targets(CodeRange mix, CodeRange delay) {
+  std::array<CodeRange, sport_shared_output_targets.size() + 2> targets{};
   std::ranges::copy(sport_shared_output_targets, targets.begin());
-  targets.back() = mix;
+  targets[sport_shared_output_targets.size()] = mix;
+  targets.back() = delay;
   return targets;
 }
 
-constexpr auto sport_transport0_output = sport_output_targets(sport_transport0_mix);
-constexpr auto sport_transport1_output = sport_output_targets(sport_transport1_mix);
+constexpr auto sport_transport0_output =
+    sport_output_targets(sport_transport0_mix, sport_transport0_delay_process);
+constexpr auto sport_transport1_output =
+    sport_output_targets(sport_transport1_mix, sport_transport1_delay_process);
 
 struct SportSection {
   CodeRange code;
@@ -153,6 +179,7 @@ struct SportSection {
   std::uint32_t set_mode{};
   std::uint32_t clear_mode{};
   bool phase_callbacks{};
+  bool shaper_callbacks{};
 };
 
 constexpr SportSection
@@ -188,7 +215,9 @@ constexpr std::array transport0_sport_body{
     SportSection{.code = {.first = 0x1c572b, .end = 0x1c5b7e},
                  .targets = sport_transport0_output,
                  .set_mode = sport_handler_alusat,
-                 .clear_mode = sport_handler_pey | sport_handler_alusat},
+                 .clear_mode = sport_handler_pey | sport_handler_alusat,
+                 .phase_callbacks = true,
+                 .shaper_callbacks = true},
     SportSection{.code = {.first = 0x1c5b7e, .end = 0x1c5b82},
                  .targets = {&visa_foreground_loop, 1},
                  .clear_mode = sport_handler_simd_bits}};
@@ -218,7 +247,9 @@ constexpr std::array transport1_sport_body{
     sport_section(0x1c5704, 0x1c5730, {&sport_setup_callback, 1}),
     SportSection{.code = {.first = 0x1c5730, .end = 0x1c5b08},
                  .targets = sport_transport1_output,
-                 .set_mode = sport_handler_alusat},
+                 .set_mode = sport_handler_alusat,
+                 .phase_callbacks = true,
+                 .shaper_callbacks = true},
     SportSection{.code = {.first = 0x1c5b08, .end = 0x1c5b0c},
                  .targets = {&visa_foreground_loop, 1},
                  .clear_mode = sport_handler_simd_bits}};
@@ -674,6 +705,11 @@ void SharcStartup::prepare_sport_handler(sharc::Core &core,
       variant.entries.insert(
           variant.entries.end(), sport_phase_entries.begin(), sport_phase_entries.end());
       append_visa_span(memory_, sport_phase_bank, variant, parcels);
+    }
+    if (section->shaper_callbacks) {
+      variant.entries.insert(
+          variant.entries.end(), sport_shaper_entries.begin(), sport_shaper_entries.end());
+      append_visa_span(memory_, sport_shaper_bank, variant, parcels);
     }
     for (const auto target : section->targets) {
       variant.entries.push_back(target.first);

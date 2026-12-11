@@ -1173,6 +1173,27 @@ ID  State    Current evidence / remaining work
              words and 527 CODE transfers for these reached paths. The
              full original runtime profile prepares at 3,519,328 KiB RSS
              in Release and 4,691,592 KiB with ASan/UBSan.
+             A fresh normal ARM0 launch repeats foreground readiness at
+             board clock 88,564,163 with both original DSPs running. It
+             passes the original two-byte copy and reads all four
+             128-byte factory blocks. The captured 420-byte program and
+             its CRC match the supplied archive. The original ARM sends
+             the DSP1 two-delay setup and render pointers through CS3.
+             DSP1 reaches 0x1c60b8 with a saved continuation at 0x1c56e1
+             before the delayed JACK note is sent. All 1,945 sampled DAC
+             frames are silent at 48 kHz, and peak RSS is 4,019,784 KiB.
+             The SPORT sections now bind both original two-delay callback
+             pairs and the selected render targets from original SRAM.
+             Both render callers prepare and bind all 139 declared
+             targets in Release and ASan/UBSan, including the original
+             shaper chains, sixty interpolation and shaper entries, all
+             nine filter routines and the existing waveform entries.
+             Both table callers bind all three original coefficient
+             routines.
+             An isolated run checks the original delay prepare arithmetic
+             against independent phase, tap position and weight values.
+             Both DSP variants return to their declared callers after
+             32 original instructions in Release and ASan/UBSan.
              Audible PCM, note-off and restart remain open.
              The previous whole-image Release ARM preparation bound the
              normal runtime profile from saved original memory and peaked
