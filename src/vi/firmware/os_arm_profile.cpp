@@ -1279,16 +1279,15 @@ void add_runtime_jumps(std::map<std::uint32_t, RuntimeGroup> &groups,
   }
 }
 
-void add_panel_interrupt(std::map<std::uint32_t, RuntimeGroup> &groups,
-                         const RuntimePartition &partition,
-                         std::vector<armv5::CodeTransition> &transitions) {
-  // The interrupt handler crosses into the original I2C0 driver from any running region.
-  constexpr std::uint32_t dispatch = 0xc018c2d4;
+std::uint32_t add_irq_dispatch(std::map<std::uint32_t, RuntimeGroup> &groups,
+                               const RuntimePartition &partition,
+                               std::vector<armv5::CodeTransition> &transitions,
+                               std::uint32_t dispatch) {
   const auto handler = partition.variant(dispatch);
   auto &entries = groups.at(handler).entries;
   if (std::ranges::find(entries, dispatch) == entries.end()) { entries.push_back(dispatch); }
   for (const auto &[id, group] : groups) {
-    if (id == handler || std::ranges::any_of(transitions, [id](const auto &edge) {
+    if (id == handler || std::ranges::any_of(transitions, [id, dispatch](const auto &edge) {
           return edge.source_variant == id && edge.address == dispatch;
         })) {
       continue;
@@ -1296,6 +1295,14 @@ void add_panel_interrupt(std::map<std::uint32_t, RuntimeGroup> &groups,
     transitions.push_back(
         {.source_variant = id, .destination_variant = handler, .address = dispatch});
   }
+  return handler;
+}
+
+void add_panel_interrupt(std::map<std::uint32_t, RuntimeGroup> &groups,
+                         const RuntimePartition &partition,
+                         std::vector<armv5::CodeTransition> &transitions) {
+  // The interrupt handler crosses into the original I2C0 driver from any running region.
+  const auto handler = add_irq_dispatch(groups, partition, transitions, 0xc018c2d4);
 
   // Retain the panel delay's software returns. The core resumes an interrupted
   // instruction in its saved region on architectural IRQ return.
@@ -1520,6 +1527,9 @@ armv5::NativeImage prepare_os_irq(const OsArmMemoryView &memory, OsArmProfile pr
   add_runtime_jumps(groups, partition, transitions);
   if (application_profile) {
     add_panel_interrupt(groups, partition, transitions);
+    // UART1 tail-dispatches Slot Enable from the interrupted region.
+    constexpr auto slot_enable_parser = 0xc0163d10U;
+    static_cast<void>(add_irq_dispatch(groups, partition, transitions, slot_enable_parser));
     add_contact_scan_callback(groups, partition, memory.shared, transitions);
     add_application_timer_dispatch(groups, partition, memory.shared, transitions);
   }
