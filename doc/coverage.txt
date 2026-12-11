@@ -1213,7 +1213,10 @@ ID  State    Current evidence / remaining work
              to the unmodified OS. An isolated original dispatcher using
              captured ARM state and supplied FLAG1 responses processes all
              128 values of oscillator CC 30 and yields 47 distinct selectors.
-             Playback coverage for those selectors remains open. Bounded
+             Both DSP streams carry the same phase routine bank. The VM
+             prepares all 51 phase entry points from original DSP memory
+             in each of the eight application phase callback sections.
+             Playback coverage for the 47 selectors remains open. Bounded
              original standard USB requests verify the OS and TP descriptor
              replies through the send call. Note-off, program/bank changes,
              clock, SysEx, USB enumeration and Sound Manager remain open.
