@@ -1099,7 +1099,16 @@ ID  State    Current evidence / remaining work
              ordered CS3/GPIO exchanges and final registers and RAM. The
              profile declares the 139-word IRQ return and 16-word panel
              continuation. The 99 DAC frames before the panel stop are
-             silent. Coupled PCM and restart remain open.
+             silent. With this continuation the coupled VM passes the
+             guarded low bus operations and completes two I2C1 reads of
+             100 and 128 bytes matching the pinned EEPROM image. The next
+             ARM stop is 0xc0117858. Both DSPs continue through 357 DAC
+             frames at 48 kHz, all silent. From that captured state, the
+             pinned native ARM matches 2,927 ARM926 PC observations and
+             all final registers and RAM through the foreground loop at
+             0xc0159e40, without a peripheral access. The profile adds
+             the 155 missing original words and 26 region transfers.
+             Audible PCM, note-off and restart remain open.
              The previous whole-image Release ARM preparation bound the
              normal runtime profile from saved original memory and peaked
              at 15.5 GiB RSS. The pinned ARMv5 native builder prepares and
