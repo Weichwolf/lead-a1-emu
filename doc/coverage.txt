@@ -1371,8 +1371,16 @@ ID  State    Current evidence / remaining work
              of a channel 1 note-on to the original ARM UART1 listener at
              board cycles 88,713,156, 88,859,076 and 89,004,996. Its saved
              event ring contains note 64 with velocity 111, at read/write
-             indices 0/1. Original note dispatch, note-off and additional
-             MIDI messages remain open.
+             indices 0/1. The subsequent coupled run matches both DSP
+             command prefixes and produces the DAC frames described
+             below. A bounded ARM926 replay sets only Slot A with CC 115
+             value 8 and returns from its original note-on and note-off
+             handlers. Both initial FLAG1 levels select the same slot.
+             The native profile adds 57 parser and 303 dispatch words.
+             Release and ASan/UBSan match the 103 parser PCs and four
+             MMIO accesses, then 50,055 dispatch PCs and eight accesses,
+             including final registers and all three RAM hashes. Live
+             slot selection, note-off and other MIDI messages remain open.
 5   partial  Owned SPORT serial/framing, DMA and buffer checks cover component
              behavior. Firmware and family timing establish conditional
              PCG frame/bit ratios. The four original DSP streams establish
