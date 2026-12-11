@@ -1194,6 +1194,16 @@ ID  State    Current evidence / remaining work
              against independent phase, tap position and weight values.
              Both DSP variants return to their declared callers after
              32 original instructions in Release and ASan/UBSan.
+             An isolated channel-1 note-on uses the captured ARM RAM with
+             the complete first factory program loaded. The replay uses
+             two initial FLAG1 states and recorded SPI response sequences
+             with candidate transmit payloads. Native Release and
+             ASan/UBSan match 265,422 and 265,447 ARM926 PCs, 7,269 and
+             7,270 ordered MMIO accesses, final registers and three RAM
+             hashes. Both cases issue 588 CS3 words to each SHARC and
+             return to 0x80001140. Six added CODE ranges cover 37 original
+             words in the loaded-program dispatch. The live SPI timing
+             and note path still need the coupled check.
              Audible PCM, note-off and restart remain open.
              The previous whole-image Release ARM preparation bound the
              normal runtime profile from saved original memory and peaked

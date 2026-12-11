@@ -1210,6 +1210,15 @@ inline constexpr auto a1r_midi_dispatch_voices = std::to_array<ArmRange>({
 });
 
 // Original voice list completion through the next CS3 address/value pair.
+inline constexpr auto a1r_loaded_program_note_ranges = std::to_array<ArmRange>({
+    {.start = 0xc001d434, .end = 0xc001d454},
+    {.start = 0xc001d490, .end = 0xc001d4bc},
+    {.start = 0xc001f1a0, .end = 0xc001f1b4},
+    {.start = 0xc001f35c, .end = 0xc001f36c},
+    {.start = 0xc0020fb4, .end = 0xc0020fc8},
+    {.start = 0xc0021184, .end = 0xc0021194},
+});
+
 inline constexpr auto a1r_voice_list_completion = std::to_array<ArmRange>({
     {.start = 0xc001d3a0, .end = 0xc001d3ac},
     {.start = 0xc001d404, .end = 0xc001d424},
