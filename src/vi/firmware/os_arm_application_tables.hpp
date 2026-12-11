@@ -1398,14 +1398,14 @@ inline constexpr auto a1r_panel_followup = std::to_array<ArmRange>({
 inline constexpr auto a1r_startup_table_followup = std::to_array<ArmRange>({
     {.start = 0xc01136c8, .end = 0xc01136d4}, {.start = 0xc01136e8, .end = 0xc01136f4},
     {.start = 0xc011370c, .end = 0xc011371c}, {.start = 0xc0117768, .end = 0xc0117798},
-    {.start = 0xc0117858, .end = 0xc0117890}, {.start = 0xc011c188, .end = 0xc011c19c},
-    {.start = 0xc011c314, .end = 0xc011c33c}, {.start = 0xc011c4a8, .end = 0xc011c4d0},
-    {.start = 0xc011c6c4, .end = 0xc011c6d0}, {.start = 0xc0120930, .end = 0xc0120950},
-    {.start = 0xc01209e8, .end = 0xc0120a0c}, {.start = 0xc0120b8c, .end = 0xc0120bb0},
-    {.start = 0xc0120bb4, .end = 0xc0120c00}, {.start = 0xc0120c04, .end = 0xc0120c24},
-    {.start = 0xc0120e0c, .end = 0xc0120e30}, {.start = 0xc0120e34, .end = 0xc0120e58},
-    {.start = 0xc0120eb0, .end = 0xc0120ed4}, {.start = 0xc0120ed8, .end = 0xc0120efc},
-    {.start = 0xc014fd44, .end = 0xc014fd4c},
+    {.start = 0xc0117858, .end = 0xc0117890}, {.start = 0xc0117894, .end = 0xc01178a8},
+    {.start = 0xc011c188, .end = 0xc011c19c}, {.start = 0xc011c314, .end = 0xc011c33c},
+    {.start = 0xc011c4a8, .end = 0xc011c4d0}, {.start = 0xc011c6c4, .end = 0xc011c6d0},
+    {.start = 0xc0120930, .end = 0xc0120950}, {.start = 0xc01209e8, .end = 0xc0120a0c},
+    {.start = 0xc0120b8c, .end = 0xc0120bb0}, {.start = 0xc0120bb4, .end = 0xc0120c00},
+    {.start = 0xc0120c04, .end = 0xc0120c24}, {.start = 0xc0120e0c, .end = 0xc0120e30},
+    {.start = 0xc0120e34, .end = 0xc0120e58}, {.start = 0xc0120eb0, .end = 0xc0120ed4},
+    {.start = 0xc0120ed8, .end = 0xc0120efc}, {.start = 0xc014fd44, .end = 0xc014fd4c},
 });
 
 inline constexpr auto a1r_foreground_timer_callback_ranges = std::to_array<ArmRange>({

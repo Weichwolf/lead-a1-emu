@@ -1194,6 +1194,16 @@ ID  State    Current evidence / remaining work
              against independent phase, tap position and weight values.
              Both DSP variants return to their declared callers after
              32 original instructions in Release and ASan/UBSan.
+             The next coupled launch repeats readiness at board clock
+             88,564,163 and matches the loaded program and its CRC again.
+             Both original DSPs run their selected delay callbacks. JACK
+             queues note-on at board clock 108,134,666. The ARM stops at
+             0xc0117894 in variant 1058 before its UART reads the note.
+             The capture has 2,071 silent DAC frames spaced 9,500 board
+             clocks apart. Peak process RSS is 7,412,188 KiB.
+             The isolated continuation adds five original words. ARM926
+             and native Release and ASan/UBSan match 2,826 PC observations,
+             final registers and three RAM hashes through 0xc0159e40.
              An isolated channel-1 note-on uses the captured ARM RAM with
              the complete first factory program loaded. The replay uses
              two initial FLAG1 states and recorded SPI response sequences
