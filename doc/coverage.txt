@@ -1120,6 +1120,17 @@ ID  State    Current evidence / remaining work
              Both original DSP streams carry identical routine bytes.
              An isolated original execution with a qualified same-DAG
              load verifies the cursor and ring writes in SISD and SIMD.
+             The following coupled run reaches original MIDI readiness
+             with both DSPs and delivers the same three UART note bytes.
+             It passes the timer entry and stops at the selected ARM
+             jump-table target 0xc0072480. The DSP0 transmit-buffer peak
+             remains 1 through 430 silent DAC frames, 385 after velocity.
+             The profile extends the original dispatch by 34 words and
+             three return transfers. The captured selector and alternate
+             inputs verify all four cases and the default. ARM926 and
+             native replays match 645 PC observations and two ordered
+             accesses for each selected case, and 615 PCs for the default.
+             Each replay matches final registers and the three RAM hashes.
              Audible PCM, note-off and restart remain open.
              The previous whole-image Release ARM preparation bound the
              normal runtime profile from saved original memory and peaked
