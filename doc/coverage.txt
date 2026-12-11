@@ -1131,6 +1131,21 @@ ID  State    Current evidence / remaining work
              native replays match 645 PC observations and two ordered
              accesses for each selected case, and 615 PCs for the default.
              Each replay matches final registers and the three RAM hashes.
+             The next coupled run passes that dispatch and reads the same
+             JACK note at the original UART. Both DSPs continue through
+             478 original DAC frames, 433 after the note velocity. All
+             frames remain silent. Sampled original render sums on both
+             processors and the sampled DSP0 floating-point inputs to FIX
+             are zero after velocity. The next ARM stop is 0xc013135c.
+             ARM926 and native Release and ASan/UBSan replays from the
+             captured BLX call match 3,010 PCs and 19 peripheral accesses,
+             or 2,985 PCs and 18 accesses with the alternate FLAG inputs.
+             Both cases verify final registers and all three RAM hashes.
+             They retain the original clock for the first wait read and
+             publish the original deadline over the next two reads. The
+             profile adds 335 original words and 27 region transfers through
+             the first original I2C1 status read. The coupled clock behavior
+             on this continuation remains to be verified.
              Audible PCM, note-off and restart remain open.
              The previous whole-image Release ARM preparation bound the
              normal runtime profile from saved original memory and peaked
