@@ -1379,8 +1379,14 @@ ID  State    Current evidence / remaining work
              The native profile adds 57 parser and 303 dispatch words.
              Release and ASan/UBSan match the 103 parser PCs and four
              MMIO accesses, then 50,055 dispatch PCs and eight accesses,
-             including final registers and all three RAM hashes. Live
-             slot selection, note-off and other MIDI messages remain open.
+             including final registers and all three RAM hashes. A normal
+             JACK launch delivered all three Slot Enable bytes to UART1.
+             The shared IRQ listener reached the parser in another native
+             region. The application profile now admits that dispatch. In
+             Release and ASan/UBSan, the cross-region replays match all
+             103 original PCs and four MMIO exchanges through the IRQ
+             continuation. Completed live slot selection and note-off
+             remain open, as do other MIDI messages.
 5   partial  Owned SPORT serial/framing, DMA and buffer checks cover component
              behavior. Firmware and family timing establish conditional
              PCG frame/bit ratios. The four original DSP streams establish
