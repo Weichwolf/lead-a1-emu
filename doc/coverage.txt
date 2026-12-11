@@ -1385,8 +1385,14 @@ ID  State    Current evidence / remaining work
              region. The application profile now admits that dispatch. In
              Release and ASan/UBSan, the cross-region replays match all
              103 original PCs and four MMIO exchanges through the IRQ
-             continuation. Completed live slot selection and note-off
-             remain open, as do other MIDI messages.
+             continuation. The next normal run selects only Slot A, as
+             observed in the original ARM slot gates, then reaches the
+             foreground timer rearm at 0xc013485c before the note. The
+             profile adds 61 original words and four runtime transfers.
+             Release and ASan/UBSan match 9,330 original PCs, four ordered
+             interrupt-controller accesses, final registers and all three
+             RAM hashes through the queue poll. Live note-off and other
+             MIDI messages remain open.
 5   partial  Owned SPORT serial/framing, DMA and buffer checks cover component
              behavior. Firmware and family timing establish conditional
              PCG frame/bit ratios. The four original DSP streams establish
