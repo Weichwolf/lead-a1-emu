@@ -1219,6 +1219,8 @@ inline constexpr auto a1r_loaded_program_note_ranges = std::to_array<ArmRange>({
     {.start = 0xc001f1a0, .end = 0xc001f1b4}, {.start = 0xc001f35c, .end = 0xc001f36c},
     {.start = 0xc0020fb4, .end = 0xc0020fc8}, {.start = 0xc0021184, .end = 0xc0021194},
     {.start = 0xc00217f8, .end = 0xc0021808}, {.start = 0xc0021828, .end = 0xc0021834},
+    {.start = 0xc0038160, .end = 0xc0038174}, {.start = 0xc0038cdc, .end = 0xc0038cf0},
+    {.start = 0xc0062f18, .end = 0xc0062f2c}, {.start = 0xc006f8a4, .end = 0xc006f8a8},
     {.start = 0xc0121188, .end = 0xc01211e4}, {.start = 0xc013971c, .end = 0xc0139780},
     {.start = 0xc0145dd4, .end = 0xc0145df0}, {.start = 0xc0145e8c, .end = 0xc0145ea0},
     {.start = 0xc0146188, .end = 0xc01461f8}, {.start = 0xc01462cc, .end = 0xc01462f4},
@@ -1410,11 +1412,14 @@ inline constexpr auto a1r_startup_table_followup = std::to_array<ArmRange>({
 
 inline constexpr auto a1r_foreground_timer_callback_ranges = std::to_array<ArmRange>({
     {.start = 0xc000157c, .end = 0xc0001598},
+    {.start = 0xc00715c0, .end = 0xc00715e0},
     {.start = 0xc0071630, .end = 0xc0071654},
+    {.start = 0xc0071a50, .end = 0xc0071a54},
     {.start = 0xc0072404, .end = 0xc0072418},
     {.start = 0xc0072428, .end = 0xc00724d8},
+    {.start = 0xc00755a0, .end = 0xc00755a8},
     {.start = 0xc00764c4, .end = 0xc00764cc},
-    {.start = 0xc0150494, .end = 0xc01504d8},
+    {.start = 0xc0150494, .end = 0xc0150528},
 });
 
 inline constexpr auto a1r_foreground_panel_cleanup_ranges = std::to_array<ArmRange>({
@@ -8850,6 +8855,16 @@ inline constexpr auto a1r_mmu_jumps = std::to_array<RuntimeJump>({
     {.source_group = 0xc0140000, .target = 0xc0139730},
     {.source_group = 0xc0140000, .target = 0xc0139760},
     {.source_group = 0xc0160000, .target = 0xc013973c},
+    // Foreground timer callback reached after late UART receive.
+    {.source_group = 0xc0000000, .target = 0xc01504d8},
+    {.source_group = 0xc0070000, .target = 0xc01504ec},
+    {.source_group = 0xc0070000, .target = 0xc01504fc},
+    {.source_group = 0xc0150000, .target = 0xc00715c0},
+    {.source_group = 0xc0150000, .target = 0xc0071a50},
+    // Note dispatch from the saved parser state after that callback.
+    {.source_group = 0xc0038000, .target = 0xc006f8a4},
+    {.source_group = 0xc0060000, .target = 0xc0038cf0},
+    {.source_group = 0xc0068000, .target = 0xc0062f18},
 });
 
 inline constexpr std::size_t a1r_startup_mmu_range_count = 85;

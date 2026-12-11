@@ -1397,6 +1397,8 @@ void add_application_timer_dispatch(std::map<std::uint32_t, RuntimeGroup> &group
   const auto callback_region = partition.variant(foreground_callback);
   transfer(foreground, callback_region, foreground_callback);
   transfer(callback_region, foreground, foreground_resume);
+  transfer(callback_region, callback_region, timer_queue_poll.end - instruction_bytes);
+  transfer(callback_region, owner, timer_runtime_helper.end - instruction_bytes);
   constexpr auto panel_dispatch = 0xc0162690U;
   constexpr auto panel_callback = 0x80000894U;
   const auto panel = partition.variant(panel_dispatch);

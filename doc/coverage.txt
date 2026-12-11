@@ -1224,6 +1224,25 @@ ID  State    Current evidence / remaining work
              215 original words and 14 CODE transfers match 7,887 ARM926
              PC observations, 50 ordered MMIO accesses, final registers
              and three RAM hashes per case in Release and ASan/UBSan.
+             With the pinned cores the next normal start again reaches
+             readiness at board clock 88,564,163. The ARM reads the JACK
+             status byte 0x90 through UART1 at the start of the note-on.
+             It stops at the next foreground timer callback, 0xc01504d8,
+             before reading the two data bytes. The 2,083 DAC frames are
+             all silent. Peak process RSS is 7,418,144 KiB.
+             An independent replay of the original BLX reproduces the
+             terminal registers and executes the timer callback through
+             its SRAM return to 0xc0159e40. It writes the same two CS3
+             words to DSP1 with either initial FLAG1 value. The captured
+             parser retains status 0x90 and expects two data bytes. From
+             the isolated return, feeding the queued data bytes exercises
+             the original note dispatch and sends 584 CS3 words to each
+             DSP under the candidate SPI response sequence. The following
+             isolated note-off uses the existing prepared ranges. Native
+             Release and ASan/UBSan match the 103 callback PCs, up to
+             265,313 note-on PCs and 7,887 note-off PCs, ordered MMIO,
+             final registers and all three RAM hashes. The profile adds
+             47 CODE words, eight CODE transfers and two timer returns.
              Audible PCM, note-off and restart remain open.
              The previous whole-image Release ARM preparation bound the
              normal runtime profile from saved original memory and peaked
