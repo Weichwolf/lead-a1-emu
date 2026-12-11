@@ -1411,7 +1411,7 @@ inline constexpr auto a1r_startup_table_followup = std::to_array<ArmRange>({
 });
 
 inline constexpr auto a1r_foreground_timer_callback_ranges = std::to_array<ArmRange>({
-    {.start = 0xc000157c, .end = 0xc0001598},
+    {.start = 0xc000157c, .end = 0xc00015c8},
     {.start = 0xc00715c0, .end = 0xc00715e0},
     {.start = 0xc0071630, .end = 0xc0071654},
     {.start = 0xc0071a50, .end = 0xc0071a54},
@@ -8920,6 +8920,8 @@ inline constexpr auto a1r_mmu_jumps = std::to_array<RuntimeJump>({
     {.source_group = 0xc0158000, .target = 0xc0134870},
     {.source_group = 0xc0158000, .target = 0xc0186b88},
     {.source_group = 0xc0180000, .target = 0xc015a570},
+    {.source_group = 0xc0148000, .target = 0xc0001594},
+    {.source_group = 0xc0148000, .target = 0xc00015bc},
 });
 
 inline constexpr std::size_t a1r_startup_mmu_range_count = 85;
