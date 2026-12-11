@@ -1194,6 +1194,9 @@ ID  State    Current evidence / remaining work
              two-instruction VISA loop bodies. Its independent fixtures
              exercise the zero-count wrap prefix, the count-one Decode
              stalls and mixed-width tail fetches in both arithmetic modes.
+             SHARC a83519b independently qualifies delayed full-width
+             VISA branches with mixed-width slots and three-instruction
+             full-width VISA loops with immediate counts of at least two.
              An isolated run checks the original delay prepare arithmetic
              against independent phase, tap position and weight values.
              Both DSP variants return to their declared callers after
