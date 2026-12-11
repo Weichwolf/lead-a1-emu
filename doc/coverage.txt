@@ -1204,6 +1204,12 @@ ID  State    Current evidence / remaining work
              return to 0x80001140. Six added CODE ranges cover 37 original
              words in the loaded-program dispatch. The live SPI timing
              and note path still need the coupled check.
+             The same isolated cases then dispatch the original note-off
+             from the resulting ARM states. They send the same 20 CS3
+             words to each DSP and return to 0x80001140. The additional
+             215 original words and 14 CODE transfers match 7,887 ARM926
+             PC observations, 50 ordered MMIO accesses, final registers
+             and three RAM hashes per case in Release and ASan/UBSan.
              Audible PCM, note-off and restart remain open.
              The previous whole-image Release ARM preparation bound the
              normal runtime profile from saved original memory and peaked
