@@ -1146,6 +1146,33 @@ ID  State    Current evidence / remaining work
              profile adds 335 original words and 27 region transfers through
              the first original I2C1 status read. The coupled clock behavior
              on this continuation remains to be verified.
+             The coupled run with this continuation passes the original
+             panel timer wait and reaches the original two-byte copy at
+             0xc01942f8 from variant 1074. The captured factory EEPROM
+             buffers at offsets 0x100 and 0x280 match all 128 bytes each.
+             The other two blocks still differ at this boundary. The ARM
+             reads the same host note bytes and both DSPs keep running.
+             The 1,585 original DAC frames include 1,540 after note
+             velocity. In both DSPs one render operand reaches 0.0030569
+             after velocity. The sampled gain and resulting sums are zero,
+             and all DAC frames remain silent. The live DSP1 delay pointer
+             changes to 0x1c47b7 after the original CS3 pair.
+             ARM926 and native Release and ASan/UBSan reproduce the live
+             two-byte copy from its original BL call. They match 218 PCs,
+             the final registers and all three RAM hashes through the
+             next I2C1 status read, without performing a bus access.
+             The extended isolated panel path returns to 0xc0159e40 with
+             two candidate initial AINTC nesting thresholds. The original
+             ARM reads 128 bytes each from EEPROM 0x280, 0x180 and 0x200
+             using the production controller and EEPROM with candidate
+             timing. The complete first factory record matches the
+             supplied archive in memory at the isolated return. Native
+             Release and ASan/UBSan each match 1,853,992 ARM926 PCs and
+             258,356 ordered MMIO accesses per case, plus final registers
+             and all three RAM hashes. The profile adds 6,902 original
+             words and 527 CODE transfers for these reached paths. The
+             full original runtime profile prepares at 3,519,328 KiB RSS
+             in Release and 4,691,592 KiB with ASan/UBSan.
              Audible PCM, note-off and restart remain open.
              The previous whole-image Release ARM preparation bound the
              normal runtime profile from saved original memory and peaked

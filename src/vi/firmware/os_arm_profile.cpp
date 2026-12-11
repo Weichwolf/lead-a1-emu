@@ -1505,6 +1505,8 @@ armv5::NativeImage prepare_os_irq(const OsArmMemoryView &memory, OsArmProfile pr
     add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_panel_followup);
     add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_startup_table_followup);
     add_runtime_ranges(
+        groups, memory.code, partition, arm_profile::a1r_foreground_panel_eeprom_ranges);
+    add_runtime_ranges(
         groups, memory.code, partition, arm_profile::a1r_foreground_panel_cleanup_ranges);
     add_runtime_ranges(
         groups, memory.code, partition, arm_profile::a1r_foreground_timer_callback_ranges);
