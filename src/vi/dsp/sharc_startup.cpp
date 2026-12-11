@@ -129,6 +129,7 @@ constexpr std::array sport_shared_output_targets{CodeRange{.first = 0x1c17c2, .e
                                                  CodeRange{.first = 0x1c3e1b, .end = 0x1c3e4e},
                                                  CodeRange{.first = 0x1c3e8a, .end = 0x1c3edc},
                                                  CodeRange{.first = 0x1c452d, .end = 0x1c4530},
+                                                 CodeRange{.first = 0x1c47b7, .end = 0x1c47d0},
                                                  CodeRange{.first = 0x1c47d0, .end = 0x1c47d1}};
 
 constexpr auto sport_output_targets(CodeRange mix) {
