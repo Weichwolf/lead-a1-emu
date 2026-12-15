@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -203,6 +204,7 @@ void SharcDmaFabric::service_chain(SharcDmaChainState &chain, SharcSportDma &dma
 }
 
 void SharcDmaFabric::tick() {
+  if (advance_idle(1)) { return; }
   idle();
   for (const auto &grant : bus_.state().granted) {
     if (grant) { throw std::runtime_error("DMA fabric retry/consume grants before next clock"); }
@@ -233,6 +235,25 @@ void SharcDmaFabric::tick() {
   }
   select();
 }
+
+bool SharcDmaFabric::advance_idle(std::uint64_t clocks) try {
+  if (clocks == 0) { return true; }
+  if (memory_.active() || chain_) { return false; }
+  const auto arbitration = arbiter_.snapshot();
+  if (arbitration.transfer) { return false; }
+  const auto control = control_.snapshot();
+  if (arbitration.mode != control.dma_rotation ||
+      std::ranges::any_of(control.dma_commands,
+                          [](const auto &command) { return command.has_value(); }) ||
+      pdap_.dma_discard_ready() || candidates().count != 0) {
+    return false;
+  }
+  return bus_.advance_idle(clocks);
+} catch (const std::logic_error &) {
+
+  // The exact tick owns fault ordering and diagnostics for an unavailable preview.
+  return false;
+} catch (const std::runtime_error &) { return false; }
 
 void SharcDmaFabric::retry() {
   idle();

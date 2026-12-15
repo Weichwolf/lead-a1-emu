@@ -10,6 +10,7 @@
 #include "vi/dsp/peripherals/sharc_sport.hpp"
 
 #include <array>
+#include <cstdint>
 #include <optional>
 #include <span>
 
@@ -45,6 +46,9 @@ public:
   [[nodiscard]] SharcMemoryBus &memory_bus() { return bus_; }
 
   void tick();
+  // The owner guarantees that no external clock or producer changes can arrive
+  // in this interval. An outstanding local effect prevents a quiet advance.
+  [[nodiscard]] bool advance_idle(std::uint64_t clocks);
   void retry(); // Actual retained failed grant, with no extra clock or selection.
 
 private:

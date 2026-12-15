@@ -36,6 +36,7 @@ constexpr std::uint32_t sport_address = 0x80010;
 constexpr std::uint32_t pdap_address = 0x80020;
 constexpr std::uint32_t spi_address = 0x80030;
 constexpr std::uint32_t completed_boot_index = 0x92180;
+constexpr std::uint32_t rotating_dma_control = 0x84;
 constexpr unsigned int internal_tcb_clocks = 26;
 constexpr lead_a1::MemoryAccess control_word{.size = 4};
 constexpr lead_a1::MemoryAccess dai_rising{.address = 4, .size = 4};
@@ -189,8 +190,7 @@ void real_producers_and_mode_changes_order() {
     f.spi_ready();
     f.sport_ready();
     if (rotating) {
-      constexpr std::uint32_t mode = 0x84;
-      f.control.write(control_word, mode);
+      f.control.write(control_word, rotating_dma_control);
       f.control.advance_internal_clocks(1);
       f.control.advance_half_pclk(4);
     }
@@ -467,6 +467,57 @@ void first_two_sport_pairs_can_own_the_fabric() {
   rejected([&] { f.fabric.emplace(f.control, f.memory, f.spi, f.pdap, ports, initial); },
            "unbound producer");
 }
+
+void idle_run_preserves_first_real_grant() {
+  for (const unsigned clocks : {33U, 4096U}) {
+    Fixture reference;
+    Fixture batched;
+    lead_a1::SharcDmaFabricState initial;
+    initial.arbiter.mode = false;
+    reference.bind(initial, true);
+    batched.bind(initial, true);
+    for (unsigned clock = 0; clock < clocks; ++clock) { reference.owner().tick(); }
+    require(batched.owner().advance_idle(clocks));
+    const auto after = batched.owner().snapshot();
+    require(after == reference.owner().snapshot());
+    require(after.memory_bus.clocks == clocks);
+    const auto phase = (clocks & 1U) != 0 ? lead_a1::SharcPeripheralPhase::gap
+                                          : lead_a1::SharcPeripheralPhase::active;
+    require(after.memory_bus.next_phase == phase);
+
+    for (auto *next : {&reference, &batched}) {
+      next->sport_ready();
+      next->pdap_ready(1);
+      next->spi_ready();
+    }
+    require(!batched.owner().advance_idle(8));
+    require(batched.owner().snapshot() == after);
+    for (unsigned clock = 0; clock < 8; ++clock) {
+      reference.owner().tick();
+      batched.owner().tick();
+      require(batched.owner().snapshot() == reference.owner().snapshot());
+      if (clock == 0) { require(selected(batched) == Group::sport01); }
+    }
+    require(batched.memory.read({.address = sport_address}) == sport_data);
+    require(batched.memory.read({.address = pdap_address}) == pdap_data);
+    require(batched.memory.read({.address = spi_address}) == spi_data);
+  }
+}
+
+void idle_run_stops_at_pending_control_effect() {
+  Fixture fixture;
+  lead_a1::SharcDmaFabricState initial;
+  initial.arbiter.mode = false;
+  fixture.bind(initial);
+  fixture.control.write(control_word, rotating_dma_control);
+  fixture.control.advance_internal_clocks(1);
+  const auto control = fixture.control.snapshot();
+  require(!fixture.owner().advance_idle(16));
+  require(fixture.owner().snapshot() == initial && fixture.control.snapshot() == control);
+  for (unsigned clock = 0; clock < control.dma_commands.size(); ++clock) { fixture.owner().tick(); }
+  require(fixture.owner().snapshot().arbiter.mode == true);
+  require(fixture.owner().advance_idle(16));
+}
 }
 
 int main() try {
@@ -479,6 +530,8 @@ int main() try {
   failed_tcb_word_restores_and_retries_without_time();
   malformed_bus_owner_pair();
   first_two_sport_pairs_can_own_the_fabric();
+  idle_run_preserves_first_real_grant();
+  idle_run_stops_at_pending_control_effect();
   std::cout << "Real SPI/PDAP/SPORT arbitration, RAM/IRQ/order/fault/restore expectations pass\n";
   return 0;
 } catch (const std::exception &error) {
