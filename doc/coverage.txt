@@ -468,6 +468,10 @@ ID  State    Current evidence / remaining work
              read the assembled word at the FIFO response. The port
              decode, 16-cycle byte interval and zero idle input are startup
              model assumptions. See processor-links.txt for original evidence.
+             The paired Slot A Note-off emits 20 CS3 release words, ten per
+             transport. The normal launch reproduces their ordered values
+             from the independent ARM926 replay while both DSPs continue
+             rendering. The result uses the modeled board inputs below.
              ARM cache/write-buffer support is tracked in armv5 #3.
              Lead A1 #2, #4 and #5 track composition and
              the processor bindings.
@@ -1269,8 +1273,7 @@ ID  State    Current evidence / remaining work
              both first-lane DSP gains become nonzero. DSP0 stops at VISA
              PC 0x1c36f6 on data read 0x3489401e at board clock
              109,288,492. Original ARM writes supply modifier 0x34800000.
-             The address response is unresolved. Audible PCM, note-off
-             and restart remain open.
+             The address response remains unresolved for this slot pair.
              The previous whole-image Release ARM preparation bound the
              normal runtime profile from saved original memory and peaked
              at 15.5 GiB RSS. The pinned ARMv5 native builder prepares and
@@ -1303,7 +1306,27 @@ ID  State    Current evidence / remaining work
              Release and ASan/UBSan repeat the original callback traces.
              The physical PWM connection, contact levels and A1R straps
              remain open.
-             Sustained OS readiness, live PCM and restart remain open.
+             A read-only diagnostic build of ee6b7b5 uses the normal JACK
+             command at the original ARM0 entry, pinned ARMv5 d876416 and
+             SHARC 12a157f, and a local factory EEPROM image. It reaches
+             readiness at board cycle 88,564,163 with transport 0 at
+             0x1c3ca1 after 19,837,327 instructions and transport 1 at
+             0x1c2776 after 23,854,396. Both FLAG0 and FLAG1 are high on
+             both transports. The ARM native cache reuses 263 objects and
+             the process peaks at 7,470,268 KiB. The selected program's
+             four EEPROM blocks match the ARM buffer and the original
+             record CRC. See Lead A1 #3 for the coupled result and #6 for
+             production cache qualification.
+             A fresh process reproduces the ready boundary and all 16,314
+             DSP startup records. It stops at 0xc0175028 in variant 1072
+             during release after the same MIDI sequence. Original ARM926
+             replay matches the terminal registers and CPSR at the shared
+             SRAM veneer. ARMv5 PR #22 restores the interrupted variant at
+             an exact exception return into shared code. The separate
+             isolated timer replay observes 2,400 callback returns. Its
+             only missing System-mode range is a 22-word continuation
+             admitted by the application profile. Its bounded native
+             replay matches all 81 reference PCs in both build modes.
              An isolated replay using SHARC 6588471 and a supplied SPI
              stream reaches the terminal header at PC 0x8c019. It
              processes all 599 ordinary OS transport 1 records and
@@ -1426,7 +1449,14 @@ ID  State    Current evidence / remaining work
              and writes 20 CS3 words across both ports. Both native
              builds match 3,751 PCs and 30 exchanges through its
              return. All replays compare registers and three RAM hashes.
-             Live Note-off and other MIDI messages remain open.
+             The normal Slot A diagnostic confirms all nine original
+             UART reads for CC115 value 8, Note-on for note 64 at velocity
+             111 and Note-off for note 64. The ARM slot gate snapshot is
+             (1, 0, 0, 0). All 20 original Note-off CS3 words are observed
+             in the coupled run in the independent replay's order.
+             The fresh process repeats the slot selection, all nine UART1
+             reads and the same twenty ordered release commands.
+             Other MIDI messages and slot routes remain open.
 5   partial  Owned SPORT serial/framing, DMA and buffer checks cover component
              behavior. Firmware and family timing establish conditional
              PCG frame/bit ratios. The four original DSP streams establish
@@ -1460,8 +1490,17 @@ ID  State    Current evidence / remaining work
              after the same Slot A note. JACK captures all 178 bit-for-bit
              in order. 129 reach 0.0003 and the first pair peaks at
              0.001534 and 0.001384. The next ARM stop occurs before
-             the 256 required held frames and Note-off. Sustained PCM,
-             real-time playback and restart remain open.
+             the 256 required held frames and Note-off. The following
+             normal Slot A diagnostic records 2,295 silent baseline DAC
+             frames, 434 held frames and 2,051 frames after Note-off.
+             The independent tap receives all 2,416 nonzero stereo DAC
+             frames bit-for-bit in order on JACK outputs 1/2. Their
+             50.313 ms guest interval spans 341.504 s in the JACK graph.
+             The captured note and release are verified at 48 kHz.
+             The fresh VM repeats all 386 nonzero stereo DAC frames in
+             JACK bit-for-bit before the ARM fault, sixteen frames after
+             Note-off. The full release needs to repeat with the ARM fix.
+             Sustained PCM and real-time playback remain open.
              See dsp-roles.txt.
 6   optional Searchable GTK parameter table covers slots A-D. Snapshot checks
              cover missing, invalid and stale state. A firmware-state producer

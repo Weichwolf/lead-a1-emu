@@ -120,5 +120,9 @@ Tables A-77/A-79/A-81/A-84/A-86/A-98/A-100. The combined routing table uses
 the family register defaults and the historical execution reference's signed
 compact immediates. Exact upper-bit hardware readback remains open where
 the firmware uses compact masks (sharc-visa-execution.txt).
-Kernel transfer qualification in sharc-four-loops.txt/sharc-px.txt is separate
-from application execution; full boot, slot behavior and audio remain open.
+The coupled Slot A test reaches foreground readiness with both original DSPs
+running. The ARM sends ten ordered Note-off words to each transport. JACK
+receives the resulting stereo signal on outputs 1 and 2 at 48 kHz through the
+modeled SPORT2 DAC route. Readiness, the note and its release commands repeat
+in a fresh process. Full release replay, other slot routes and physical
+package and output bindings remain open. See coverage.txt and Lead A1 #3.

@@ -95,6 +95,11 @@ public:
   }
 
   void queue_uart1_receive(MidiSerialTiming timing, std::span<const std::uint8_t> bytes);
+
+  void bind_uart1_read(void *owner, Uart::ReceiveReadSink sink) noexcept {
+    uart1_.bind_receive_read(owner, sink);
+  }
+
   void bind_uart1_transmit(void *owner, Uart1TransmitSink sink) noexcept;
   void arm_boundary(std::uint64_t cycles);
   [[nodiscard]] std::optional<std::uint64_t> next_event_cycle() const;

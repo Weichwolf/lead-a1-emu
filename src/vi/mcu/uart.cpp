@@ -7,6 +7,7 @@
 #include <limits>
 #include <optional>
 #include <stdexcept>
+#include <utility>
 
 namespace lead_a1 {
 namespace {
@@ -58,6 +59,12 @@ bool Uart::receive(std::uint8_t byte) {
   return true;
 }
 
+void Uart::bind_receive_read(void *owner, ReceiveReadSink sink) noexcept {
+  receive_read_owner_ = owner;
+  receive_read_sink_ = sink;
+  pending_read_.reset();
+}
+
 bool Uart::receive_interrupt() const noexcept {
   return current_.receive_interrupt_enabled && current_.data_ready;
 }
@@ -89,6 +96,18 @@ Uart::TransmittedByte Uart::complete_transmit(std::uint64_t cycles) {
   return byte;
 }
 
+std::uint8_t Uart::read_receive(State &state) noexcept {
+  const auto byte = state.receiver_byte;
+  if (std::exchange(state.data_ready, false) && receive_read_sink_ != nullptr) {
+    if (pending_) {
+      pending_read_ = byte;
+    } else {
+      receive_read_sink_(receive_read_owner_, byte);
+    }
+  }
+  return byte;
+}
+
 std::uint64_t Uart::read(MemoryAccess access) {
   if (access.size != word_bytes) { throw std::runtime_error("Invalid UART register width"); }
   auto &state = pending_ ? *pending_ : current_;
@@ -96,8 +115,7 @@ std::uint64_t Uart::read(MemoryAccess access) {
   switch (access.address) {
     case data:
       if (latch) { return state.dll; }
-      state.data_ready = false;
-      return state.receiver_byte;
+      return read_receive(state);
     case interrupt_enable:
       return latch ? state.dlh : static_cast<std::uint32_t>(state.receive_interrupt_enabled);
     case interrupt_fifo: {
@@ -197,10 +215,15 @@ void Uart::begin_instruction() {
 void Uart::commit_instruction() noexcept {
   if (pending_) { current_ = *pending_; }
   pending_.reset();
+  const auto consumed = std::exchange(pending_read_, std::nullopt);
+  if (consumed && receive_read_sink_ != nullptr) {
+    receive_read_sink_(receive_read_owner_, *consumed);
+  }
 }
 
 void Uart::abort_instruction() noexcept {
   pending_.reset();
+  pending_read_.reset();
 }
 
 }

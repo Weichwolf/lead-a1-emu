@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "app/jack_runtime.hpp"
 
+#include "app/jack_dac_capture.hpp"
 #include "host/linux/jack/dac_pcm.hpp"
 #include "host/linux/jack/endpoint.hpp"
 #include "host/linux/jack/midi_timing.hpp"
@@ -13,17 +14,20 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <span>
 #include <stdexcept>
 #include <thread>
+#include <utility>
 
 namespace lead_a1 {
 namespace {
 
 class JackRun {
 public:
-  explicit JackRun(std::uint32_t rate) : rate_(rate) {}
+  JackRun(std::uint32_t rate, std::optional<std::filesystem::path> dac_capture)
+      : rate_(rate), capture_path_(std::move(dac_capture)) {}
 
   OsHostIo callbacks() noexcept {
     return {.sample_rate = rate_,
@@ -40,7 +44,10 @@ public:
   }
 
 private:
-  void open() { endpoint_.emplace(rate_); }
+  void open() {
+    endpoint_.emplace(rate_);
+    if (capture_path_) { capture_.emplace(*capture_path_); }
+  }
 
   void check_output(const JackEndpoint &endpoint) const {
     const auto status = endpoint.status();
@@ -55,6 +62,7 @@ private:
     if (!endpoint_) { throw std::logic_error("Poll requires an active JACK client"); }
     auto &endpoint = *endpoint_;
     check_output(endpoint);
+    if (capture_) { observe(board, *capture_); }
     if (pending_) {
       while (endpoint.send(std::span(&*pending_, 1)) == 0) {
         check_output(endpoint);
@@ -77,6 +85,16 @@ private:
     }
   }
 
+  void observe(McuStartupIo &board, JackDacCapture &capture) {
+    if (!observe_uart_) {
+      board.bind_uart1_read(&capture, [](void *owner, std::uint8_t byte) noexcept {
+        static_cast<JackDacCapture *>(owner)->receive_midi(byte);
+      });
+      observe_uart_ = true;
+    }
+    capture.flush();
+  }
+
   void receive(const DacSerialFrame &frame) noexcept {
     if (!endpoint_) { return; }
     const auto edge = frame.low.last_edge;
@@ -94,25 +112,30 @@ private:
       overflow_ = true;
       return;
     }
+    if (capture_) { capture_->receive(frame); }
     const auto pcm = dac_pcm(frame);
     if (endpoint_->send(std::span(&pcm, 1)) == 0) { pending_ = pcm; }
   }
 
   const std::uint32_t rate_;
+  const std::optional<std::filesystem::path> capture_path_;
+  std::optional<JackDacCapture> capture_;
   std::optional<JackEndpoint> endpoint_;
   std::optional<MidiClockAnchor> anchor_;
   std::optional<JackPcmFrame> pending_;
   std::optional<std::uint64_t> previous_edge_;
   bool cadence_error_{};
   bool overflow_{};
+  bool observe_uart_{};
 };
 
 }
 
 void run_jack_os(std::span<const char> bundle,
                  std::uint32_t sample_rate,
-                 std::span<const std::byte> eeprom) {
-  JackRun host(sample_rate);
+                 std::span<const std::byte> eeprom,
+                 std::optional<std::filesystem::path> dac_capture) {
+  JackRun host(sample_rate, std::move(dac_capture));
   run_os(bundle, host.callbacks(), eeprom);
 }
 
