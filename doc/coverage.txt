@@ -1327,6 +1327,13 @@ ID  State    Current evidence / remaining work
              only missing System-mode range is a 22-word continuation
              admitted by the application profile. Its bounded native
              replay matches all 81 reference PCs in both build modes.
+             The normal JACK command with ARMv5 e7f0e65 and SHARC
+             2b6b785 repeats readiness at cycle 88,564,163 in two fresh
+             VM processes. Both reports give the same processor PCs,
+             retired instruction counts and high FLAG0/FLAG1 levels.
+             Each process independently prepares the original application
+             from the normal ARM0 handoff using the local ARM object
+             cache. The JACK regression below exercises Slot A.
              An isolated replay using SHARC 6588471 and a supplied SPI
              stream reaches the terminal header at PC 0x8c019. It
              processes all 599 ordinary OS transport 1 records and
@@ -1499,8 +1506,20 @@ ID  State    Current evidence / remaining work
              The captured note and release are verified at 48 kHz.
              The fresh VM repeats all 386 nonzero stereo DAC frames in
              JACK bit-for-bit before the ARM fault, sixteen frames after
-             Note-off. The full release needs to repeat with the ARM fix.
-             Sustained PCM and real-time playback remain open.
+             Note-off. The revised test with the ARM return fix uses two
+             fresh VM processes and a dedicated 48 kHz JACK graph for
+             each. Both runs consume all nine MIDI bytes, pass the held
+             note check and capture at least 2,048 DAC frames after
+             Note-off. On outputs 1/2 the independent client matches
+             2,416 and 2,419 nonzero stereo frames bit for bit across
+             the two launches. Their 50.313 and 50.375 ms guest spans
+             take 343.755 and 358.251 s in the JACK graph. The measured
+             host latency to first signal is 22.720 and 25.835 s. Peak
+             VM RSS is 7,295.2 and 7,294.9 MiB with the local ARM object
+             cache. The opt-in regression saves a checked 24-bit WAV
+             and the original UART, DAC and JACK traces for each run.
+             Other slot and output routes, sustained playback and
+             real-time throughput remain open.
              See dsp-roles.txt.
 6   optional Searchable GTK parameter table covers slots A-D. Snapshot checks
              cover missing, invalid and stale state. A firmware-state producer

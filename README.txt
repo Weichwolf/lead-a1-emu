@@ -114,7 +114,9 @@ and out_1 through out_4 under the lead-a1-emu client. The candidate clock
 profiles are 44.1 and 48 kHz. The run uses the provisional A1R contact-scan
 profile with GP4[6] low, the CS2 panel sample 0x40 at selector 1, and raw
 zero contact samples. The original ARM initializes its clocked scan.
-Firmware readiness and MIDI-generated audio remain under qualification.
+The original OS reaches the foreground MIDI listener with both SHARCs
+running. The Slot A JACK regression verifies the resulting stereo PCM at the
+modeled 48 kHz cadence. The current VM runs below real-time speed.
 
 Optional local JACK regression
 
