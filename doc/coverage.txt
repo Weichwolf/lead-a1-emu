@@ -389,6 +389,13 @@ ID  State    Current evidence / remaining work
              ARMv5 pin d7ed139 adds an optional grant that returns after a
              stable asserted IRQ or FIQ becomes eligible. The current board
              scheduler continues to use the existing bounded interface.
+             ARMv5 pin c89f343 adds optional 8 KiB and 16 KiB data caches.
+             Two isolated runs of the original held-note callback match
+             17,075 and 17,025 PC records, 28 and 26 MMIO operations and
+             the final registers. After an authored CP15 clean loop all
+             three external RAM hashes match in both runs.
+             The VM uses the default functional cache profile. Original boot
+             and clocked DMA with the optional profile remain open.
              SHARC pin 290651e certifies straight-line register work. The VM
              runs each SHARC on a dedicated host thread and samples its state
              at the board calendar's completion boundary. Owned checks verify
