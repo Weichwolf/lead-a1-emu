@@ -62,8 +62,18 @@ public:
   explicit SharcPcg(SharcPower &power, SharcPcgState initial = {});
   [[nodiscard]] SharcPcgState snapshot() const;
   [[nodiscard]] SharcPcgSignals signals(unsigned int unit) const;
+
+  // Alternating internal-source edges with no lane output or enable change.
+  // An unavailable interval leaves both clocks and all lanes unchanged.
+  struct SourceEdges {
+    std::uint32_t count{};
+    bool initially_high{};
+  };
+
+  [[nodiscard]] bool advance_quiet(SourceEdges pclk, SourceEdges clkin);
   void observe(SharcPcgInput input, std::optional<bool> level);
   void advance_half_periods(SharcPcgInput input, std::uint32_t half_periods);
+  void tick_source(SharcPcgInput input, bool level);
   [[nodiscard]] std::uint64_t read(MemoryAccess access) override;
   void write(MemoryAccess access, std::uint64_t value) override;
   void begin_instruction() override;
@@ -73,6 +83,8 @@ public:
 private:
   void idle() const;
   void require_clock() const;
+  void observe_input(unsigned int index, std::optional<bool> level);
+  void age_stops(SharcPcgInput input, std::uint32_t half_periods);
   [[nodiscard]] SharcPcgState &working();
   SharcPower &power_;
   SharcPcgState current_;

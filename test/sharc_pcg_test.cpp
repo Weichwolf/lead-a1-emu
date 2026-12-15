@@ -217,10 +217,17 @@ void wide_dividers_and_phase_fields() {
   f.write(0, enable_clock);
   f.cycles(Input::clkin, 3);
   require(f.pcg.signals(0).clock == true);
+  Fixture batched(f.pcg.snapshot());
   constexpr unsigned int remaining_high = 524286;
   f.cycles(Input::clkin, remaining_high);
+  require(batched.pcg.advance_quiet({}, {.count = 2 * remaining_high}));
+  require(batched.pcg.snapshot() == f.pcg.snapshot());
   require(f.pcg.signals(0).clock == true);
   f.cycle(Input::clkin);
+  require(!batched.pcg.advance_quiet({}, {.count = 1}));
+  batched.pcg.tick_source(Input::clkin, true);
+  batched.pcg.tick_source(Input::clkin, false);
+  require(batched.pcg.snapshot() == f.pcg.snapshot());
   require(f.pcg.signals(0).clock == false);
   constexpr unsigned int remaining_low = 524287;
   f.cycles(Input::clkin, remaining_low);
@@ -289,8 +296,15 @@ void disable_elapsed_source_and_restores() {
   require(f.pcg.snapshot() == waiting);
   f.pcg.advance_half_periods(Input::clkin, 1);
   Fixture restored(f.pcg.snapshot());
+  Fixture stopped(f.pcg.snapshot());
   rejected([&] { restored.write(0, enable_clock); }, "reenable");
   restored.pcg.advance_half_periods(Input::clkin, 1);
+  restored.pcg.observe(Input::clkin, true);
+  require(!stopped.pcg.advance_quiet({}, {.count = 1}));
+  stopped.pcg.tick_source(Input::clkin, true);
+  require(stopped.pcg.snapshot() == restored.pcg.snapshot());
+  // Re-enable from the same low source baseline as the original test.
+  restored.pcg.observe(Input::clkin, false);
   restored.write(1, 5);
   restored.write(0, enable_clock);
   restored.cycle(Input::clkin);
@@ -347,6 +361,34 @@ void transactions_shapes_and_gates() {
   rejected([&] { f.cycle(Input::clkin); }, "stopped DAI");
   require(f.pcg.snapshot() == before);
 }
+
+void quiet_batch_preserves_the_first_serial_edge() {
+  Fixture reference;
+  constexpr unsigned int pclk_clock_b = 0x40000;
+  constexpr unsigned int divided_clock = 8;
+  reference.write(5, pclk_clock_b);
+  reference.write(1, divided_clock);
+  reference.write(3, divided_clock);
+  reference.write(0, enable_clock);
+  reference.write(2, enable_clock);
+  require(!reference.pcg.advance_quiet({.count = 2}, {.count = 2}));
+  reference.cycles(Input::clkin, 3);
+  reference.cycles(Input::pclk, 3);
+  const auto initial = reference.pcg.snapshot();
+  Fixture batched(initial);
+  require(!batched.pcg.advance_quiet({.count = 4}, {.count = 7}));
+  require(!batched.pcg.advance_quiet({.count = 4, .initially_high = true}, {.count = 6}));
+  require(batched.pcg.snapshot() == initial);
+  require(batched.pcg.advance_quiet({.count = 4}, {.count = 6}));
+  reference.cycles(Input::clkin, 3);
+  reference.cycles(Input::pclk, 2);
+  require(batched.pcg.snapshot() == reference.pcg.snapshot());
+  require(batched.pcg.signals(0).clock == true && batched.pcg.signals(1).clock == true);
+  for (auto *fixture : {&reference, &batched}) { fixture->pcg.observe(Input::clkin, true); }
+  require(batched.pcg.signals(0).clock == false && batched.pcg.signals(1).clock == true);
+  require(batched.pcg.snapshot() == reference.pcg.snapshot());
+}
+
 }
 
 int main() try {
@@ -359,6 +401,7 @@ int main() try {
   disable_elapsed_source_and_restores();
   invalid_modes_are_atomic();
   transactions_shapes_and_gates();
+  quiet_batch_preserves_the_first_serial_edge();
   std::cout << "PCG literal source/divider/frame/phase/restore/transaction expectations pass\n";
   return 0;
 } catch (const std::exception &error) {

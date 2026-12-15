@@ -196,7 +196,10 @@ SharcPcgSignals SharcPcg::signals(unsigned int unit) const {
 void SharcPcg::observe(SharcPcgInput input, std::optional<bool> level) {
   idle();
   require_clock();
-  const auto index = input_index(input);
+  observe_input(input_index(input), level);
+}
+
+void SharcPcg::observe_input(unsigned int index, std::optional<bool> level) {
   if (current_.active == 0) {
     current_.inputs[index] = level;
     return;
@@ -218,6 +221,17 @@ void SharcPcg::observe(SharcPcgInput input, std::optional<bool> level) {
 void SharcPcg::advance_half_periods(SharcPcgInput input, std::uint32_t half_periods) {
   idle();
   require_clock();
+  age_stops(input, half_periods);
+}
+
+void SharcPcg::tick_source(SharcPcgInput input, bool level) {
+  idle();
+  require_clock();
+  age_stops(input, 1);
+  observe_input(static_cast<unsigned int>(input), level);
+}
+
+void SharcPcg::age_stops(SharcPcgInput input, std::uint32_t half_periods) {
   const auto index = input_index(input);
   if (current_.active == 0 || half_periods == 0) { return; }
   for (unsigned int unit = 0; unit < pcg_detail::units; ++unit) {

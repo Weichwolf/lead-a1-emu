@@ -47,6 +47,13 @@ real raw delivery/readback without generated input clocks, late backend abort
 and no-extra-time repair/retry. These tests are independent logical expectations,
 not a licensed ADI simulator or physical instrument comparison.
 
+The VM ages a pending stop before observing each source edge. The paired
+internal-clock advance admits alternating PCLK and CLKIN edges while both
+sources have the supplied starting phase and every enabled output stays
+stable. A rejected interval leaves both sources unchanged. The wide-divider
+fixture compares 1,048,572 half-periods and the next output transition with
+the edge-driven path. The serial scheduler still owns the routed edges.
+
 The original clocked profile maps the actual PCG owner to its existing bridge.
 Its source pins remain unbound/UNKNOWN; no guessed CLKIN or PCLK is generated.
 Transport0's15 remaining setup instructions have independent PC/width/register/

@@ -2,6 +2,7 @@
 #include "vi/dsp/peripherals/sharc_pcg.hpp"
 #include "vi/dsp/peripherals/sharc_pcg_internal.hpp"
 
+#include <cstdint>
 #include <optional>
 #include <stdexcept>
 
@@ -32,6 +33,10 @@ void require_mode(const SharcPcgState &state, unsigned int unit, unsigned int la
   }
 }
 
+std::uint32_t high_cycles(const SharcPcgState &state, unsigned int unit, unsigned int lane) {
+  return lane == 1 && pulse(state, unit) != 0 ? pulse(state, unit) : divider(state, unit, lane) / 2;
+}
+
 void update(SharcPcgState &state, unsigned int unit, unsigned int lane) {
   auto &runtime = state.lanes[unit][lane];
   const auto div = divider(state, unit, lane);
@@ -49,9 +54,29 @@ void update(SharcPcgState &state, unsigned int unit, unsigned int lane) {
     runtime.output.reset();
     return;
   }
-  auto high = div / 2;
-  if (lane == 1 && pulse(state, unit) != 0) { high = pulse(state, unit); }
-  runtime.output = runtime.position < high;
+  runtime.output = runtime.position < high_cycles(state, unit, lane);
+}
+
+bool advance_lane(SharcPcgState &state, Tap tap, SharcPcg::SourceEdges edges) {
+  if (edges.count == 0) { return true; }
+  auto &runtime = state.lanes[tap.unit][tap.lane];
+  if (!enabled(state, tap.unit, tap.lane)) { return runtime.stop_half_periods == 0; }
+  const auto div = divider(state, tap.unit, tap.lane);
+  if (div <= 1 || runtime.startup != 0 || runtime.lost_phase || !runtime.positioned ||
+      !runtime.full_frame || !runtime.output) {
+    return false;
+  }
+  try {
+    require_mode(state, tap.unit, tap.lane);
+  } catch (const std::runtime_error &) { return false; }
+  const auto high = high_cycles(state, tap.unit, tap.lane);
+  const bool current_high = runtime.position < high;
+  if (*runtime.output != current_high) { return false; }
+  const auto rises = (edges.count / 2) +
+                     static_cast<unsigned int>((edges.count & 1U) != 0 && !edges.initially_high);
+  if (rises >= (current_high ? high : div) - runtime.position) { return false; }
+  runtime.position += rises;
+  return true;
 }
 
 }
@@ -90,4 +115,32 @@ void edge(SharcPcgState &state,
   }
 }
 
+}
+
+namespace lead_a1 {
+bool SharcPcg::advance_quiet(SourceEdges pclk, SourceEdges clkin) {
+  idle();
+  require_clock();
+  constexpr auto pclk_index = static_cast<unsigned int>(SharcPcgInput::pclk);
+  constexpr auto clkin_index = static_cast<unsigned int>(SharcPcgInput::clkin);
+  if ((pclk.count != 0 && current_.inputs[pclk_index] != pclk.initially_high) ||
+      (clkin.count != 0 && current_.inputs[clkin_index] != clkin.initially_high)) {
+    return false;
+  }
+  auto next = current_;
+  if (next.active != 0) {
+    for (unsigned int unit = 0; unit < pcg_detail::units; ++unit) {
+      for (unsigned int lane = 0; lane < pcg_detail::lanes; ++lane) {
+        const pcg_detail::Tap tap{.unit = unit, .lane = lane};
+        const auto source = pcg_detail::source(next, tap);
+        if (source == pclk_index && !pcg_detail::advance_lane(next, tap, pclk)) { return false; }
+        if (source == clkin_index && !pcg_detail::advance_lane(next, tap, clkin)) { return false; }
+      }
+    }
+  }
+  if ((pclk.count & 1U) != 0) { next.inputs[pclk_index] = !pclk.initially_high; }
+  if ((clkin.count & 1U) != 0) { next.inputs[clkin_index] = !clkin.initially_high; }
+  current_ = next;
+  return true;
+}
 }

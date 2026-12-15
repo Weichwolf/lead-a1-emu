@@ -161,12 +161,8 @@ void SharcApplicationIo::advance_source_clock(bool enabled) {
     clock.clkin = !clock.clkin;
   }
   if (!enabled) { return; }
-  pcg_.advance_half_periods(SharcPcgInput::pclk, 1);
-  pcg_.observe(SharcPcgInput::pclk, clock.pclk);
-  if (input_edge) {
-    pcg_.advance_half_periods(SharcPcgInput::clkin, 1);
-    pcg_.observe(SharcPcgInput::clkin, clock.clkin);
-  }
+  pcg_.tick_source(SharcPcgInput::pclk, clock.pclk);
+  if (input_edge) { pcg_.tick_source(SharcPcgInput::clkin, clock.clkin); }
 }
 
 std::optional<AccessKind> SharcApplicationIo::issue(std::uint32_t pc) {
