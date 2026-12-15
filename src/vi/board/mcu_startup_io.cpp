@@ -7,6 +7,7 @@
 #include "vi/board/midi_serial.hpp"
 #include "vi/board/panel_adc.hpp"
 #include "vi/board/pru_runtime.hpp"
+#include "vi/board/scheduler.hpp"
 #include "vi/board/serial_eeprom.hpp"
 #include "vi/board/spi_sharc_bus.hpp"
 #include "vi/board/spi_sharc_link.hpp"
@@ -35,6 +36,8 @@
 #include <sstream>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace lead_a1 {
 namespace {
@@ -56,6 +59,7 @@ constexpr unsigned int i2c1_event = 14;
 constexpr unsigned int cs3_event = 15;
 constexpr unsigned int psc1_event = 16;
 constexpr unsigned int uart_transmit_event = 17;
+constexpr unsigned int eeprom_write_event = 18;
 // Candidate EMIFA timing: four asynchronous clocks per byte at SYSCLK4.
 constexpr std::uint64_t cs3_strobe_cycles = 16;
 constexpr unsigned int i2c0_interrupt = 15;
@@ -110,6 +114,13 @@ constexpr SpiSharcWiring transport1_select{.bank = 2,
                                            .clock_pull = true,
                                            .select_pull = true};
 
+BoardScheduleState startup_schedule() {
+  auto sources = std::vector<BoardSource>(eeprom_write_event + 1, {.priority = 1});
+  // The page is ready if an I2C address byte completes on the same clock.
+  sources[eeprom_write_event].priority = 0;
+  return {.sources = std::move(sources)};
+}
+
 std::optional<SerialEeprom> prepare_eeprom(std::span<const std::byte> image) {
   if (image.empty()) { return {}; }
   if (image.size() != SerialEeprom::size) {
@@ -143,9 +154,14 @@ McuStartupIo::McuStartupIo(PllResetCause cause,
                &spi_nor_),
       panel_adc_(panel_reference_mv, panel_input_mv),
       i2c1_({.scl = true, .sda = true},
-            storage.eeprom.empty() ? I2cMaster::unbound : I2cMaster::scheduled),
-      eeprom_(prepare_eeprom(storage.eeprom)),
+            storage.eeprom.bytes.empty() ? I2cMaster::unbound : I2cMaster::scheduled),
+      eeprom_(prepare_eeprom(storage.eeprom.bytes)),
+      eeprom_publication_(storage.eeprom.publication),
+      scheduler_(startup_schedule()),
       panel_input_(panel) {
+  if (!eeprom_ && eeprom_publication_.write != nullptr) {
+    throw std::invalid_argument("EEPROM publication requires backing bytes");
+  }
   pll_.latch(cause);
   const bool contact_scan = panel == PanelStartupInput::a1r_contact_scan;
   const std::uint16_t gpio_inputs = contact_scan ? 0 : model_gpio_inputs;
@@ -253,6 +269,10 @@ std::optional<std::uint64_t> McuStartupIo::cs3_write_completion() const {
   return *first + ((bytes - 1) * cs3_strobe_cycles);
 }
 
+std::span<const std::byte> McuStartupIo::eeprom_image() const noexcept {
+  return eeprom_ ? eeprom_->image() : std::span<const std::byte>{};
+}
+
 void McuStartupIo::dispatch(BoardEvent event) {
   switch (event.source) {
     case psc_event: dispatch_psc(event); return;
@@ -262,6 +282,7 @@ void McuStartupIo::dispatch(BoardEvent event) {
     case i2c0_event:
     case i2c1_event: dispatch_i2c(event); return;
     case cs3_event: dispatch_cs3(event); return;
+    case eeprom_write_event: dispatch_eeprom_write(event); return;
     default: break;
   }
 
@@ -355,11 +376,31 @@ void McuStartupIo::dispatch_i2c(BoardEvent event) {
       following = event.timestamp + (next->module_cycles * period);
     }
     complete_event(event, following);
+    if (storage && request->phase == I2cPhase::stop &&
+        !scheduler_.state().sources[eeprom_write_event].next) {
+      if (const auto deadline = eeprom_->write_completion()) {
+        scheduler_.rearm(eeprom_write_event, *deadline);
+      }
+    }
   } catch (...) {
     fault_ = McuIoFault{.operation = storage ? "I2C1 clock event" : "I2C0 clock event",
                         .access = {.address = storage ? i2c1_base : i2c0_base, .size = 0},
                         .cause = std::current_exception()};
   }
+}
+
+void McuStartupIo::dispatch_eeprom_write(BoardEvent event) try {
+  if (!eeprom_) { throw std::logic_error("Write completion without a virtual EEPROM"); }
+  eeprom_->complete_write(event.timestamp);
+  complete_event(event, std::nullopt);
+  if (eeprom_publication_.write != nullptr) {
+    eeprom_publication_.write(eeprom_publication_.owner, eeprom_->image());
+  }
+} catch (...) {
+
+  fault_ = McuIoFault{.operation = "I2C1 EEPROM page completion",
+                      .access = {.address = i2c1_base, .size = 0},
+                      .cause = std::current_exception()};
 }
 
 void McuStartupIo::acknowledge_i2c(const I2c &controller, std::uint32_t prior, bool vector_read) {

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "app/native_core_check.hpp"
+#include "host/eeprom_file.hpp"
 #include "vi/board/serial_eeprom.hpp"
 #include "vi/firmware/firmware.hpp"
 #include "vi/firmware/image.hpp"
@@ -56,23 +57,38 @@ std::vector<char> read_bundle(const std::filesystem::path &path) {
   return data;
 }
 
-std::vector<std::byte> read_eeprom(std::span<char *const> arguments) {
-  if (arguments.empty()) { return {}; }
-  if (arguments.size() != 2 || std::string_view(arguments[0]) != "--eeprom") {
-    throw std::invalid_argument("Expected --eeprom EEPROM_IMAGE");
+class EepromArgument {
+public:
+  explicit EepromArgument(std::span<char *const> arguments) {
+    if (arguments.empty()) { return; }
+    if (arguments.size() == 2) {
+      const std::string_view option(arguments[0]);
+      if (option == "--eeprom") {
+        image_ = lead_a1::read_eeprom_image(arguments[1]);
+        return;
+      }
+      if (option == "--eeprom-state") {
+        file_.emplace(arguments[1]);
+        image_ = file_->load();
+        return;
+      }
+    }
+    throw std::invalid_argument("Expected --eeprom EEPROM_IMAGE or --eeprom-state WORKING_COPY");
   }
-  std::ifstream stream(arguments[1], std::ios::binary | std::ios::ate);
-  const auto length = static_cast<std::streamoff>(lead_a1::SerialEeprom::size);
-  if (!stream || stream.tellg() != length) {
-    throw std::runtime_error("The virtual EEPROM requires a readable 256 KiB image");
+
+  [[nodiscard]] lead_a1::EepromInput input() noexcept {
+    if (!file_) { return {.bytes = image_}; }
+    return {.bytes = image_, .publication = {.owner = &*file_, .write = publish}};
   }
-  std::vector<std::byte> data(lead_a1::SerialEeprom::size);
-  stream.seekg(0);
-  if (!stream.read(reinterpret_cast<char *>(data.data()), length)) {
-    throw std::runtime_error("Cannot read the complete EEPROM image");
+
+private:
+  static void publish(void *owner, std::span<const std::byte> image) {
+    static_cast<lead_a1::EepromFile *>(owner)->publish(image);
   }
-  return data;
-}
+
+  std::optional<lead_a1::EepromFile> file_;
+  std::vector<std::byte> image_;
+};
 
 #if defined(LEAD_A1_HAVE_JACK)
 void run_jack(std::span<char *const> arguments) {
@@ -84,8 +100,8 @@ void run_jack(std::span<char *const> arguments) {
     capture.emplace(options.back());
     options = options.first(options.size() - 2);
   }
-  const auto eeprom = read_eeprom(options);
-  lead_a1::run_jack_os(bundle, sample_rate, eeprom, std::move(capture));
+  EepromArgument eeprom(options);
+  lead_a1::run_jack_os(bundle, sample_rate, eeprom.input(), std::move(capture));
 }
 #endif
 
@@ -134,14 +150,15 @@ void inspect(const std::filesystem::path &path,
 int main(int argc, char **argv) {
   const std::span<char *> arguments(argv, static_cast<std::size_t>(argc));
   if (arguments.size() == 2 && std::string_view(arguments[1]) == "--help") {
-    std::cout << "Usage: lead-a1-emu FIRMWARE_BUNDLE [--eeprom EEPROM_IMAGE]\n"
+    std::cout << "Usage: lead-a1-emu FIRMWARE_BUNDLE [EEPROM_OPTION]\n"
 #if defined(LEAD_A1_HAVE_JACK)
-                 "       lead-a1-emu --jack SAMPLE_RATE FIRMWARE_BUNDLE [--eeprom EEPROM_IMAGE]\n"
+                 "       lead-a1-emu --jack SAMPLE_RATE FIRMWARE_BUNDLE [EEPROM_OPTION]\n"
                  "                   [--capture-dac NEW_FILE]\n"
 #endif
                  "       lead-a1-emu --inspect FIRMWARE_BUNDLE\n"
                  "       lead-a1-emu --extract FIRMWARE_BUNDLE LOCAL_DIRECTORY\n"
                  "       lead-a1-emu --check-cores\n"
+                 "EEPROM_OPTION is --eeprom EEPROM_IMAGE or --eeprom-state WORKING_COPY.\n"
                  "Native parameter viewer: lead-a1-ui\n"
                  "Development build with incomplete firmware runtime.\n";
     return 0;
@@ -161,8 +178,8 @@ int main(int argc, char **argv) {
       !std::string_view(arguments[1]).starts_with('-')) {
     try {
       const auto bundle = read_bundle(arguments[1]);
-      const auto eeprom = read_eeprom(arguments.subspan(2));
-      lead_a1::run_os(bundle, {}, eeprom);
+      EepromArgument eeprom(arguments.subspan(2));
+      lead_a1::run_os(bundle, {}, eeprom.input());
       return 0;
     } catch (const std::exception &error) {
       std::cerr << "Firmware run failed: " << error.what() << '\n';

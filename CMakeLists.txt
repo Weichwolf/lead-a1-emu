@@ -37,6 +37,7 @@ target_link_libraries(lead_a1_board PUBLIC armv5::core sharc::core lead_a1_quali
 
 add_library(lead_a1_vm STATIC
   src/host/arm_native.cpp
+  src/host/eeprom_file.cpp
   src/host/sharc_native.cpp
   src/vi/board/mcu_startup_io.cpp
   src/vi/dsp/board/sharc_application_io.cpp
@@ -192,6 +193,8 @@ if(BUILD_TESTING)
   lead_a1_test(lead-a1-memory-test test/memory_test.cpp reference_memory lead_a1_hardware)
   lead_a1_test(lead-a1-mcu-startup-test test/mcu_startup_io_test.cpp arm_startup_mmio lead_a1_vm)
   target_link_libraries(lead-a1-mcu-startup-test PRIVATE LLVM lead_a1_board)
+  add_test(NAME eeprom_persistence COMMAND "${Python3_EXECUTABLE}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/test/eeprom_persistence_test.py" $<TARGET_FILE:lead-a1-mcu-startup-test>)
   lead_a1_test(lead-a1-firmware-test test/firmware_test.cpp firmware_structure lead_a1_core)
   lead_a1_test(lead-a1-image-test test/image_test.cpp image_sections lead_a1_core)
   add_test(NAME native_processors COMMAND lead-a1-emu --check-cores)

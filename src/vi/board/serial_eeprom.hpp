@@ -7,12 +7,24 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <span>
 #include <stdexcept>
 #include <vector>
 
 namespace lead_a1 {
+
+struct EepromInput {
+  // The board owner publishes completed pages outside real-time callbacks.
+  struct Publication {
+    void *owner{};
+    void (*write)(void *, std::span<const std::byte>){};
+  };
+
+  std::span<const std::byte> bytes;
+  Publication publication{};
+};
 
 // AT24CM02-compatible candidate with A2 and write-protect low.
 class SerialEeprom {
@@ -23,20 +35,38 @@ public:
       : bytes_(bytes.begin(), bytes.end()), write_cycles_(write_cycles) {}
 
   [[nodiscard]] I2cResponse respond(const I2cTransfer &request, std::uint64_t cycle) {
-    commit_ready_page(cycle);
     if (request.address < first_address || request.address > last_address) { return {}; }
-    if (page_ && page_->stop_cycle && request.phase == I2cPhase::address) { return {}; }
+    if (write_completion() && request.phase == I2cPhase::address) { return {}; }
     switch (request.phase) {
       case I2cPhase::address: begin_address(request); break;
       case I2cPhase::data: return transfer_data(request);
       case I2cPhase::stop:
-        if (page_ && !page_->stop_cycle) { page_->stop_cycle = cycle; }
+        if (page_ && !page_->completion) {
+          if (cycle > std::numeric_limits<std::uint64_t>::max() - write_cycles_) {
+            throw std::overflow_error("EEPROM write completion exceeds the board time range");
+          }
+          page_->completion = cycle + write_cycles_;
+        }
         phase_ = Phase::idle;
         break;
       default: throw std::logic_error("Unknown EEPROM transfer phase");
     }
     return {.accepted = true, .data = {}};
   }
+
+  [[nodiscard]] std::optional<std::uint64_t> write_completion() const noexcept {
+    return page_ ? page_->completion : std::nullopt;
+  }
+
+  void complete_write(std::uint64_t cycle) {
+    if (!page_ || page_->completion != cycle) {
+      throw std::logic_error("EEPROM completion requires its scheduled page write");
+    }
+    std::ranges::copy(page_->data, std::span(bytes_).subspan(page_->start, page_size).begin());
+    page_.reset();
+  }
+
+  [[nodiscard]] std::span<const std::byte> image() const noexcept { return bytes_; }
 
 private:
   enum class Phase : std::uint8_t { idle, high_address, low_address, read, write };
@@ -48,17 +78,8 @@ private:
   struct Page {
     std::size_t start;
     std::array<std::byte, page_size> data{};
-    std::optional<std::uint64_t> stop_cycle;
+    std::optional<std::uint64_t> completion;
   };
-
-  void commit_ready_page(std::uint64_t cycle) {
-    if (!page_ || !page_->stop_cycle || cycle < *page_->stop_cycle ||
-        cycle - *page_->stop_cycle < write_cycles_) {
-      return;
-    }
-    std::ranges::copy(page_->data, std::span(bytes_).subspan(page_->start, page_size).begin());
-    page_.reset();
-  }
 
   void begin_address(const I2cTransfer &request) {
     if (page_) { throw std::runtime_error("EEPROM write lacks a STOP"); }
@@ -109,7 +130,7 @@ private:
       throw std::runtime_error("Unexpected EEPROM write");
     }
     if (!page_) {
-      page_.emplace(Page{.start = *pointer_ & ~page_mask, .data = {}, .stop_cycle = {}});
+      page_.emplace(Page{.start = *pointer_ & ~page_mask, .data = {}, .completion = {}});
       std::ranges::copy(std::span(bytes_).subspan(page_->start, page_size), page_->data.begin());
     }
     page_->data[*pointer_ & page_mask] = std::byte{byte};

@@ -3,6 +3,7 @@
 
 #include "vi/board/mcu_startup_io.hpp"
 #include "vi/board/pru_runtime.hpp"
+#include "vi/board/serial_eeprom.hpp"
 #include "vi/firmware/firmware.hpp"
 #include "vi/firmware/image.hpp"
 #include "vi/firmware/os_arm_profile.hpp"
@@ -222,9 +223,7 @@ fail(const NativeProcessors &processors, std::uint32_t variant, const McuStartup
 
 }
 
-void run_os(std::span<const char> bundle,
-            std::optional<OsHostIo> host,
-            std::span<const std::byte> eeprom) {
+void run_os(std::span<const char> bundle, std::optional<OsHostIo> host, EepromInput eeprom) {
   const OsRam ram(load_os(bundle));
   const auto [profile, panel] =
       host ? std::pair{OsArmProfile::a1r_application, PanelStartupInput::a1r_contact_scan}

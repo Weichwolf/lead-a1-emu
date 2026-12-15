@@ -63,7 +63,7 @@ struct McuIoFault {
 enum class PanelStartupInput : std::uint8_t { reference, a1r_alternate, a1r_contact_scan };
 
 struct StartupStorageInput {
-  std::span<const std::byte> eeprom;
+  EepromInput eeprom;
   std::span<const std::byte> firmware_bundle;
 };
 
@@ -104,6 +104,7 @@ public:
   void arm_boundary(std::uint64_t cycles);
   [[nodiscard]] std::optional<std::uint64_t> next_event_cycle() const;
   [[nodiscard]] std::optional<std::uint64_t> cs3_write_completion() const;
+  [[nodiscard]] std::span<const std::byte> eeprom_image() const noexcept;
   [[nodiscard]] bool interrupt_pending() const;
   [[nodiscard]] std::optional<armv5::InterruptRequest> ready_interrupt() const;
 
@@ -172,6 +173,7 @@ private:
   void schedule_prus(std::uint64_t cycles);
   void schedule_i2c(std::uint64_t cycles, unsigned int source);
   void dispatch_i2c(BoardEvent event);
+  void dispatch_eeprom_write(BoardEvent event);
   void acknowledge_i2c(const I2c &controller, std::uint32_t prior, bool vector_read);
   void schedule_usb(std::uint64_t cycles);
   void schedule_spi(std::uint64_t cycles);
@@ -252,6 +254,7 @@ private:
   I2c i2c0_{{.scl = true, .sda = true}, I2cMaster::scheduled};
   I2c i2c1_;
   std::optional<SerialEeprom> eeprom_;
+  EepromInput::Publication eeprom_publication_;
   // The ARM0 handoff makes the configuration port accessible.
   Mcasp mcasp1_;
   std::span<const armv5::Memory::Region> mcasp_dma_ram_;
@@ -325,8 +328,7 @@ private:
         .size = Cs3CommandPort::address_span,
         .registers = &cs3_command_,
         .yield_after_write = true}}};
-  static constexpr unsigned int event_sources = 18;
-  BoardScheduler scheduler_{BoardScheduleState{.sources = std::vector<BoardSource>(event_sources)}};
+  BoardScheduler scheduler_;
   const PanelStartupInput panel_input_;
   armv5::Core *mcu_{};
   std::array<sharc::Core, 2> *dsps_{};

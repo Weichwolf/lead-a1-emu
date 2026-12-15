@@ -8,11 +8,11 @@
 #include "vi/board/audio_clock.hpp"
 #include "vi/board/dac_serial.hpp"
 #include "vi/board/mcu_startup_io.hpp"
+#include "vi/board/serial_eeprom.hpp"
 #include "vi/firmware/os_start.hpp"
 
 #include <algorithm>
 #include <chrono>
-#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -133,7 +133,7 @@ private:
 
 void run_jack_os(std::span<const char> bundle,
                  std::uint32_t sample_rate,
-                 std::span<const std::byte> eeprom,
+                 EepromInput eeprom,
                  std::optional<std::filesystem::path> dac_capture) {
   JackRun host(sample_rate, std::move(dac_capture));
   run_os(bundle, host.callbacks(), eeprom);
