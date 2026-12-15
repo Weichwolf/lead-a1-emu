@@ -371,10 +371,13 @@ ID  State    Current evidence / remaining work
              Idle DMA intervals preserve bus phase, producer priority and the
              first following grant. Pending control writes and active requests
              retain clock-by-clock arbitration.
-             SHARC pin 290651e certifies straight-line register work. The
-             owned dual-DSP check admits and retires a two-clock native grant
-             on each independent DSP. The firmware scheduler still uses
-             its exact clock boundaries.
+             SHARC pin 290651e certifies straight-line register work. The VM
+             runs each SHARC on a dedicated host thread and samples its state
+             at the board calendar's completion boundary. Owned checks verify
+             distinct thread identities, replay on the same owner and a
+             two-clock native grant on each DSP. The boot finalizer can use
+             native grants within committed ARM time and prior to peer events.
+             The application serial path still synchronizes at exact clocks.
              SHARC pin 381912b adds computed FLAG branches, Classic Type 10a
              branch/DM transfers and Classic/VISA FLAG-terminated loops. The
              native processor smoke test, original section hashes and native

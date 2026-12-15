@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "vi/board/scheduler.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <limits>
 #include <optional>
@@ -66,6 +67,22 @@ BoardDispatch &BoardScheduler::checked_active(BoardEvent event) {
     throw std::logic_error("Board operation requires its exact active event/sequence");
   }
   return *state_.active;
+}
+
+std::uint64_t BoardScheduler::grant_cycles(BoardEvent event, std::uint64_t frontier) const {
+  if (!state_.active || state_.active->event != event || state_.active->retired ||
+      frontier < event.timestamp) {
+    throw std::logic_error("Board grant requires the active event at a published frontier");
+  }
+  auto cycles = frontier - event.timestamp;
+  if (cycles < 2) { return 1; }
+  for (unsigned int index = 0; index < state_.sources.size(); ++index) {
+    const auto next = state_.sources[index].next;
+    if (index == event.source || !next) { continue; }
+    cycles = std::min(cycles, *next - event.timestamp);
+    if (cycles < 2) { return 1; }
+  }
+  return cycles;
 }
 
 void BoardScheduler::retire(BoardEvent event) {

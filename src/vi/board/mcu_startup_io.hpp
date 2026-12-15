@@ -14,6 +14,7 @@
 #include "vi/board/spi_nor_link.hpp"
 #include "vi/board/spi_sharc_bus.hpp"
 #include "vi/dsp/board/sharc_application_io.hpp"
+#include "vi/dsp/board/sharc_worker.hpp"
 #include "vi/dsp/memory/sharc_memory.hpp"
 #include "vi/dsp/memory/sharc_memory_bus.hpp"
 #include "vi/dsp/peripherals/sharc_clock.hpp"
@@ -128,6 +129,10 @@ private:
   struct Dsp {
     Dsp();
 
+    struct Grant;
+    static void execute_grant(void *job);
+    [[nodiscard]] SharcWorker &execution_owner();
+
     SharcControl control{true};
     SharcSpi spi{SharcSpiSlaveBootReference{}};
     SharcSpiPort port{spi};
@@ -136,6 +141,7 @@ private:
     SharcMemoryBus ram_bus{memory, SharcPeripheralPhase::active};
     SharcStartup startup{memory, control, application};
     std::optional<DspCadence> cadence;
+    std::optional<SharcWorker> worker;
   };
 
   struct DspBoundary {
@@ -179,7 +185,8 @@ private:
   void schedule_spi(std::uint64_t cycles);
   void publish_spi_events(DspBoundary boundary);
   [[nodiscard]] bool advance_spi_dma(unsigned int transport);
-  void sample_sharc_handshake(unsigned int transport, sharc::Core &core);
+  [[nodiscard]] bool sharc_release_level(unsigned int transport) const;
+  void publish_sharc_ready(unsigned int transport, bool ready);
   [[nodiscard]] std::optional<unsigned int> advance_spi();
   void pulse_timer(TimerMatches matches, unsigned int source12);
   [[nodiscard]] bool event_faulted() const noexcept;

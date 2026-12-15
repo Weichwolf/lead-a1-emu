@@ -6,6 +6,9 @@ index. It supplies no CPU rates, processor count, boot activation, peripheral
 events or signal values. Successful runtime operations do not allocate.
 
 claim() retains one active event and moves the causal frontier to its time.
+grant_cycles() bounds optional native work by the caller's committed time and
+the next scheduled peer event. The current clock follows calendar priority even
+when a peer is due at that tick.
 The owner executes the guest action, calls retire(), publishes its resulting
 signals and calls complete() with a strictly later timestamp or no next work.
 A failed guest action retains the unretired event; a failed publication retains
@@ -22,7 +25,9 @@ Sequence exhaustion and nonfuture completion reject without changing state.
 
 Owned checks cover literal mixed-cadence order/ties, execution versus publication
 failure phases, restored continuation, parking/rearm, stale tickets, malformed
-snapshots and uint64 boundaries. No native worker concurrency is introduced.
+snapshots, uint64 boundaries and native grant limits. The VM shares grants and
+completion with the two SHARC execution owners. The calendar itself stays on the
+ARM owner.
 
 Original reference integration
 original_arm_spi_uploader_scheduled_0/1 use the original allocation/GPIO/SPI

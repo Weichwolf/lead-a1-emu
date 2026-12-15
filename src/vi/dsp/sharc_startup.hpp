@@ -29,7 +29,12 @@ public:
 
   [[nodiscard]] bool started() const noexcept { return stage_ != Stage::reset; }
 
-  [[nodiscard]] std::uint64_t advance(sharc::Core &core, unsigned int transport);
+  struct Window {
+    unsigned int transport;
+    std::uint64_t cycles;
+  };
+
+  [[nodiscard]] std::uint64_t advance(sharc::Core &core, Window window);
 
 private:
   enum class Stage : std::uint8_t {
@@ -54,6 +59,7 @@ private:
   void prepare_at_pc(sharc::Core &core, unsigned int transport);
   void bind_memory(sharc::Core &core);
   [[nodiscard]] std::uint64_t enter_spi_interrupt(sharc::Core &core, unsigned int transport);
+  [[nodiscard]] std::uint64_t advance_finalizer_foreground(sharc::Core &core, Window window);
   [[nodiscard]] std::uint64_t service_interrupt(sharc::Core &core, unsigned int transport);
   [[nodiscard]] std::uint64_t enter_application_interrupt(sharc::Core &core,
                                                           unsigned int transport,

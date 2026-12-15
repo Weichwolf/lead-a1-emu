@@ -20,6 +20,7 @@ find_program(LEAD_A1_CLANG_FORMAT NAMES clang-format-19 REQUIRED)
 find_program(LEAD_A1_LLVM_NM NAMES llvm-nm-19 REQUIRED)
 find_program(LEAD_A1_LLVM_READELF NAMES llvm-readelf-19 REQUIRED)
 find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
+find_package(Threads REQUIRED)
 include(cmake/Dependencies.cmake)
 include(cmake/NativeCores.cmake)
 set(CMAKE_CXX_CLANG_TIDY "${LEAD_A1_CLANG_TIDY};--warnings-as-errors=*")
@@ -41,13 +42,14 @@ add_library(lead_a1_vm STATIC
   src/host/sharc_native.cpp
   src/vi/board/mcu_startup_io.cpp
   src/vi/dsp/board/sharc_application_io.cpp
+  src/vi/dsp/board/sharc_worker.cpp
   src/vi/dsp/board/sharc_serial_link.cpp
   src/vi/dsp/sharc_startup.cpp
   src/vi/dsp/sport_image_cache.cpp
   src/vi/firmware/os_arm_profile.cpp
   src/vi/firmware/os_start.cpp)
 target_include_directories(lead_a1_vm SYSTEM PRIVATE ${LLVM_INCLUDE_DIRS})
-target_link_libraries(lead_a1_vm PRIVATE lead_a1_core lead_a1_board lead_a1_hardware LLVM)
+target_link_libraries(lead_a1_vm PRIVATE lead_a1_core lead_a1_board lead_a1_hardware LLVM Threads::Threads)
 
 add_executable(lead-a1-emu src/app/main.cpp src/app/native_core_check.cpp)
 # Resolve LLVM through one shared library before the SHARC component archives.

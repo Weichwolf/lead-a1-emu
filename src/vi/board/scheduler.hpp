@@ -47,6 +47,9 @@ public:
   [[nodiscard]] std::optional<BoardEvent> next() const;
   // Repeated claim preserves the current execution/publication phase.
   [[nodiscard]] std::optional<BoardDispatch> claim();
+  // Include the current clock even when a different source is due at that tick.
+  // Any later clocks require an already published horizon and no intervening source.
+  [[nodiscard]] std::uint64_t grant_cycles(BoardEvent event, std::uint64_t frontier) const;
   void retire(BoardEvent event);
   // Complete publication, then park or queue strictly later work. Failure
   // retains the retired phase for repair without executing the guest again.
