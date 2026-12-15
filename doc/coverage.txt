@@ -376,6 +376,13 @@ ID  State    Current evidence / remaining work
              links before installing each image. The isolated SPORT comparison
              preserves 76 declared accesses per variant and reduces compiler
              peak RSS by 200,256 KiB.
+             SHARC pin 947e405 shares the generated native call interface
+             across units of the same variant. Independent images retain
+             distinct symbols when installed by the same linker.
+             ARMv5 pin 4999e00 lets a consumer supply matching native symbols
+             before IR generation. An isolated warm application preparation
+             with 212 matching objects takes 6.45 s, down from 90.01 s with
+             reuse after lowering. The CLI still prepares its ARM images.
              SHARC pin 290651e certifies straight-line register work. The VM
              runs each SHARC on a dedicated host thread and samples its state
              at the board calendar's completion boundary. Owned checks verify
@@ -1537,6 +1544,14 @@ ID  State    Current evidence / remaining work
              VM RSS is 7,295.2 and 7,294.9 MiB with the local ARM object
              cache. The opt-in regression saves a checked 24-bit WAV
              and the original UART, DAC and JACK traces for each run.
+             With separate DSP owners and SHARC 13400d3, two fresh VM
+             processes repeat readiness at board cycle 88,564,163 and
+             bit-exact JACK delivery of 2,416 and 2,419 nonzero stereo
+             frames. Their 50.313 and 50.375 ms guest spans take 438.091
+             and 432.736 s. Peak RSS with the local ARM object cache is
+             4,189.7 and 3,952.7 MiB. During the restarted held note the
+             ARM, DSP0 and DSP1 use 88.53%, 11.73% and 10.73% of one
+             logical CPU respectively. Total VM load is 13.88% of eight.
              Other slot and output routes, sustained playback and
              real-time throughput remain open.
              See dsp-roles.txt.
