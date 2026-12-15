@@ -94,17 +94,20 @@ The Linux JACK option uses the existing JACK session at the selected rate:
 
   build/release/lead-a1-emu --jack 48000 doc/local/reference/firmware.bin
 
-Both firmware run commands accept --eeprom EEPROM_IMAGE after the bundle
-path. The board supplies a 256 KiB serial EEPROM through I2C1. The VM
-loads the image into per-run storage and applies the firmware's writes there.
-Prepare a fresh image from the pinned factory restore archive listed in
+Both firmware run commands can attach a 256 KiB serial EEPROM through I2C1.
+Use --eeprom EEPROM_IMAGE for writes that last until the VM exits. Use
+--eeprom-state WORKING_COPY to retain completed writes across VM runs.
+Prepare the working copy from the pinned factory restore archive listed in
 reference/nord-support.json:
 
   python3 tools/factory_eeprom.py doc/local/references/factory-restore.nlab doc/local/references/vm-eeprom.bin
-  build/release/lead-a1-emu --jack 48000 doc/local/reference/firmware.bin --eeprom doc/local/references/vm-eeprom.bin
+  build/release/lead-a1-emu --jack 48000 doc/local/reference/firmware.bin --eeprom-state doc/local/references/vm-eeprom.bin
 
-The image uses a VM-assigned serial value, factory settings and sounds,
-and the format version accepted by OS 1.36.
+The working copy uses a VM-assigned serial value, factory settings and sounds,
+and the format version accepted by OS 1.36. Use the same file on the next launch
+to recover it. Each completed page replaces the working copy atomically while
+the VM holds the adjacent .lock file exclusively. The file is reused after
+process exit. The EEPROM stays busy until the modeled write deadline.
 The board exposes the verified bundle at SPI NOR offset 0x080000. An
 array read outside the supplied bytes reports the missing range.
 

@@ -1542,7 +1542,24 @@ ID  State    Current evidence / remaining work
              SPI fixture. It rejects a corrupt CODE payload after the SRAM
              copy in a separate fixture. The original test program diagnostic
              detects a mismatch in the combined SPI/I2C storage checksum.
-             Persistent storage in the normal VM remains open. Installed
+             The board commits each I2C1 EEPROM page at the modeled 1 ms
+             deadline after STOP. Owned fixtures verify idle completion,
+             page wrapping, busy probes and ACK on the exact completion
+             clock. The optional --eeprom-state working copy publishes the
+             completed image atomically. One test process programs the page
+             and a fresh process reads it through I2C1. One persistent
+             lock file coordinates owners across atomic replacement and
+             releases the lock when a writer is terminated. A blocked file
+             replacement preserves the prior image. A publication failure
+             reports the owning I2C1 event and address. An ARM926 replay of
+             the original Memory Protect setter publishes the new flags and
+             CRC through the production I2C1 controller and storage owner.
+             The replay retains the captured storage descriptor and supplies
+             a CPU-to-board clock. A fresh process with an empty volatile
+             cache runs the original getter and reads the updated 128-byte
+             page over I2C1. Separate replays preserve unrelated flag bits
+             and recover a corrupt page CRC. Front-panel program Store and
+             persistence through a full VM restart remain open. Installed
              loader selection, cold update and recovery are reference work.
 8   partial  LLVM 19/C++23, mandatory clang-format and clang-tidy, hardening and
              ASan/UBSan gates cover the current build. The local suite covers

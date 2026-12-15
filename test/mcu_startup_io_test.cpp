@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "host/eeprom_file.hpp"
 #include "vi/board/cs3_command_port.hpp"
 #include "vi/board/mcu_startup_io.hpp"
 #include "vi/board/serial_eeprom.hpp"
@@ -19,6 +20,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <filesystem>
 #include <iostream>
 #include <optional>
 #include <sharc/core.hpp>
@@ -639,6 +641,9 @@ public:
   static constexpr std::uint32_t prescaler = 0x30;
 
   explicit I2cFixture(std::uint32_t base, std::span<const std::byte> eeprom = {})
+      : I2cFixture(base, lead_a1::EepromInput{.bytes = eeprom}) {}
+
+  I2cFixture(std::uint32_t base, lead_a1::EepromInput eeprom)
       : base_(base),
         board_(lead_a1::PllResetCause::power_on,
                lead_a1::PanelStartupInput::reference,
@@ -680,6 +685,8 @@ public:
   }
 
   [[nodiscard]] const std::optional<lead_a1::McuIoFault> &fault() const { return board_.fault(); }
+
+  [[nodiscard]] std::span<const std::byte> eeprom_image() const { return board_.eeprom_image(); }
 
   void start(std::uint32_t request) {
     write(count, 1);
@@ -865,42 +872,165 @@ std::uint32_t read_eeprom_byte(I2cFixture &bus, std::uint16_t address) {
   return value;
 }
 
-void check_eeprom_page_write() {
+void configure_eeprom(I2cFixture &bus) {
   using Bus = I2cFixture;
   constexpr std::uint32_t release = 0x20;
   constexpr std::uint32_t eeprom_address = 0x50;
-  constexpr std::uint32_t write_and_stop = 0x2e20;
-  constexpr std::uint16_t end_of_page = 0x00ff;
-  constexpr std::uint16_t next_page = 0x0100;
-  constexpr std::uint8_t untouched = 0x71;
-  constexpr std::uint8_t last = 0xa7;
-  constexpr std::uint8_t first = 0x21;
-  constexpr std::uint8_t second = 0x3c;
-  constexpr std::uint64_t write_cycles = 456'000;
-  constexpr std::array bytes{std::uint8_t{0}, std::uint8_t{0xff}, last, first, second};
-  std::vector<std::byte> image(lead_a1::SerialEeprom::size, std::byte{untouched});
-  Bus bus(Bus::i2c1_base, image);
   bus.write(Bus::prescaler, 2);
   bus.write(Bus::low_divider, 5);
   bus.write(Bus::high_divider, 5);
   bus.write(Bus::mode, release);
   bus.write(Bus::address, eeprom_address);
-  bus.write(Bus::count, bytes.size());
+}
+
+void send_eeprom_page(I2cFixture &bus, std::span<const std::uint8_t> bytes) {
+  using Bus = I2cFixture;
+  constexpr std::uint32_t write_and_stop = 0x2e20;
+  bus.write(Bus::count, static_cast<std::uint32_t>(bytes.size()));
   bus.write(Bus::mode, write_and_stop);
   bus.grant(eeprom_byte_cycles);
   for (const auto byte : bytes) {
     bus.write(Bus::transmit, byte);
     bus.grant(eeprom_byte_cycles);
   }
+}
+
+constexpr std::uint16_t end_of_eeprom_page = 0x00ff;
+constexpr std::uint8_t untouched_eeprom = 0x71;
+constexpr std::uint8_t first_eeprom_byte = 0x21;
+constexpr std::uint8_t second_eeprom_byte = 0x3c;
+constexpr std::uint8_t last_eeprom_byte = 0xa7;
+constexpr std::uint64_t eeprom_write_cycles = 456'000;
+constexpr std::array wrapped_page{
+    std::uint8_t{0}, std::uint8_t{0xff}, last_eeprom_byte, first_eeprom_byte, second_eeprom_byte};
+
+void check_eeprom_page_write() {
+  using Bus = I2cFixture;
+  const std::vector<std::byte> image(lead_a1::SerialEeprom::size, std::byte{untouched_eeprom});
+  Bus bus(Bus::i2c1_base, image);
+  configure_eeprom(bus);
+  send_eeprom_page(bus, wrapped_page);
+  require(std::ranges::equal(bus.eeprom_image(), image), "EEPROM page became visible before STOP");
   bus.grant(eeprom_scl_cycles);
-  bus.advance(write_cycles - eeprom_byte_cycles - 1);
+  bus.advance(eeprom_write_cycles - 1);
+  require(std::ranges::equal(bus.eeprom_image(), image),
+          "EEPROM page became visible before write completion");
+  bus.grant(1);
+  auto expected = image;
+  expected[0] = std::byte{first_eeprom_byte};
+  expected[1] = std::byte{second_eeprom_byte};
+  expected[end_of_eeprom_page] = std::byte{last_eeprom_byte};
+  require(std::ranges::equal(bus.eeprom_image(), expected) &&
+              image[end_of_eeprom_page] == std::byte{untouched_eeprom},
+          "Idle EEPROM completion did not publish exactly the page writes");
+  Bus restarted(Bus::i2c1_base, bus.eeprom_image());
+  configure_eeprom(restarted);
+  require(read_eeprom_byte(restarted, end_of_eeprom_page) == last_eeprom_byte &&
+              read_eeprom_byte(restarted, 0) == first_eeprom_byte &&
+              read_eeprom_byte(restarted, 1) == second_eeprom_byte &&
+              read_eeprom_byte(restarted, end_of_eeprom_page + 1) == untouched_eeprom,
+          "A fresh board did not read the committed page contents");
+}
+
+void check_eeprom_ack_boundary() {
+  using Bus = I2cFixture;
+  const std::vector<std::byte> image(lead_a1::SerialEeprom::size, std::byte{untouched_eeprom});
+  Bus bus(Bus::i2c1_base, image);
+  configure_eeprom(bus);
+  send_eeprom_page(bus, wrapped_page);
+  bus.grant(eeprom_scl_cycles);
+  // The first probe and its STOP occur while busy. The second address byte
+  // completes at the exact clock that the EEPROM becomes ready.
+  bus.advance(eeprom_write_cycles - (2 * eeprom_byte_cycles) - eeprom_scl_cycles);
   require_eeprom_probe(bus, false);
   require_eeprom_probe(bus, true);
-  require(read_eeprom_byte(bus, end_of_page) == last && read_eeprom_byte(bus, 0) == first &&
-              read_eeprom_byte(bus, 1) == second && read_eeprom_byte(bus, next_page) == untouched,
-          "EEPROM programming did not preserve its physical page boundary");
-  require(image[end_of_page] == std::byte{untouched} && image[0] == std::byte{untouched},
-          "EEPROM programming changed the supplied image");
+}
+
+void verify_eeprom_working_copy(const std::filesystem::path &path, bool hold_after_write) {
+  using Bus = I2cFixture;
+  lead_a1::EepromFile file(path);
+  bool locked = false;
+  try {
+    const lead_a1::EepromFile duplicate(path);
+  } catch (const std::runtime_error &error) {
+    locked = std::string_view(error.what()) == "The EEPROM working copy is already open";
+  }
+  require(locked, "Two VM owners acquired the same EEPROM working copy");
+  const auto image = file.load();
+  Bus bus(Bus::i2c1_base,
+          lead_a1::EepromInput{
+              .bytes = image,
+              .publication = {.owner = &file,
+                              .write = [](void *owner, std::span<const std::byte> data) {
+                                static_cast<lead_a1::EepromFile *>(owner)->publish(data);
+                              }}});
+  configure_eeprom(bus);
+  send_eeprom_page(bus, wrapped_page);
+  bus.grant(eeprom_scl_cycles);
+  bus.advance(eeprom_write_cycles - 1);
+  require(file.load() == image, "The EEPROM working copy exposed an unfinished page");
+  bus.grant(1);
+  require(std::ranges::equal(file.load(), bus.eeprom_image()),
+          "The scheduled page was not published to the EEPROM working copy");
+  if (hold_after_write) {
+    std::cout << "EEPROM page published\n";
+    std::cout.flush();
+    static_cast<void>(std::cin.get());
+  }
+}
+
+void verify_reopened_eeprom(const std::filesystem::path &path) {
+  using Bus = I2cFixture;
+  const lead_a1::EepromFile reopened(path);
+  const auto image = reopened.load();
+  Bus bus(Bus::i2c1_base, image);
+  configure_eeprom(bus);
+  require(read_eeprom_byte(bus, 0) == first_eeprom_byte &&
+              read_eeprom_byte(bus, 1) == second_eeprom_byte &&
+              read_eeprom_byte(bus, end_of_eeprom_page) == last_eeprom_byte,
+          "A fresh VM board did not reload the saved EEPROM page through I2C1");
+}
+
+void verify_eeprom_rename_failure(const std::filesystem::path &path) {
+  const lead_a1::EepromFile file(path);
+  const auto original = file.load();
+  auto backup = path;
+  backup += ".saved";
+  std::filesystem::rename(path, backup);
+  require(std::filesystem::create_directory(path), "Prepare a blocked EEPROM replacement");
+  auto image = original;
+  image[0] = std::byte{0x01};
+  bool refused = false;
+  try {
+    file.publish(image);
+  } catch (const std::runtime_error &) { refused = true; }
+  require(refused && std::filesystem::is_directory(path) &&
+              lead_a1::read_eeprom_image(backup) == original,
+          "Failed EEPROM publication lost or overwrote a working-copy file");
+  require(std::filesystem::remove(path), "Remove the empty EEPROM replacement blocker");
+  std::filesystem::rename(backup, path);
+}
+
+void check_eeprom_publication_failure() {
+  using Bus = I2cFixture;
+  const std::vector<std::byte> image(lead_a1::SerialEeprom::size, std::byte{untouched_eeprom});
+  unsigned attempts = 0;
+  Bus bus(
+      Bus::i2c1_base,
+      lead_a1::EepromInput{
+          .bytes = image,
+          .publication = {.owner = &attempts, .write = [](void *owner, std::span<const std::byte>) {
+                            ++*static_cast<unsigned *>(owner);
+                            throw std::runtime_error("Owned EEPROM publication failure");
+                          }}});
+  configure_eeprom(bus);
+  send_eeprom_page(bus, wrapped_page);
+  bus.grant(eeprom_scl_cycles);
+  bus.clock(eeprom_write_cycles);
+  const auto &fault = bus.fault();
+  require(fault && fault->operation == "I2C1 EEPROM page completion" &&
+              fault->access.address == Bus::i2c1_base && attempts == 1,
+          "A failed EEPROM publication did not stop at its owning event");
 }
 
 void check_uart_handoff() {
@@ -1874,8 +2004,21 @@ void check_cs3_sharc_receiver() {
 
 }
 
-int main() {
+int main(int argc, char **argv) {
   try {
+    if (argc == 3 && std::string_view(argv[1]) == "--eeprom-state-test") {
+      verify_eeprom_working_copy(argv[2], false);
+      verify_eeprom_rename_failure(argv[2]);
+      return 0;
+    }
+    if (argc == 3 && std::string_view(argv[1]) == "--eeprom-hold-test") {
+      verify_eeprom_working_copy(argv[2], true);
+      return 0;
+    }
+    if (argc == 3 && std::string_view(argv[1]) == "--eeprom-reopen-test") {
+      verify_reopened_eeprom(argv[2]);
+      return 0;
+    }
     check_startup_bus();
     check_null_leaf_bus();
     check_pwm_output();
@@ -1887,6 +2030,8 @@ int main() {
     check_i2c_handoff();
     check_eeprom_bus();
     check_eeprom_page_write();
+    check_eeprom_ack_boundary();
+    check_eeprom_publication_failure();
     check_panel_adc_bus();
     check_uart_handoff();
     check_uart1_receive();

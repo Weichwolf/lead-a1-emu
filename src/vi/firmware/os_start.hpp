@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 
-#include <cstddef>
+#include "vi/board/serial_eeprom.hpp"
+
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -21,6 +22,6 @@ struct OsHostIo {
 
 void run_os(std::span<const char> bundle,
             std::optional<OsHostIo> host = {},
-            std::span<const std::byte> eeprom = {});
+            EepromInput eeprom = {});
 
 }
