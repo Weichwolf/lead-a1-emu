@@ -1582,6 +1582,12 @@ ID  State    Current evidence / remaining work
              direct successors in the existing code group. An isolated
              ARM926 comparison with 18 authored data states matches 6,319
              PCs, final registers and RAM, exercising all 91 added words.
+             The next coupled run returns from the original parameter
+             routine and stops at 0xc0001534 in variant 1065, before
+             Note-on. The declarations now include that cross-region
+             continuation and the three related returns reached by the
+             isolated cases. With split variants, all four transfers and
+             all 6,319 PC records match ARM926 in Release and ASan/UBSan.
              The coupled Slot B note and DSP descriptor behavior remain open.
              Other slot and output routes, sustained playback and
              real-time throughput remain open.
