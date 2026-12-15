@@ -18,7 +18,10 @@ public:
     std::uint8_t value;
   };
 
+  using ReceiveReadSink = void (*)(void *, std::uint8_t) noexcept;
+
   bool receive(std::uint8_t byte);
+  void bind_receive_read(void *owner, ReceiveReadSink sink) noexcept;
   [[nodiscard]] bool receive_interrupt() const noexcept;
   [[nodiscard]] bool transmit_active() const noexcept;
   [[nodiscard]] std::optional<std::uint64_t> schedule_transmit(std::uint64_t cycles);
@@ -52,10 +55,14 @@ private:
   };
 
   void write_transmit(State &state, std::uint8_t byte) const;
+  std::uint8_t read_receive(State &state) noexcept;
 
   const unsigned int input_clock_period_;
   State current_;
   std::optional<State> pending_;
+  std::optional<std::uint8_t> pending_read_;
+  void *receive_read_owner_{};
+  ReceiveReadSink receive_read_sink_{};
 };
 
 }

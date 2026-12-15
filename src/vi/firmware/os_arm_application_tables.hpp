@@ -1486,6 +1486,7 @@ inline constexpr auto a1r_held_note_callback_ranges = std::to_array<ArmRange>({
     {.start = 0xc011ad84, .end = 0xc011ad88}, {.start = 0xc011cdd4, .end = 0xc011ce20},
     {.start = 0xc011ce88, .end = 0xc011ced0}, {.start = 0xc012d26c, .end = 0xc012d280},
     {.start = 0xc012d2ac, .end = 0xc012d2b8}, {.start = 0xc012d2d4, .end = 0xc012d2dc},
+    {.start = 0xc016da54, .end = 0xc016daac},
 });
 
 inline constexpr auto a1r_foreground_panel_cleanup_ranges = std::to_array<ArmRange>({

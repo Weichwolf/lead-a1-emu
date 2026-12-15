@@ -1028,6 +1028,41 @@ void check_uart1_transmit() {
           "Transmitter reset left an active shift or held byte");
 }
 
+struct UartReads {
+  std::array<std::uint8_t, 4> bytes{};
+  std::size_t count{};
+
+  static void observe(void *owner, std::uint8_t byte) noexcept {
+    auto &reads = *static_cast<UartReads *>(owner);
+    if (reads.count < reads.bytes.size()) { reads.bytes[reads.count] = byte; }
+    ++reads.count;
+  }
+};
+
+void check_uart_read_commit() {
+  UartReads reads;
+  lead_a1::Uart uart(2);
+  uart.bind_receive_read(&reads, UartReads::observe);
+  constexpr lead_a1::MemoryAccess power{.address = 0x30, .size = word_bytes};
+  constexpr lead_a1::MemoryAccess data{.address = 0, .size = word_bytes};
+  constexpr std::uint32_t receiver_enabled = 1U << 13;
+  constexpr std::uint8_t on = 0x90;
+  constexpr std::uint8_t off = 0x80;
+  uart.write(power, receiver_enabled);
+  require(uart.receive(on), "The UART rejected a byte with the receiver enabled");
+  uart.begin_instruction();
+  require(uart.read(data) == on && reads.count == 0, "UART tracing published an uncommitted read");
+  uart.abort_instruction();
+  require(reads.count == 0, "UART tracing published an aborted read");
+  uart.begin_instruction();
+  require(uart.read(data) == on && reads.count == 0, "UART abort lost the unread byte");
+  uart.commit_instruction();
+  require(reads.count == 1 && reads.bytes.front() == on, "UART commit lost the consumed byte");
+  require(uart.read(data) == on && reads.count == 1, "UART tracing repeated an empty RBR read");
+  require(uart.receive(off) && uart.read(data) == off && reads.count == 2 && reads.bytes[1] == off,
+          "A direct read did not publish the consumed byte");
+}
+
 void check_uart1_receive() {
   constexpr std::uint32_t data = 0x01d0c000;
   constexpr std::uint32_t ier = 0x01d0c004;
@@ -1038,7 +1073,9 @@ void check_uart1_receive() {
   constexpr std::uint32_t clear = 0xfffee024;
   constexpr std::uint32_t uart1 = 53;
   constexpr std::uint32_t uart1_mask = 1U << (uart1 - 32);
+  UartReads reads;
   lead_a1::McuStartupIo board(lead_a1::PllResetCause::power_on);
+  board.bind_uart1_read(&reads, UartReads::observe);
   const auto io = board.callbacks();
   const auto read = [&](std::uint32_t address) {
     std::uint32_t value{};
@@ -1088,6 +1125,9 @@ void check_uart1_receive() {
   require(status_before_read == ready_with_overrun && read(lsr) == ready_after_status_read &&
               read(data) == bytes.back(),
           "UART overrun did not replace the unread byte and clear on status read");
+  require(reads.count == 3 && reads.bytes[0] == bytes.front() && reads.bytes[1] == bytes.back() &&
+              reads.bytes[2] == bytes.back(),
+          "Board UART tracing did not follow the committed RBR reads");
 }
 
 void check_mcasp_clock_gpio() {
@@ -1850,6 +1890,7 @@ int main() {
     check_panel_adc_bus();
     check_uart_handoff();
     check_uart1_receive();
+    check_uart_read_commit();
     check_uart1_transmit();
     check_mcasp_handoff();
     check_mcasp_clock_gpio();

@@ -114,7 +114,29 @@ and out_1 through out_4 under the lead-a1-emu client. The candidate clock
 profiles are 44.1 and 48 kHz. The run uses the provisional A1R contact-scan
 profile with GP4[6] low, the CS2 panel sample 0x40 at selector 1, and raw
 zero contact samples. The original ARM initializes its clocked scan.
-Firmware readiness and MIDI-generated audio remain under qualification.
+The original OS reaches the foreground MIDI listener with both SHARCs
+running. The Slot A JACK regression verifies the resulting stereo PCM at the
+modeled 48 kHz cadence. The current VM runs below real-time speed.
+
+Optional local JACK regression
+
+  cmake --build --preset release --target lead-a1-emu lead-a1-jack-firmware-peer
+  python3 test/original_jack.py build/jack-regression \\
+    doc/local/reference/firmware.bin doc/local/references/vm-eeprom.bin \\
+    --emulator build/release/lead-a1-emu --peer build/release/lead-a1-jack-firmware-peer
+
+The output directory must be new. The test uses two successive VM processes
+and a dedicated dummy JACK graph for each. It waits for the original OS and
+both SHARCs, sends a Slot A controller and a note-on/off through JACK, and checks
+that the ARM consumes each MIDI byte. It compares the captured nonzero output
+with the original board DAC words in order. The capture verifies a bounded
+interval of audio at 48 kHz. Each successful launch saves the verified PCM as
+`note.wav` and reports the measured JACK Note-on delay and frame span.
+
+The test passes --capture-dac NEW_FILE after the EEPROM argument. This option
+records the emulated DAC before host playback. Each little-endian record has
+one 64-bit board tick followed by four 32-bit wire words in JACK output order.
+The VM publishes complete records from its owner thread.
 
 Native parameter UI
 
