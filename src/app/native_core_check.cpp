@@ -25,6 +25,8 @@ constexpr std::uint32_t dsp_entry = 0x100;
 constexpr std::uint32_t input_address = 0x4000;
 constexpr std::uint32_t input_value = 0x1234;
 constexpr std::size_t sharc_word_bytes = 6;
+constexpr std::uint64_t sharc_register_window = 2;
+constexpr std::size_t sharc_check_words = 1 + sharc_register_window;
 
 template <std::size_t Width> void put_word(std::byte *output, std::uint64_t word) {
   for (std::size_t i = 0; i < Width; ++i) { output[i] = static_cast<std::byte>(word >> (8 * i)); }
@@ -87,17 +89,18 @@ void check_mcu(armv5::Core &core, const armv5::Memory::Region &program, const Ow
 
 struct OwnedDspProgram {
   explicit OwnedDspProgram(std::uint16_t marker) {
-    // Classic ISA load immediate into R0, followed by NOP.
+    // Classic ISA load immediate into R0, followed by two NOPs.
     constexpr std::uint64_t load_r0 = 0x0f0000000000;
     constexpr std::uint16_t load_parcel = 0x0f00;
     put_word<sharc_word_bytes>(bytes.data(), load_r0 | marker);
     sharc::CodeVariant variant;
-    variant.spans.push_back({.address = dsp_entry, .parcels = {load_parcel, 0, marker, 0, 0, 0}});
+    variant.spans.push_back(
+        {.address = dsp_entry, .parcels = {load_parcel, 0, marker, 0, 0, 0, 0, 0, 0}});
     variant.entries.push_back(dsp_entry);
     variant.layout.regions.push_back({.space = sharc::MemorySpace::program,
                                       .view = sharc::MemoryView::instruction,
                                       .first = dsp_entry,
-                                      .count = 2,
+                                      .count = sharc_check_words,
                                       .storage_id = 0,
                                       .byte_stride = sharc_word_bytes,
                                       .writable = false,
@@ -109,7 +112,7 @@ struct OwnedDspProgram {
     return {.regions = {{.storage_id = 0, .bytes = bytes, .generation = 1}}, .io = {}};
   }
 
-  std::array<std::byte, 2 * sharc_word_bytes> bytes{};
+  std::array<std::byte, sharc_check_words * sharc_word_bytes> bytes{};
   sharc::CodeImage image;
 };
 
@@ -120,6 +123,17 @@ void check_dsp(sharc::Core &core, const sharc::NativeImage &native, std::uint16_
   if (result.has_fault || result.progress.instructions != 1 ||
       core.registers().pe[0].data[0][0] != (std::uint64_t{marker} << 8)) {
     throw std::runtime_error("SHARC native check failed: " + result.fault.detail);
+  }
+  const auto prefix = core.foreground_prefix();
+  if (prefix != sharc_register_window) {
+    throw std::runtime_error("SHARC foreground window lost its two prepared NOPs");
+  }
+  const auto grant = core.run_until(core.state().progress.base_cycles + prefix);
+  if (grant.has_fault || grant.progress.instructions != prefix ||
+      grant.progress.base_cycles != prefix ||
+      core.state().registers.pc != dsp_entry + sharc_check_words) {
+    throw std::runtime_error("SHARC foreground window retired incorrect work: " +
+                             grant.fault.detail);
   }
 }
 
