@@ -368,6 +368,10 @@ ID  State    Current evidence / remaining work
 2   partial  The executable prepares and runs owned programs using armv5::core
              and two independent sharc::core instances. Board calendar, panel,
              SPI links, DMA, memory and peripheral models have component checks.
+             SHARC pin 381912b adds computed FLAG branches, Classic Type 10a
+             branch/DM transfers and Classic/VISA FLAG-terminated loops. The
+             native processor smoke test, original section hashes and native
+             hardening checks pass in Release and ASan/UBSan at this pin.
              Normal ARM0 startup binds guest RAM, early board time, Timer0
              interrupt routing and SPI0/NOR, I2C0, I2C1 and UART1 MMIO to the
              ARM core. I2C0 schedules 7-bit master address, byte and STOP
