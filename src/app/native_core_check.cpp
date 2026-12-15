@@ -2,6 +2,7 @@
 #include "app/native_core_check.hpp"
 
 #include "host/arm_native.hpp"
+#include "vi/dsp/board/sharc_worker.hpp"
 #include "vi/dsp/sport_image_cache.hpp"
 #include "vi/native_processors.hpp"
 
@@ -13,6 +14,7 @@
 #include <sharc/core.hpp>
 #include <sharc/memory.hpp>
 #include <stdexcept>
+#include <thread>
 #include <utility>
 
 namespace lead_a1 {
@@ -161,9 +163,41 @@ void check_native_cores() {
                          {first.memory(), second.memory()});
   check_mcu(board.mcu, regions.front(), input);
   SportImageCache images;
-  check_dsp(board.dsps[0], images.get(first.image.variants.front(), {0}), first_marker);
-  check_dsp(board.dsps[0], images.get(first.image.variants.front(), {0}), first_marker);
-  check_dsp(board.dsps[1], images.get(second.image.variants.front(), {0}), second_marker);
+  const auto first_image = images.get(first.image.variants.front(), {0});
+  const auto second_image = images.get(second.image.variants.front(), {0});
+
+  struct Check {
+    sharc::Core &core;
+    const sharc::NativeImage &image;
+    std::uint16_t marker;
+    std::thread::id owner;
+  };
+
+  Check first_check{
+      .core = board.dsps[0], .image = first_image, .marker = first_marker, .owner = {}};
+  Check second_check{
+      .core = board.dsps[1], .image = second_image, .marker = second_marker, .owner = {}};
+  std::array<SharcWorker, 2> owners;
+  const auto execute = [](void *context) {
+    auto &item = *static_cast<Check *>(context);
+    item.owner = std::this_thread::get_id();
+    check_dsp(item.core, item.image, item.marker);
+  };
+  owners.front().submit({.context = &first_check, .execute = execute});
+  owners.back().submit({.context = &second_check, .execute = execute});
+  owners.front().complete();
+  owners.back().complete();
+  if (first_check.owner == second_check.owner || first_check.owner == std::this_thread::get_id() ||
+      second_check.owner == std::this_thread::get_id()) {
+    throw std::runtime_error("SHARC cores did not execute on distinct owners");
+  }
+  const auto cached = images.get(first.image.variants.front(), {0});
+  Check replay{.core = board.dsps[0], .image = cached, .marker = first_marker, .owner = {}};
+  owners.front().submit({.context = &replay, .execute = execute});
+  owners.front().complete();
+  if (replay.owner != first_check.owner) {
+    throw std::runtime_error("SHARC replay changed its execution owner");
+  }
 }
 
 }

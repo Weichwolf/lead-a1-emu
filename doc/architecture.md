@@ -49,7 +49,21 @@ Transport 1's SPORT0 DMA request follows the programmed PICR route to P6. At a D
 
 Keep the single-owner board schedule as the exact reference. Map processor clocks and host input onto one emulated timeline. Order simultaneous events deterministically and retire a guest action once before publishing its effects. An unresolved input or failed publication retains the affected event at its boundary. Restore the processor, device and input states at the same frontier when replaying. Per-source sequence and reset state must prevent stale events or acknowledgements from affecting a later dispatch. [Board scheduler](board-scheduler.txt)
 
-Blofeld's current `Coupling` and `PeerPort` provide the reference for a future split across host threads. The producer publishes a timestamped prefix of completed effects. The receiver advances only through the available frontier and samples changes at their guest time. Generation-tagged interrupt acknowledgements guard new events against old acknowledgements. Bounded queues preserve backpressure. Apply these contracts to the Lead A1's two SHARC paths with their own SPI, DMA and GPIO/FLAG behavior. [Blofeld coupling](https://github.com/Weichwolf/blofeld-emu/blob/3317ffa3e7ce77ffafc198466adc6e056aa23306/src/vi/io/coupling.cpp) · [Blofeld peer port](https://github.com/Weichwolf/blofeld-emu/blob/3317ffa3e7ce77ffafc198466adc6e056aa23306/src/vi/io/peer_port.hpp)
+The VM caller owns ARM execution and the board calendar. Each SHARC has a
+separate host execution thread. The calendar supplies the sampled release line
+and limits each grant to the committed ARM time and the next peer event. In a
+settled boot finalizer, a certified native register prefix can retire several
+clocks in one grant. Completion publishes readiness and makes the local DSP
+state available to the calendar before it services shared SPI and SPORT edges.
+JACK handles MIDI intake and PCM delivery on its own callback thread.
+
+Blofeld's `Coupling` and `PeerPort` are the reference for extending these
+windows. Blofeld publishes a timestamped prefix of effects, tests whether peer
+inputs remain valid, and rolls back an invalidated MCU window. Its DSP checks
+DMA, audio and timer crossings before granting further foreground work. The
+Lead A1 calendar still synchronizes application serial events at their exact
+clock boundaries. Joint application grants need proofs for both SHARCs and the
+McASP/DMA exchange. [Blofeld coupling](https://github.com/Weichwolf/blofeld-emu/blob/3317ffa3e7ce77ffafc198466adc6e056aa23306/src/vi/io/coupling.cpp) · [Blofeld foreground](https://github.com/Weichwolf/blofeld-emu/blob/3317ffa3e7ce77ffafc198466adc6e056aa23306/src/vi/dsp/foreground.cpp)
 
 ## Preparation and runtime cost
 

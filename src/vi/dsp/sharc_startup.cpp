@@ -16,6 +16,7 @@
 #include <exception>
 #include <initializer_list>
 #include <ios>
+#include <limits>
 #include <optional>
 #include <sharc/core.hpp>
 #include <sharc/memory.hpp>
@@ -806,12 +807,48 @@ std::uint64_t SharcStartup::enter_application_interrupt(sharc::Core &core,
   return clocks;
 }
 
-std::uint64_t SharcStartup::advance(sharc::Core &core, unsigned int transport) try {
+std::uint64_t SharcStartup::advance_finalizer_foreground(sharc::Core &core, Window window) {
+  if (stage_ != Stage::finalizer || window.cycles < 2 || application_.has_serial_dma()) {
+    return 0;
+  }
+  const auto clock = clock_.state();
+  if ((clock.control & pll_bypass) != 0 || clock.divider_remaining != 0 ||
+      clock.pll_remaining != 0 || clock.bypass_reentry_remaining != 0) {
+    return 0;
+  }
+  const auto control = control_.snapshot();
+  if (control.delayed || std::ranges::any_of(control.dma_commands, [](const auto &command) {
+        return command.has_value();
+      })) {
+    return 0;
+  }
+  const auto admitted = std::min({window.cycles,
+                                  core.foreground_prefix(),
+                                  std::uint64_t{std::numeric_limits<std::uint32_t>::max()}});
+  const auto now = core.state().progress.base_cycles;
+  if (admitted < 2 || admitted > std::numeric_limits<std::uint64_t>::max() - now) { return 0; }
+  memory_.set_pc(core.state().registers.pc);
+  const auto result = core.run_until(now + admitted);
+  if (result.has_fault || result.progress.base_cycles != admitted ||
+      result.progress.instructions != admitted) {
+    fail_execution(window.transport, core.state(), result.fault.detail, device_fault_);
+  }
+  const auto elapsed = static_cast<std::uint32_t>(admitted);
+  clock_.advance({.core_cycles = elapsed});
+  control_.advance_half_pclk(elapsed);
+  return admitted;
+}
+
+std::uint64_t SharcStartup::advance(sharc::Core &core, Window window) try {
+  const auto transport = window.transport;
   prepare_at_pc(core, transport);
   if (const auto clocks = service_interrupt(core, transport); clocks != 0) { return clocks; }
   const bool bypassed = (clock_.state().control & pll_bypass) != 0;
   clock_access_ = false;
   device_fault_ = {};
+  if (const auto elapsed = advance_finalizer_foreground(core, window); elapsed != 0) {
+    return elapsed;
+  }
   const auto pc = core.state().registers.pc;
   memory_.set_pc(pc);
   const auto arm_cycles_per_dsp_cycle = bypassed ? arm_cycles_per_clkin : 1U;

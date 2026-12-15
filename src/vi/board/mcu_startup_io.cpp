@@ -11,7 +11,9 @@
 #include "vi/board/serial_eeprom.hpp"
 #include "vi/board/spi_sharc_bus.hpp"
 #include "vi/board/spi_sharc_link.hpp"
+#include "vi/dsp/board/sharc_worker.hpp"
 #include "vi/dsp/memory/sharc_memory_bus.hpp"
+#include "vi/dsp/peripherals/sharc_clock.hpp"
 #include "vi/dsp/peripherals/sharc_control.hpp"
 #include "vi/dsp/peripherals/sharc_sport.hpp"
 #include "vi/dsp/sharc_startup.hpp"
@@ -182,6 +184,9 @@ armv5::Io McuStartupIo::callbacks() {
 }
 
 void McuStartupIo::bind_dsps(std::array<sharc::Core, 2> &dsps) {
+  for (auto &dsp : dsp_devices_) {
+    if (!dsp.worker) { dsp.worker.emplace(); }
+  }
   dsps_ = &dsps;
   // The VM supplies low levels for undriven handshake inputs during boot.
   gpio_.sample(dsp_handshake_bank, {.value = 0, .known = all_gpio_inputs});
@@ -514,26 +519,72 @@ void McuStartupIo::schedule_prus(std::uint64_t cycles) {
   }
 }
 
+struct McuStartupIo::Dsp::Grant {
+  Dsp &dsp;
+  sharc::Core &core;
+  unsigned int transport;
+  bool released;
+  std::uint64_t cycles;
+  std::optional<SharcClockRatio> audio_clock;
+  std::optional<bool> ready{std::nullopt};
+  std::uint64_t elapsed{};
+  bool runnable{};
+};
+
+SharcWorker &McuStartupIo::Dsp::execution_owner() {
+  if (!worker) { throw std::logic_error("SHARC work requires a bound execution owner"); }
+  return *worker;
+}
+
+void McuStartupIo::Dsp::execute_grant(void *job) {
+  auto &slice = *static_cast<Grant *>(job);
+  auto &core = slice.core;
+  if (slice.released != ((core.state().registers.flags & flag0_sample) != 0)) {
+    auto registers = core.registers();
+    registers.flags = (registers.flags & ~flag0_sample) | (slice.released ? flag0_sample : 0U);
+    core.set_registers(registers);
+  }
+  const auto outputs = core.flag_outputs();
+  slice.ready = (outputs & (flag1_output | flag1_high)) == (flag1_output | flag1_high);
+  auto &owner = slice.dsp;
+  const bool booting = !owner.startup.started();
+  auto cycles = slice.cycles;
+  if (cycles > 1) {
+    try {
+      if (owner.spi.state().interrupt_pending || owner.spi.dma_word_request()) { cycles = 1; }
+    } catch (const std::exception &) { cycles = 1; }
+  }
+  slice.elapsed = owner.startup.advance(core, {.transport = slice.transport, .cycles = cycles});
+  if (slice.audio_clock && owner.application.has_serial_dma()) {
+    if (!owner.cadence) { owner.cadence.emplace(*slice.audio_clock); }
+    slice.elapsed = owner.cadence->advance(slice.elapsed);
+  }
+  if (booting) { owner.spi.acknowledge_interrupt(); }
+  slice.runnable = core.state().execution != sharc::ExecutionState::sleeping ||
+                   core.wake_delayed_idle(SharcStartup::spi_interrupt_source);
+}
+
 void McuStartupIo::dispatch_sharc(BoardEvent event) {
   const auto transport = event.source - first_sharc_event;
   auto &dsp = dsp_devices_.at(transport);
-  auto &core = dsps_->at(transport);
-  const bool booting = !dsp.startup.started();
-  sample_sharc_handshake(transport, core);
-  auto elapsed = dsp.startup.advance(core, transport);
-  if (audio_clock_ && dsp.application.has_serial_dma()) {
-    if (!dsp.cadence) { dsp.cadence.emplace(*audio_clock_); }
-    elapsed = dsp.cadence->advance(elapsed);
+  auto &owner = dsp.execution_owner();
+  Dsp::Grant grant{.dsp = dsp,
+                   .core = dsps_->at(transport),
+                   .transport = transport,
+                   .released = sharc_release_level(transport),
+                   .cycles = scheduler_.grant_cycles(event, arm_cycles_),
+                   .audio_clock = audio_clock_};
+  owner.submit({.context = &grant, .execute = Dsp::execute_grant});
+  try {
+    owner.complete();
+  } catch (...) {
+    if (grant.ready) { publish_sharc_ready(transport, *grant.ready); }
+    throw;
   }
-  const auto following_at = event.timestamp + elapsed;
-  if (booting) { dsp.spi.acknowledge_interrupt(); }
-
-  std::optional<std::uint64_t> following;
-  if (core.state().execution != sharc::ExecutionState::sleeping ||
-      core.wake_delayed_idle(SharcStartup::spi_interrupt_source)) {
-    following = following_at;
-  }
-  complete_event(event, following);
+  if (!grant.ready) { throw std::logic_error("SHARC owner did not publish its FLAG sample"); }
+  publish_sharc_ready(transport, *grant.ready);
+  const auto following_at = event.timestamp + grant.elapsed;
+  complete_event(event, grant.runnable ? std::optional{following_at} : std::nullopt);
   // DSP writes can enable an already buffered receive group on a quiet bus.
   publish_spi_events({.transport = transport, .cycles = following_at});
   if (transport == 0 && !scheduler_.state().sources[sharc_serial_event].next &&
@@ -667,20 +718,15 @@ void McuStartupIo::transfer_mcasp_dma(void *owner, const EdmaFifoFrame &request)
   if (transmitting) { board.mcasp1_.dma_write(data); }
 }
 
-void McuStartupIo::sample_sharc_handshake(unsigned int transport, sharc::Core &core) {
+bool McuStartupIo::sharc_release_level(unsigned int transport) const {
   // Each port has a release output followed by a readiness input in GPIO bank 3.
   const auto release = static_cast<std::uint16_t>(1U << (transport * 2));
-  const auto readiness = static_cast<std::uint16_t>(release << 1);
   const auto drive = gpio_.drives()[dsp_handshake_bank];
-  const bool released = (drive.enabled & drive.high & release) != 0;
-  if (released != ((core.state().registers.flags & flag0_sample) != 0)) {
-    auto registers = core.registers();
-    registers.flags = (registers.flags & ~flag0_sample) | (released ? flag0_sample : 0U);
-    core.set_registers(registers);
-  }
+  return (drive.enabled & drive.high & release) != 0;
+}
 
-  const auto outputs = core.flag_outputs();
-  const bool ready = (outputs & (flag1_output | flag1_high)) == (flag1_output | flag1_high);
+void McuStartupIo::publish_sharc_ready(unsigned int transport, bool ready) {
+  const auto readiness = static_cast<std::uint16_t>(1U << ((transport * 2) + 1));
   auto input = gpio_.state().banks[dsp_handshake_bank].input;
   if (ready != ((input.value & readiness) != 0)) {
     input.value = static_cast<std::uint16_t>((input.value & ~readiness) | (ready ? readiness : 0U));
@@ -717,13 +763,23 @@ void McuStartupIo::publish_spi_events(DspBoundary boundary) {
     if (!scheduler_.state().sources[event].next) { scheduler_.rearm(event, cycles + 1); }
     return;
   }
-  auto &core = dsps_->at(transport);
-  const auto source = SharcStartup::spi_interrupt_source;
-  core.latch_interrupt(source);
   const auto event = first_sharc_event + transport;
-  if (!scheduler_.state().sources[event].next && core.wake_delayed_idle(source)) {
-    scheduler_.rearm(event, cycles + 1);
-  }
+
+  struct Interrupt {
+    sharc::Core &core;
+    bool parked;
+    bool wake{};
+  } interrupt{.core = dsps_->at(transport), .parked = !scheduler_.state().sources[event].next};
+
+  auto &owner = dsp.execution_owner();
+  owner.submit({.context = &interrupt, .execute = [](void *context) {
+                  auto &input = *static_cast<Interrupt *>(context);
+                  constexpr auto source = SharcStartup::spi_interrupt_source;
+                  input.core.latch_interrupt(source);
+                  input.wake = input.parked && input.core.wake_delayed_idle(source);
+                }});
+  owner.complete();
+  if (interrupt.wake) { scheduler_.rearm(event, cycles + 1); }
   dsp.spi.acknowledge_interrupt();
 }
 

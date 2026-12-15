@@ -90,6 +90,22 @@ void retained_execution_and_publication() {
           scheduler.next() == (Event{.timestamp = 8, .sequence = 1}));
 }
 
+void grants_stop_at_peer_or_publication() {
+  constexpr std::uint64_t start = 20;
+  constexpr std::uint64_t peer = 27;
+  constexpr std::uint64_t published = 30;
+  lead_a1::BoardScheduler scheduler({.sources = {{.next = start}, {.next = peer}}});
+  const auto event = present(scheduler.claim()).event;
+  require(scheduler.grant_cycles(event, start) == 1);
+  require(scheduler.grant_cycles(event, start + 3) == 3);
+  require(scheduler.grant_cycles(event, published) == 7);
+  require(scheduler.state().frontier == start && scheduler.next() == event);
+  scheduler.retire(event);
+  rejected([&] { static_cast<void>(scheduler.grant_cycles(event, published)); }, "active event");
+  lead_a1::BoardScheduler coincident({.sources = {{.next = start}, {.next = start}}});
+  require(coincident.grant_cycles(present(coincident.claim()).event, published) == 1);
+}
+
 void park_rearm_and_stale_tickets() {
   lead_a1::BoardScheduler scheduler({.sources = {{.next = 7}, {.next = 7}}});
   constexpr Event first{.timestamp = 7};
@@ -150,6 +166,7 @@ void malformed_state_and_boundaries() {
 int main() try {
   literal_order_and_source_cadences();
   retained_execution_and_publication();
+  grants_stop_at_peer_or_publication();
   park_rearm_and_stale_tickets();
   malformed_state_and_boundaries();
   std::cout << "Board event order, retained publication, source rearm and snapshot guards pass\n";
