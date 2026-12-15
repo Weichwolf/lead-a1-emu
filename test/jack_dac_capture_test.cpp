@@ -5,13 +5,18 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <exception>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <span>
+#include <sstream>
 #include <stdexcept>
+#include <streambuf>
 #include <string>
+#include <system_error>
 
 namespace {
 
@@ -23,10 +28,29 @@ void check(bool result, const char *message) {
   if (!result) { throw std::runtime_error(message); }
 }
 
+constexpr auto record_bytes = sizeof(std::uint64_t) + (4 * sizeof(std::uint32_t));
+
+class MidiLog final : public std::stringbuf {
+public:
+  explicit MidiLog(const std::filesystem::path &path) : path_(path) {}
+
+  [[nodiscard]] std::uintmax_t published_dac_bytes() const { return bytes_; }
+
+private:
+  int sync() override {
+    std::error_code error;
+    bytes_ = std::filesystem::file_size(path_, error);
+    return error ? -1 : std::stringbuf::sync();
+  }
+
+  const std::filesystem::path &path_;
+  std::uintmax_t bytes_{};
+};
+
 void verify_payload(const std::filesystem::path &path) {
-  constexpr std::array<unsigned char, 24> expected{0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01,
-                                                   0xef, 0xcd, 0xab, 0x89, 0x67, 0x45, 0x23, 0x01,
-                                                   0x10, 0x32, 0x54, 0x76, 0x98, 0xba, 0xdc, 0xfe};
+  constexpr std::array<unsigned char, record_bytes> expected{
+      0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01, 0xef, 0xcd, 0xab, 0x89,
+      0x67, 0x45, 0x23, 0x01, 0x10, 0x32, 0x54, 0x76, 0x98, 0xba, 0xdc, 0xfe};
   std::array<char, expected.size()> observed{};
   std::ifstream stream(path, std::ios::binary);
   stream.read(observed.data(), static_cast<std::streamsize>(observed.size()));
@@ -39,11 +63,20 @@ void verify_payload(const std::filesystem::path &path) {
 void verify_publish_and_refuse_overwrite(const std::filesystem::path &path) {
   {
     lead_a1::JackDacCapture capture(path);
+    MidiLog midi(path);
+    const auto restore_clog = [](std::streambuf *prior) { std::clog.rdbuf(prior); };
+    const std::unique_ptr<std::streambuf, decltype(restore_clog)> prior(std::clog.rdbuf(&midi),
+                                                                        restore_clog);
     capture.receive(frame);
-    check(std::filesystem::file_size(path) == 0, "The DAC callback did file I/O");
+    constexpr std::uint8_t note = 64;
+    capture.receive_midi(note);
+    check(std::filesystem::file_size(path) == 0 && midi.str().empty(),
+          "A capture callback did file or log I/O");
     capture.flush();
     capture.flush();
     verify_payload(path);
+    check(midi.str() == "UART1 read byte 64\n" && midi.published_dac_bytes() == record_bytes,
+          "The UART read was published before the DAC records from the same boundary");
   }
   bool rejected = false;
   try {

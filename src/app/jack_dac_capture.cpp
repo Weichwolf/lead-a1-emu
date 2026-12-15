@@ -48,20 +48,21 @@ void JackDacCapture::receive_midi(std::uint8_t byte) noexcept {
 
 void JackDacCapture::flush() {
   if (overflow_) { throw std::runtime_error("Capture did not drain before the buffer filled"); }
-  if (midi_size_ != 0) {
-    for (auto byte : std::span(midi_).first(midi_size_)) {
-      std::clog << "UART1 read byte " << static_cast<unsigned>(byte) << '\n';
-    }
-    std::clog.flush();
-    midi_size_ = 0;
+  if (size_ != 0) {
+    const auto records = std::as_bytes(std::span(records_).first(size_));
+    stream_.write(reinterpret_cast<const char *>(records.data()),
+                  static_cast<std::streamsize>(records.size()));
+    stream_.flush();
+    if (!stream_) { throw std::runtime_error("Cannot write complete DAC capture records"); }
+    size_ = 0;
   }
-  if (size_ == 0) { return; }
-  const auto records = std::as_bytes(std::span(records_).first(size_));
-  stream_.write(reinterpret_cast<const char *>(records.data()),
-                static_cast<std::streamsize>(records.size()));
-  stream_.flush();
-  if (!stream_) { throw std::runtime_error("Cannot write complete DAC capture records"); }
-  size_ = 0;
+  if (midi_size_ == 0) { return; }
+  // A UART marker lets the reader measure the DAC window after a MIDI byte.
+  for (auto byte : std::span(midi_).first(midi_size_)) {
+    std::clog << "UART1 read byte " << static_cast<unsigned>(byte) << '\n';
+  }
+  std::clog.flush();
+  midi_size_ = 0;
 }
 
 }
