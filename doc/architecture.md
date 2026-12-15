@@ -67,15 +67,13 @@ McASP/DMA exchange. [Blofeld coupling](https://github.com/Weichwolf/blofeld-emu/
 
 ## Preparation and runtime cost
 
-The host takes the semantic ARM image from `armv5::Core::lower` and compiles
-its LLVM module as sequential object partitions. An independent export and its
-local direct-call helpers form one partition. The host releases the export's
-original IR before its object is emitted. Modules with shared globals, block
-addresses or other coupled definitions use LLVM's general module splitter.
-On glibc, the host returns free heap pages after lowering, object emission and
-native binding. All objects are registered before symbol lookup, which resolves
-references between partitions. The core receives the same semantic image and
-the prepared addresses for every export before execution.
+The ARM and SHARC cores each emit a native unit through their `NativeBuilder`
+interface. The host compiles each unit's LLVM module to an object and releases
+its module before the next unit. The ARM provider materializes each object
+before accepting another unit. The SHARC provider registers the objects before
+symbol lookup resolves branches across units. Both cores bind their prepared
+entries before executing an image. On glibc the host returns free heap pages
+after preparation.
 The pinned core shares indirect target tables across the sites in each unit.
 The SPORT handler prefix prepares the interrupted MODE1 value and the
 handler's literal value. The VM prepares the straight-line SIMD portion from
@@ -114,12 +112,13 @@ with the current pin takes 41 seconds and peaks at 1.05 GiB from saved
 original memory. The regression also measures guest execution and SHARC
 preparation.
 
-The SHARC host preparer returns unused glibc arena pages after lowering,
-simplifying and binding. In an isolated Release comparison on Linux x86-64,
-preparing two variants of one original SPORT section leaves 203,420 KiB
-resident after the second bind, down from 650,748 KiB. Peak preparation RSS
-is 1,616,144 KiB, compared with 1,627,644 KiB before reclamation. The two
-native object hashes and the declared access counts match across runs.
+In an isolated Linux x86-64 Release comparison, preparing two variants of one
+original SPORT section used 1,416,832 KiB peak RSS with unit emission and
+1,617,088 KiB with whole-image emission. Preparation took about 90 seconds in
+both cases and preserved 76 declared data accesses per variant.
+With the unit-emission prototype and dedicated SHARC threads, two Release
+ARM0 launches reproduced the startup regression boundary at a maximum
+of 2,919.1 MiB RSS.
 
 The SHARC startup adapter binds separate prepared images for the boot kernel, loader setup, record handling, finalizer and restored arithmetic loop. It checks the live P1I vector against the prepared word after DMA and executes the retained delay slot from the earlier image. After RTI it prepares the restored loop from executable SRAM with the live LADDR condition, MODE1 and effective SYSCTL width. The chosen VM response completes the conflicting fetch after the parallel PM write. The next pass uses the replacement word read from SRAM, and the core retains the buffered loop tail across the new binding. The delayed SYSCTL change takes effect through the following real instruction. [SHARC startup adapter](../src/vi/dsp/sharc_startup.cpp) · [Deferred memory response reference](sharc-fetch-memory.txt)
 

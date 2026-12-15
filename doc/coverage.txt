@@ -371,6 +371,11 @@ ID  State    Current evidence / remaining work
              Idle DMA intervals preserve bus phase, producer priority and the
              first following grant. Pending control writes and active requests
              retain clock-by-clock arbitration.
+             SHARC pin 13400d3 exposes per-unit native preparation. The VM
+             compiles those units to objects and resolves their cross-unit
+             links before installing each image. The isolated SPORT comparison
+             preserves 76 declared accesses per variant and reduces compiler
+             peak RSS by 200,256 KiB.
              SHARC pin 290651e certifies straight-line register work. The VM
              runs each SHARC on a dedicated host thread and samples its state
              at the board calendar's completion boundary. Owned checks verify

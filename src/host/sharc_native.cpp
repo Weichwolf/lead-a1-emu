@@ -3,14 +3,15 @@
 
 #include "host/compiler_heap.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <llvm/ADT/StringRef.h>
 #include <llvm/Analysis/CGSCCPassManager.h>
 #include <llvm/Analysis/LoopAnalysisManager.h>
 #include <llvm/Bitcode/BitcodeReader.h>
+#include <llvm/ExecutionEngine/Orc/IRCompileLayer.h>
 #include <llvm/ExecutionEngine/Orc/JITTargetMachineBuilder.h>
 #include <llvm/ExecutionEngine/Orc/LLJIT.h>
-#include <llvm/IR/Constants.h>
 #include <llvm/IR/Function.h>
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Module.h>
@@ -26,7 +27,10 @@
 #include <llvm/Transforms/Scalar/SROA.h>
 #include <memory>
 #include <sharc/core.hpp>
+#include <span>
 #include <stdexcept>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -62,49 +66,62 @@ void simplify(llvm::Module &module, llvm::TargetMachine &machine) {
   pipeline.run(module, modules);
 }
 
+class SharcObjects {
+public:
+  SharcObjects() {
+    static const bool native_ready =
+        !llvm::InitializeNativeTarget() && !llvm::InitializeNativeTargetAsmPrinter();
+    if (!native_ready) { throw std::runtime_error("LLVM native target initialization failed"); }
+    auto target = unwrap(llvm::orc::JITTargetMachineBuilder::detectHost());
+    target.setCodeGenOptLevel(llvm::CodeGenOptLevel::None);
+    machine_ = unwrap(target.createTargetMachine());
+    jit_ = unwrap(llvm::orc::LLJITBuilder().setJITTargetMachineBuilder(std::move(target)).create());
+  }
+
+  sharc::NativeBuilder builder() noexcept {
+    return {.owner = this, .emit = emit, .finish = finish};
+  }
+
+private:
+  static void emit(void *owner, std::string_view name, std::span<const std::byte> bitcode) {
+    auto &self = *static_cast<SharcObjects *>(owner);
+    llvm::LLVMContext context;
+    const llvm::StringRef bytes(reinterpret_cast<const char *>(bitcode.data()), bitcode.size());
+    auto module = unwrap(llvm::parseBitcodeFile(llvm::MemoryBufferRef(bytes, name), context));
+    module->setDataLayout(self.jit_->getDataLayout());
+    module->setTargetTriple(self.jit_->getTargetTriple().str());
+    const auto *entry = module->getFunction(name);
+    if (entry == nullptr || entry->isDeclaration() || !entry->hasPrefixData()) {
+      throw std::runtime_error("Missing native SHARC entry or prefix: " + std::string(name));
+    }
+    simplify(*module, *self.machine_);
+    auto &compile = self.jit_->getIRCompileLayer().getCompiler();
+    check(self.jit_->addObjectFile(unwrap(compile(*module))));
+  }
+
+  static sharc::NativeSymbols finish(void *owner, std::span<const std::string> exports) {
+    auto &self = *static_cast<SharcObjects *>(owner);
+    std::vector<sharc::NativeSymbol> symbols;
+    symbols.reserve(exports.size());
+    // Resolve inter-unit branches after all objects are available to the linker.
+    for (const auto &name : exports) {
+      const auto address = unwrap(self.jit_->lookup(name));
+      symbols.push_back({.name = name, .address = static_cast<std::uintptr_t>(address.getValue())});
+    }
+    return {.entries = std::move(symbols), .lifetime = std::move(self.jit_)};
+  }
+
+  std::unique_ptr<llvm::TargetMachine> machine_;
+  std::shared_ptr<llvm::orc::LLJIT> jit_;
+};
+
 }
 
 sharc::NativeImage prepare_sharc(const sharc::CodeImage &code,
                                  const std::vector<std::uint32_t> &mode1_contexts) {
-  const auto semantic =
-      sharc::Core::lower(code, {.callbacks = {}, .mode1_contexts = mode1_contexts});
-  detail::release_compiler_heap();
-  static const bool native_ready =
-      !llvm::InitializeNativeTarget() && !llvm::InitializeNativeTargetAsmPrinter();
-  if (!native_ready) { throw std::runtime_error("LLVM native target initialization failed"); }
-  auto target = unwrap(llvm::orc::JITTargetMachineBuilder::detectHost());
-  target.setCodeGenOptLevel(llvm::CodeGenOptLevel::None);
-  const auto machine = unwrap(target.createTargetMachine());
-  auto jit = std::shared_ptr<llvm::orc::LLJIT>(
-      unwrap(llvm::orc::LLJITBuilder().setJITTargetMachineBuilder(std::move(target)).create()));
-  auto context = std::make_unique<llvm::LLVMContext>();
-  const auto bitcode = semantic.bitcode();
-  const llvm::StringRef bytes(reinterpret_cast<const char *>(bitcode.data()), bitcode.size());
-  auto module = unwrap(llvm::parseBitcodeFile(llvm::MemoryBufferRef(bytes, "sharc"), *context));
-  module->setDataLayout(jit->getDataLayout());
-  module->setTargetTriple(jit->getTargetTriple().str());
-
-  for (const auto &name : semantic.exports()) {
-    auto *entry = module->getFunction(name);
-    if (entry == nullptr || entry->isDeclaration()) {
-      throw std::runtime_error("Missing native SHARC export " + name);
-    }
-    // The function sanitizer reads the eight bytes before an indirect call target.
-    if (!entry->hasPrefixData()) {
-      entry->setPrefixData(llvm::ConstantInt::get(llvm::Type::getInt64Ty(*context), 0));
-    }
-  }
-  simplify(*module, *machine);
-  detail::release_compiler_heap();
-  check(jit->addIRModule(llvm::orc::ThreadSafeModule(std::move(module), std::move(context))));
-  std::vector<sharc::NativeSymbol> symbols;
-  symbols.reserve(semantic.exports().size());
-  for (const auto &name : semantic.exports()) {
-    const auto address = unwrap(jit->lookup(name));
-    symbols.push_back({.name = name, .address = static_cast<std::uintptr_t>(address.getValue())});
-  }
-  auto native =
-      sharc::Core::bind(semantic, {.entries = std::move(symbols), .lifetime = std::move(jit)});
+  SharcObjects objects;
+  auto native = sharc::Core::compile(
+      code, {.callbacks = {}, .mode1_contexts = mode1_contexts}, objects.builder());
   detail::release_compiler_heap();
   return native;
 }
