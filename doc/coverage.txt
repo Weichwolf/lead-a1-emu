@@ -1568,6 +1568,14 @@ ID  State    Current evidence / remaining work
              3,593.3 and 3,730.3 MiB. Held-note CPU load is 13.70% and
              13.89% of eight logical CPUs. The first WAV is byte-identical
              to the corresponding earlier reference.
+             A separate Slot B launch reaches the same original readiness
+             boundary. The UART consumes the three Slot Enable bytes, then
+             the ARM stops at undeclared PC 0xc0001524 in variant 1024.
+             The application profile declares this entry and its reachable
+             direct successors in the existing code group. An isolated
+             ARM926 comparison with 18 authored data states matches 6,319
+             PCs, final registers and RAM, exercising all 91 added words.
+             The coupled Slot B note and DSP descriptor behavior remain open.
              Other slot and output routes, sustained playback and
              real-time throughput remain open.
              See dsp-roles.txt.

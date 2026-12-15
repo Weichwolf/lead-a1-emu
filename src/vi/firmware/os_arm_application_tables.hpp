@@ -1722,6 +1722,11 @@ inline constexpr auto a1r_foreground_callback_ranges = std::to_array<ArmRange>({
 
 // Original UART1 parser and foreground dispatcher for MIDI Slot Enable.
 inline constexpr auto a1r_midi_slot_control_ranges = std::to_array<ArmRange>({
+    {.start = 0xc00012b8, .end = 0xc00012d4}, {.start = 0xc0001320, .end = 0xc000135c},
+    {.start = 0xc0001364, .end = 0xc0001388}, {.start = 0xc00013cc, .end = 0xc0001420},
+    {.start = 0xc000143c, .end = 0xc000147c}, {.start = 0xc00014a0, .end = 0xc00014e8},
+    {.start = 0xc0001524, .end = 0xc0001538},
+
     {.start = 0xc010e2a0, .end = 0xc010e2b4}, {.start = 0xc0131920, .end = 0xc0131940},
     {.start = 0xc013197c, .end = 0xc0131988}, {.start = 0xc0131998, .end = 0xc01319b0},
     {.start = 0xc01319c8, .end = 0xc01319d0}, {.start = 0xc0136d6c, .end = 0xc0136d8c},
