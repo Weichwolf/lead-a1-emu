@@ -1552,6 +1552,13 @@ ID  State    Current evidence / remaining work
              4,189.7 and 3,952.7 MiB. During the restarted held note the
              ARM, DSP0 and DSP1 use 88.53%, 11.73% and 10.73% of one
              logical CPU respectively. Total VM load is 13.88% of eight.
+             A cold CLI run with ARMv5 4999e00 and SHARC 947e405 reaches
+             the same readiness clock and SHARC states. The original UART
+             consumes all nine Slot A MIDI bytes. JACK receives all 2,416
+             nonzero stereo DAC frames bit for bit, and the saved WAV
+             matches the earlier reference byte for byte. Its guest span
+             is 50.313 ms, its JACK span is 483.552 s, and peak VM RSS is
+             3,593.3 MiB. Held-note CPU load is 13.70% of eight logical CPUs.
              Other slot and output routes, sustained playback and
              real-time throughput remain open.
              See dsp-roles.txt.
