@@ -1762,6 +1762,22 @@ inline constexpr auto a1r_midi_slot_control_ranges = std::to_array<ArmRange>({
     {.start = 0xc016451c, .end = 0xc0164524}, {.start = 0xc0164f0c, .end = 0xc0164f20},
 });
 
+// Original clock, SysEx, and Program Change paths checked with ARM926.
+inline constexpr auto a1r_midi_command_ranges = std::to_array<ArmRange>({
+    {.start = 0xc010e500, .end = 0xc010e550}, {.start = 0xc0130440, .end = 0xc013046c},
+    {.start = 0xc0130470, .end = 0xc01304a8}, {.start = 0xc01304ac, .end = 0xc01304b4},
+    {.start = 0xc01319f4, .end = 0xc0131a1c}, {.start = 0xc0131a24, .end = 0xc0131a50},
+    {.start = 0xc0131a8c, .end = 0xc0131af4}, {.start = 0xc0131be8, .end = 0xc0131c54},
+    {.start = 0xc0131fe8, .end = 0xc0131ffc}, {.start = 0xc0133b8c, .end = 0xc0133b9c},
+    {.start = 0xc0136d94, .end = 0xc0136d9c}, {.start = 0xc0163148, .end = 0xc01631b0},
+    {.start = 0xc0163438, .end = 0xc016349c}, {.start = 0xc01635f8, .end = 0xc0163698},
+    {.start = 0xc0163928, .end = 0xc0163940}, {.start = 0xc0163994, .end = 0xc01639a8},
+    {.start = 0xc01639b0, .end = 0xc01639c4}, {.start = 0xc01639e8, .end = 0xc0163a28},
+    {.start = 0xc0163a50, .end = 0xc0163a9c}, {.start = 0xc0163b00, .end = 0xc0163b20},
+    {.start = 0xc0163b98, .end = 0xc0163c58}, {.start = 0xc01646c0, .end = 0xc01646fc},
+    {.start = 0xc0164784, .end = 0xc016478c}, {.start = 0xc0164f48, .end = 0xc0164f5c},
+});
+
 // The first a1r_startup_mmu_jump_count entries are the ARM0 startup prefix.
 inline constexpr auto a1r_mmu_jumps = std::to_array<RuntimeJump>({
     {.source_group = 0xc0000000, .target = 0xc015db68},
@@ -8971,6 +8987,7 @@ inline constexpr auto a1r_mmu_jumps = std::to_array<RuntimeJump>({
     {.source_group = 0xc0140000, .target = 0xc0121188},
     {.source_group = 0xc0140000, .target = 0xc0139730},
     {.source_group = 0xc0140000, .target = 0xc0139760},
+    {.source_group = 0xc0140000, .target = 0xc010e524},
     {.source_group = 0xc0160000, .target = 0xc013973c},
     // Foreground timer callback reached after late UART receive.
     {.source_group = 0xc0000000, .target = 0xc01504d8},
@@ -8986,6 +9003,8 @@ inline constexpr auto a1r_mmu_jumps = std::to_array<RuntimeJump>({
     {.source_group = 0xc0108000, .target = 0xc01319c8},
     {.source_group = 0xc0108000, .target = 0xc0148558},
     {.source_group = 0xc0108000, .target = 0xc014945c},
+    {.source_group = 0xc0108000, .target = 0xc0130464},
+    {.source_group = 0xc0108000, .target = 0xc01304a0},
     {.source_group = 0xc0128000, .target = 0xc0136d8c},
     {.source_group = 0xc0130000, .target = 0xc010e2b0},
     {.source_group = 0xc0130000, .target = 0xc013be58},
@@ -9017,6 +9036,7 @@ inline constexpr auto a1r_mmu_jumps = std::to_array<RuntimeJump>({
     {.source_group = 0xc0180000, .target = 0xc015a570},
     {.source_group = 0xc0148000, .target = 0xc0001594},
     {.source_group = 0xc0148000, .target = 0xc00015bc},
+    {.source_group = 0xc0148000, .target = 0xc010e548},
     // Foreground timer callback while the original note is held.
     {.source_group = 0xc0000000, .target = 0xc011ad84},
     {.source_group = 0xc0010000, .target = 0xc002a970},
@@ -9111,6 +9131,8 @@ inline constexpr auto a1r_mmu_jumps = std::to_array<RuntimeJump>({
     {.source_group = 0xc0118000, .target = 0xc0017d18},
     {.source_group = 0xc0128000, .target = 0xc00026c8},
     {.source_group = 0xc0130000, .target = 0xc01865ac},
+    {.source_group = 0xc0130000, .target = 0xc010e410},
+    {.source_group = 0xc0130000, .target = 0xc010e500},
     {.source_group = 0xc0158000, .target = 0xc01bab78},
     {.source_group = 0xc0180000, .target = 0xc0137eb0},
     {.source_group = 0xc0180000, .target = 0xc0159c48},
@@ -9123,6 +9145,8 @@ inline constexpr auto a1r_mmu_jumps = std::to_array<RuntimeJump>({
     // Shift callback continuations observed in the original panel interrupt.
     {.source_group = 0xc0158000, .target = 0xc0169c18},
     {.source_group = 0xc0158000, .target = 0xc0169be0},
+    {.source_group = 0xc0158000, .target = 0xc0131fe8},
+    {.source_group = 0xc0158000, .target = 0xc0164f48},
     {.source_group = 0xc0168000, .target = 0xc0159a2c},
     {.source_group = 0xc0170000, .target = 0xc0169c3c},
     {.source_group = 0xc0170000, .target = 0xc0169c4c},
@@ -9162,6 +9186,16 @@ inline constexpr auto a1r_mmu_jumps = std::to_array<RuntimeJump>({
     {.source_group = 0xc0068000, .target = 0xc0061c78},
     {.source_group = 0xc0170000, .target = 0xc0061a9c},
     {.source_group = 0xc0170000, .target = 0xc0061ca4},
+    {.source_group = 0xc0170000, .target = 0xc016319c},
+    {.source_group = 0xc0170000, .target = 0xc0163488},
+    {.source_group = 0xc0170000, .target = 0xc016355c},
+    {.source_group = 0xc0170000, .target = 0xc016356c},
+    {.source_group = 0xc0170000, .target = 0xc01635d4},
+    {.source_group = 0xc0170000, .target = 0xc01635e4},
+    {.source_group = 0xc0170000, .target = 0xc0163684},
+    {.source_group = 0xc0170000, .target = 0xc0163b18},
+    {.source_group = 0xc0170000, .target = 0xc0163bac},
+    {.source_group = 0xc0170000, .target = 0xc0163bf0},
 });
 
 inline constexpr std::size_t a1r_startup_mmu_range_count = 85;
