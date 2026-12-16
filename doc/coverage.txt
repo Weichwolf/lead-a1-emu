@@ -591,6 +591,15 @@ ID  State    Current evidence / remaining work
              continuation from 5,505,831 through 5,700,000 board ticks.
              The owned transfer case checks the saved return PC, CPSR and
              IRQ entry clocks without destination retirement.
+             A fresh JACK process with SHARC 529d1db repeats readiness
+             at board tick 88,564,249 with both original DSPs released.
+             During its held note, runtime variant 1061 stops at the
+             existing MIDI output service entry 0xc0162a58. The profile
+             declares that transfer. Four isolated original call and
+             return tests match 56 ARM926 instruction PCs, registers and
+             memory in Release and ASan/UBSan. The calls exercise the
+             no-work and backend-not-ready returns with authored inputs.
+             The coupled repeat with the new transfer remains open.
              The OS handles five Timer0 TINT34 requests before configuring
              SPI0 and reading NOR ID 20 ba 16 via CS0. The VM handoff
              enables SPI0 in PSC0, supplies the functional pad routes and a
@@ -1501,8 +1510,8 @@ ID  State    Current evidence / remaining work
              dispatch. Separate logical-event probes cover press, release
              and note selection through the internal voice queue.
              Physical scan, continuous dispatch and sound remain open.
-4   partial  Normal JACK launches deliver a complete note-on through UART1
-             to the unmodified OS. An isolated original dispatcher using
+4   partial  Normal JACK launches deliver complete Note-on and Note-off
+             through UART1 to the unmodified OS. An isolated dispatcher using
              captured ARM state and supplied FLAG1 responses processes all
              128 values of oscillator CC 30 and yields 47 distinct selectors.
              Both DSP streams carry the same phase routine bank. The VM
@@ -1510,7 +1519,7 @@ ID  State    Current evidence / remaining work
              in each of the eight application phase callback sections.
              Playback coverage for the 47 selectors remains open. Bounded
              original standard USB requests verify the OS and TP descriptor
-             replies through the send call. Note-off, program/bank changes,
+             replies through the send call. Program/bank changes,
              clock, SysEx, USB enumeration and Sound Manager remain open.
              The Linux JACK inlet preserves event offsets within each host
              period and serializes bytes at 31,250 baud on UART1. An owned
@@ -1586,6 +1595,12 @@ ID  State    Current evidence / remaining work
              in the coupled run in the independent replay's order.
              The fresh process repeats the slot selection, all nine UART1
              reads and the same twenty ordered release commands.
+             An isolated replay of the original buffered MIDI output
+             service exercises a busy UART and two transmit-ready status
+             values. Six authored inputs match 420 ARM926 instruction PCs,
+             ten ordered UART accesses, final registers and RAM in Release
+             and ASan/UBSan. The replay checks one-byte service and the
+             raw queue read-index wrap. Coupled MIDI output remains open.
              Other MIDI messages and slot routes remain open.
 5   partial  Owned SPORT serial/framing, DMA and buffer checks cover component
              behavior. Firmware and family timing establish conditional
@@ -1659,6 +1674,16 @@ ID  State    Current evidence / remaining work
              3,593.3 and 3,730.3 MiB. Held-note CPU load is 13.70% and
              13.89% of eight logical CPUs. The first WAV is byte-identical
              to the corresponding earlier reference.
+             With SHARC 529d1db, a normal launch delivers 2,418 nonzero
+             stereo frames bit for bit through JACK including Note-off.
+             The 50.354 ms guest interval takes 431.861 s in the JACK
+             graph at a peak VM RSS of 3,593.0 MiB. A new process repeats
+             the readiness report and generates 130 consecutive nonzero
+             stereo DAC frames before the ARM callback stop in item 3.
+             All 2,470 stamped DAC frames agree with the first launch.
+             The two SHARC threads overlap for 15.215 ms and 9.551 ms in
+             four-second held-note samples. Total ARM and DSP thread
+             time is 13.39% and 13.53% of eight logical CPUs.
              A separate Slot B launch reaches the same original readiness
              boundary. The UART consumes the three Slot Enable bytes, then
              the ARM stops at undeclared PC 0xc0001524 in variant 1024.
