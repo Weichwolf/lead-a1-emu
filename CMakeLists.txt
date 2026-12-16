@@ -39,6 +39,7 @@ target_link_libraries(lead_a1_board PUBLIC armv5::core sharc::core lead_a1_quali
 add_library(lead_a1_vm STATIC
   src/host/arm_native.cpp
   src/host/eeprom_file.cpp
+  src/host/native_object_cache.cpp
   src/host/sharc_native.cpp
   src/vi/board/mcu_startup_io.cpp
   src/vi/dsp/board/sharc_application_io.cpp
@@ -199,6 +200,16 @@ if(BUILD_TESTING)
   target_link_libraries(lead-a1-mcu-startup-test PRIVATE LLVM lead_a1_board)
   add_test(NAME eeprom_persistence COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/test/eeprom_persistence_test.py" $<TARGET_FILE:lead-a1-mcu-startup-test>)
+  lead_a1_test(lead-a1-native-cache-test test/native_object_cache_test.cpp native_object_cache lead_a1_vm)
+  target_include_directories(lead-a1-native-cache-test PRIVATE src)
+  target_include_directories(lead-a1-native-cache-test SYSTEM PRIVATE ${LLVM_INCLUDE_DIRS})
+  target_link_libraries(lead-a1-native-cache-test PRIVATE lead_a1_quality LLVM Threads::Threads)
+  add_executable(lead-a1-arm-cache-test test/arm_native_cache_test.cpp)
+  target_include_directories(lead-a1-arm-cache-test PRIVATE src)
+  target_link_libraries(lead-a1-arm-cache-test PRIVATE lead_a1_quality lead_a1_vm armv5::core LLVM)
+  add_test(NAME arm_native_object_reuse COMMAND "${Python3_EXECUTABLE}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/test/arm_native_cache_test.py" $<TARGET_FILE:lead-a1-arm-cache-test>)
+  list(APPEND hardware_tests lead-a1-arm-cache-test)
   lead_a1_test(lead-a1-firmware-test test/firmware_test.cpp firmware_structure lead_a1_core)
   lead_a1_test(lead-a1-image-test test/image_test.cpp image_sections lead_a1_core)
   add_test(NAME native_processors COMMAND lead-a1-emu --check-cores)
