@@ -443,6 +443,12 @@ ID  State    Current evidence / remaining work
              diagnostic run crosses the original STRD with SP 0x8001e5e4
              and then stops at the undeclared runtime entry 0xc0169bcc.
              The persistent EEPROM working copy remains unchanged.
+             ARMv5 pin 487d4e3 indexes prepared transitions by source
+             variant and target PC. The ARM926 fixture checks live CP15
+             mapping selection when two transitions have the same
+             address. The authored 512-edge dispatch benchmark improves
+             from 1.79 to 0.28 us including snapshot restoration. The
+             whole-VM effect remains to be measured.
              SHARC pin 290651e certifies straight-line register work. The VM
              runs each SHARC on a dedicated host thread and samples its state
              at the board calendar's completion boundary. Owned checks verify
