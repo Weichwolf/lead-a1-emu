@@ -2,6 +2,8 @@
 #include "host/arm_native.hpp"
 
 #include "host/compiler_heap.hpp"
+#include "host/native_object_cache.hpp"
+#include "host/native_object_key.hpp"
 
 #include <armv5/core.hpp>
 #include <cstddef>
@@ -39,33 +41,68 @@ template <class T> T unwrap(llvm::Expected<T> result) {
   return std::move(*result);
 }
 
-std::shared_ptr<llvm::orc::LLJIT> create_jit() {
+llvm::orc::JITTargetMachineBuilder configure_target() {
   static const bool native_ready =
       !llvm::InitializeNativeTarget() && !llvm::InitializeNativeTargetAsmPrinter();
   if (!native_ready) { throw std::runtime_error("LLVM native target initialization failed"); }
   auto target = unwrap(llvm::orc::JITTargetMachineBuilder::detectHost());
   target.setCodeGenOptLevel(llvm::CodeGenOptLevel::None);
-  return unwrap(llvm::orc::LLJITBuilder().setJITTargetMachineBuilder(std::move(target)).create());
+  return target;
 }
 
 class ArmObjects {
 public:
   armv5::NativeBuilder builder() noexcept {
-    return {.owner = this, .emit = emit, .finish = finish};
+    return {.owner = this, .emit = emit, .finish = finish, .reuse = reuse};
   }
 
 private:
   static void emit(void *owner, std::string_view name, std::span<const std::byte> bitcode) {
     auto &self = *static_cast<ArmObjects *>(owner);
-    self.add(name, bitcode);
+    auto object = self.compile(name, bitcode);
+    const auto &cache = detail::native_object_cache();
+    if (cache.enabled()) { cache.store(self.key(name), *object); }
+    check(self.jit_->addObjectFile(std::move(object)));
     detail::release_compiler_heap();
-    // Materialize each object before the compiler allocates the next unit.
-    const auto address = unwrap(self.jit_->lookup(llvm::StringRef(name)));
-    self.symbols_.push_back(
+    self.record(name, unwrap(self.jit_->lookup(llvm::StringRef(name))));
+  }
+
+  static bool reuse(void *owner, std::string_view name) {
+    auto &self = *static_cast<ArmObjects *>(owner);
+    const auto &cache = detail::native_object_cache();
+    if (!cache.enabled()) { return false; }
+    auto object = cache.load(self.key(name));
+    if (!object) { return false; }
+    const auto transaction = self.jit_->getMainJITDylib().createResourceTracker();
+    if (auto error = self.jit_->addObjectFile(transaction, std::move(object))) {
+      llvm::consumeError(std::move(error));
+      check(transaction->remove());
+      return false;
+    }
+    auto address = self.jit_->lookup(llvm::StringRef(name));
+    if (!address) {
+      llvm::consumeError(address.takeError());
+      check(transaction->remove());
+      return false;
+    }
+    self.record(name, *address);
+    return true;
+  }
+
+  void record(std::string_view name, llvm::orc::ExecutorAddr address) {
+    symbols_.push_back(
         {.name = std::string(name), .address = static_cast<std::uintptr_t>(address.getValue())});
   }
 
-  void add(std::string_view name, std::span<const std::byte> bitcode) {
+  [[nodiscard]] detail::NativeObjectCache::Key key(std::string_view name) {
+    return detail::native_object_key(
+        {.core = armv5::Core::compiler_identity(), .pipeline = "arm-exact-strip-debug-o0-v1"},
+        target_,
+        name);
+  }
+
+  std::unique_ptr<llvm::MemoryBuffer> compile(std::string_view name,
+                                              std::span<const std::byte> bitcode) {
     llvm::LLVMContext context;
     const llvm::StringRef bytes(reinterpret_cast<const char *>(bitcode.data()), bitcode.size());
     auto module = unwrap(llvm::parseBitcodeFile(llvm::MemoryBufferRef(bytes, "armv5"), context));
@@ -78,7 +115,7 @@ private:
       throw std::runtime_error("Missing native ARM entry or prefix: " + std::string(name));
     }
     auto &compile = jit_->getIRCompileLayer().getCompiler();
-    check(jit_->addObjectFile(unwrap(compile(*module))));
+    return unwrap(compile(*module));
   }
 
   static armv5::NativeSymbols finish(void *owner, std::span<const std::string> /*exports*/) {
@@ -87,7 +124,9 @@ private:
     return {.symbols = self.symbols_, .lifetime = std::move(self.jit_), .report = {}};
   }
 
-  std::shared_ptr<llvm::orc::LLJIT> jit_{create_jit()};
+  llvm::orc::JITTargetMachineBuilder target_{configure_target()};
+  std::shared_ptr<llvm::orc::LLJIT> jit_{
+      unwrap(llvm::orc::LLJITBuilder().setJITTargetMachineBuilder(target_).create())};
   std::vector<armv5::NativeSymbols::Symbol> symbols_;
 };
 
