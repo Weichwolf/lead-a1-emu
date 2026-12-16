@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -116,25 +117,32 @@ SharcDmaFabricState SharcDmaFabric::snapshot() const {
   return {.memory_bus = bus_.state(), .arbiter = arbiter_.snapshot(), .chain = chain_};
 }
 
-SharcDmaFabric::Candidates SharcDmaFabric::candidates() const {
-  Candidates result;
-  const auto spi = spi_.dma_word_request();
-  if (spi) { result.values[result.count++] = {.group = SharcDmaGroup::spi, .request = *spi}; }
-  const auto pdap = pdap_.dma_request();
-  if (pdap) { result.values[result.count++] = {.group = SharcDmaGroup::idp, .request = *pdap}; }
+std::size_t SharcDmaFabric::candidates(std::span<SharcDmaCandidate> output) const {
+  std::size_t count{};
+  const auto append = [&output, &count](SharcDmaCandidate candidate) {
+    output[count] = candidate;
+    return ++count == output.size();
+  };
+  if (const auto request = spi_.dma_word_request();
+      request && append({.group = SharcDmaGroup::spi, .request = *request})) {
+    return count;
+  }
+  if (const auto request = pdap_.dma_request();
+      request && append({.group = SharcDmaGroup::idp, .request = *request})) {
+    return count;
+  }
   for (unsigned int port = 0; port < sports_.size(); ++port) {
     if (sports_[port] == nullptr) { break; }
     for (unsigned int lane = 0; lane < sport_channels.size(); ++lane) {
-      const auto &dma = sports_[port]->dma(sport_channels[lane]);
-      const auto request = dma.request();
-      if (request) {
-        result.values[result.count++] = {.group = sport_groups[port / 2],
-                                         .channel = (port % 2 == 0 ? 2U : 0U) + lane,
-                                         .request = *request};
+      const auto request = sports_[port]->dma(sport_channels[lane]).request();
+      if (request && append({.group = sport_groups[port / 2],
+                             .channel = (port % 2 == 0 ? 2U : 0U) + lane,
+                             .request = *request})) {
+        return count;
       }
     }
   }
-  return result;
+  return count;
 }
 
 SharcSportDma *SharcDmaFabric::sport_dma(const SharcDmaCandidate &candidate) const {
@@ -151,8 +159,9 @@ SharcSportDma *SharcDmaFabric::sport_dma(const SharcDmaCandidate &candidate) con
 void SharcDmaFabric::select() {
   if (chain_ || arbiter_.snapshot().transfer) { return; }
   if (pdap_.dma_discard_ready()) { pdap_.discard_dma_word(); }
-  const auto pending = candidates();
-  const auto selected = arbiter_.select(std::span(pending.values).first(pending.count));
+  std::array<SharcDmaCandidate, candidate_capacity> pending{};
+  const auto count = candidates(pending);
+  const auto selected = arbiter_.select(std::span(pending).first(count));
   if (!selected) { return; }
   const auto *dma = sport_dma(*selected);
   if (dma != nullptr && dma->locks_iop_buses()) { chain_ = SharcDmaChainState{.first = *selected}; }
@@ -242,10 +251,11 @@ bool SharcDmaFabric::advance_idle(std::uint64_t clocks) try {
   const auto arbitration = arbiter_.snapshot();
   if (arbitration.transfer) { return false; }
   const auto control = control_.snapshot();
+  std::array<SharcDmaCandidate, 1> first{};
   if (arbitration.mode != control.dma_rotation ||
       std::ranges::any_of(control.dma_commands,
                           [](const auto &command) { return command.has_value(); }) ||
-      pdap_.dma_discard_ready() || candidates().count != 0) {
+      pdap_.dma_discard_ready() || candidates(first) != 0) {
     return false;
   }
   return bus_.advance_idle(clocks);

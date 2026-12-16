@@ -237,6 +237,11 @@ void SharcSport::advance_half_pclk(std::uint32_t half_periods) {
 void SharcSport::observe(SharcSportLines lines) {
   idle();
   require_clock();
+  if (!sport_detail::serial_ready(current_)) {
+    current_.lines = lines;
+    current_.frame_edge = false;
+    return;
+  }
   auto next = current_;
   const sport_detail::DmaStates before{dma_[0].snapshot(), dma_[1].snapshot()};
   const auto actions = sport_detail::wire(next, lines, before);

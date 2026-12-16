@@ -53,6 +53,8 @@ public:
   void abort_instruction() noexcept override;
 
 private:
+  friend class SharcDaiPin;
+  [[nodiscard]] std::optional<bool> output(unsigned int pin) const;
   void require_clock() const;
   [[nodiscard]] SharcDaiEnableState &working();
   [[nodiscard]] const SharcDaiEnableState &working() const;

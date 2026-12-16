@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <span>
 #include <stdexcept>
 
 namespace lead_a1 {
@@ -98,8 +99,16 @@ SharcDaiDataState SharcDaiData::snapshot() const {
 }
 
 SharcDaiDataOutputs SharcDaiData::outputs() const {
-  require_clock();
   SharcDaiDataOutputs result{};
+  outputs(result);
+  return result;
+}
+
+void SharcDaiData::outputs(std::span<std::optional<bool>> result) const {
+  require_clock();
+  if (result.size() > sharc_dai_data_destinations) {
+    throw std::out_of_range("Invalid SHARC DAI data output span");
+  }
   for (unsigned int destination = 0; destination < result.size(); ++destination) {
     const auto index = destination / fields;
     auto value = routed(current_, current_.routes[index], destination);
@@ -110,7 +119,6 @@ SharcDaiDataOutputs SharcDaiData::outputs() const {
     }
     result[destination] = value;
   }
-  return result;
 }
 
 void SharcDaiData::source(unsigned int encoding, std::optional<bool> value) {

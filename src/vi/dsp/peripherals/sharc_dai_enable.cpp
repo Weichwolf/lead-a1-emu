@@ -78,18 +78,20 @@ SharcDaiEnableState SharcDaiEnable::snapshot() const {
 SharcDaiEnableOutputs SharcDaiEnable::outputs() const {
   require_clock();
   SharcDaiEnableOutputs result{};
-  for (unsigned int pin = 0; pin < result.size(); ++pin) {
-    const auto index = pin / fields;
-    const auto field = pin % fields;
-    auto value = level(current_, selector(current_.routes[index], field));
-    const auto pending = current_.pending[index];
-    if (pending && pending->elapsed_pclk >= 2) {
-      const auto target = level(current_, selector(pending->target, field));
-      if (value != target) { value.reset(); }
-    }
-    result[pin] = value;
-  }
+  for (unsigned int pin = 0; pin < result.size(); ++pin) { result[pin] = output(pin); }
   return result;
+}
+
+std::optional<bool> SharcDaiEnable::output(unsigned int pin) const {
+  const auto index = pin / fields;
+  const auto field = pin % fields;
+  auto value = level(current_, selector(current_.routes[index], field));
+  const auto pending = current_.pending[index];
+  if (pending && pending->elapsed_pclk >= 2) {
+    const auto target = level(current_, selector(pending->target, field));
+    if (value != target) { value.reset(); }
+  }
+  return value;
 }
 
 void SharcDaiEnable::source(unsigned int encoding, std::optional<bool> value) {

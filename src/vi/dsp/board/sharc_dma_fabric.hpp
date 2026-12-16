@@ -10,6 +10,7 @@
 #include "vi/dsp/peripherals/sharc_sport.hpp"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -52,13 +53,8 @@ public:
   void retry(); // Actual retained failed grant, with no extra clock or selection.
 
 private:
-  struct Candidates {
-    static constexpr unsigned int capacity = 18;
-    std::array<SharcDmaCandidate, capacity> values{};
-    unsigned int count{};
-  };
-
-  [[nodiscard]] Candidates candidates() const;
+  static constexpr std::size_t candidate_capacity = 18;
+  [[nodiscard]] std::size_t candidates(std::span<SharcDmaCandidate> output) const;
   [[nodiscard]] SharcSportDma *sport_dma(const SharcDmaCandidate &candidate) const;
   void validate_chain(const SharcDmaFabricState &initial, const SharcDmaChainState &chain) const;
   void select();

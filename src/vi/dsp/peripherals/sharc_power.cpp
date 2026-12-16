@@ -3,7 +3,6 @@
 
 #include "vi/memory.hpp"
 
-#include <bit>
 #include <cstdint>
 #include <limits>
 #include <optional>
@@ -12,7 +11,6 @@
 namespace lead_a1 {
 namespace {
 
-constexpr std::uint32_t shutdown_mask = 0x92fff;
 constexpr unsigned int latency = 2;
 constexpr unsigned int accelerator_shift = 17;
 
@@ -26,7 +24,7 @@ SharcAccelerator selection(std::uint32_t value) {
 }
 
 void validate(const SharcPowerState &state) {
-  if ((state.shutdown & ~shutdown_mask) != 0 || state.remaining_pclk > latency ||
+  if ((state.shutdown & ~sharc_pmctl1_shutdown_mask) != 0 || state.remaining_pclk > latency ||
       (state.remaining_pclk == 0 && state.half_elapsed) ||
       (state.accelerator && *state.accelerator > SharcAccelerator::fft)) {
     throw std::invalid_argument("Invalid SHARC PMCTL1 clock/accelerator state");
@@ -39,7 +37,8 @@ void validate(const SharcPowerState &state) {
   }
   const auto accelerator = selection(*state.control);
   if (state.remaining_pclk == 0 &&
-      (state.shutdown != (*state.control & shutdown_mask) || state.accelerator != accelerator)) {
+      (state.shutdown != (*state.control & sharc_pmctl1_shutdown_mask) ||
+       state.accelerator != accelerator)) {
     throw std::invalid_argument("Invalid SHARC PMCTL1 settled outputs");
   }
 }
@@ -65,14 +64,6 @@ SharcPowerState SharcPower::snapshot() const {
   return current_;
 }
 
-bool SharcPower::enabled(SharcClockGate gate) const {
-  const auto mask = static_cast<std::uint32_t>(gate);
-  if (!std::has_single_bit(mask) || (mask & ~shutdown_mask) != 0) {
-    throw std::invalid_argument("Invalid SHARC PMCTL1 clock output");
-  }
-  return (current_.shutdown & mask) == 0;
-}
-
 void SharcPower::advance_pclk(std::uint32_t clocks) {
   if (staged_) { throw std::logic_error("SHARC PMCTL1 PCLK during active instruction"); }
   if (current_.remaining_pclk == 0) { return; }
@@ -83,7 +74,7 @@ void SharcPower::advance_pclk(std::uint32_t clocks) {
   }
   const auto value = current_.control.value();
   const auto accelerator = selection(value);
-  current_.shutdown = value & shutdown_mask;
+  current_.shutdown = value & sharc_pmctl1_shutdown_mask;
   current_.accelerator = accelerator;
   current_.remaining_pclk = 0;
   current_.half_elapsed = false;

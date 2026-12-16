@@ -43,10 +43,6 @@ bool channel_ready(const SharcSportState &state, unsigned int channel) {
   return enabled(effective(state), channel) && ready(state, channel);
 }
 
-bool any_ready(const SharcSportState &state) {
-  return channel_ready(state, 0) || channel_ready(state, 1);
-}
-
 bool selected(const SharcSportState &state) {
   if (!tdm(state)) { return true; }
   constexpr unsigned int register_bits = 32;
@@ -266,6 +262,10 @@ bool ready(const SharcSportState &state, unsigned int channel) {
          (state.sampled[2][2] & multi_enable[channel]) != 0;
 }
 
+bool serial_ready(const SharcSportState &state) {
+  return channel_ready(state, 0) || channel_ready(state, 1);
+}
+
 unsigned int length(const SharcSportState &state) {
   constexpr unsigned int shift = 4;
   constexpr unsigned int mask = 31;
@@ -325,10 +325,6 @@ Actions wire(SharcSportState &state, const SharcSportLines &lines, const DmaStat
   Actions actions{};
   const auto before = state.lines;
   state.lines = lines;
-  if (!any_ready(state)) {
-    state.frame_edge = false;
-    return actions;
-  }
   require_mode(state);
   const auto control = effective(state);
   for (unsigned int channel = 0; channel < state.flush.size(); ++channel) {

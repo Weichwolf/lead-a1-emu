@@ -5,6 +5,7 @@
 #include "vi/dsp/peripherals/sharc_power.hpp"
 #include "vi/memory.hpp"
 
+#include <bit>
 #include <cstdint>
 #include <limits>
 #include <optional>
@@ -85,6 +86,17 @@ std::optional<bool> routed(const SharcDaiPinState &state, std::uint32_t word, un
   return value;
 }
 
+std::optional<bool> pin_output(const SharcDaiPinState &state, unsigned int pin) {
+  const auto index = pin / fields;
+  auto value = routed(state, state.routes[index], pin);
+  const auto pending = state.pending[index];
+  if (pending && pending->half_periods >= earliest_effect) {
+    const auto target = routed(state, pending->target, pin);
+    if (value != target) { value.reset(); }
+  }
+  return value;
+}
+
 }
 
 SharcDaiPin::SharcDaiPin(SharcPower &power, SharcDaiPinState initial)
@@ -105,29 +117,27 @@ SharcDaiPinOutputs SharcDaiPin::outputs() const {
   require_clock();
   SharcDaiPinOutputs result{};
   for (unsigned int pin = 0; pin < result.size(); ++pin) {
-    const auto index = pin / fields;
-    auto value = routed(current_, current_.routes[index], pin);
-    const auto pending = current_.pending[index];
-    if (pending && pending->half_periods >= earliest_effect) {
-      const auto target = routed(current_, pending->target, pin);
-      if (value != target) { value.reset(); }
-    }
-    result[pin] = value;
+    result[pin] = pin_output(current_, pin);
   }
   return result;
 }
 
-SharcDaiPinDrive SharcDaiPin::drives(const SharcDaiEnable &enables) const {
-  const auto data = outputs();
-  const auto enabled = enables.outputs();
+SharcDaiPinDrive SharcDaiPin::drives(const SharcDaiEnable &enables, std::uint32_t mask) const {
+  require_clock();
+  enables.require_clock();
   SharcDaiPinDrive result;
-  for (unsigned int pin = 0; pin < data.size(); ++pin) {
+  auto remaining = mask & ((1U << sharc_dai_pins) - 1);
+  while (remaining != 0) {
+    const auto pin = static_cast<unsigned int>(std::countr_zero(remaining));
     const auto bit = 1U << pin;
-    const auto enable = enabled[pin];
-    const auto value = data[pin];
+    remaining &= ~bit;
+    const auto enable = enables.output(pin);
     if (enable == false) {
       result.high_impedance |= bit;
-    } else if (!enable || !value) {
+      continue;
+    }
+    const auto value = pin_output(current_, pin);
+    if (!enable || !value) {
       result.unresolved |= bit;
     } else if (*value) {
       result.high |= bit;

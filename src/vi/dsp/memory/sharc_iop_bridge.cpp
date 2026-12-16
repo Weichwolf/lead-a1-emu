@@ -171,6 +171,10 @@ SharcIopState SharcIopBridge::state() const {
   return working();
 }
 
+std::optional<SharcIopIntent> SharcIopBridge::request() const noexcept {
+  return working().request;
+}
+
 SharcIopState SharcIopBridge::snapshot() const {
   idle();
   return current_;
