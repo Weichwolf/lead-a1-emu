@@ -143,6 +143,7 @@ void SharcMemory::join(const IoRegion &region) const {
   if (active_ && !region.joined) {
     region.device->begin_instruction();
     region.joined = true;
+    io_joined_ = true;
   }
 }
 
@@ -253,11 +254,14 @@ void SharcMemory::commit_instruction() {
     const auto &entry = writes_[index];
     regions_[entry.region].cells[entry.cell] = entry.value;
   }
-  for (auto &entry : io_) {
-    if (entry.joined) {
-      entry.device->commit_instruction();
-      entry.joined = false;
+  if (io_joined_) {
+    for (auto &entry : io_) {
+      if (entry.joined) {
+        entry.device->commit_instruction();
+        entry.joined = false;
+      }
     }
+    io_joined_ = false;
   }
   write_count_ = 0;
   active_ = false;
@@ -265,11 +269,14 @@ void SharcMemory::commit_instruction() {
 
 void SharcMemory::abort_instruction() noexcept {
   if (!active_) { return; }
-  for (auto &entry : io_) {
-    if (entry.joined) {
-      entry.device->abort_instruction();
-      entry.joined = false;
+  if (io_joined_) {
+    for (auto &entry : io_) {
+      if (entry.joined) {
+        entry.device->abort_instruction();
+        entry.joined = false;
+      }
     }
+    io_joined_ = false;
   }
   write_count_ = 0;
   active_ = false;

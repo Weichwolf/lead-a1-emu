@@ -102,7 +102,7 @@ bool SharcApplicationIo::sport_frame_pending(unsigned int transport) const {
 }
 
 bool SharcApplicationIo::instruction_pending() const {
-  return iop_.state().request.has_value();
+  return iop_.request().has_value();
 }
 
 void SharcApplicationIo::acknowledge_sport_frame(unsigned int transport) {
@@ -135,6 +135,8 @@ void SharcApplicationIo::bind_accesses(std::span<const sharc::AbsoluteDataAccess
   if (!iop_.bound_to(memory_, spi_registers.first_word)) {
     memory_.rebind_io(spi_registers, &spi_, spi_port_);
   }
+  // Preserve the first declaration at each PC when image variants overlap.
+  std::ranges::stable_sort(mapped_accesses, {}, &sharc::AbsoluteDataAccess::pc);
   accesses_ = std::move(mapped_accesses);
 }
 
@@ -166,12 +168,14 @@ void SharcApplicationIo::advance_source_clock(bool enabled) {
 }
 
 std::optional<AccessKind> SharcApplicationIo::issue(std::uint32_t pc) {
-  if (const auto pending = iop_.state().request) {
+  if (const auto pending = iop_.request()) {
     if (pending->pc != pc) { throw std::logic_error("SHARC PC changed during a held IOP access"); }
     return pending->operation;
   }
-  const auto access = std::ranges::find(accesses_, pc, &sharc::AbsoluteDataAccess::pc);
-  if (access == accesses_.end()) { return {}; }
+  if (accesses_.empty() || pc < accesses_.front().pc || pc > accesses_.back().pc) { return {}; }
+  const auto access = std::ranges::partition_point(
+      accesses_, [pc](const sharc::AbsoluteDataAccess &entry) { return entry.pc < pc; });
+  if (access == accesses_.end() || access->pc != pc) { return {}; }
   const auto operation = access->write ? AccessKind::write : AccessKind::read;
   iop_.issue({.pc = pc,
               .address = access->address,

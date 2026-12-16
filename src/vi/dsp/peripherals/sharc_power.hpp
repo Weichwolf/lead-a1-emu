@@ -3,12 +3,15 @@
 
 #include "vi/memory.hpp"
 
+#include <bit>
 #include <cstdint>
 #include <optional>
+#include <stdexcept>
 
 namespace lead_a1 {
 
 inline constexpr std::uint32_t sharc_pmctl1_word = 0x2001;
+inline constexpr std::uint32_t sharc_pmctl1_shutdown_mask = 0x92fff;
 
 enum class SharcClockGate : std::uint32_t {
   uart = 0x1,
@@ -50,7 +53,15 @@ public:
   explicit SharcPower(SharcPowerState initial = {});
   [[nodiscard]] SharcPowerState state() const;
   [[nodiscard]] SharcPowerState snapshot() const;
-  [[nodiscard]] bool enabled(SharcClockGate gate) const;
+
+  [[nodiscard]] bool enabled(SharcClockGate gate) const {
+    const auto mask = static_cast<std::uint32_t>(gate);
+    if (!std::has_single_bit(mask) || (mask & ~sharc_pmctl1_shutdown_mask) != 0) {
+      throw std::invalid_argument("Invalid SHARC PMCTL1 clock output");
+    }
+    return (current_.shutdown & mask) == 0;
+  }
+
   void advance_pclk(std::uint32_t clocks);
   void advance_half_pclk(std::uint32_t half_cycles);
   [[nodiscard]] std::uint64_t read(MemoryAccess access) override;

@@ -49,7 +49,9 @@ public:
   [[nodiscard]] SharcDaiPinState state() const;
   [[nodiscard]] SharcDaiPinState snapshot() const;
   [[nodiscard]] SharcDaiPinOutputs outputs() const;
-  [[nodiscard]] SharcDaiPinDrive drives(const SharcDaiEnable &enables) const;
+  // Mask of physical DAI pads sampled by the caller. Other pads return no drive bits.
+  [[nodiscard]] SharcDaiPinDrive drives(const SharcDaiEnable &enables,
+                                        std::uint32_t mask = (1U << sharc_dai_pins) - 1) const;
   void source(unsigned int encoding, std::optional<bool> value);
   void advance_pclk(std::uint32_t clocks);
   void advance_half_pclk(std::uint32_t half_periods);

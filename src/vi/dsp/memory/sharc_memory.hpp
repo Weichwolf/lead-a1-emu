@@ -113,6 +113,7 @@ private:
   std::size_t write_count_{};
   std::uint32_t pc_{};
   bool active_{};
+  mutable bool io_joined_{};
 };
 
 }

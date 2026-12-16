@@ -57,6 +57,7 @@ public:
                  SharcIoMapping window,
                  SharcIopState initial = {});
   [[nodiscard]] SharcIopState state() const;
+  [[nodiscard]] std::optional<SharcIopIntent> request() const noexcept;
   [[nodiscard]] SharcIopState snapshot() const;
   void issue(SharcIopIntent intent);
   [[nodiscard]] bool ready() const;

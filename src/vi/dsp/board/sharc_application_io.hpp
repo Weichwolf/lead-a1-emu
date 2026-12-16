@@ -127,6 +127,11 @@ private:
   std::vector<sharc::AbsoluteDataAccess> accesses_;
   std::optional<SourceClock> source_clock_;
   std::array<SharcSportLines, sport_count> sport_lines_{};
+  // These levels mirror the inputs initialized in the DAI routers. Changes
+  // to routing registers do not change the incoming electrical levels.
+  std::array<std::optional<bool>, sharc_dai_pins> pad_levels_{};
+  std::array<SharcPcgSignals, 2> routed_pcg_{};
+  std::array<SharcSportSignals, sport_count> routed_sport_{};
   std::optional<SharcDmaFabric> serial_dma_;
 };
 

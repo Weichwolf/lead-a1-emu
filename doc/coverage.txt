@@ -1613,6 +1613,10 @@ ID  State    Current evidence / remaining work
              The coupled Slot B note and DSP descriptor behavior remain open.
              Other slot and output routes, sustained playback and
              real-time throughput remain open.
+             The paired serial fixture matches 155 authored stereo frames
+             and their PCG, SPORT, DMA and DAC timing. Separate IOP fixtures
+             check precise response clocks and memory transactions. Ten
+             affected checks pass in Release, ASan/UBSan and TSan.
              See dsp-roles.txt.
 6   optional Searchable GTK parameter table covers slots A-D. Snapshot checks
              cover missing, invalid and stale state. A firmware-state producer

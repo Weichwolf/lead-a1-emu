@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <span>
 
 namespace lead_a1 {
 
@@ -40,6 +41,7 @@ public:
   [[nodiscard]] SharcDaiDataState state() const;
   [[nodiscard]] SharcDaiDataState snapshot() const;
   [[nodiscard]] SharcDaiDataOutputs outputs() const;
+  void outputs(std::span<std::optional<bool>> result) const;
   void source(unsigned int encoding, std::optional<bool> value);
   void advance_pclk(std::uint32_t clocks);
   void advance_half_pclk(std::uint32_t half_periods);
