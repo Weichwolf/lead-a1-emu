@@ -1678,6 +1678,11 @@ ID  State    Current evidence / remaining work
              SPORT uses read-only DMA state during wire decisions and status
              sampling. Continuous DMA and route changes each reproduce 160,000
              peer and DAC pin samples byte for byte in the owned replay.
+             Width-first SHARC RAM view selection matches all 3,407,872
+             legacy logical views and sampled rejected accesses. The pinned
+             normal-word benchmark uses 7.74% fewer host instructions and
+             9.74% less owner CPU time. The mixed-width workload uses 5.81%
+             fewer instructions and 7.04% less owner CPU time.
              See dsp-roles.txt.
 6   optional Searchable GTK parameter table covers slots A-D. Snapshot checks
              cover missing, invalid and stale state. A firmware-state producer
