@@ -15,6 +15,7 @@
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <iostream>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -45,7 +46,7 @@ public:
 
 private:
   void open() {
-    endpoint_.emplace(rate_);
+    endpoint_.emplace(rate_, capture_path_.has_value());
     if (capture_path_) { capture_.emplace(*capture_path_); }
   }
 
@@ -62,7 +63,7 @@ private:
     if (!endpoint_) { throw std::logic_error("Poll requires an active JACK client"); }
     auto &endpoint = *endpoint_;
     check_output(endpoint);
-    if (capture_) { observe(board, *capture_); }
+    if (capture_) { observe(board, *capture_, endpoint); }
     if (pending_) {
       while (endpoint.send(std::span(&*pending_, 1)) == 0) {
         check_output(endpoint);
@@ -85,7 +86,7 @@ private:
     }
   }
 
-  void observe(McuStartupIo &board, JackDacCapture &capture) {
+  void observe(McuStartupIo &board, JackDacCapture &capture, const JackEndpoint &endpoint) {
     if (!observe_uart_) {
       board.bind_uart1_read(&capture, [](void *owner, std::uint8_t byte) noexcept {
         static_cast<JackDacCapture *>(owner)->receive_midi(byte);
@@ -93,6 +94,20 @@ private:
       observe_uart_ = true;
     }
     capture.flush();
+    constexpr std::uint64_t frames_between_records = 512;
+    if (capture.frames_written() - last_report_ < frames_between_records) { return; }
+    const auto status = endpoint.status();
+    const auto pcm = endpoint.pcm_status();
+    if (const auto reserve = pcm.minimum_reserve) {
+      std::clog << "JACK PCM after DAC frames=" << capture.frames_written()
+                << " active_periods=" << pcm.active_periods
+                << " underfilled_periods=" << pcm.underfilled_periods
+                << " empty_frames=" << status.empty_output_frames << " xruns=" << status.xruns
+                << " minimum_queue_reserve_frames=" << reserve->frames
+                << " period_frame=" << reserve->period_start << '\n';
+      std::clog.flush();
+    }
+    last_report_ = capture.frames_written();
   }
 
   void receive(const DacSerialFrame &frame) noexcept {
@@ -126,6 +141,7 @@ private:
   std::optional<std::uint64_t> previous_edge_;
   bool cadence_error_{};
   bool overflow_{};
+  std::uint64_t last_report_{};
   bool observe_uart_{};
 };
 

@@ -18,6 +18,8 @@ public:
   void receive_midi(std::uint8_t byte) noexcept;
   void flush();
 
+  [[nodiscard]] std::uint64_t frames_written() const noexcept { return frames_written_; }
+
 private:
   // Little-endian records contain the last DAC edge and four words in output order.
   struct Record {
@@ -30,6 +32,7 @@ private:
   std::ofstream stream_;
   std::array<Record, 64> records_{};
   std::size_t size_{};
+  std::uint64_t frames_written_{};
   std::array<std::uint8_t, 32> midi_{};
   std::size_t midi_size_{};
   bool overflow_{};

@@ -22,7 +22,11 @@ public:
   [[nodiscard]] std::size_t write_space() const noexcept {
     const auto read = read_.load(std::memory_order_acquire);
     const auto written = write_.load(std::memory_order_relaxed);
-    return mask_ - ((written + items_.size() - read) & mask_);
+    return mask_ - occupancy(written, read);
+  }
+
+  [[nodiscard]] std::size_t read_space() const noexcept {
+    return occupancy(write_.load(std::memory_order_acquire), read_.load(std::memory_order_relaxed));
   }
 
   [[nodiscard]] std::size_t send(std::span<const Item> source) noexcept {
@@ -45,6 +49,10 @@ public:
   }
 
 private:
+  [[nodiscard]] std::size_t occupancy(std::size_t written, std::size_t read) const noexcept {
+    return (written + items_.size() - read) & mask_;
+  }
+
   std::vector<Item> items_;
   const std::size_t mask_;
   std::atomic<std::size_t> read_;

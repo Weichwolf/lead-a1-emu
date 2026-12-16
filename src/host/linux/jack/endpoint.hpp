@@ -18,6 +18,17 @@ struct JackMidiByte {
   std::uint8_t byte{};
 };
 
+struct JackPcmReserve {
+  std::int64_t frames{};
+  std::uint64_t period_start{};
+};
+
+struct JackPcmStatus {
+  std::uint64_t active_periods{};
+  std::uint64_t underfilled_periods{};
+  std::optional<JackPcmReserve> minimum_reserve;
+};
+
 struct JackStatus {
   std::uint64_t empty_output_frames{};
   std::uint64_t dropped_midi_events{};
@@ -28,7 +39,7 @@ struct JackStatus {
 
 class JackEndpoint {
 public:
-  explicit JackEndpoint(unsigned int sample_rate);
+  explicit JackEndpoint(unsigned int sample_rate, bool observe_reserve = false);
   ~JackEndpoint();
   JackEndpoint(const JackEndpoint &) = delete;
   JackEndpoint &operator=(const JackEndpoint &) = delete;
@@ -37,6 +48,7 @@ public:
   [[nodiscard]] std::size_t send(std::span<const JackPcmFrame> frames) noexcept;
   [[nodiscard]] std::optional<JackMidiByte> receive() noexcept;
   [[nodiscard]] JackStatus status() const noexcept;
+  [[nodiscard]] JackPcmStatus pcm_status() const noexcept;
 
 private:
   struct Impl;

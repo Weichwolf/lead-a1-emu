@@ -2,9 +2,11 @@
 #include "host/linux/jack/dac_pcm.hpp"
 #include "host/linux/jack/endpoint.hpp"
 #include "host/linux/jack/midi_timing.hpp"
+#include "host/linux/jack/spsc_ring.hpp"
 #include "vi/board/audio_clock.hpp"
 #include "vi/board/dac_serial.hpp"
 
+#include <array>
 #include <cstdint>
 #include <exception>
 #include <iostream>
@@ -36,6 +38,27 @@ void check_midi_clock() {
   }
 }
 
+void check_ring_read_space() {
+  lead_a1::SpscRing<unsigned int> window(3);
+  constexpr std::array first{1U, 2U};
+  constexpr std::array second{3U, 4U, 5U};
+  unsigned int value{};
+  if (window.read_space() != 0 || window.send(first) != first.size() || window.read_space() != 2 ||
+      !window.receive(value) || value != 1 || window.send(second) != 2 ||
+      window.read_space() != 3 || window.write_space() != 0) {
+    throw std::runtime_error("JACK queue reserve differs across wrap");
+  }
+  constexpr std::array remaining{2U, 3U, 4U};
+  for (const auto expected : remaining) {
+    if (!window.receive(value) || value != expected) {
+      throw std::runtime_error("JACK queue changed a sample after checking reserve");
+    }
+  }
+  if (window.read_space() != 0 || window.receive(value)) {
+    throw std::runtime_error("JACK queue reserve retained consumed samples");
+  }
+}
+
 void check_fractional_clock() {
   constexpr std::uint64_t clocks_per_frame = 4'608;
   constexpr std::uint64_t first_frame_cycles = 10'340;
@@ -60,6 +83,7 @@ int main() try {
   check_output_words();
   check_midi_clock();
   check_fractional_clock();
+  check_ring_read_space();
 } catch (const std::exception &error) {
 
   std::cerr << error.what() << '\n';
