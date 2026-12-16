@@ -183,6 +183,19 @@ private:
   bool started_{};
 };
 
+bool arm_grant_can_continue(const armv5::RunResult &result,
+                            const McuStartupIo &io,
+                            armv5::InterruptLines lines) {
+  if (result.execution != armv5::ExecutionState::ready &&
+      result.execution != armv5::ExecutionState::yielded) {
+    return false;
+  }
+  // Installing a transfer can leave its arrival to the next native call.
+  // Its sampled IRQ can then be eligible before any destination retirement.
+  return result.progress.instructions != 0 ||
+         (result.execution == armv5::ExecutionState::ready && io.ready_interrupt(lines));
+}
+
 [[noreturn]] void
 fail(const NativeProcessors &processors, std::uint32_t variant, const McuStartupIo &io) {
   std::ostringstream message;
@@ -285,9 +298,7 @@ void run_os(std::span<const char> bundle, std::optional<OsHostIo> host, EepromIn
     if (result.execution == armv5::ExecutionState::transfer) {
       variant = mcu.state().transition.destination_variant;
       static_cast<void>(mcu.install(image, variant));
-    } else if ((result.execution != armv5::ExecutionState::ready &&
-                result.execution != armv5::ExecutionState::yielded) ||
-               result.progress.instructions == 0) {
+    } else if (!arm_grant_can_continue(result, io, lines)) {
       fail(processors, variant, io);
     }
   }

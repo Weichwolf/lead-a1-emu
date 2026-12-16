@@ -576,6 +576,13 @@ ID  State    Current evidence / remaining work
              is prepared at the first eligible interrupt, using the vector
              written by the guest and the original callback code in shared
              SRAM.
+             A bounded grant can settle a prepared transfer and make a
+             sampled IRQ eligible before the destination retires. The owner
+             then delivers the interrupt at that boundary. The original
+             ARM0 prefix verifies the IRQ stop at PC 0xc00062ac and the
+             continuation from 5,505,831 through 5,700,000 board ticks.
+             The owned transfer case checks the saved return PC, CPSR and
+             IRQ entry clocks without destination retirement.
              The OS handles five Timer0 TINT34 requests before configuring
              SPI0 and reading NOR ID 20 ba 16 via CS0. The VM handoff
              enables SPI0 in PSC0, supplies the functional pad routes and a

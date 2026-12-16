@@ -187,9 +187,97 @@ void compare(Route route) {
   require(execute(image, code, route, true) == reference, "Owner grants change ARM state");
 }
 
+void interrupt_after_code_transfer() {
+  constexpr std::uint32_t target = 0x1100;
+  constexpr std::uint32_t initial_r0 = 7;
+  constexpr std::uint32_t system_mode = 0x1f;
+  constexpr std::array normal{irq_mode};
+  constexpr std::array system{system_mode};
+  constexpr std::array irq_vectors{irq_vector};
+  // B target, followed in the destination variant by ADD r0, r0, #1.
+  constexpr auto branch_displacement = std::byte{0x3e};
+  constexpr auto branch_opcode = std::byte{0xea};
+  constexpr auto immediate_opcode = std::byte{0xe2};
+  std::array branch{branch_displacement, std::byte{0}, std::byte{0}, branch_opcode};
+  std::array destination{std::byte{1}, std::byte{0}, std::byte{0x80}, immediate_opcode};
+  auto exception_code = vector_code;
+  const std::array source_entries{entry};
+  const std::array destination_entries{target, irq_vector};
+  const std::array source_spans{
+      armv5::CodeSpan{.address = entry, .bytes = branch, .processor_modes = system}};
+  const std::array destination_spans{
+      armv5::CodeSpan{.address = irq_vector,
+                      .bytes = std::span(exception_code).first(4),
+                      .processor_modes = normal},
+      armv5::CodeSpan{.address = target, .bytes = destination, .processor_modes = system}};
+  const std::array variants{
+      armv5::CodeVariant{.spans = source_spans, .entries = source_entries},
+      armv5::CodeVariant{.id = 1, .spans = destination_spans, .entries = destination_entries}};
+  const std::array layouts{
+      armv5::RegionLayout{.address = irq_vector, .size = vector_code.size(), .executable = true},
+      armv5::RegionLayout{.address = entry, .size = branch.size(), .executable = true},
+      armv5::RegionLayout{.address = target, .size = destination.size(), .executable = true}};
+  const std::array memories{armv5::VariantLayout{.regions = layouts},
+                            armv5::VariantLayout{.variant = 1, .regions = layouts}};
+  const std::array transitions{
+      armv5::CodeTransition{.source_variant = 0, .destination_variant = 1, .address = target}};
+  const auto image = lead_a1::prepare_arm({.identity = "owned UART IRQ at a native transfer",
+                                           .variants = variants,
+                                           .layouts = memories,
+                                           .transitions = transitions,
+                                           .interrupt_vectors = irq_vectors});
+  const std::array regions{
+      armv5::Memory::Region{
+          .address = irq_vector, .bytes = exception_code, .writable = false, .executable = true},
+      armv5::Memory::Region{
+          .address = entry, .bytes = branch, .writable = false, .executable = true},
+      armv5::Memory::Region{
+          .address = target, .bytes = destination, .writable = false, .executable = true}};
+  lead_a1::McuStartupIo board(lead_a1::PllResetCause::power_on);
+  configure(board, Route::irq);
+  armv5::Core core({.regions = regions}, board.callbacks());
+  board.bind_core(core);
+  core.reset(entry);
+  auto registers = core.registers();
+  registers.cpsr = system_mode;
+  registers.r[0] = initial_r0;
+  core.set_registers(registers);
+  static_cast<void>(core.install(image, 0));
+  const auto branch_result = core.run(1);
+  require(branch_result.execution == armv5::ExecutionState::transfer &&
+              branch_result.progress.instructions == 1 && core.state().registers.r[15] == target,
+          "The source branch must retire at the declared native transition");
+  board.arm_boundary(first_stop);
+  const auto lines = board.interrupt_lines();
+  require(lines.irq && !lines.fiq && !board.ready_interrupt(lines),
+          "The device IRQ must be present during the pending transfer");
+  static_cast<void>(core.install(image, 1));
+  require(!board.ready_interrupt(lines),
+          "Installation leaves the transfer pending until execution");
+  const auto before = core.state().progress;
+  const auto grant = core.run_until(first_stop + instruction_bytes, lines);
+  require(grant.execution == armv5::ExecutionState::ready && grant.progress.instructions == 0 &&
+              grant.progress.base_cycles == 0 && core.state().registers.r[15] == target &&
+              core.state().registers.r[0] == initial_r0,
+          "The owner grant must settle the transfer before executing its destination");
+  const auto interrupt = board.ready_interrupt(lines);
+  if (!interrupt || interrupt->kind != armv5::InterruptRequest::Kind::irq) {
+    throw std::runtime_error("The owner must resample IRQ after the transfer becomes ready");
+  }
+  core.interrupt(*interrupt);
+  const auto after = core.state();
+  require(after.registers.r[15] == irq_vector &&
+              after.registers.r[14] == target + instruction_bytes &&
+              after.registers.spsr == system_mode &&
+              after.progress.instructions == before.instructions &&
+              after.progress.base_cycles == before.base_cycles + 3,
+          "The IRQ must save the destination PC before its first instruction retires");
+}
+
 }
 
 int main() try {
+  interrupt_after_code_transfer();
   for (auto route : {Route::irq, Route::fiq, Route::both}) { compare(route); }
   return 0;
 } catch (const std::exception &error) {
