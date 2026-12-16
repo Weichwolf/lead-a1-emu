@@ -147,8 +147,9 @@ void start_word(SharcSportState &state, const DmaStates &dma, Actions &actions) 
   if (!transmit(state) || !state.word_selected) { return; }
   for (unsigned int channel = 0; channel < dma.size(); ++channel) {
     if (!channel_ready(state, channel)) { continue; }
-    const auto buffer = dma[channel].transmit_buffer;
-    if (!dma[channel].mode.transmit || !buffer || dma[channel].transmit_shift) {
+    const auto &dma_channel = dma[channel].get();
+    const auto buffer = dma_channel.transmit_buffer;
+    if (!dma_channel.mode.transmit || !buffer || dma_channel.transmit_shift) {
       throw std::runtime_error("SPORT TX word/buffer ownership or underflow not qualified");
     }
     state.shift[channel] = buffer->value;
@@ -209,14 +210,15 @@ void complete_word(SharcSportState &state, const DmaStates &dma, Actions &action
   const auto bits = length(state);
   for (unsigned int channel = 0; channel < dma.size(); ++channel) {
     if (!channel_ready(state, channel) || !state.word_selected) { continue; }
+    const auto &dma_channel = dma[channel].get();
     if (transmit(state)) {
-      const auto shift = dma[channel].transmit_shift;
+      const auto shift = dma_channel.transmit_shift;
       if (!shift || shift->value != state.shift[channel]) {
         throw std::runtime_error("SPORT serial/DMA shifter ownership mismatch");
       }
       actions[channel] = {.kind = ActionKind::transmit_finish};
     } else {
-      if (dma[channel].mode.transmit || dma[channel].receive_buffer) {
+      if (dma_channel.mode.transmit || dma_channel.receive_buffer) {
         throw std::runtime_error("SPORT receive overflow/buffer ownership not qualified");
       }
       auto value = state.shift[channel];
@@ -276,7 +278,7 @@ std::uint32_t buffer_status(const DmaStates &dma) {
   std::uint32_t result{};
   constexpr std::array<unsigned int, 2> shifts{30, 27};
   for (unsigned int channel = 0; channel < dma.size(); ++channel) {
-    const auto &state = dma[channel];
+    const auto &state = dma[channel].get();
     const unsigned int words = state.mode.transmit
                                    ? static_cast<unsigned int>(state.transmit_buffer.has_value()) +
                                          static_cast<unsigned int>(state.transmit_shift.has_value())

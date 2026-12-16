@@ -204,6 +204,10 @@ SharcSportDmaState SharcSportDma::state() const {
 }
 
 SharcSportDmaState SharcSportDma::snapshot() const {
+  return serial_state();
+}
+
+const SharcSportDmaState &SharcSportDma::serial_state() const {
   if (staged_) { throw std::logic_error("SPORT DMA snapshot during active instruction"); }
   return current_;
 }
