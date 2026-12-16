@@ -93,9 +93,11 @@ private:
 
 }
 
-armv5::NativeImage prepare_arm(const armv5::CodeImage &image) {
+armv5::NativeImage prepare_arm(const armv5::CodeImage &image,
+                               armv5::CompileOptions::DoublewordAlignment alignment) {
   ArmObjects objects;
-  return armv5::Core::compile(image, {}, objects.builder());
+  return armv5::Core::compile(
+      image, {.callbacks = {}, .doubleword_alignment = alignment}, objects.builder());
 }
 
 }

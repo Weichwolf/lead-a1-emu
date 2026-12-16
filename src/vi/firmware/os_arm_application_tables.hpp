@@ -1395,6 +1395,9 @@ inline constexpr auto a1r_panel_followup = std::to_array<ArmRange>({
     {.start = 0xc0035fe4, .end = 0xc0036000},
     {.start = 0xc0036280, .end = 0xc00362a0},
     {.start = 0xc00362a8, .end = 0xc00362ac},
+    {.start = 0xc0159a2c, .end = 0xc0159a3c},
+    {.start = 0xc0159ab0, .end = 0xc0159ad4},
+    {.start = 0xc0169bcc, .end = 0xc0169c54},
 });
 
 inline constexpr auto a1r_startup_table_followup = std::to_array<ArmRange>({
@@ -1738,7 +1741,7 @@ inline constexpr auto a1r_midi_slot_control_ranges = std::to_array<ArmRange>({
     {.start = 0xc0148558, .end = 0xc0148560}, {.start = 0xc014945c, .end = 0xc01495ac},
     {.start = 0xc014a920, .end = 0xc014a95c}, {.start = 0xc01518f4, .end = 0xc0151910},
     {.start = 0xc0151914, .end = 0xc015192c}, {.start = 0xc0163d10, .end = 0xc0163d30},
-    {.start = 0xc0163d68, .end = 0xc0163db4}, {.start = 0xc0163e30, .end = 0xc0163e84},
+    {.start = 0xc0163d68, .end = 0xc0163db4}, {.start = 0xc0163e30, .end = 0xc0163e94},
     {.start = 0xc0163ed8, .end = 0xc0163efc}, {.start = 0xc0164454, .end = 0xc0164490},
     {.start = 0xc016451c, .end = 0xc0164524}, {.start = 0xc0164f0c, .end = 0xc0164f20},
 });
@@ -9098,6 +9101,12 @@ inline constexpr auto a1r_mmu_jumps = std::to_array<RuntimeJump>({
     {.source_group = 0xc0190000, .target = 0xc0024a68},
     {.source_group = 0xc0190000, .target = 0xc0024a74},
     {.source_group = 0xc0190000, .target = 0xc0024a78},
+    // Shift callback continuations observed in the original panel interrupt.
+    {.source_group = 0xc0158000, .target = 0xc0169c18},
+    {.source_group = 0xc0158000, .target = 0xc0169be0},
+    {.source_group = 0xc0168000, .target = 0xc0159a2c},
+    {.source_group = 0xc0170000, .target = 0xc0169c3c},
+    {.source_group = 0xc0170000, .target = 0xc0169c4c},
 });
 
 inline constexpr std::size_t a1r_startup_mmu_range_count = 85;
