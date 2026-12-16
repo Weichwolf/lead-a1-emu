@@ -54,6 +54,7 @@ void JackDacCapture::flush() {
                   static_cast<std::streamsize>(records.size()));
     stream_.flush();
     if (!stream_) { throw std::runtime_error("Cannot write complete DAC capture records"); }
+    frames_written_ += size_;
     size_ = 0;
   }
   if (midi_size_ == 0) { return; }

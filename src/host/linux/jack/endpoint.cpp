@@ -56,12 +56,14 @@ port(jack_client_t *client, const char *name, const char *format, unsigned long 
 
 struct JackEndpoint::Impl {
   static_assert(std::atomic<std::uint64_t>::is_always_lock_free);
+  static_assert(std::atomic<std::int64_t>::is_always_lock_free);
   static_assert(std::atomic<bool>::is_always_lock_free);
 
-  explicit Impl(unsigned int rate) : Impl(rate, open_client()) {}
+  Impl(unsigned int rate, bool observe) : Impl(rate, observe, open_client()) {}
 
-  Impl(unsigned int rate, Client opened)
+  Impl(unsigned int rate, bool observe, Client opened)
       : expected_rate(rate),
+        observe_reserve(observe),
         pcm(pcm_capacity(opened.get())),
         midi(max_midi_bytes),
         handle(opened.get()),
@@ -102,17 +104,22 @@ struct JackEndpoint::Impl {
 
   static int process(jack_nframes_t frames, void *owner) noexcept {
     auto &self = *static_cast<Impl *>(owner);
+    self.begin_period();
+    if (self.observe_reserve) { self.sample_reserve(frames); }
     self.capture(frames);
     self.render(frames);
     return 0;
   }
 
-  void capture(jack_nframes_t frames) noexcept {
-    auto *buffer = jack_port_get_buffer(input, frames);
+  void begin_period() noexcept {
     const auto time = jack_last_frame_time(handle);
     if (time < last_time) { epoch += frame_time_modulus; }
     last_time = time;
-    const auto period_start = epoch + time;
+  }
+
+  void capture(jack_nframes_t frames) noexcept {
+    auto *buffer = jack_port_get_buffer(input, frames);
+    const auto period_start = epoch + last_time;
     const auto events = jack_midi_get_event_count(buffer);
     for (std::uint32_t index = 0; index < events; ++index) {
       jack_midi_event_t event{};
@@ -144,9 +151,37 @@ struct JackEndpoint::Impl {
     }
     for (auto *buffer : buffers) { std::fill(buffer + ready, buffer + frames, 0.0F); }
     if (frames > ready) { empty.fetch_add(frames - ready, std::memory_order_relaxed); }
+    if (observe_reserve && (active_output || ready != 0)) {
+      active_output = true;
+      active_periods.fetch_add(1, std::memory_order_relaxed);
+      if (ready < frames) { underfilled_periods.fetch_add(1, std::memory_order_release); }
+    }
+  }
+
+  void sample_reserve(jack_nframes_t frames) noexcept {
+    const auto queued = pcm.read_space();
+    active_output = active_output || queued != 0;
+    if (!active_output) { return; }
+    const auto reserve = static_cast<std::int64_t>(queued) - frames;
+    const auto previous = minimum_reserve.load(std::memory_order_relaxed);
+    if (reserve < previous) {
+      reserve_sequence.fetch_add(1);
+      minimum_period.store(epoch + last_time);
+      minimum_reserve.store(reserve);
+      reserve_sequence.fetch_add(1);
+    }
+  }
+
+  [[nodiscard]] std::optional<JackPcmReserve> reserve() const noexcept {
+    const auto sequence = reserve_sequence.load();
+    const auto frames = minimum_reserve.load();
+    const auto period = minimum_period.load();
+    if (sequence == 0 || (sequence & 1) != 0 || reserve_sequence.load() != sequence) { return {}; }
+    return JackPcmReserve{.frames = frames, .period_start = period};
   }
 
   const unsigned int expected_rate;
+  const bool observe_reserve;
   SpscRing<JackPcmFrame> pcm;
   SpscRing<JackMidiByte> midi;
   jack_port_t *input{};
@@ -154,8 +189,15 @@ struct JackEndpoint::Impl {
   std::atomic<std::uint64_t> empty;
   std::atomic<std::uint64_t> dropped;
   std::atomic<std::uint64_t> xruns;
+  std::atomic<std::uint64_t> active_periods;
+  std::atomic<std::uint64_t> underfilled_periods;
+  // Sequential consistency keeps the frame position paired with its reserve.
+  std::atomic<std::uint64_t> reserve_sequence;
+  std::atomic<std::uint64_t> minimum_period;
+  std::atomic<std::int64_t> minimum_reserve{std::numeric_limits<std::int64_t>::max()};
   std::atomic<bool> changed;
   std::atomic<bool> shutdown;
+  bool active_output{};
   jack_nframes_t last_time{};
   std::uint64_t epoch{};
   jack_client_t *const handle;
@@ -163,7 +205,8 @@ struct JackEndpoint::Impl {
   Client client;
 };
 
-JackEndpoint::JackEndpoint(unsigned int sample_rate) : impl_(std::make_unique<Impl>(sample_rate)) {}
+JackEndpoint::JackEndpoint(unsigned int sample_rate, bool observe_reserve)
+    : impl_(std::make_unique<Impl>(sample_rate, observe_reserve)) {}
 
 JackEndpoint::~JackEndpoint() = default;
 
@@ -183,6 +226,13 @@ JackStatus JackEndpoint::status() const noexcept {
           .xruns = impl_->xruns.load(std::memory_order_relaxed),
           .sample_rate_changed = impl_->changed.load(std::memory_order_relaxed),
           .shutdown = impl_->shutdown.load(std::memory_order_relaxed)};
+}
+
+JackPcmStatus JackEndpoint::pcm_status() const noexcept {
+  const auto underfilled = impl_->underfilled_periods.load(std::memory_order_acquire);
+  return {.active_periods = impl_->active_periods.load(std::memory_order_relaxed),
+          .underfilled_periods = underfilled,
+          .minimum_reserve = impl_->reserve()};
 }
 
 }

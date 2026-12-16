@@ -1675,6 +1675,14 @@ ID  State    Current evidence / remaining work
              The coupled Slot B note and DSP descriptor behavior remain open.
              Other slot and output routes, sustained playback and
              real-time throughput remain open.
+             The opt-in DAC capture also reports JACK queue reserve at
+             callback entry, active and underfilled PCM periods, empty
+             output frames and backend xruns. Reserve is measured in
+             frames on JACK's period timeline. An authored 48 kHz test
+             with 512-frame periods delivers four active periods and
+             induces two underfills with a minimum reserve of -512 frames
+             and no backend xruns in Release, ASan/UBSan and TSan.
+             Producer publication timestamps remain open.
              The paired serial fixture matches 155 authored stereo frames
              and their PCG, SPORT, DMA and DAC timing. Separate IOP fixtures
              check precise response clocks and memory transactions. Ten
