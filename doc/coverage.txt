@@ -461,6 +461,11 @@ ID  State    Current evidence / remaining work
              recovery before and after retirement. The worker mailbox uses an
              independent futex key for each owner on Linux. Owned jobs verify
              thread identity, completion and recovery after a reported fault.
+             The ARM interrupt controller visits pending enabled sources in
+             source order and stops at the lowest eligible channel. The
+             owned MMIO and nesting checks cover all sources, host routing,
+             cross-bank priority, held vectors and rollback. An isolated
+             sparse interrupt poll uses 1,436 versus 72 host cycles.
              SPI wire sampling reads the selected GPIO bank. Stable SHARC
              select and clock levels preserve receiver state and do not copy
              FIFO state. Checks cover wire changes, rollback and refusal
