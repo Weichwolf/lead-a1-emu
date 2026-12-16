@@ -1365,6 +1365,14 @@ ID  State    Current evidence / remaining work
              The 2,300 captured DAC frames retain 9,500 board cycles
              between samples and are silent. The address response
              remains unresolved for this slot pair.
+             A local read-response hypothesis lets both DSPs cross that
+             address and produce 194 consecutive nonzero stereo DAC frames.
+             The ARM then reaches undeclared PC 0xc00408d8 in variant 1032.
+             The held-note profile now declares the changed-control paths.
+             Eight changed and eight unchanged cases match PCs for 3,144
+             retired ARM926 instructions, 112 ordered CS3 writes, final
+             registers and memory in Release and ASan/UBSan. The full Slot B
+             playback and fresh-process repeat remain open.
              The previous whole-image Release ARM preparation bound the
              normal runtime profile from saved original memory and peaked
              at 15.5 GiB RSS. The pinned ARMv5 native builder prepares and

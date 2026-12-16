@@ -1489,7 +1489,17 @@ inline constexpr auto a1r_held_note_callback_ranges = std::to_array<ArmRange>({
     {.start = 0xc011ad84, .end = 0xc011ad88}, {.start = 0xc011cdd4, .end = 0xc011ce20},
     {.start = 0xc011ce88, .end = 0xc011ced0}, {.start = 0xc012d26c, .end = 0xc012d280},
     {.start = 0xc012d2ac, .end = 0xc012d2b8}, {.start = 0xc012d2d4, .end = 0xc012d2dc},
-    {.start = 0xc016da54, .end = 0xc016daac},
+    {.start = 0xc016da54, .end = 0xc016daac}, {.start = 0xc00408d8, .end = 0xc00408e4},
+    {.start = 0xc00408f4, .end = 0xc0040900}, {.start = 0xc004092c, .end = 0xc0040938},
+    {.start = 0xc0040948, .end = 0xc0040954}, {.start = 0xc0040964, .end = 0xc0040970},
+    {.start = 0xc0040980, .end = 0xc004098c}, {.start = 0xc004099c, .end = 0xc00409a8},
+    {.start = 0xc00409b8, .end = 0xc00409c4}, {.start = 0xc00409d4, .end = 0xc00409e0},
+    {.start = 0xc00409f0, .end = 0xc00409fc}, {.start = 0xc005f730, .end = 0xc005f750},
+    {.start = 0xc005f974, .end = 0xc005f978}, {.start = 0xc0069bbc, .end = 0xc0069bd8},
+    {.start = 0xc006a04c, .end = 0xc006a068}, {.start = 0xc006ac18, .end = 0xc006ac34},
+    {.start = 0xc006ae60, .end = 0xc006ae64}, {.start = 0xc006afa4, .end = 0xc006afa8},
+    {.start = 0xc006d058, .end = 0xc006d098}, {.start = 0xc006d2c8, .end = 0xc006d2e4},
+    {.start = 0xc006d510, .end = 0xc006d514},
 });
 
 inline constexpr auto a1r_foreground_panel_cleanup_ranges = std::to_array<ArmRange>({
@@ -9107,6 +9117,30 @@ inline constexpr auto a1r_mmu_jumps = std::to_array<RuntimeJump>({
     {.source_group = 0xc0168000, .target = 0xc0159a2c},
     {.source_group = 0xc0170000, .target = 0xc0169c3c},
     {.source_group = 0xc0170000, .target = 0xc0169c4c},
+
+    // Changed controls in the held-note timer callback.
+    {.source_group = 0xc0040000, .target = 0xc005f730},
+    {.source_group = 0xc0040000, .target = 0xc005f974},
+    {.source_group = 0xc0040000, .target = 0xc0069bbc},
+    {.source_group = 0xc0040000, .target = 0xc006a04c},
+    {.source_group = 0xc0040000, .target = 0xc006ac18},
+    {.source_group = 0xc0040000, .target = 0xc006ae60},
+    {.source_group = 0xc0040000, .target = 0xc006afa4},
+    {.source_group = 0xc0040000, .target = 0xc006d058},
+    {.source_group = 0xc0040000, .target = 0xc006d2c8},
+    {.source_group = 0xc0040000, .target = 0xc006d510},
+    {.source_group = 0xc0048000, .target = 0xc00408e4},
+    {.source_group = 0xc0048000, .target = 0xc0040900},
+    {.source_group = 0xc0048000, .target = 0xc0040954},
+    {.source_group = 0xc0048000, .target = 0xc0040970},
+    {.source_group = 0xc0048000, .target = 0xc004098c},
+    {.source_group = 0xc0058000, .target = 0xc00409a8},
+    {.source_group = 0xc0058000, .target = 0xc0048370},
+    {.source_group = 0xc0068000, .target = 0xc0040938},
+    {.source_group = 0xc0068000, .target = 0xc00409c4},
+    {.source_group = 0xc0068000, .target = 0xc00409e0},
+    {.source_group = 0xc0068000, .target = 0xc00409fc},
+    {.source_group = 0xc0170000, .target = 0xc006d088},
 });
 
 inline constexpr std::size_t a1r_startup_mmu_range_count = 85;
