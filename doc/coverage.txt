@@ -403,6 +403,15 @@ ID  State    Current evidence / remaining work
              profiles. Storage tests cover capped retention and parallel
              publication. Full original cache lifecycle and SHARC reuse
              remain open.
+             ARM objects use LLVM's Less machine-code level for bitcode
+             units up to 1 MiB, with the previous level for larger units.
+             On the pinned core, the six authored Exact-memory benchmarks
+             agree with their independent expectations. The selective
+             compiler retires 76–88% fewer host instructions in these
+             measured kernels. An isolated original application preparation
+             binds 212 units at 3,626,984 KiB peak RSS. A fresh process
+             reuses them in 12.54 s at 1,322,624 KiB without new writes.
+             Original VM throughput remains open.
              ARMv5 pin d7ed139 adds a bounded grant that stops when a stable
              asserted IRQ or FIQ becomes eligible. The ARM owner samples
              the lines and uses the next board deadline. An owned UART and

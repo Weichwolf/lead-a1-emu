@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <llvm/ADT/StringRef.h>
 #include <llvm/Bitcode/BitcodeReader.h>
+#include <llvm/ExecutionEngine/Orc/CompileUtils.h>
 #include <llvm/ExecutionEngine/Orc/IRCompileLayer.h>
 #include <llvm/ExecutionEngine/Orc/JITTargetMachineBuilder.h>
 #include <llvm/ExecutionEngine/Orc/LLJIT.h>
@@ -48,6 +49,12 @@ llvm::orc::JITTargetMachineBuilder configure_target() {
   auto target = unwrap(llvm::orc::JITTargetMachineBuilder::detectHost());
   target.setCodeGenOptLevel(llvm::CodeGenOptLevel::None);
   return target;
+}
+
+std::unique_ptr<llvm::TargetMachine>
+configure_optimized_machine(llvm::orc::JITTargetMachineBuilder target) {
+  target.setCodeGenOptLevel(llvm::CodeGenOptLevel::Less);
+  return unwrap(target.createTargetMachine());
 }
 
 class ArmObjects {
@@ -96,7 +103,7 @@ private:
 
   [[nodiscard]] detail::NativeObjectCache::Key key(std::string_view name) {
     return detail::native_object_key(
-        {.core = armv5::Core::compiler_identity(), .pipeline = "arm-exact-strip-debug-o0-v1"},
+        {.core = armv5::Core::compiler_identity(), .pipeline = "arm-exact-bounded-less-1mib-v1"},
         target_,
         name);
   }
@@ -114,7 +121,11 @@ private:
     if (entry == nullptr || entry->isDeclaration() || !entry->hasPrefixData()) {
       throw std::runtime_error("Missing native ARM entry or prefix: " + std::string(name));
     }
-    auto &compile = jit_->getIRCompileLayer().getCompiler();
+    constexpr std::size_t maximum_optimized_bitcode = std::size_t{1} << 20U;
+    // Keep machine optimization bounded on large original AOT units.
+    auto &compile = bitcode.size() <= maximum_optimized_bitcode
+                        ? optimizing_compiler_
+                        : jit_->getIRCompileLayer().getCompiler();
     return unwrap(compile(*module));
   }
 
@@ -127,6 +138,7 @@ private:
   llvm::orc::JITTargetMachineBuilder target_{configure_target()};
   std::shared_ptr<llvm::orc::LLJIT> jit_{
       unwrap(llvm::orc::LLJITBuilder().setJITTargetMachineBuilder(target_).create())};
+  llvm::orc::TMOwningSimpleCompiler optimizing_compiler_{configure_optimized_machine(target_)};
   std::vector<armv5::NativeSymbols::Symbol> symbols_;
 };
 
