@@ -1647,6 +1647,9 @@ ID  State    Current evidence / remaining work
              and their PCG, SPORT, DMA and DAC timing. Separate IOP fixtures
              check precise response clocks and memory transactions. Ten
              affected checks pass in Release, ASan/UBSan and TSan.
+             SPORT uses read-only DMA state during wire decisions and status
+             sampling. Continuous DMA and route changes each reproduce 160,000
+             peer and DAC pin samples byte for byte in the owned replay.
              See dsp-roles.txt.
 6   optional Searchable GTK parameter table covers slots A-D. Snapshot checks
              cover missing, invalid and stale state. A firmware-state producer

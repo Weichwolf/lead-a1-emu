@@ -2,9 +2,11 @@
 #pragma once
 
 #include "vi/dsp/peripherals/sharc_sport.hpp"
+#include "vi/dsp/peripherals/sharc_sport_dma.hpp"
 
 #include <array>
 #include <cstdint>
+#include <functional>
 
 namespace lead_a1::sport_detail {
 
@@ -22,7 +24,7 @@ struct Action {
 };
 
 using Actions = std::array<Action, 2>;
-using DmaStates = std::array<SharcSportDmaState, 2>;
+using DmaStates = std::array<std::reference_wrapper<const SharcSportDmaState>, 2>;
 
 [[nodiscard]] std::array<std::uint32_t, 3> effective(const SharcSportState &state);
 [[nodiscard]] bool enabled(const std::array<std::uint32_t, 3> &control, unsigned int channel);

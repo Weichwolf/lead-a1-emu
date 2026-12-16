@@ -95,6 +95,9 @@ public:
   void abort_instruction() noexcept override;
 
 private:
+  friend class SharcSport;
+
+  [[nodiscard]] const SharcSportDmaState &serial_state() const;
   void external_event() const;
   void require_clock() const;
   [[nodiscard]] SharcSportDmaState &working();

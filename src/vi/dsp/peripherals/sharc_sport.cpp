@@ -54,12 +54,12 @@ SharcSportDmaMode dma_mode(const std::array<std::uint32_t, 3> &control, unsigned
           .external_completion = (control[1] & external) != 0};
 }
 
-std::uint32_t actual_dma_status(const std::array<SharcSportDma, 2> &channels, unsigned int number) {
+std::uint32_t actual_dma_status(const sport_detail::DmaStates &channels, unsigned int number) {
   constexpr unsigned int active_shift = 24;
   constexpr unsigned int chain_shift = 28;
   std::uint32_t bits{};
   for (unsigned int channel = 0; channel < channels.size(); ++channel) {
-    const auto state = channels[channel].state();
+    const auto &state = channels[channel].get();
     const auto offset = ((number % 2) * 2) + channel;
     if (state.active) { bits |= 1U << (active_shift + offset); }
     if (state.load) { bits |= 1U << (chain_shift + offset); }
@@ -183,7 +183,7 @@ void SharcSport::advance_sclk(std::uint32_t periods) {
       const auto control = sport_detail::effective(next);
       for (unsigned int channel = 0; channel < dma_.size(); ++channel) {
         const auto mode = dma_mode(control, channel);
-        if (mode != dma_[channel].state().mode) { dma_[channel].configure(mode); }
+        if (mode != dma_[channel].working().mode) { dma_[channel].configure(mode); }
       }
     }
     current_ = next;
@@ -225,7 +225,7 @@ void SharcSport::advance_cclk(std::uint32_t clocks) {
 void SharcSport::advance_half_pclk(std::uint32_t half_periods) {
   idle();
   require_clock();
-  const auto actual = actual_dma_status(dma_, number_);
+  const auto actual = actual_dma_status({dma_[0].working(), dma_[1].working()}, number_);
   if (half_periods >= 2) {
     current_.status = {actual, actual};
   } else if (half_periods == 1) {
@@ -243,20 +243,21 @@ void SharcSport::observe(SharcSportLines lines) {
     return;
   }
   auto next = current_;
-  const sport_detail::DmaStates before{dma_[0].snapshot(), dma_[1].snapshot()};
+  const sport_detail::DmaStates before{dma_[0].serial_state(), dma_[1].serial_state()};
   const auto actions = sport_detail::wire(next, lines, before);
   for (unsigned int index = 0; index < actions.size(); ++index) {
     const auto action = actions[index];
+    const bool dma_enabled = before[index].get().mode.enabled;
     switch (action.kind) {
       case sport_detail::ActionKind::none: break;
       case sport_detail::ActionKind::transmit_start:
         static_cast<void>(dma_[index].start_transmit());
-        if (!before[index].mode.enabled) { next.core_interrupt = true; }
+        if (!dma_enabled) { next.core_interrupt = true; }
         break;
       case sport_detail::ActionKind::transmit_finish: dma_[index].finish_transmit(); break;
       case sport_detail::ActionKind::receive:
         dma_[index].receive_word(action.value);
-        if (!before[index].mode.enabled) { next.core_interrupt = true; }
+        if (!dma_enabled) { next.core_interrupt = true; }
         break;
       default: throw std::logic_error("Invalid SPORT serial action");
     }
@@ -273,7 +274,7 @@ std::uint64_t SharcSport::read(MemoryAccess access) {
         (sport_detail::effective(state)[0] & sport_detail::transmit_bit) == 0) {
       throw std::runtime_error("SPORT partial RX buffer-status readback not qualified");
     }
-    return state.control[0] | sport_detail::buffer_status({dma_[0].state(), dma_[1].state()});
+    return state.control[0] | sport_detail::buffer_status({dma_[0].working(), dma_[1].working()});
   }
   if (word == 1) { return state.control[1]; }
   if (word == 2) {
