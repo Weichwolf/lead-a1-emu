@@ -1702,8 +1702,13 @@ ID  State    Current evidence / remaining work
              callback before the UART parser stops at 0xc0163e84. Two
              isolated ARM926 comparisons qualify the Shift path and the
              four added parser instructions, including ordered AINTC
-             accesses, registers and memory. Front-panel program Store and
-             persistence through a full VM restart remain open. Installed
+             accesses, registers and memory. The next coupled run passes
+             that parser and reaches the original Shift+Store event. It
+             stops at the event-mask lookup at 0xc0159a3c with EEPROM
+             unchanged. The native continuation matches an independent
+             ARM926 replay for eight selectors, no match and duplicate
+             entries across 281 retired instructions. Front-panel program
+             Store and persistence through a full VM restart remain open. Installed
              loader selection, cold update and recovery are reference work.
 8   partial  LLVM 19/C++23, mandatory clang-format and clang-tidy, hardening and
              ASan/UBSan gates cover the current build. The local suite covers
