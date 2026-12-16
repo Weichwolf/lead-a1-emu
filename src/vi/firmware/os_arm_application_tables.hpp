@@ -1395,8 +1395,7 @@ inline constexpr auto a1r_panel_followup = std::to_array<ArmRange>({
     {.start = 0xc0035fe4, .end = 0xc0036000},
     {.start = 0xc0036280, .end = 0xc00362a0},
     {.start = 0xc00362a8, .end = 0xc00362ac},
-    {.start = 0xc0159a2c, .end = 0xc0159a3c},
-    {.start = 0xc0159ab0, .end = 0xc0159ad4},
+    {.start = 0xc0159a2c, .end = 0xc0159afc},
     {.start = 0xc0169bcc, .end = 0xc0169c54},
 });
 
