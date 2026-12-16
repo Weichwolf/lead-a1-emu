@@ -57,14 +57,13 @@ SharcSportDmaMode dma_mode(const std::array<std::uint32_t, 3> &control, unsigned
 std::uint32_t actual_dma_status(const sport_detail::DmaStates &channels, unsigned int number) {
   constexpr unsigned int active_shift = 24;
   constexpr unsigned int chain_shift = 28;
-  std::uint32_t bits{};
-  for (unsigned int channel = 0; channel < channels.size(); ++channel) {
-    const auto &state = channels[channel].get();
-    const auto offset = ((number % 2) * 2) + channel;
-    if (state.active) { bits |= 1U << (active_shift + offset); }
-    if (state.load) { bits |= 1U << (chain_shift + offset); }
-  }
-  return bits;
+  const auto &a = channels[0].get();
+  const auto &b = channels[1].get();
+  const auto status = (static_cast<std::uint32_t>(a.active) << active_shift) |
+                      (static_cast<std::uint32_t>(b.active) << (active_shift + 1)) |
+                      (static_cast<std::uint32_t>(a.load.has_value()) << chain_shift) |
+                      (static_cast<std::uint32_t>(b.load.has_value()) << (chain_shift + 1));
+  return status << ((number % 2) * 2);
 }
 
 void store_control(SharcSportState &state, unsigned int index, std::uint32_t value) {

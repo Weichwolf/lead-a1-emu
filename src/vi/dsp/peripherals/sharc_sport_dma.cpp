@@ -434,12 +434,4 @@ void SharcSportDma::require_clock() const {
   }
 }
 
-SharcSportDmaState &SharcSportDma::working() {
-  return staged_ ? *staged_ : current_;
-}
-
-const SharcSportDmaState &SharcSportDma::working() const {
-  return staged_ ? *staged_ : current_;
-}
-
 }
