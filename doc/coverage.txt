@@ -1717,13 +1717,18 @@ ID  State    Current evidence / remaining work
              isolated ARM926 comparisons qualify the Shift path and the
              four added parser instructions, including ordered AINTC
              accesses, registers and memory. The next coupled run passes
-             that parser and reaches the original Shift+Store event. It
-             stops at the event-mask lookup at 0xc0159a3c with EEPROM
-             unchanged. The native continuation matches an independent
-             ARM926 replay for eight selectors, no match and duplicate
-             entries across 281 retired instructions. Front-panel program
-             Store and persistence through a full VM restart remain open. Installed
-             loader selection, cold update and recovery are reference work.
+             that parser and reaches the original Shift+Store event. The
+             event-mask lookup at 0xc0159a3c matches an independent ARM926
+             replay for eight selectors, no match and duplicate entries across
+             281 retired instructions. A coupled replay passes that lookup and
+             completes a fifth panel scan before stopping at 0xc0007a9c at
+             board tick 91,193,046 with EEPROM unchanged. The prepared entry
+             now admits the five-instruction dispatch wrapper. Independent
+             ARM926 replays qualify the register, memory and ordered stack
+             effects for four authentic table targets and the early return.
+             The receiver in the live Store path and persistence through a
+             full VM restart remain open. Installed loader selection, cold
+             update and recovery are reference work.
 8   partial  LLVM 19/C++23, mandatory clang-format and clang-tidy, hardening and
              ASan/UBSan gates cover the current build. The local suite covers
              synthetic execution, component transitions, parser and snapshot
