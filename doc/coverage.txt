@@ -1601,7 +1601,14 @@ ID  State    Current evidence / remaining work
              ten ordered UART accesses, final registers and RAM in Release
              and ASan/UBSan. The replay checks one-byte service and the
              raw queue read-index wrap. Coupled MIDI output remains open.
-             Other MIDI messages and slot routes remain open.
+             The original decoder and its prepared command paths match
+             1,065 ARM926 instruction PCs and 32 ordered AINTC accesses
+             for clock interleaving, running status and SysEx completion
+             and interruption. Five isolated Program Change replays match
+             10,079 ARM926 instruction PCs, registers and RAM. The inputs
+             include an invalid bank, focused Slot B in Program mode and
+             performance indices 199 and 200. Coupled application behavior
+             for these commands and other slot routes remains open.
 5   partial  Owned SPORT serial/framing, DMA and buffer checks cover component
              behavior. The SPORT DMA status sampler preserves active and
              chain-loading bits for both ports and both channels, with the
