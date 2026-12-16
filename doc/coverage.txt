@@ -1410,8 +1410,11 @@ ID  State    Current evidence / remaining work
              replay qualifies both voice-parameter callbacks for eight
              selectors, including unchanged and disabled updates. The new
              declarations match 1,250 instruction PCs, 32 ordered CS3 writes,
-             registers and memory in Release and ASan/UBSan. Full Slot B
-             playback and the fresh-process repeat remain open.
+             registers and memory in Release and ASan/UBSan. A coupled
+             Slot B diagnostic then completes Note-on and Note-off using
+             the same two-read gain-table hypothesis on each DSP. Both
+             DSPs report the same readiness as Slot A. The gain field
+             interpretation and the fresh-process Slot B repeat remain open.
              The previous whole-image Release ARM preparation bound the
              normal runtime profile from saved original memory and peaked
              at 15.5 GiB RSS. The pinned ARMv5 native builder prepares and
@@ -1715,7 +1718,14 @@ ID  State    Current evidence / remaining work
              continuation and the three related returns reached by the
              isolated cases. With split variants, all four transfers and
              all 6,319 PC records match ARM926 in Release and ASan/UBSan.
-             The coupled Slot B note and DSP descriptor behavior remain open.
+             The coupled Slot B diagnostic consumes all nine original UART
+             bytes and sends 2,363 nonzero stereo DAC frames bit for bit
+             through JACK, including after Note-off. The 48 kHz active guest
+             span is 49.208 ms and takes 503.787 s in JACK. Peak VM RSS is
+             3,725.5 MiB. Both DSPs run simultaneously for 6.510 ms in a
+             four-second held-note sample. ARM and both DSPs use 12.71% of
+             eight logical CPUs. This run uses the provisional gain-table
+             mapping in item 3. The Slot B repeat is pending.
              Other slot and output routes, sustained playback and
              real-time throughput remain open.
              The opt-in DAC capture also reports JACK queue reserve at
