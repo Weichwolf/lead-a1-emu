@@ -401,6 +401,10 @@ ID  State    Current evidence / remaining work
              LT, LE, NE, GE and GT with a full-width four-instruction tail.
              The installed fixtures check the preceding AZ/AN sample,
              mixed-width fetch, both exit clocks and snapshot replay.
+             SHARC pin c822285 applies the same six arithmetic predicates
+             to forward one-, two- and three-instruction full-width VISA
+             loops. The short-loop fixtures check the sampled status,
+             mixed-width continuation and IRQ shadow at the exit clocks.
              ARMv5 pin 4999e00 lets a consumer supply matching native symbols
              before IR generation. An isolated warm application preparation
              with 212 matching objects takes 6.45 s, down from 90.01 s with
