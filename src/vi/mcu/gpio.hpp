@@ -47,6 +47,7 @@ public:
   explicit Gpio(const GpioState &initial);
   [[nodiscard]] static GpioState reset_reference(unsigned int pins);
   [[nodiscard]] GpioState state() const;
+  [[nodiscard]] GpioDrive drive(unsigned int bank) const;
   [[nodiscard]] std::array<GpioDrive, gpio_banks> drives() const;
   [[nodiscard]] std::array<bool, gpio_banks> interrupts() const;
   // Explicit synchronized pad sample, including output feedback if connected.

@@ -53,7 +53,7 @@ SharcBootLines SpiSharcLink::lines() const {
     throw std::logic_error("SPI/SHARC sample during active DSP memory transaction");
   }
   const auto select = std::uint32_t{1} << wiring_.select_pin;
-  const auto driver = gpio_.drives()[wiring_.bank];
+  const auto driver = gpio_.drive(wiring_.bank);
   const auto serial = master_.pins();
   const auto driven_clock = output(serial, wiring_.clock_pin);
   const auto clock = driven_clock ? driven_clock : wiring_.clock_pull;

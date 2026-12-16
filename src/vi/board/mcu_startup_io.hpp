@@ -107,7 +107,14 @@ public:
   [[nodiscard]] std::optional<std::uint64_t> cs3_write_completion() const;
   [[nodiscard]] std::span<const std::byte> eeprom_image() const noexcept;
   [[nodiscard]] bool interrupt_pending() const;
-  [[nodiscard]] std::optional<armv5::InterruptRequest> ready_interrupt() const;
+  [[nodiscard]] armv5::InterruptLines interrupt_lines() const;
+
+  [[nodiscard]] std::optional<armv5::InterruptRequest> ready_interrupt() const {
+    return ready_interrupt(interrupt_lines());
+  }
+
+  [[nodiscard]] std::optional<armv5::InterruptRequest>
+  ready_interrupt(armv5::InterruptLines lines) const;
 
   [[nodiscard]] const std::optional<McuIoFault> &fault() const noexcept { return fault_; }
 

@@ -201,14 +201,16 @@ GpioState Gpio::state() const {
   return working();
 }
 
-std::array<GpioDrive, gpio_banks> Gpio::drives() const {
+GpioDrive Gpio::drive(unsigned int bank) const {
   const auto &state = working();
+  const auto &source = state.banks.at(bank);
+  const auto enabled = static_cast<std::uint16_t>(pin_mask(state, bank) & ~source.direction);
+  return {.enabled = enabled, .high = static_cast<std::uint16_t>(source.output & enabled)};
+}
+
+std::array<GpioDrive, gpio_banks> Gpio::drives() const {
   std::array<GpioDrive, gpio_banks> result{};
-  for (unsigned int bank = 0; bank < gpio_banks; ++bank) {
-    const auto &source = state.banks[bank];
-    result[bank].enabled = static_cast<std::uint16_t>(pin_mask(state, bank) & ~source.direction);
-    result[bank].high = source.output & result[bank].enabled;
-  }
+  for (unsigned int bank = 0; bank < gpio_banks; ++bank) { result[bank] = drive(bank); }
   return result;
 }
 

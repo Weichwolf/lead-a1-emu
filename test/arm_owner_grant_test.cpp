@@ -1,0 +1,199 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#include "host/arm_native.hpp"
+#include "vi/board/mcu_startup_io.hpp"
+#include "vi/mcu/pll_reset_status.hpp"
+
+#include <armv5/core.hpp>
+#include <armv5/memory.hpp>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <exception>
+#include <iostream>
+#include <optional>
+#include <span>
+#include <stdexcept>
+
+namespace {
+constexpr std::uint32_t entry = 0x1000;
+constexpr std::uint32_t unmask_successor = 0x1014;
+constexpr std::uint32_t iterations = 400;
+constexpr std::uint64_t first_stop = 300;
+constexpr std::uint64_t second_stop = 600;
+constexpr std::uint64_t entry_deadline = 3'000;
+
+enum class Route : std::uint8_t { irq, fiq, both };
+constexpr std::uint32_t irq_vector = 0x18, fiq_vector = 0x1c;
+constexpr std::uint32_t irq_mode = 0x12, fiq_mode = 0x11;
+constexpr std::uint32_t processor_mode_mask = 0x1f;
+constexpr std::size_t instruction_bytes = 4;
+using Program = std::array<std::byte, 7 * instruction_bytes>;
+constexpr std::array vectors{irq_vector, fiq_vector};
+constexpr std::array vector_code{std::byte{0},
+                                 std::byte{0},
+                                 std::byte{0xa0},
+                                 std::byte{0xe1},
+                                 std::byte{0},
+                                 std::byte{0},
+                                 std::byte{0xa0},
+                                 std::byte{0xe1}};
+
+void require(bool pass, const char *message) {
+  if (!pass) { throw std::runtime_error(message); }
+}
+
+Program program(Route route) {
+  constexpr std::array unmask{0xe321f053U, 0xe321f093U, 0xe321f013U};
+  const auto enable = unmask.at(static_cast<std::size_t>(route));
+  const std::array<std::uint32_t, 7> words{
+      0xe02006e0, 0xe280009b, 0xe2511001, 0x1afffffb, enable, 0xe2800004, 0xe1a00000};
+  Program bytes{};
+  for (std::size_t index = 0; index < words.size(); ++index) {
+    for (std::size_t byte = 0; byte < instruction_bytes; ++byte) {
+      bytes[(index * instruction_bytes) + byte] =
+          static_cast<std::byte>(words[index] >> (8 * byte));
+    }
+  }
+  return bytes;
+}
+
+void configure(lead_a1::McuStartupIo &board, Route route) {
+  constexpr std::uint32_t global_enable = 0xfffee010;
+  constexpr std::uint32_t host_enable = 0xfffef500;
+  constexpr std::uint32_t uart_channel_map = 0xfffee435;
+  constexpr std::uint32_t peer_channel_map = 0xfffee401;
+  constexpr std::uint32_t enable_event = 0xfffee028;
+  constexpr std::uint32_t set_event = 0xfffee020;
+  constexpr std::uint32_t uart_power = 0x01d0c030;
+  constexpr std::uint32_t uart_interrupt_enable = 0x01d0c004;
+  constexpr unsigned int uart_source = 53;
+  const auto io = board.callbacks();
+  const auto write = [&](std::uint32_t address, unsigned int width, std::uint32_t value) {
+    require(io.write(io.owner, address, width, value), "Board setup write failed");
+  };
+  write(global_enable, 4, 1);
+  write(host_enable, 4, 3);
+  write(uart_channel_map, 1, route == Route::fiq ? 0 : 2);
+  if (route == Route::both) {
+    write(peer_channel_map, 1, 0);
+    write(enable_event, 4, 1);
+    write(set_event, 4, 1);
+  }
+  write(enable_event, 4, uart_source);
+  write(uart_power, 4, 1U << 13);
+  write(uart_interrupt_enable, 4, 1);
+  constexpr std::array<std::uint8_t, 2> bytes{0x90, 0x40};
+  board.queue_uart1_receive({.start = 0, .cycles_per_byte = first_stop}, bytes);
+  require(board.next_event_cycle() == first_stop, "First byte stop-bit deadline changed");
+}
+
+armv5::State execute(const armv5::NativeImage &image, Program code, Route route, bool bounded) {
+  lead_a1::McuStartupIo board(lead_a1::PllResetCause::power_on);
+  configure(board, route);
+  auto exception_code = vector_code;
+  const std::array regions{
+      armv5::Memory::Region{
+          .address = irq_vector, .bytes = exception_code, .writable = false, .executable = true},
+      armv5::Memory::Region{
+          .address = entry, .bytes = code, .writable = false, .executable = true}};
+  armv5::Core core({.regions = regions}, board.callbacks());
+  board.bind_core(core);
+  core.reset(entry);
+  auto registers = core.registers();
+  registers.r[1] = iterations;
+  core.set_registers(registers);
+  static_cast<void>(core.install(image, 0));
+  bool saw_first{};
+  bool saw_second{};
+  unsigned int grants{};
+  std::optional<armv5::InterruptRequest> pending;
+  while (core.state().progress.base_cycles < entry_deadline) {
+    const auto now = core.state().progress.base_cycles;
+    board.arm_boundary(now);
+    const auto lines = board.interrupt_lines();
+    if (now < first_stop) {
+      require(!lines.irq && lines.fiq == (route == Route::both),
+              "The UART interrupt became visible before its first stop bit");
+    } else {
+      require(lines.irq == (route != Route::fiq) && lines.fiq == (route != Route::irq),
+              "UART1 receiver must use its configured interrupt route");
+      saw_first = true;
+    }
+    saw_second |= now >= second_stop;
+    if (const auto interrupt = board.ready_interrupt(lines)) {
+      const auto expected = route == Route::irq ? armv5::InterruptRequest::Kind::irq
+                                                : armv5::InterruptRequest::Kind::fiq;
+      require(interrupt->kind == expected, "Wrong eligible interrupt");
+      pending = interrupt;
+      break;
+    }
+    const auto deadline = board.next_event_cycle().value_or(entry_deadline);
+    const auto event =
+        bounded || (!lines.irq && !lines.fiq) ? core.run_until(deadline, lines) : core.run(1);
+    require(!board.fault() && event.execution == armv5::ExecutionState::ready &&
+                event.progress.instructions > 0,
+            "ARM grant failed to progress to the next owner boundary");
+    ++grants;
+  }
+  const auto final = core.state();
+  if (!pending) { throw std::runtime_error("Interrupt did not become eligible"); }
+  require(saw_first && saw_second && final.registers.r[15] == unmask_successor &&
+              final.progress.instructions == 4ULL * iterations + 1 &&
+              final.progress.base_cycles == 6ULL * iterations + 1,
+          "Guest must retire the unmask instruction before delivering the IRQ");
+  constexpr unsigned int single_step_calls = 1'402;
+  constexpr unsigned int both_lines_single_step_calls = 1'601;
+  const auto unbounded_calls =
+      route == Route::both ? both_lines_single_step_calls : single_step_calls;
+  require(grants == (bounded ? 3 : unbounded_calls), "Incorrect native grant count");
+  core.interrupt(*pending);
+  const auto after = core.state();
+  const auto fast = pending->kind == armv5::InterruptRequest::Kind::fiq;
+  require(after.registers.r[15] == (fast ? fiq_vector : irq_vector) &&
+              after.registers.r[14] == unmask_successor + instruction_bytes &&
+              (after.registers.cpsr & processor_mode_mask) == (fast ? fiq_mode : irq_mode) &&
+              after.registers.spsr == final.registers.cpsr &&
+              after.progress.base_cycles == final.progress.base_cycles + 3 &&
+              after.progress.instructions == final.progress.instructions,
+          "The CPU must enter the selected exception with the correct saved PC and status");
+  std::cout << grants << " grants to " << final.progress.base_cycles << " ARM cycles, "
+            << after.progress.base_cycles << " cycles at the exception vector\n";
+  return after;
+}
+
+void compare(Route route) {
+  const auto code = program(route);
+  const std::array entries{irq_vector, fiq_vector, entry, unmask_successor};
+  const std::array normal{irq_mode};
+  const std::array fast{fiq_mode};
+  const std::array spans{armv5::CodeSpan{.address = irq_vector,
+                                         .bytes = std::span(vector_code).first(4),
+                                         .processor_modes = normal},
+                         armv5::CodeSpan{.address = fiq_vector,
+                                         .bytes = std::span(vector_code).last(4),
+                                         .processor_modes = fast},
+                         armv5::CodeSpan{.address = entry, .bytes = code, .processor_modes = {}}};
+  const std::array variants{armv5::CodeVariant{.spans = spans, .entries = entries}};
+  const std::array layouts{
+      armv5::RegionLayout{.address = irq_vector, .size = vector_code.size(), .executable = true},
+      armv5::RegionLayout{.address = entry, .size = code.size(), .executable = true}};
+  const std::array memories{armv5::VariantLayout{.regions = layouts}};
+  const auto image = lead_a1::prepare_arm({.identity = "owned UART IRQ horizon",
+                                           .variants = variants,
+                                           .layouts = memories,
+                                           .transitions = {},
+                                           .interrupt_vectors = vectors});
+  const auto reference = execute(image, code, route, false);
+  require(execute(image, code, route, true) == reference, "Owner grants change ARM state");
+}
+
+}
+
+int main() try {
+  for (auto route : {Route::irq, Route::fiq, Route::both}) { compare(route); }
+  return 0;
+} catch (const std::exception &error) {
+
+  std::cerr << error.what() << '\n';
+  return 1;
+}
