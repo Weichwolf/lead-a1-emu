@@ -27,7 +27,8 @@ public:
   void complete();
 
 private:
-  enum class State : std::uint8_t { idle, published, retired, stopping };
+  // Use an independent futex key for each owner on Linux.
+  enum class State : std::uint32_t { idle, published, retired, stopping };
 
   void execute();
   void wait_for_retirement() const noexcept;

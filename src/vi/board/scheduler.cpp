@@ -32,6 +32,23 @@ std::optional<BoardEvent> earliest(const BoardScheduleState &state) {
 
 BoardScheduler::BoardScheduler(BoardScheduleState initial) : state_(std::move(initial)) {
   validate();
+  scheduled_.reserve(state_.sources.size());
+  for (unsigned int source = 0; source < state_.sources.size(); ++source) {
+    if (const auto timestamp = state_.sources[source].next) { enqueue(source, *timestamp); }
+  }
+}
+
+void BoardScheduler::enqueue(unsigned int source, std::uint64_t timestamp) {
+  const auto &entry = state_.sources[source];
+  const auto ordered = [&](BoardEvent previous) {
+    if (previous.timestamp != timestamp) { return previous.timestamp < timestamp; }
+    const auto priority = state_.sources[previous.source].priority;
+    if (priority != entry.priority) { return priority < entry.priority; }
+    return previous.source < source;
+  };
+  scheduled_.insert(
+      std::ranges::partition_point(scheduled_, ordered),
+      BoardEvent{.timestamp = timestamp, .source = source, .sequence = entry.sequence});
 }
 
 void BoardScheduler::validate() const {
@@ -50,12 +67,14 @@ void BoardScheduler::validate() const {
 }
 
 std::optional<BoardEvent> BoardScheduler::next() const {
-  return state_.active ? std::optional{state_.active->event} : earliest(state_);
+  if (state_.active) { return state_.active->event; }
+  if (scheduled_.empty()) { return {}; }
+  return scheduled_.front();
 }
 
 std::optional<BoardDispatch> BoardScheduler::claim() {
   if (state_.active) { return state_.active; }
-  const auto event = earliest(state_);
+  const auto event = next();
   if (!event) { return {}; }
   state_.frontier = event->timestamp;
   state_.active = BoardDispatch{.event = *event};
@@ -75,14 +94,10 @@ std::uint64_t BoardScheduler::grant_cycles(BoardEvent event, std::uint64_t front
     throw std::logic_error("Board grant requires the active event at a published frontier");
   }
   auto cycles = frontier - event.timestamp;
-  if (cycles < 2) { return 1; }
-  for (unsigned int index = 0; index < state_.sources.size(); ++index) {
-    const auto next = state_.sources[index].next;
-    if (index == event.source || !next) { continue; }
-    cycles = std::min(cycles, *next - event.timestamp);
-    if (cycles < 2) { return 1; }
+  if (scheduled_.size() > 1) {
+    cycles = std::min(cycles, scheduled_[1].timestamp - event.timestamp);
   }
-  return cycles;
+  return std::max(std::uint64_t{1}, cycles);
 }
 
 void BoardScheduler::retire(BoardEvent event) {
@@ -100,8 +115,10 @@ void BoardScheduler::complete(BoardEvent event, std::optional<std::uint64_t> nex
     throw std::invalid_argument(
         "Board completion needs a future timestamp and unexhausted sequence");
   }
+  scheduled_.erase(scheduled_.begin());
   source.next = next;
   ++source.sequence;
+  if (next) { enqueue(event.source, *next); }
   state_.active.reset();
 }
 
@@ -110,6 +127,7 @@ void BoardScheduler::rearm(unsigned int source, std::uint64_t timestamp) {
       timestamp < state_.frontier) {
     throw std::invalid_argument("Board rearm requires an idle parked source and nonpast timestamp");
   }
+  enqueue(source, timestamp);
   state_.sources[source].next = timestamp;
 }
 
@@ -117,6 +135,8 @@ void BoardScheduler::park(unsigned int source) {
   if (state_.active || source >= state_.sources.size()) {
     throw std::invalid_argument("Board park requires a valid source and idle scheduler");
   }
+  const auto entry = std::ranges::find(scheduled_, source, &BoardEvent::source);
+  if (entry != scheduled_.end()) { scheduled_.erase(entry); }
   state_.sources[source].next.reset();
 }
 

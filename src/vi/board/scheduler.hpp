@@ -61,7 +61,9 @@ public:
 private:
   void validate() const;
   [[nodiscard]] BoardDispatch &checked_active(BoardEvent event);
+  void enqueue(unsigned int source, std::uint64_t timestamp);
   BoardScheduleState state_;
+  std::vector<BoardEvent> scheduled_;
 };
 
 }
