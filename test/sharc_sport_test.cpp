@@ -345,6 +345,40 @@ void actual_serial_dma_and_delayed_status() {
   require(f.load(2) == 0);
 }
 
+void paired_dma_status_bits() {
+  const lead_a1::SharcSportDmaState active{.index = ram_address,
+                                           .modifier = 1,
+                                           .count = 1,
+                                           .mode = {.enabled = true},
+                                           .remaining = 1,
+                                           .active = true};
+  const lead_a1::SharcSportDmaState loading{
+      .chain = 0x20,
+      .mode = {.enabled = true, .chained = true},
+      .load = lead_a1::SharcSportDmaLoad{.index_address = ram_address}};
+  constexpr std::array expected{std::array{0x21000000U, 0x12000000U},
+                                std::array{0x84000000U, 0x48000000U}};
+  lead_a1::SharcPower power;
+  lead_a1::SharcMemory memory;
+  for (unsigned int sport = 0; sport < expected.size(); ++sport) {
+    for (unsigned int channel = 0; channel < expected[sport].size(); ++channel) {
+      lead_a1::SharcSportSnapshot initial;
+      initial.dma[channel] = active;
+      initial.dma[1 - channel] = loading;
+      lead_a1::SharcSport exact(power, memory, sport, initial);
+      lead_a1::SharcSport grouped(power, memory, sport, initial);
+      exact.advance_half_pclk(0);
+      require(exact.snapshot() == initial);
+      exact.advance_half_pclk(1);
+      require(exact.dma_status() == 0);
+      exact.advance_half_pclk(1);
+      grouped.advance_half_pclk(2);
+      require(exact.dma_status() == expected[sport][channel] &&
+              exact.snapshot() == grouped.snapshot());
+    }
+  }
+}
+
 void clock_disable_flush_and_atomic_faults() {
   Fixture f;
   f.configure(late_tx8);
@@ -685,7 +719,10 @@ int main() try {
   check("independent_linear_formats", independent_linear_formats);
   check("external_left_justified_stereo_transmit", external_left_justified_stereo_transmit);
   check("async_transmit_first_bit_and_buffers", async_transmit_first_bit_and_buffers);
-  check("actual_serial_dma_and_delayed_status", actual_serial_dma_and_delayed_status);
+  check("actual_serial_dma_and_delayed_status", [] {
+    actual_serial_dma_and_delayed_status();
+    paired_dma_status_bits();
+  });
   check("clock_disable_flush_and_atomic_faults", clock_disable_flush_and_atomic_faults);
   check("tdm_sparse_receive_and_frame_edge", tdm_sparse_receive_and_frame_edge);
   for (const unsigned int delay : {0U, 1U, 15U}) { delayed_tdm_boundaries(delay); }

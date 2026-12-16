@@ -100,8 +100,11 @@ private:
   [[nodiscard]] const SharcSportDmaState &serial_state() const;
   void external_event() const;
   void require_clock() const;
-  [[nodiscard]] SharcSportDmaState &working();
-  [[nodiscard]] const SharcSportDmaState &working() const;
+
+  [[nodiscard]] SharcSportDmaState &working() { return staged_ ? *staged_ : current_; }
+
+  [[nodiscard]] const SharcSportDmaState &working() const { return staged_ ? *staged_ : current_; }
+
   SharcPower &power_;
   SharcMemory &memory_;
   SharcClockGate gate_;

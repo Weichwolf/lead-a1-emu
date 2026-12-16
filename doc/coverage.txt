@@ -1603,7 +1603,12 @@ ID  State    Current evidence / remaining work
              raw queue read-index wrap. Coupled MIDI output remains open.
              Other MIDI messages and slot routes remain open.
 5   partial  Owned SPORT serial/framing, DMA and buffer checks cover component
-             behavior. Firmware and family timing establish conditional
+             behavior. The SPORT DMA status sampler preserves active and
+             chain-loading bits for both ports and both channels, with the
+             same two half-PCLK visibility delay. In the owned component
+             benchmark, median status sampling costs 15.46 host cycles per
+             call, down from 22.88 with the same DMA states.
+             Firmware and family timing establish conditional
              PCG frame/bit ratios. The four original DSP streams establish
              transport 0 left-justified stereo (32-bit main, 24-bit TP)
              and transport 1 12-slot TDM on the candidate output pads.
