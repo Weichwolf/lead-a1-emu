@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstdint>
 #include <limits>
 #include <optional>
@@ -73,11 +74,6 @@ void validate(const AintcState &state) {
   }
 }
 
-bool active(const AintcState &state, unsigned int source) {
-  const auto bit = std::uint32_t{1} << (source % word_bits);
-  return (state.pending[source / word_bits] & state.enabled[source / word_bits] & bit) != 0;
-}
-
 bool nested_out(const AintcState &state, unsigned int channel, unsigned int host) {
   const auto mode = (state.control >> 2) & 3;
   if (mode == 1 && state.host_nesting_override[host]) {
@@ -89,12 +85,18 @@ bool nested_out(const AintcState &state, unsigned int channel, unsigned int host
 std::uint32_t prioritized(const AintcState &state, std::optional<unsigned int> host) {
   std::uint32_t selected = none;
   unsigned int best_channel = channel_count;
-  for (unsigned int source = 0; source < source_count; ++source) {
-    const auto channel = state.channels[source];
-    const auto mapped_host = channel < 2 ? 0U : 1U;
-    if (host && *host != mapped_host) { continue; }
-    if (nested_out(state, channel, mapped_host)) { continue; }
-    if (active(state, source) && channel < best_channel) {
+  const auto minimum_channel = 2U * host.value_or(0);
+  for (unsigned int word = 0; word < state.pending.size(); ++word) {
+    auto pending = state.pending[word] & state.enabled[word];
+    while (pending != 0) {
+      const auto source = (word * word_bits) + static_cast<unsigned int>(std::countr_zero(pending));
+      pending &= pending - 1;
+      const auto channel = state.channels[source];
+      if (channel >= best_channel) { continue; }
+      const auto mapped_host = channel < 2 ? 0U : 1U;
+      if (host && *host != mapped_host) { continue; }
+      if (nested_out(state, channel, mapped_host)) { continue; }
+      if (channel == minimum_channel) { return source; }
       selected = source;
       best_channel = channel;
     }
