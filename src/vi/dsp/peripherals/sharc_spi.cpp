@@ -204,12 +204,19 @@ SharcSpiState SharcSpi::observed(const SharcMemory &memory, SharcBootLines lines
   throw std::runtime_error(message.str());
 }
 
+bool SharcSpi::unchanged_observation(const SharcMemory &memory,
+                                     SharcBootLines lines) const noexcept {
+  const auto &serial = current_.serial;
+  return !staged_ && !memory.active() && lines.selected == serial.selected &&
+         lines.clock == serial.clock && (lines.selected || serial.bits == 0);
+}
+
 void SharcSpi::check_observe(const SharcMemory &memory, SharcBootLines lines) const {
-  static_cast<void>(observed(memory, lines));
+  if (!unchanged_observation(memory, lines)) { static_cast<void>(observed(memory, lines)); }
 }
 
 void SharcSpi::observe(SharcMemory &memory, SharcBootLines lines) {
-  current_ = observed(memory, lines);
+  if (!unchanged_observation(memory, lines)) { current_ = observed(memory, lines); }
 }
 
 unsigned int SharcSpi::dma_request() const {

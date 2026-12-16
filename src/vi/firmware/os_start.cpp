@@ -19,6 +19,7 @@
 #include <exception>
 #include <ios>
 #include <iostream>
+#include <limits>
 #include <llvm/ADT/StringExtras.h>
 #include <llvm/Support/Endian.h>
 #include <llvm/Support/SHA256.h>
@@ -261,7 +262,8 @@ void run_os(std::span<const char> bundle, std::optional<OsHostIo> host, EepromIn
       if (io.fault()) { fail(processors, variant, io); }
     }
     host_session.poll(ram, processors, cycles);
-    if (const auto request = io.ready_interrupt()) {
+    const auto lines = io.interrupt_lines();
+    if (const auto request = io.ready_interrupt(lines)) {
       if (!irq_prepared) {
         // The guest has installed its vector and the SRAM callback code is available.
         image = prepare_os_irq(ram.arm_memory(), profile);
@@ -272,9 +274,14 @@ void run_os(std::span<const char> bundle, std::optional<OsHostIo> host, EepromIn
       continue;
     }
     const auto deadline = io.next_event_cycle();
-    const bool irq_line = io.interrupt_pending();
-    const auto result = !irq_line && deadline ? mcu.run_until(*deadline - arm_bus_wait)
-                                              : mcu.run(irq_line ? 1 : quantum);
+    const auto arm_now = state.progress.base_cycles;
+    const auto safe_quantum =
+        std::min(quantum, std::numeric_limits<std::uint64_t>::max() - arm_now);
+    const auto grant = deadline ? *deadline - arm_bus_wait : arm_now + safe_quantum;
+    // The calendar bounds new device events. MMIO that changes interrupt
+    // delivery yields so the next grant can sample the lines again.
+    const auto result =
+        deadline || lines.irq || lines.fiq ? mcu.run_until(grant, lines) : mcu.run(quantum);
     if (result.execution == armv5::ExecutionState::transfer) {
       variant = mcu.state().transition.destination_variant;
       static_cast<void>(mcu.install(image, variant));

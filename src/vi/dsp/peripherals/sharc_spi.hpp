@@ -79,6 +79,8 @@ private:
   [[nodiscard]] std::uint64_t port_read(MemoryAccess access);
   void port_write(MemoryAccess access, std::uint64_t value);
   [[nodiscard]] SharcSpiState &working();
+  [[nodiscard]] bool unchanged_observation(const SharcMemory &memory,
+                                           SharcBootLines lines) const noexcept;
   [[nodiscard]] SharcSpiState observed(const SharcMemory &memory, SharcBootLines lines) const;
   SharcSpiState current_;
   std::optional<SharcSpiState> staged_;

@@ -403,9 +403,11 @@ ID  State    Current evidence / remaining work
              profiles. Storage tests cover capped retention and parallel
              publication. Full original cache lifecycle and SHARC reuse
              remain open.
-             ARMv5 pin d7ed139 adds an optional grant that returns after a
-             stable asserted IRQ or FIQ becomes eligible. The current board
-             scheduler continues to use the existing bounded interface.
+             ARMv5 pin d7ed139 adds a bounded grant that stops when a stable
+             asserted IRQ or FIQ becomes eligible. The ARM owner samples
+             the lines and uses the next board deadline. An owned UART and
+             AINTC fixture checks both interrupt classes, FIQ priority and
+             the exact unmask and exception-entry states.
              ARMv5 pin c89f343 adds optional 8 KiB and 16 KiB data caches.
              Two isolated runs of the original held-note callback match
              17,075 and 17,025 PC records, 28 and 26 MMIO operations and
@@ -433,6 +435,10 @@ ID  State    Current evidence / remaining work
              recovery before and after retirement. The worker mailbox uses an
              independent futex key for each owner on Linux. Owned jobs verify
              thread identity, completion and recovery after a reported fault.
+             SPI wire sampling reads the selected GPIO bank. Stable SHARC
+             select and clock levels preserve receiver state and do not copy
+             FIFO state. Checks cover wire changes, rollback and refusal
+             while a receiver has an active transaction.
              SHARC pin 381912b adds computed FLAG branches, Classic Type 10a
              branch/DM transfers and Classic/VISA FLAG-terminated loops. The
              native processor smoke test, original section hashes and native
@@ -476,9 +482,10 @@ ID  State    Current evidence / remaining work
              Classic and VISA Type 14a apply the same effect after an
              absolute DM or PM load. The core checks the upper word of a
              long transfer and refuses conflicting direction and level writes.
-             The pinned core also supports TPERIOD and TCOUNT transfers
-             while the SHARC timer is disabled. Enabled countdown and
-             interrupt delivery remain open in the core.
+             The pinned core supports TPERIOD, TCOUNT and MODE2.TIMEN.
+             Standalone fixtures check the delayed enable, expiry latches,
+             reload and timer progress across guest stalls. Delivery of
+             timer requests through the Lead A1 board remains open.
              The board schedules PRU instructions, binds PRUSS event routing
              and shares MCU DDR and SRAM views with each PRU. A scheduled
              fixture moves a word from DDR to SRAM after a PRUSS event and

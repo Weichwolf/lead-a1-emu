@@ -878,9 +878,15 @@ bool McuStartupIo::interrupt_pending() const {
   return fiq || irq;
 }
 
-std::optional<armv5::InterruptRequest> McuStartupIo::ready_interrupt() const {
-  if (mcu_ == nullptr) { return {}; }
+armv5::InterruptLines McuStartupIo::interrupt_lines() const {
   const auto [fiq, irq] = aintc_.outputs();
+  return {.irq = irq, .fiq = fiq};
+}
+
+std::optional<armv5::InterruptRequest>
+McuStartupIo::ready_interrupt(armv5::InterruptLines lines) const {
+  if (mcu_ == nullptr) { return {}; }
+  const auto [irq, fiq] = lines;
   constexpr armv5::InterruptRequest fast{.kind = armv5::InterruptRequest::Kind::fiq};
   constexpr armv5::InterruptRequest normal{.kind = armv5::InterruptRequest::Kind::irq};
   if (fiq && mcu_->interrupt_ready(fast)) { return fast; }

@@ -27,13 +27,16 @@ public:
   void complete();
 
 private:
-  // Use an independent futex key for each owner on Linux.
-  enum class State : std::uint32_t { idle, published, retired, stopping };
+  static constexpr std::uint32_t idle = 0;
+  static constexpr std::uint32_t published = 1;
+  static constexpr std::uint32_t retired = 2;
+  static constexpr std::uint32_t stopping = 3;
 
   void execute();
   void wait_for_retirement() const noexcept;
 
-  std::atomic<State> state_{State::idle};
+  // Use an independent futex key for each owner on Linux.
+  std::atomic<std::uint32_t> state_{idle};
   Work work_{};
   std::exception_ptr fault_;
   std::jthread thread_;

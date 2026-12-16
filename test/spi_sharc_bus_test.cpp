@@ -295,6 +295,7 @@ void ownership_and_topology() {
   const auto second = fixture.receivers[1].state();
   fixture.receivers[1].begin_instruction();
   rejected([&] { static_cast<void>(fixture.bus.input(true)); }, "active instruction transaction");
+  rejected([&] { fixture.bus.observe(); }, "active instruction transaction");
   fixture.level(false, true);
   rejected([&] { fixture.bus.observe(); }, "active instruction transaction");
   fixture.receivers[1].abort_instruction();

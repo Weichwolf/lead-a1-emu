@@ -198,6 +198,8 @@ if(BUILD_TESTING)
   lead_a1_test(lead-a1-memory-test test/memory_test.cpp reference_memory lead_a1_hardware)
   lead_a1_test(lead-a1-mcu-startup-test test/mcu_startup_io_test.cpp arm_startup_mmio lead_a1_vm)
   target_link_libraries(lead-a1-mcu-startup-test PRIVATE LLVM lead_a1_board)
+  lead_a1_test(lead-a1-arm-owner-grant-test test/arm_owner_grant_test.cpp arm_interrupt_owner_grant lead_a1_vm)
+  target_link_libraries(lead-a1-arm-owner-grant-test PRIVATE LLVM lead_a1_board)
   add_test(NAME eeprom_persistence COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/test/eeprom_persistence_test.py" $<TARGET_FILE:lead-a1-mcu-startup-test>)
   lead_a1_test(lead-a1-native-cache-test test/native_object_cache_test.cpp native_object_cache lead_a1_vm)
