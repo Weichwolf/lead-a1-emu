@@ -1774,9 +1774,16 @@ ID  State    Current evidence / remaining work
              now admits the five-instruction dispatch wrapper. Independent
              ARM926 replays qualify the register, memory and ordered stack
              effects for four authentic table targets and the early return.
-             The receiver in the live Store path and persistence through a
-             full VM restart remain open. Installed loader selection, cold
-             update and recovery are reference work.
+             The coupled replay crosses that wrapper and reaches its
+             receiver at 0xc0007368 in variant 1024 on the fifth panel
+             scan. Its EEPROM image remains byte-identical. The profile
+             declares the receiver and the exercised instruction ranges.
+             Ten isolated ARM926 cases match 331 instruction PCs,
+             registers and memory through modifier writes, guarded
+             returns and two action entries in Release and ASan/UBSan.
+             Live action service and persistence through a full restart
+             remain open. Installed loader selection, cold update and
+             recovery are reference work.
 8   partial  LLVM 19/C++23, mandatory clang-format and clang-tidy, hardening and
              ASan/UBSan gates cover the current build. The local suite covers
              synthetic execution, component transitions, parser and snapshot

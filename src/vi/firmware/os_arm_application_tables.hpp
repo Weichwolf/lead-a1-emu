@@ -1526,6 +1526,10 @@ inline constexpr auto a1r_foreground_panel_eeprom_ranges = std::to_array<ArmRang
     {.start = 0xc00012dc, .end = 0xc00012fc}, {.start = 0xc000171c, .end = 0xc0001748},
     {.start = 0xc00017b4, .end = 0xc00017cc}, {.start = 0xc00017fc, .end = 0xc000183c},
     {.start = 0xc00018b4, .end = 0xc00018e0}, {.start = 0xc000245c, .end = 0xc0002488},
+    {.start = 0xc0007368, .end = 0xc00073f8}, {.start = 0xc00074e0, .end = 0xc00074e8},
+    {.start = 0xc0007504, .end = 0xc0007538}, {.start = 0xc000753c, .end = 0xc0007570},
+    {.start = 0xc0007574, .end = 0xc0007580},
+
     {.start = 0xc0016678, .end = 0xc0016690}, {.start = 0xc0016708, .end = 0xc0016744},
     {.start = 0xc001674c, .end = 0xc00167b4}, {.start = 0xc0016828, .end = 0xc0016830},
     {.start = 0xc00174f4, .end = 0xc0017544}, {.start = 0xc0017b4c, .end = 0xc0017b5c},
@@ -7533,6 +7537,7 @@ inline constexpr auto a1r_mmu_jumps = std::to_array<RuntimeJump>({
     {.source_group = 0xc0150000, .target = 0xc014727c},
     {.source_group = 0xc0150000, .target = 0xc0161fa0},
     {.source_group = 0xc0150000, .target = 0xc0162bd4},
+    {.source_group = 0xc0000000, .target = 0xc0007368},
     {.source_group = 0xc0158000, .target = 0xc0007a9c},
     {.source_group = 0xc0158000, .target = 0xc0007ab0},
     {.source_group = 0xc0158000, .target = 0xc010e2b4},
