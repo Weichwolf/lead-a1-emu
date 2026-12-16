@@ -1498,7 +1498,10 @@ inline constexpr auto a1r_held_note_callback_ranges = std::to_array<ArmRange>({
     {.start = 0xc006a04c, .end = 0xc006a068}, {.start = 0xc006ac18, .end = 0xc006ac34},
     {.start = 0xc006ae60, .end = 0xc006ae64}, {.start = 0xc006afa4, .end = 0xc006afa8},
     {.start = 0xc006d058, .end = 0xc006d098}, {.start = 0xc006d2c8, .end = 0xc006d2e4},
-    {.start = 0xc006d510, .end = 0xc006d514},
+    {.start = 0xc006d510, .end = 0xc006d514}, {.start = 0xc0040b0c, .end = 0xc0040b1c},
+    {.start = 0xc0040b2c, .end = 0xc0040b3c}, {.start = 0xc0061a70, .end = 0xc0061aac},
+    {.start = 0xc0061c78, .end = 0xc0061cb4}, {.start = 0xc006f810, .end = 0xc006f820},
+    {.start = 0xc006f858, .end = 0xc006f868},
 });
 
 inline constexpr auto a1r_foreground_panel_cleanup_ranges = std::to_array<ArmRange>({
@@ -9141,6 +9144,18 @@ inline constexpr auto a1r_mmu_jumps = std::to_array<RuntimeJump>({
     {.source_group = 0xc0068000, .target = 0xc00409e0},
     {.source_group = 0xc0068000, .target = 0xc00409fc},
     {.source_group = 0xc0170000, .target = 0xc006d088},
+
+    // Voice parameter changes in the held-note callback.
+    {.source_group = 0xc0040000, .target = 0xc006f810},
+    {.source_group = 0xc0040000, .target = 0xc006f858},
+    {.source_group = 0xc0060000, .target = 0xc0040b1c},
+    {.source_group = 0xc0060000, .target = 0xc0040b3c},
+    {.source_group = 0xc0068000, .target = 0xc0040b1c},
+    {.source_group = 0xc0068000, .target = 0xc0040b3c},
+    {.source_group = 0xc0068000, .target = 0xc0061a70},
+    {.source_group = 0xc0068000, .target = 0xc0061c78},
+    {.source_group = 0xc0170000, .target = 0xc0061a9c},
+    {.source_group = 0xc0170000, .target = 0xc0061ca4},
 });
 
 inline constexpr std::size_t a1r_startup_mmu_range_count = 85;

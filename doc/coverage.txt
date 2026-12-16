@@ -1385,8 +1385,14 @@ ID  State    Current evidence / remaining work
              The held-note profile now declares the changed-control paths.
              Eight changed and eight unchanged cases match PCs for 3,144
              retired ARM926 instructions, 112 ordered CS3 writes, final
-             registers and memory in Release and ASan/UBSan. The full Slot B
-             playback and fresh-process repeat remain open.
+             registers and memory in Release and ASan/UBSan. The next coupled
+             run passes that entry and reproduces the 194-frame stereo prefix
+             before stopping at 0xc0040b0c in variant 1032. A separate ARM926
+             replay qualifies both voice-parameter callbacks for eight
+             selectors, including unchanged and disabled updates. The new
+             declarations match 1,250 instruction PCs, 32 ordered CS3 writes,
+             registers and memory in Release and ASan/UBSan. Full Slot B
+             playback and the fresh-process repeat remain open.
              The previous whole-image Release ARM preparation bound the
              normal runtime profile from saved original memory and peaked
              at 15.5 GiB RSS. The pinned ARMv5 native builder prepares and
