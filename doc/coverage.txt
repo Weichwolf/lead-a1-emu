@@ -1655,7 +1655,13 @@ ID  State    Current evidence / remaining work
              a CPU-to-board clock. A fresh process with an empty volatile
              cache runs the original getter and reads the updated 128-byte
              page over I2C1. Separate replays preserve unrelated flag bits
-             and recover a corrupt page CRC. Front-panel program Store and
+             and recover a corrupt page CRC. The A1R application IRQ
+             profile admits word-aligned ARM926 pair transfers. A coupled
+             panel probe repeats readiness and passes the earlier Shift
+             callback before the UART parser stops at 0xc0163e84. Two
+             isolated ARM926 comparisons qualify the Shift path and the
+             four added parser instructions, including ordered AINTC
+             accesses, registers and memory. Front-panel program Store and
              persistence through a full VM restart remain open. Installed
              loader selection, cold update and recovery are reference work.
 8   partial  LLVM 19/C++23, mandatory clang-format and clang-tidy, hardening and

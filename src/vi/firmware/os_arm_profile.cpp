@@ -1564,12 +1564,16 @@ armv5::NativeImage prepare_os_irq(const OsArmMemoryView &memory, OsArmProfile pr
         {.id = id, .spans = group.spans, .entries = group.entries, .mapping = os_runtime_mapping});
   }
   const std::array vectors{irq_vector};
+  using Alignment = armv5::CompileOptions::DoublewordAlignment;
+  // The original panel Store uses an ARM926 pair store from a word-aligned stack.
+  const auto alignment = application_profile ? Alignment::word : Alignment::doubleword;
   return prepare_arm(
       {.identity = application_profile ? "lead-a1-os-1.36-a1r-runtime" : "lead-a1-os-1.36-runtime",
        .variants = variants,
        .layouts = {},
        .transitions = transitions,
-       .interrupt_vectors = vectors});
+       .interrupt_vectors = vectors},
+      alignment);
 }
 
 }
