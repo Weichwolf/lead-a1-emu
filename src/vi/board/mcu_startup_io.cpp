@@ -180,7 +180,11 @@ McuStartupIo::McuStartupIo(PllResetCause cause,
 }
 
 armv5::Io McuStartupIo::callbacks() {
-  return {.owner = this, .read = read, .write = write, .swap = swap};
+  return {.owner = this,
+          .read = read,
+          .write = write,
+          .swap = swap,
+          .read_stable_word = stable_arm_read};
 }
 
 void McuStartupIo::bind_dsps(std::array<sharc::Core, 2> &dsps) {
@@ -225,6 +229,7 @@ void McuStartupIo::queue_uart1_receive(MidiSerialTiming timing,
   }
   const bool already_queued = midi_input_.next().has_value();
   midi_input_.enqueue(timing, bytes);
+  arm_grant_ = {};
   if (const auto next = midi_input_.next(); next && !already_queued) {
     scheduler_.rearm(midi_receive_event, next->completed_at);
   }
@@ -236,6 +241,7 @@ void McuStartupIo::bind_uart1_transmit(void *owner, Uart1TransmitSink sink) noex
 }
 
 void McuStartupIo::arm_boundary(std::uint64_t cycles) {
+  arm_grant_ = {};
   arm_cycles_ = std::max(arm_cycles_, cycles);
   if (!scheduler_.state().sources[psc_event].next && psc_.transitioning()) {
     // The VM startup profile uses a one-base-cycle PSC delay after retirement
@@ -892,6 +898,41 @@ McuStartupIo::ready_interrupt(armv5::InterruptLines lines) const {
   if (fiq && mcu_->interrupt_ready(fast)) { return fast; }
   if (irq && mcu_->interrupt_ready(normal)) { return normal; }
   return {};
+}
+
+void McuStartupIo::publish_arm_grant(std::uint64_t core_start, std::uint64_t core_end) noexcept {
+  arm_grant_ = {};
+  if (core_end <= core_start || scheduler_.state().active || fault_) { return; }
+  // The board clock includes EMIFA stalls that the ARM base clock does not count.
+  const auto event = scheduler_.next();
+  if (event &&
+      (event->timestamp < arm_cycles_ || event->timestamp - arm_cycles_ < core_end - core_start)) {
+    return;
+  }
+  arm_grant_ = {.begin = core_start, .end = core_end};
+}
+
+bool McuStartupIo::stable_arm_read(void *owner,
+                                   armv5::StableWordRead request,
+                                   std::uint32_t &value) noexcept {
+  const auto &board = *static_cast<McuStartupIo *>(owner);
+  const auto [begin, end] = board.arm_grant_;
+  if (board.fault_ || request.first_cycle < begin || request.first_cycle >= end ||
+      request.turn_cycles == 0 || request.turns == 0 ||
+      request.turns > (end - request.first_cycle) / request.turn_cycles) {
+    return false;
+  }
+  const I2c *controller = nullptr;
+  if (request.address == i2c0_base + I2c::status_offset) {
+    controller = &board.i2c0_;
+  } else if (request.address == i2c1_base + I2c::status_offset) {
+    controller = &board.i2c1_;
+  }
+  if (controller == nullptr) { return false; }
+  const auto status = controller->stable_status();
+  if (!status) { return false; }
+  value = *status;
+  return true;
 }
 
 bool McuStartupIo::read(void *owner,

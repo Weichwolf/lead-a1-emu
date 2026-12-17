@@ -37,7 +37,10 @@ public:
   explicit I2c(I2cLines lines, I2cMaster master = I2cMaster::unbound)
       : lines_(lines), master_(master) {}
 
+  static constexpr std::uint32_t status_offset = 0x08;
+
   [[nodiscard]] std::optional<I2cTransfer> transfer() const;
+  [[nodiscard]] std::optional<std::uint32_t> stable_status() const noexcept;
   [[nodiscard]] std::uint32_t pending_interrupts() const noexcept;
   void complete_transfer(I2cResponse response);
   [[nodiscard]] std::uint64_t read(MemoryAccess access) override;
@@ -63,6 +66,7 @@ private:
     bool stop_pending{};
   };
 
+  [[nodiscard]] std::optional<std::uint32_t> status(const State &state) const noexcept;
   static void finish_stop(State &state) noexcept;
   [[nodiscard]] static std::uint32_t read_vector(State &state) noexcept;
   void write_mode(State &state, std::uint32_t value);

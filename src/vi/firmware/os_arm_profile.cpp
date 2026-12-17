@@ -1488,7 +1488,8 @@ armv5::NativeImage prepare_os_arm(std::span<const std::byte> code,
        .variants = variants,
        .layouts = {},
        .transitions = transitions,
-       .interrupt_vectors = {}});
+       .interrupt_vectors = {}},
+      {.callbacks = {}, .stable_polling = application_profile});
 }
 
 armv5::NativeImage prepare_os_irq(const OsArmMemoryView &memory, OsArmProfile profile) {
@@ -1574,7 +1575,7 @@ armv5::NativeImage prepare_os_irq(const OsArmMemoryView &memory, OsArmProfile pr
        .layouts = {},
        .transitions = transitions,
        .interrupt_vectors = vectors},
-      alignment);
+      {.callbacks = {}, .doubleword_alignment = alignment, .stable_polling = application_profile});
 }
 
 }

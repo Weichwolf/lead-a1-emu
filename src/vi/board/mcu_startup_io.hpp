@@ -103,6 +103,7 @@ public:
 
   void bind_uart1_transmit(void *owner, Uart1TransmitSink sink) noexcept;
   void arm_boundary(std::uint64_t cycles);
+  void publish_arm_grant(std::uint64_t core_start, std::uint64_t core_end) noexcept;
   [[nodiscard]] std::optional<std::uint64_t> next_event_cycle() const;
   [[nodiscard]] std::optional<std::uint64_t> cs3_write_completion() const;
   [[nodiscard]] std::span<const std::byte> eeprom_image() const noexcept;
@@ -196,6 +197,8 @@ private:
   void publish_sharc_ready(unsigned int transport, bool ready);
   [[nodiscard]] std::optional<unsigned int> advance_spi();
   void pulse_timer(TimerMatches matches, unsigned int source12);
+  static bool
+  stable_arm_read(void *owner, armv5::StableWordRead request, std::uint32_t &value) noexcept;
   [[nodiscard]] bool event_faulted() const noexcept;
   [[nodiscard]] bool timer_clock_enabled() const noexcept;
 
@@ -349,6 +352,13 @@ private:
   std::optional<McuIoFault> fault_;
   std::uint64_t completed_{};
   std::uint64_t arm_cycles_{};
+
+  struct ArmGrant {
+    std::uint64_t begin{};
+    std::uint64_t end{};
+  };
+
+  ArmGrant arm_grant_{};
 };
 
 }

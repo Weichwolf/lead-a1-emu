@@ -13,7 +13,6 @@ namespace lead_a1 {
 namespace {
 
 constexpr std::uint32_t interrupt_mask_offset = 0x04;
-constexpr std::uint32_t status_offset = 0x08;
 constexpr std::uint32_t low_divider_offset = 0x0c;
 constexpr std::uint32_t high_divider_offset = 0x10;
 constexpr std::uint32_t count_offset = 0x14;
@@ -139,6 +138,16 @@ std::uint32_t I2c::read_vector(State &state) noexcept {
   return event + 1;
 }
 
+std::optional<std::uint32_t> I2c::status(const State &state) const noexcept {
+  if (state.mode != 0) { return state.status; }
+  if (!lines_.scl) { return {}; }
+  return state.status | (*lines_.scl ? 0U : scl_busy);
+}
+
+std::optional<std::uint32_t> I2c::stable_status() const noexcept {
+  return pending_ ? std::nullopt : status(current_);
+}
+
 std::uint64_t I2c::read(MemoryAccess access) {
   if (access.size != register_width) { throw std::runtime_error("Invalid I2C register width"); }
   auto &state = pending_ ? *pending_ : current_;
@@ -147,9 +156,8 @@ std::uint64_t I2c::read(MemoryAccess access) {
       if (master_ == I2cMaster::scheduled) { return state.interrupt_mask; }
       break;
     case status_offset:
-      if (state.mode != 0) { return state.status; }
-      if (!lines_.scl) { throw std::runtime_error("Unknown I2C SCL level"); }
-      return state.status | (*lines_.scl ? 0U : scl_busy);
+      if (const auto value = status(state)) { return *value; }
+      throw std::runtime_error("Unknown I2C SCL level");
     case low_divider_offset: return state.low_divider;
     case high_divider_offset: return state.high_divider;
     case count_offset:
