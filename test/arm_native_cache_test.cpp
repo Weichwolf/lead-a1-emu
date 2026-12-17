@@ -55,8 +55,9 @@ void verify(bool word_profile) {
                                .layouts = layouts,
                                .transitions = {},
                                .interrupt_vectors = {}};
+  const auto alignment = word_profile ? Alignment::word : Alignment::doubleword;
   const auto native =
-      word_profile ? lead_a1::prepare_arm(image, Alignment::word) : lead_a1::prepare_arm(image);
+      lead_a1::prepare_arm(image, {.callbacks = {}, .doubleword_alignment = alignment});
   armv5::Core core({.regions = regions});
   static_cast<void>(core.install(native, 0));
   core.reset(entry);

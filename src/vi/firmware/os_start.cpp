@@ -291,6 +291,7 @@ void run_os(std::span<const char> bundle, std::optional<OsHostIo> host, EepromIn
     const auto safe_quantum =
         std::min(quantum, std::numeric_limits<std::uint64_t>::max() - arm_now);
     const auto grant = deadline ? *deadline - arm_bus_wait : arm_now + safe_quantum;
+    io.publish_arm_grant(arm_now, grant);
     // The calendar bounds new device events. MMIO that changes interrupt
     // delivery yields so the next grant can sample the lines again.
     const auto result =

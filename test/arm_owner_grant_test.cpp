@@ -42,19 +42,25 @@ void require(bool pass, const char *message) {
   if (!pass) { throw std::runtime_error(message); }
 }
 
+template <std::size_t Count>
+auto little_endian_code(const std::array<std::uint32_t, Count> &words) {
+  constexpr unsigned int bits_per_byte = 8;
+  std::array<std::byte, Count * instruction_bytes> bytes{};
+  for (std::size_t index = 0; index < words.size(); ++index) {
+    for (std::size_t byte = 0; byte < instruction_bytes; ++byte) {
+      bytes[(index * instruction_bytes) + byte] =
+          static_cast<std::byte>(words[index] >> (bits_per_byte * byte));
+    }
+  }
+  return bytes;
+}
+
 Program program(Route route) {
   constexpr std::array unmask{0xe321f053U, 0xe321f093U, 0xe321f013U};
   const auto enable = unmask.at(static_cast<std::size_t>(route));
   const std::array<std::uint32_t, 7> words{
       0xe02006e0, 0xe280009b, 0xe2511001, 0x1afffffb, enable, 0xe2800004, 0xe1a00000};
-  Program bytes{};
-  for (std::size_t index = 0; index < words.size(); ++index) {
-    for (std::size_t byte = 0; byte < instruction_bytes; ++byte) {
-      bytes[(index * instruction_bytes) + byte] =
-          static_cast<std::byte>(words[index] >> (8 * byte));
-    }
-  }
-  return bytes;
+  return little_endian_code(words);
 }
 
 void configure(lead_a1::McuStartupIo &board, Route route) {
@@ -187,6 +193,93 @@ void compare(Route route) {
   require(execute(image, code, route, true) == reference, "Owner grants change ARM state");
 }
 
+void stable_status_grant() {
+  constexpr std::uint32_t i2c_status = 0x01e28008;
+  constexpr std::uint32_t i2c_receive = 0x01e28018;
+  constexpr std::uint32_t reset_status = 0x410;
+  constexpr std::uint64_t board_start = 100;
+  constexpr std::uint64_t core_start = 70;
+  constexpr std::uint64_t wire_cycles = 30;
+  constexpr std::uint64_t turn_cycles = 5;
+  constexpr std::uint64_t turns = wire_cycles / turn_cycles;
+  lead_a1::McuStartupIo board(lead_a1::PllResetCause::power_on);
+  board.arm_boundary(board_start);
+  constexpr std::array<std::uint8_t, 1> message{0xf8};
+  board.queue_uart1_receive({.start = board_start, .cycles_per_byte = wire_cycles}, message);
+  const auto io = board.callbacks();
+  std::uint32_t value{};
+  const auto offer = [&](std::uint32_t address, std::uint64_t first, std::uint64_t count) {
+    return io.read_stable_word(
+        io.owner,
+        {.address = address, .first_cycle = first, .turn_cycles = turn_cycles, .turns = count},
+        value);
+  };
+  board.publish_arm_grant(core_start, core_start + wire_cycles + 1);
+  require(!offer(i2c_status, core_start, 2), "ARM polling grant crossed a UART deadline");
+  board.publish_arm_grant(core_start, core_start + wire_cycles);
+  require(offer(i2c_status, core_start, turns) && value == reset_status,
+          "Stable I2C status failed within the exact ARM-clock grant");
+  require(!offer(i2c_status, core_start - 1, 2) && !offer(i2c_status, core_start, turns + 1) &&
+              !offer(i2c_receive, core_start, 2),
+          "ARM poll certified an uncertified timestamp or a destructive read");
+  board.queue_uart1_receive({.start = board_start + wire_cycles, .cycles_per_byte = wire_cycles},
+                            message);
+  require(!offer(i2c_status, core_start, turns), "ARM polling grant survived new external input");
+  board.publish_arm_grant(core_start, core_start + wire_cycles);
+  board.arm_boundary(board_start + wire_cycles);
+  require(!offer(i2c_status, core_start, turns), "ARM polling grant survived a board boundary");
+}
+
+void stable_status_execution() {
+  // LDR R4, [R5] / TST R4, #0x80 / BEQ entry.
+  constexpr std::array words{0xe5954000U, 0xe3140080U, 0x0afffffcU};
+  constexpr std::uint32_t i2c_status = 0x01e28008;
+  constexpr std::uint32_t reset_status = 0x410;
+  constexpr unsigned int base_register = 5;
+  constexpr unsigned int result_register = 4;
+  constexpr std::uint64_t board_start = 100;
+  constexpr std::uint64_t turns = 6;
+  constexpr std::uint64_t elapsed = 5 * turns;
+  constexpr std::uint64_t retired = 3 * turns;
+  auto code = little_endian_code(words);
+  const std::array entries{entry};
+  const std::array spans{armv5::CodeSpan{.address = entry, .bytes = code, .processor_modes = {}}};
+  const std::array variants{armv5::CodeVariant{.spans = spans, .entries = entries}};
+  const auto image = lead_a1::prepare_arm({.identity = "owned ARM I2C status polling",
+                                           .variants = variants,
+                                           .layouts = {},
+                                           .transitions = {},
+                                           .interrupt_vectors = {}},
+                                          {.callbacks = {}, .stable_polling = true});
+  const auto execute = [&](bool grant) {
+    lead_a1::McuStartupIo board(lead_a1::PllResetCause::power_on);
+    const std::array regions{armv5::Memory::Region{
+        .address = entry, .bytes = code, .writable = false, .executable = true}};
+    armv5::Core core({.regions = regions}, board.callbacks());
+    board.bind_core(core);
+    core.reset(entry);
+    auto registers = core.registers();
+    registers.r[base_register] = i2c_status;
+    core.set_registers(registers);
+    static_cast<void>(core.install(image, 0));
+    board.arm_boundary(board_start);
+    constexpr std::array<std::uint8_t, 1> message{0xf8};
+    board.queue_uart1_receive({.start = board_start, .cycles_per_byte = elapsed}, message);
+    if (grant) { board.publish_arm_grant(0, elapsed); }
+    const auto result = core.run_until(elapsed, board.interrupt_lines());
+    require(!board.fault() && result.execution == armv5::ExecutionState::ready &&
+                result.progress ==
+                    armv5::Progress{.instructions = retired, .base_cycles = elapsed} &&
+                core.registers().r.back() == entry &&
+                core.registers().r[result_register] == reset_status &&
+                board.completed() == (grant ? 0 : turns) &&
+                board.next_event_cycle() == board_start + elapsed,
+            "Stable I2C polling changed the execution or UART publication boundary");
+    return core.state();
+  };
+  require(execute(true) == execute(false), "Certified polling changed full ARM state");
+}
+
 void interrupt_after_code_transfer() {
   constexpr std::uint32_t target = 0x1100;
   constexpr std::uint32_t initial_r0 = 7;
@@ -277,6 +370,8 @@ void interrupt_after_code_transfer() {
 }
 
 int main() try {
+  stable_status_grant();
+  stable_status_execution();
   interrupt_after_code_transfer();
   for (auto route : {Route::irq, Route::fiq, Route::both}) { compare(route); }
   return 0;
