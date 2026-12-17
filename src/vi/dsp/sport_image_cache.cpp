@@ -25,7 +25,8 @@ auto region_fields(const sharc::RegionLayout &region) {
                   region.byte_stride,
                   region.readable,
                   region.writable,
-                  region.initialized);
+                  region.initialized,
+                  region.write_via_io);
 }
 
 bool same_variant(const sharc::CodeVariant &lhs, const sharc::CodeVariant &rhs) {

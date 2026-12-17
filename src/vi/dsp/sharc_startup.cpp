@@ -521,7 +521,8 @@ void SharcStartup::start(sharc::Core &core) {
                                           code_span(memory_, boot_spans[2])},
                                 .entries = {boot_idle_successor},
                                 .interrupt_vectors = {spi_interrupt},
-                                .layout = startup_layout(code_.size() / bytes_per_word)};
+                                .layout = startup_layout(code_.size() / bytes_per_word),
+                                .owner_boundaries = {}};
   const auto image = sharc::Core::compile({.variants = {boot}, .transitions = {}},
                                           {.callbacks = {}, .mode1_context = boot_mode1});
   bind_memory(core);
@@ -553,7 +554,8 @@ void SharcStartup::enter_loader(sharc::Core &core) {
       .spans = {},
       .entries = {entry},
       .interrupt_vectors = {},
-      .layout = startup_layout(code_.size() / bytes_per_word, next == Stage::finalizer)};
+      .layout = startup_layout(code_.size() / bytes_per_word, next == Stage::finalizer),
+      .owner_boundaries = {}};
   for (const auto range : ranges) { loader.spans.push_back(code_span(memory_, range)); }
   if (next == Stage::finalizer) { loader.interrupt_vectors.push_back(spi_interrupt); }
   const auto image =
@@ -608,7 +610,8 @@ void SharcStartup::prepare_foreground(sharc::Core &core) {
       .entries = {foreground_entry},
       .interrupt_vectors = {},
       .layout = foreground_layout(code_.size() / bytes_per_word, control_),
-      .deferred_loop = foreground_loop_};
+      .deferred_loop = foreground_loop_,
+      .owner_boundaries = {}};
   const auto image = sharc::Core::compile({.variants = {variant}, .transitions = {}},
                                           {.callbacks = {}, .mode1_context = registers.mode1});
   bind_word({.address = foreground_entry, .value = start});
@@ -639,7 +642,8 @@ void SharcStartup::prepare_visa(sharc::Core &core, unsigned int transport) {
   sharc::CodeVariant variant{.spans = {},
                              .entries = {pc},
                              .interrupt_vectors = {},
-                             .layout = foreground_layout(code_.size() / bytes_per_word, control_)};
+                             .layout = foreground_layout(code_.size() / bytes_per_word, control_),
+                             .owner_boundaries = {}};
   std::vector<std::byte> parcels;
   std::vector contexts{core.state().registers.mode1};
   if (application) {
@@ -682,7 +686,8 @@ void SharcStartup::prepare_sport_handler(sharc::Core &core,
   sharc::CodeVariant variant{.spans = {},
                              .entries = {entry},
                              .interrupt_vectors = {},
-                             .layout = foreground_layout(code_.size() / bytes_per_word, control_)};
+                             .layout = foreground_layout(code_.size() / bytes_per_word, control_),
+                             .owner_boundaries = {}};
   application_.add_layout(variant.layout, io_storage);
   std::vector<std::byte> parcels;
   const auto mode = core.state().registers.mode1;
