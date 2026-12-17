@@ -108,6 +108,7 @@ private:
   unsigned int number_;
   SharcClockGate gate_;
   SharcSportState current_;
+  bool held_timing_{};
   std::array<SharcSportDma, 2> dma_;
   std::optional<SharcSportState> staged_{std::nullopt};
 };

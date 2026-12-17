@@ -200,6 +200,7 @@ void SharcSport::advance_cclk(std::uint32_t clocks) {
   for (unsigned int channel = 0; channel < current_.flush.size(); ++channel) {
     auto &remaining = current_.flush[channel];
     if (remaining == 0) { continue; }
+    held_timing_ = false;
     if (clocks >= remaining) {
       dma_[channel].flush_buffers();
       current_.shift[channel] = 0;
@@ -210,6 +211,7 @@ void SharcSport::advance_cclk(std::uint32_t clocks) {
   }
   if (!sport_detail::enabled(current_.control, 0) && !sport_detail::enabled(current_.control, 1) &&
       current_.flush[0] == 0 && current_.flush[1] == 0) {
+    held_timing_ = false;
     current_.word_active = false;
     current_.word_selected = false;
     current_.frame_active = false;
@@ -236,6 +238,11 @@ void SharcSport::advance_half_pclk(std::uint32_t half_periods) {
 void SharcSport::observe(SharcSportLines lines) {
   idle();
   require_clock();
+  if (held_timing_ && current_.lines.clock == lines.clock && current_.lines.frame == lines.frame) {
+    current_.lines.data = lines.data;
+    return;
+  }
+  held_timing_ = false;
   if (!sport_detail::serial_ready(current_)) {
     current_.lines = lines;
     current_.frame_edge = false;
@@ -261,6 +268,10 @@ void SharcSport::observe(SharcSportLines lines) {
       default: throw std::logic_error("Invalid SPORT serial action");
     }
   }
+  // A transmitter can start a frame or drive its first bit on a held clock.
+  held_timing_ =
+      lines.clock && lines.frame &&
+      (!transmits() || (next.frame_active && !next.frame_edge && next.pending_frame != 0));
   current_ = next;
 }
 
@@ -300,6 +311,7 @@ void SharcSport::write(MemoryAccess access, std::uint64_t value) {
   if (value > std::numeric_limits<std::uint32_t>::max()) {
     throw std::runtime_error("Oversized SPORT register write");
   }
+  held_timing_ = false;
   auto &state = working();
   const auto raw = static_cast<std::uint32_t>(value);
   if (word < 3) {
@@ -340,6 +352,7 @@ void SharcSport::begin_instruction() {
   try {
     dma_[1].begin_instruction();
     staged_ = current_;
+    held_timing_ = false;
   } catch (...) {
     dma_[0].abort_instruction();
     throw;
