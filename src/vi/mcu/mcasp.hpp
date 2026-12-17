@@ -22,7 +22,15 @@ class Mcasp final : public MemoryDevice {
 public:
   static constexpr std::uint32_t bytes = 0x2004;
 
+  struct StableSerialOutput {
+    std::optional<bool> data;
+  };
+
   void sample_aclkx(std::optional<bool> input) noexcept;
+  // Certify a repeated sample that leaves the serializer and local FIFOs
+  // unchanged. The board still owns DMA requests and interrupt publication.
+  [[nodiscard]] std::optional<StableSerialOutput>
+  stable_serial_output(McaspSerialLines lines) const noexcept;
   [[nodiscard]] std::optional<bool> observe(McaspSerialLines lines);
   [[nodiscard]] bool dma_requested(bool transmitting) const noexcept;
   [[nodiscard]] bool interrupt_pending() const noexcept;
@@ -77,6 +85,9 @@ private:
 
   void request_reset(State &state, std::uint32_t requested) const;
   static void configure_fifo(State &state, bool transmitting, std::uint32_t value);
+  [[nodiscard]] bool transmit_refill_required() const noexcept;
+  [[nodiscard]] std::optional<std::uint32_t> receive_fifo_input() const noexcept;
+  [[nodiscard]] std::optional<bool> serial_output() const noexcept;
   void start_serial_frame();
   void start_serial_word();
   void finish_serial_word();
@@ -85,6 +96,7 @@ private:
   Tdm tdm_;
   std::optional<bool> clock_;
   std::uint32_t latched_control_{};
+  std::optional<StableSerialOutput> held_output_;
   std::optional<State> pending_;
 };
 

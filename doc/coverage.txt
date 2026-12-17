@@ -589,8 +589,12 @@ ID  State    Current evidence / remaining work
              serializer reset to the supplied clock and primes XBUF from
              the enabled FIFO. Tests cover alias readback, divisor release,
              status clearing and rollback. The VM also releases the TDM
-             state machines and services McASP FIFO requests. See SPRUH93D
-             Chapter 23 and the original startup evidence in requirement 3.
+             state machines and services McASP FIFO requests. Repeated serial
+             samples reuse the settled output when no control or local FIFO
+             effect remains. CPU and DMA accesses that change the device
+             invalidate the cached output. Owned checks exercise held-clock
+             FIFO delivery and refill, reset synchronization and unknown
+             frame timing. See SPRUH93D Chapter 23 and requirement 3.
              The application DMA fabric forwards IDP0 completion after
              the final RAM grant to the DAI mask and priority latches.
              An owned test checks read-to-clear at IOP response, the
