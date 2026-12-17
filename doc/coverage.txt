@@ -405,6 +405,10 @@ ID  State    Current evidence / remaining work
              to forward one-, two- and three-instruction full-width VISA
              loops. The short-loop fixtures check the sampled status,
              mixed-width continuation and IRQ shadow at the exit clocks.
+             SHARC pin d261bb3 admits early non-delayed full-width VISA
+             JUMP (LA) in counted loops. Installed fixtures check both
+             predicate outcomes, the three stacks, mixed-width address
+             units, precise retirement and an unframed instruction fault.
              ARMv5 pin 4999e00 lets a consumer supply matching native symbols
              before IR generation. An isolated warm application preparation
              with 212 matching objects takes 6.45 s, down from 90.01 s with
