@@ -413,6 +413,10 @@ ID  State    Current evidence / remaining work
              CCLK inside synchronous data callbacks. Standalone Release and
              ASan/UBSan fixtures match split and uninterrupted grants,
              parallel transfers, delayed-slot access, refusal and retry.
+             SHARC pin 9052bcb folds complete unconditional self-branch
+             turns in Classic and VISA native grants. Standalone Release
+             and ASan/UBSan fixtures check exact bounds, timer expiry
+             and continuation in the two numerical modes.
              ARMv5 pin 4999e00 lets a consumer supply matching native symbols
              before IR generation. An isolated warm application preparation
              with 212 matching objects takes 6.45 s, down from 90.01 s with
@@ -1638,6 +1642,14 @@ ID  State    Current evidence / remaining work
              include an invalid bank, focused Slot B in Program mode and
              performance indices 199 and 200. Coupled application behavior
              for these commands and other slot routes remains open.
+             The original four-note render reaches the occupied note-list
+             search at 0xc001b4d4. The prepared A1R profile now declares
+             the observed search and follow-up channel paths. Fifteen
+             isolated ARM926 cases match 316 PCs, registers and RAM,
+             including distinct and repeated notes. Four consecutive
+             Slot A Note-ons replayed with captured device responses cover
+             534,051 original PCs and their observed cross-variant transfers
+             in the prepared profile.
 5   partial  The headless VM requires a 48 kHz representative polyphonic
              render at 2x real time and the same live JACK workload with no
              underruns or xruns. Whole-VM throughput and live reserve are
@@ -1739,6 +1751,10 @@ ID  State    Current evidence / remaining work
              reads recur. JACK matches 2,418 nonzero stereo frames,
              including 2,095 after Note-off. The 50.354 ms guest span
              takes 450.368 s in the JACK graph at 3,551.4 MiB peak RSS.
+             The initial four-note offline pilot reaches the same readiness
+             and records 2,368 silent stamped frames before the ARM stop
+             at the occupied note-list entry. The expanded profile is
+             undergoing a fresh original ARM0 run.
              A separate Slot B launch reaches the same original readiness
              boundary. The UART consumes the three Slot Enable bytes, then
              the ARM stops at undeclared PC 0xc0001524 in variant 1024.
