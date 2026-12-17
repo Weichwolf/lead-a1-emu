@@ -59,6 +59,11 @@ inline constexpr auto a1r_uart_receive_code = std::to_array<ArmRange>({
     {.start = 0xc018bd5c, .end = 0xc018bd6c},
 });
 
+inline constexpr auto a1r_uart_receive_critical_ranges = std::to_array<ArmRange>({
+    {.start = 0xc017245c, .end = 0xc0172460},
+    {.start = 0xc0172690, .end = 0xc01726ac},
+});
+
 // The post-IRQ entries include initialization with GP4[6] low.
 inline constexpr auto a1r_mmu_ranges = std::to_array<ArmRange>({
     {.start = 0xc0005ac8, .end = 0xc0005b28}, {.start = 0xc0005b84, .end = 0xc0005c78},
@@ -1216,7 +1221,7 @@ inline constexpr auto a1r_loaded_program_note_ranges = std::to_array<ArmRange>({
     {.start = 0xc00015d4, .end = 0xc00015e0}, {.start = 0xc001664c, .end = 0xc0016678},
     {.start = 0xc0018664, .end = 0xc001867c}, {.start = 0xc0019538, .end = 0xc0019588},
     {.start = 0xc00195e0, .end = 0xc0019620}, {.start = 0xc0019680, .end = 0xc00196b0},
-    {.start = 0xc0019744, .end = 0xc00197c8}, {.start = 0xc00198b8, .end = 0xc00198c4},
+    {.start = 0xc0019744, .end = 0xc00198b8}, {.start = 0xc00198b8, .end = 0xc00198c4},
     {.start = 0xc001d434, .end = 0xc001d454}, {.start = 0xc001d490, .end = 0xc001d4bc},
     {.start = 0xc001f1a0, .end = 0xc001f1b4}, {.start = 0xc001f35c, .end = 0xc001f36c},
     {.start = 0xc0020fb4, .end = 0xc0020fc8}, {.start = 0xc0021184, .end = 0xc0021194},
@@ -1563,8 +1568,8 @@ inline constexpr auto a1r_foreground_panel_eeprom_ranges = std::to_array<ArmRang
     {.start = 0xc002e058, .end = 0xc002e19c}, {.start = 0xc002e338, .end = 0xc002e404},
     {.start = 0xc002e590, .end = 0xc002e5d8}, {.start = 0xc002e618, .end = 0xc002e774},
     {.start = 0xc002eaf4, .end = 0xc002eb14}, {.start = 0xc002fe00, .end = 0xc002fe90},
-    {.start = 0xc0030500, .end = 0xc0030548}, {.start = 0xc0030554, .end = 0xc0030590},
-    {.start = 0xc003059c, .end = 0xc00305ac}, {.start = 0xc0030618, .end = 0xc00306ac},
+    {.start = 0xc0030500, .end = 0xc0030548}, {.start = 0xc0030554, .end = 0xc003059c},
+    {.start = 0xc003059c, .end = 0xc0030618}, {.start = 0xc0030618, .end = 0xc00306ac},
     {.start = 0xc00307f4, .end = 0xc0030840}, {.start = 0xc00308d8, .end = 0xc00308e8},
     {.start = 0xc0030f2c, .end = 0xc0030fb8}, {.start = 0xc0031060, .end = 0xc0031120},
     {.start = 0xc0038688, .end = 0xc00386e0}, {.start = 0xc00386ec, .end = 0xc003871c},

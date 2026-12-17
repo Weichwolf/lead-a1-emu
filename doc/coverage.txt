@@ -417,6 +417,10 @@ ID  State    Current evidence / remaining work
              turns in Classic and VISA native grants. Standalone Release
              and ASan/UBSan fixtures check exact bounds, timer expiry
              and continuation in the two numerical modes.
+             SHARC pin e51266a allows direct native loads from initialized
+             RAM with owner-timed synchronous writes. Standalone tests
+             cover read-after-write, issue time and precise refusal in
+             both numerical modes. The board does not yet bind this view.
              ARMv5 pin 4999e00 lets a consumer supply matching native symbols
              before IR generation. An isolated warm application preparation
              with 212 matching objects takes 6.45 s, down from 90.01 s with
@@ -1650,6 +1654,17 @@ ID  State    Current evidence / remaining work
              Slot A Note-ons replayed with captured device responses cover
              534,051 original PCs and their observed cross-variant transfers
              in the prepared profile.
+             The next original render reads all four Note-ons through the
+             emulated UART and captures 2,487 stereo frame times, with 79
+             nonzero frames starting at index 2,408 on the first pair.
+             It stops before Note-off at an undeclared UART queue helper
+             in the interrupted ARM startup region. The prepared profile
+             now includes that critical section in the observed interrupted
+             region. Two isolated UART replays match 44 ARM926 PCs,
+             eight ordered AINTC accesses, registers and RAM. Four held-note
+             releases with captured device responses independently match
+             21,271 ARM926 PCs, 132 ordered exchanges, registers and RAM.
+             Sustained four-note audio and release remain open end to end.
 5   partial  The headless VM requires a 48 kHz representative polyphonic
              render at 2x real time and the same live JACK workload with no
              underruns or xruns. Whole-VM throughput and live reserve are
