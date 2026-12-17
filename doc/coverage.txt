@@ -1670,7 +1670,14 @@ ID  State    Current evidence / remaining work
              eight ordered AINTC accesses, registers and RAM. Four held-note
              releases with captured device responses independently match
              21,271 ARM926 PCs, 132 ordered exchanges, registers and RAM.
-             Sustained four-note audio and release remain open end to end.
+             A fresh original ARM0 run consumes the exact 27 UART1 bytes
+             for Slot A selection and the four Note-ons and Note-offs.
+             The release continues until the ARM takes the previously
+             undeclared cached-state branch at 0xc000274c in variant 1024.
+             The prepared profile adds its four original instructions.
+             In Release and ASan/UBSan, eight independent ARM926 cases
+             cover the direct return and existing listener dispatch, with
+             73 matching PCs, final registers and all fixture RAM.
 5   partial  The headless VM requires a 48 kHz representative polyphonic
              render at 2x real time and the same live JACK workload with no
              underruns or xruns. Whole-VM throughput and live reserve are
@@ -1774,8 +1781,12 @@ ID  State    Current evidence / remaining work
              takes 450.368 s in the JACK graph at 3,551.4 MiB peak RSS.
              The initial four-note offline pilot reaches the same readiness
              and records 2,368 silent stamped frames before the ARM stop
-             at the occupied note-list entry. The expanded profile is
-             undergoing a fresh original ARM0 run.
+             at the occupied note-list entry. The fresh offline run with
+             the UART fix retains 7,616 stamped frames at 48 kHz, including
+             5,208 nonzero stereo frames and 1,289 after the final scheduled
+             Note-off byte. Its first 2,464 frames match the earlier
+             partial capture bit for bit. The 8,192-frame run stops during
+             release at the cached-state branch and peaks at 3.49 GiB RSS.
              A separate Slot B launch reaches the same original readiness
              boundary. The UART consumes the three Slot Enable bytes, then
              the ARM stops at undeclared PC 0xc0001524 in variant 1024.
