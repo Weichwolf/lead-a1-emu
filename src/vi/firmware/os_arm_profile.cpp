@@ -1561,6 +1561,13 @@ armv5::NativeImage prepare_os_irq(const OsArmMemoryView &memory, OsArmProfile pr
       for (const auto range : arm_profile::a1r_uart_receive_code) {
         group.spans.push_back(span(memory.code, range, system));
       }
+      // UART interrupts observed in the first runtime region update the queue
+      // locally. Existing foreground callers retain their separate transfer.
+      if (id == partition.variant(os_code_base)) {
+        for (const auto range : arm_profile::a1r_uart_receive_critical_ranges) {
+          group.spans.push_back(span(memory.code, range, system));
+        }
+      }
     }
     variants.push_back(
         {.id = id, .spans = group.spans, .entries = group.entries, .mapping = os_runtime_mapping});
