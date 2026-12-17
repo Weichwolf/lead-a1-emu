@@ -1922,9 +1922,19 @@ ID  State    Current evidence / remaining work
              matches. The provider returns status 5 with write protection set
              and issues no storage-device transaction. The native replay
              matches 16,537 ARM926 PC positions, four ordered device accesses,
-             registers and RAM in Release and ASan/UBSan. Live writes and
-             persistence through a full restart remain open. Installed
-             loader selection, cold update and recovery are reference work.
+             registers and RAM in Release and ASan/UBSan. An isolated
+             unprotected Program import uses the production I2C1 controller
+             and EEPROM owner. The catalog writer returns success. The seven
+             completed page operations change 76 bytes in one 116-byte slot
+             and the stored CRC matches an independent check. The prepared
+             native replay matches 4,014,278 ARM926 PC positions, 1,304,417
+             ordered accesses, registers and RAM in Release and ASan/UBSan.
+             A fresh process with a new I2C1 owner and the ARM record cache
+             bypassed recovers the name and all 97 Program bytes accepted
+             by the original listener. The EEPROM image remains identical
+             through readback. Full-VM restart and JACK transfer are open.
+             Installed loader selection, cold update and recovery are
+             reference work.
 8   partial  LLVM 19/C++23, mandatory clang-format and clang-tidy, hardening and
              ASan/UBSan gates cover the current build. The local suite covers
              synthetic execution, component transitions, parser and snapshot

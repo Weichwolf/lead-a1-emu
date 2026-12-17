@@ -1786,6 +1786,25 @@ inline constexpr auto a1r_midi_effect_ranges = std::to_array<ArmRange>({
     {.start = 0xc0150018, .end = 0xc015005c},
 });
 
+// Original stored Program writer verified with the I2C1 EEPROM owner.
+inline constexpr auto a1r_sysex_program_media_ranges = std::to_array<ArmRange>({
+    {.start = 0xc0014ef8, .end = 0xc0014f5c},
+    {.start = 0xc00161b0, .end = 0xc00161ec},
+    {.start = 0xc0016200, .end = 0xc0016244},
+    {.start = 0xc0016258, .end = 0xc0016280},
+    {.start = 0xc014c37c, .end = 0xc014c428},
+    {.start = 0xc014c598, .end = 0xc014c628},
+    {.start = 0xc014c6bc, .end = 0xc014c790},
+    {.start = 0xc014c884, .end = 0xc014c8ac},
+    {.start = 0xc014c94c, .end = 0xc014ca2c},
+    {.start = 0xc014cac0, .end = 0xc014cb00},
+    {.start = 0xc014cbf4, .end = 0xc014cc20},
+    {.start = 0xc015caa0, .end = 0xc015cab4},
+    {.start = 0xc0168230, .end = 0xc016824c},
+    {.start = 0xc016829c, .end = 0xc01682a4},
+    {.start = 0xc0194330, .end = 0xc019433c},
+});
+
 // Original SysEx Program write-protection path checked with ARM926.
 inline constexpr auto a1r_sysex_protected_program_ranges = std::to_array<ArmRange>({
     {.start = 0xc0015f28, .end = 0xc0015f3c},
@@ -9370,6 +9389,32 @@ inline constexpr auto a1r_mmu_jumps = std::to_array<RuntimeJump>({
     {.source_group = 0xc0178000, .target = 0xc01558d4},
     {.source_group = 0xc0178000, .target = 0xc0157ad8},
     {.source_group = 0xc0190000, .target = 0xc0131590},
+    // Original Program SysEx writes through the I2C1 EEPROM owner.
+    {.source_group = 0xc0010000, .target = 0xc014c598},
+    {.source_group = 0xc0010000, .target = 0xc014c6fc},
+    {.source_group = 0xc0010000, .target = 0xc014c98c},
+    {.source_group = 0xc0010000, .target = 0xc0168230},
+    {.source_group = 0xc0010000, .target = 0xc0192354},
+    {.source_group = 0xc0120000, .target = 0xc00161bc},
+    {.source_group = 0xc0120000, .target = 0xc00161c4},
+    {.source_group = 0xc0120000, .target = 0xc00161d0},
+    {.source_group = 0xc0148000, .target = 0xc0014f54},
+    {.source_group = 0xc0148000, .target = 0xc00161e4},
+    {.source_group = 0xc0148000, .target = 0xc0016214},
+    {.source_group = 0xc0148000, .target = 0xc001623c},
+    {.source_group = 0xc0148000, .target = 0xc015c6b0},
+    {.source_group = 0xc0148000, .target = 0xc0194d34},
+    {.source_group = 0xc0150000, .target = 0xc014c3e4},
+    {.source_group = 0xc0158000, .target = 0xc0016278},
+    {.source_group = 0xc0158000, .target = 0xc014cc0c},
+    {.source_group = 0xc0168000, .target = 0xc0016260},
+    {.source_group = 0xc0168000, .target = 0xc001626c},
+    {.source_group = 0xc0168000, .target = 0xc014c6ec},
+    {.source_group = 0xc0168000, .target = 0xc014c978},
+    {.source_group = 0xc0168000, .target = 0xc014caf0},
+    {.source_group = 0xc0190000, .target = 0xc0014f20},
+    {.source_group = 0xc0190000, .target = 0xc0014f38},
+    {.source_group = 0xc0190000, .target = 0xc014c738},
     // Original protected Program SysEx store.
     {.source_group = 0xc0010000, .target = 0xc0125118},
     {.source_group = 0xc0010000, .target = 0xc0168c5c},
