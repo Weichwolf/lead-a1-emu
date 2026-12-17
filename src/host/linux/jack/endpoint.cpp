@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "host/linux/jack/endpoint.hpp"
 
+#include "host/linux/jack/pcm_prefill.hpp"
 #include "host/linux/jack/spsc_ring.hpp"
 
 #include <algorithm>
@@ -64,7 +65,8 @@ struct JackEndpoint::Impl {
   Impl(unsigned int rate, bool observe, Client opened)
       : expected_rate(rate),
         observe_reserve(observe),
-        pcm(pcm_capacity(opened.get())),
+        prefill(pcm_capacity(opened.get())),
+        pcm(prefill.target()),
         midi(max_midi_bytes),
         handle(opened.get()),
         client(std::move(opened)) {
@@ -105,9 +107,10 @@ struct JackEndpoint::Impl {
   static int process(jack_nframes_t frames, void *owner) noexcept {
     auto &self = *static_cast<Impl *>(owner);
     self.begin_period();
-    if (self.observe_reserve) { self.sample_reserve(frames); }
+    const auto output_started = self.prefill.ready(self.pcm.read_space());
+    if (self.observe_reserve && output_started) { self.sample_reserve(frames); }
     self.capture(frames);
-    self.render(frames);
+    self.render(frames, output_started);
     return 0;
   }
 
@@ -136,13 +139,13 @@ struct JackEndpoint::Impl {
     }
   }
 
-  void render(jack_nframes_t frames) noexcept {
+  void render(jack_nframes_t frames, bool output_started) noexcept {
     std::array<float *, audio_names.size()> buffers{};
     for (std::size_t channel = 0; channel < buffers.size(); ++channel) {
       buffers[channel] = static_cast<float *>(jack_port_get_buffer(outputs[channel], frames));
     }
     std::size_t ready{};
-    for (; ready < frames; ++ready) {
+    for (; output_started && ready < frames; ++ready) {
       JackPcmFrame frame{};
       if (!pcm.receive(frame)) { break; }
       for (std::size_t channel = 0; channel < buffers.size(); ++channel) {
@@ -151,8 +154,7 @@ struct JackEndpoint::Impl {
     }
     for (auto *buffer : buffers) { std::fill(buffer + ready, buffer + frames, 0.0F); }
     if (frames > ready) { empty.fetch_add(frames - ready, std::memory_order_relaxed); }
-    if (observe_reserve && (active_output || ready != 0)) {
-      active_output = true;
+    if (observe_reserve && output_started) {
       active_periods.fetch_add(1, std::memory_order_relaxed);
       if (ready < frames) { underfilled_periods.fetch_add(1, std::memory_order_release); }
     }
@@ -160,8 +162,6 @@ struct JackEndpoint::Impl {
 
   void sample_reserve(jack_nframes_t frames) noexcept {
     const auto queued = pcm.read_space();
-    active_output = active_output || queued != 0;
-    if (!active_output) { return; }
     const auto reserve = static_cast<std::int64_t>(queued) - frames;
     const auto previous = minimum_reserve.load(std::memory_order_relaxed);
     if (reserve < previous) {
@@ -182,6 +182,7 @@ struct JackEndpoint::Impl {
 
   const unsigned int expected_rate;
   const bool observe_reserve;
+  PcmPrefill prefill;
   SpscRing<JackPcmFrame> pcm;
   SpscRing<JackMidiByte> midi;
   jack_port_t *input{};
@@ -197,7 +198,6 @@ struct JackEndpoint::Impl {
   std::atomic<std::int64_t> minimum_reserve{std::numeric_limits<std::int64_t>::max()};
   std::atomic<bool> changed;
   std::atomic<bool> shutdown;
-  bool active_output{};
   jack_nframes_t last_time{};
   std::uint64_t epoch{};
   jack_client_t *const handle;
