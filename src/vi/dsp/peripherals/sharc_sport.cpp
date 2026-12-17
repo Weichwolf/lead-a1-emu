@@ -235,6 +235,13 @@ void SharcSport::advance_half_pclk(std::uint32_t half_periods) {
   }
 }
 
+bool SharcSport::can_repeat_sample(const SharcSportLines &lines) const {
+  idle();
+  require_clock();
+  return current_.lines == lines &&
+         (held_timing_ || (!sport_detail::serial_ready(current_) && !current_.frame_edge));
+}
+
 void SharcSport::observe(SharcSportLines lines) {
   idle();
   require_clock();

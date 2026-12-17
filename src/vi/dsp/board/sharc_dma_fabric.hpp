@@ -49,6 +49,7 @@ public:
   void tick();
   // The owner guarantees that no external clock or producer changes can arrive
   // in this interval. An outstanding local effect prevents a quiet advance.
+  [[nodiscard]] bool can_advance_idle(std::uint64_t clocks) const;
   [[nodiscard]] bool advance_idle(std::uint64_t clocks);
   void retry(); // Actual retained failed grant, with no extra clock or selection.
 
@@ -59,6 +60,7 @@ private:
   void validate_chain(const SharcDmaFabricState &initial, const SharcDmaChainState &chain) const;
   void select();
   void submit();
+  [[nodiscard]] bool idle_producers() const;
   void service(const SharcDmaCandidate &candidate);
   void service_chain(SharcDmaChainState &chain, SharcSportDma &dma);
   void idle() const;

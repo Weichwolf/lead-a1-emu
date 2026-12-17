@@ -504,6 +504,38 @@ void idle_run_preserves_first_real_grant() {
   }
 }
 
+bool advance_idle_pair(Fixture &first, Fixture &peer, std::uint64_t clocks) {
+  if (!first.owner().can_advance_idle(clocks) || !peer.owner().can_advance_idle(clocks)) {
+    return false;
+  }
+  require(first.owner().advance_idle(clocks) && peer.owner().advance_idle(clocks));
+  return true;
+}
+
+void pair_refuses_the_second_fabric_before_advancing_the_first() {
+  Fixture first;
+  Fixture peer;
+  const lead_a1::SharcDmaFabricState first_start{
+      .memory_bus = {}, .arbiter = {.mode = false}, .chain = {}};
+  auto peer_start = first_start;
+  peer_start.memory_bus.next_phase = lead_a1::SharcPeripheralPhase::gap;
+  first.bind(first_start);
+  peer.bind(peer_start);
+  peer.sport_ready();
+  constexpr std::uint64_t clocks = 33;
+  require(first.owner().can_advance_idle(clocks) && !peer.owner().can_advance_idle(clocks));
+  require(!advance_idle_pair(first, peer, clocks) && first.owner().snapshot() == first_start &&
+          peer.owner().snapshot() == peer_start);
+  peer.pair_ticks();
+  peer.pair_ticks();
+  require(peer.memory.read({.address = sport_address}) == sport_data);
+  require(advance_idle_pair(first, peer, clocks));
+  require(first.owner().snapshot().memory_bus.clocks == clocks &&
+          first.owner().snapshot().memory_bus.next_phase == lead_a1::SharcPeripheralPhase::gap);
+  require(peer.owner().snapshot().memory_bus.clocks == clocks + 4 &&
+          peer.owner().snapshot().memory_bus.next_phase == lead_a1::SharcPeripheralPhase::active);
+}
+
 void idle_run_stops_at_pending_control_effect() {
   Fixture fixture;
   lead_a1::SharcDmaFabricState initial;
@@ -531,6 +563,7 @@ int main() try {
   malformed_bus_owner_pair();
   first_two_sport_pairs_can_own_the_fabric();
   idle_run_preserves_first_real_grant();
+  pair_refuses_the_second_fabric_before_advancing_the_first();
   idle_run_stops_at_pending_control_effect();
   std::cout << "Real SPI/PDAP/SPORT arbitration, RAM/IRQ/order/fault/restore expectations pass\n";
   return 0;

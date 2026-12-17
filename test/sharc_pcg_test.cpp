@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "vi/dsp/board/sharc_source_clock.hpp"
+#include "vi/dsp/peripherals/sharc_clock.hpp"
 #include "vi/dsp/peripherals/sharc_pcg.hpp"
 #include "vi/dsp/peripherals/sharc_power.hpp"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <exception>
 #include <iostream>
+#include <limits>
 #include <optional>
 #include <source_location>
 #include <stdexcept>
@@ -376,6 +380,10 @@ void quiet_batch_preserves_the_first_serial_edge() {
   reference.cycles(Input::pclk, 3);
   const auto initial = reference.pcg.snapshot();
   Fixture batched(initial);
+  const auto limits = batched.pcg.quiet_limits();
+  require(limits.clkin.count == 6 && !limits.clkin.initially_high && limits.pclk.count == 6 &&
+          !limits.pclk.initially_high);
+  require(batched.pcg.snapshot() == initial);
   require(!batched.pcg.advance_quiet({.count = 4}, {.count = 7}));
   require(!batched.pcg.advance_quiet({.count = 4, .initially_high = true}, {.count = 6}));
   require(batched.pcg.snapshot() == initial);
@@ -387,6 +395,113 @@ void quiet_batch_preserves_the_first_serial_edge() {
   for (auto *fixture : {&reference, &batched}) { fixture->pcg.observe(Input::clkin, true); }
   require(batched.pcg.signals(0).clock == false && batched.pcg.signals(1).clock == true);
   require(batched.pcg.snapshot() == reference.pcg.snapshot());
+}
+
+void quiet_limit_matches_each_scalar_edge() {
+  Fixture reference;
+  constexpr auto divisor = 5;
+  reference.write(1, divisor);
+  reference.write(0, enable_clock);
+  require(reference.pcg.quiet_limits().clkin.count == 0);
+  reference.cycles(Input::clkin, 3);
+  // PCG starts high, then spends two source periods high and three low.
+  constexpr std::array<std::uint32_t, 10> edge_limits{2, 1, 0, 5, 4, 3, 2, 1, 0, 3};
+  for (std::size_t step = 0; step < edge_limits.size(); ++step) {
+    const auto initial = reference.pcg.snapshot();
+    const auto limits = reference.pcg.quiet_limits();
+    require(limits.clkin.count == edge_limits[step] &&
+            limits.clkin.initially_high == ((step & 1U) != 0));
+    require(limits.pclk.count == std::numeric_limits<std::uint32_t>::max());
+    require(reference.pcg.snapshot() == initial);
+    Fixture batched(initial);
+    auto across_edge = limits.clkin;
+    ++across_edge.count;
+    require(!batched.pcg.advance_quiet({}, across_edge) && batched.pcg.snapshot() == initial);
+    require(batched.pcg.advance_quiet({}, limits.clkin));
+    const auto current = reference.pcg.signals(0);
+    Fixture scalar(initial);
+    bool high = limits.clkin.initially_high;
+    for (std::uint32_t half = 0; half < limits.clkin.count; ++half) {
+      high = !high;
+      scalar.pcg.tick_source(Input::clkin, high);
+      require(scalar.pcg.signals(0) == current);
+    }
+    require(scalar.pcg.snapshot() == batched.pcg.snapshot());
+    scalar.pcg.tick_source(Input::clkin, !high);
+    require(scalar.pcg.signals(0) != current);
+    reference.pcg.tick_source(Input::clkin, !limits.clkin.initially_high);
+  }
+  reference.write(0, 0);
+  require(reference.pcg.quiet_limits().clkin.count == 0);
+  reference.pcg.tick_source(Input::clkin, true);
+  require(reference.pcg.quiet_limits().clkin.count == 0);
+  reference.pcg.tick_source(Input::clkin, false);
+  require(reference.pcg.quiet_limits().clkin.count == std::numeric_limits<std::uint32_t>::max());
+}
+
+void source_clock_cut_matches_scalar_exchange(lead_a1::SharcClockRatio ratio) {
+  Fixture reference;
+  lead_a1::SharcSourceClock clock(ratio);
+  constexpr unsigned int pclk_clock_b = 0x40000;
+  constexpr unsigned int clkin_divisor = 5;
+  constexpr unsigned int pclk_divisor = 20;
+  reference.write(5, pclk_clock_b);
+  reference.write(1, clkin_divisor);
+  reference.write(3, pclk_divisor);
+  reference.write(0, enable_clock);
+  reference.write(2, enable_clock);
+  constexpr unsigned int settle = 128;
+  for (unsigned int tick = 0; tick < settle; ++tick) { clock.advance(reference.pcg, true); }
+
+  bool clkin_limited{};
+  bool pclk_limited{};
+  constexpr unsigned int checks = 120;
+  for (unsigned int index = 0; index < checks; ++index) {
+    const auto initial = reference.pcg.snapshot();
+    const auto before_a = reference.pcg.signals(0);
+    const auto before_b = reference.pcg.signals(1);
+    const auto cycles = clock.quiet_cycles(reference.pcg);
+    require(cycles < pclk_divisor);
+    Fixture batch(initial);
+    auto batched_clock = clock;
+    require(!batched_clock.advance_quiet(batch.pcg, cycles + 1));
+    require(batch.pcg.snapshot() == initial && batched_clock == clock);
+    require(batched_clock.advance_quiet(batch.pcg, cycles));
+    for (std::uint32_t tick = 0; tick < cycles; ++tick) {
+      clock.advance(reference.pcg, true);
+      require(reference.pcg.signals(0) == before_a && reference.pcg.signals(1) == before_b);
+    }
+    require(reference.pcg.snapshot() == batch.pcg.snapshot() && clock == batched_clock);
+    clock.advance(reference.pcg, true);
+    clkin_limited |= reference.pcg.signals(0) != before_a;
+    pclk_limited |= reference.pcg.signals(1) != before_b;
+    require(reference.pcg.signals(0) != before_a || reference.pcg.signals(1) != before_b);
+  }
+  require(clkin_limited && pclk_limited);
+}
+
+void source_clock_cuts() {
+  constexpr std::array ratios{lead_a1::SharcClockRatio{.numerator = 15, .denominator = 2},
+                              lead_a1::SharcClockRatio{.numerator = 8, .denominator = 1},
+                              lead_a1::SharcClockRatio{.numerator = 2, .denominator = 1}};
+  for (const auto ratio : ratios) { source_clock_cut_matches_scalar_exchange(ratio); }
+
+  const auto ceiling = std::numeric_limits<std::uint32_t>::max();
+  Fixture bounded;
+  lead_a1::SharcSourceClock large({.numerator = ceiling, .denominator = ceiling / 2});
+  require(large.quiet_cycles(bounded.pcg) == ceiling);
+  require(large.advance_quiet(bounded.pcg, ceiling));
+  constexpr auto pclk = static_cast<unsigned int>(Input::pclk);
+  constexpr auto clkin = static_cast<unsigned int>(Input::clkin);
+  const auto after = bounded.pcg.snapshot();
+  require(after.inputs[pclk] == true && after.inputs[clkin] == false);
+
+  Fixture gate;
+  lead_a1::SharcSourceClock independent(ratios.front());
+  independent.advance(gate.pcg, false);
+  const auto before = gate.pcg.snapshot();
+  require(independent.quiet_cycles(gate.pcg) == 0);
+  require(!independent.advance_quiet(gate.pcg, 1) && gate.pcg.snapshot() == before);
 }
 
 }
@@ -402,6 +517,8 @@ int main() try {
   invalid_modes_are_atomic();
   transactions_shapes_and_gates();
   quiet_batch_preserves_the_first_serial_edge();
+  quiet_limit_matches_each_scalar_edge();
+  source_clock_cuts();
   std::cout << "PCG literal source/divider/frame/phase/restore/transaction expectations pass\n";
   return 0;
 } catch (const std::exception &error) {

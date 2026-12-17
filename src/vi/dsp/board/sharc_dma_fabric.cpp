@@ -245,20 +245,24 @@ void SharcDmaFabric::tick() {
   select();
 }
 
-bool SharcDmaFabric::advance_idle(std::uint64_t clocks) try {
-  if (clocks == 0) { return true; }
+bool SharcDmaFabric::can_advance_idle(std::uint64_t clocks) const {
+  return clocks == 0 || (idle_producers() && bus_.can_advance_idle(clocks));
+}
+
+bool SharcDmaFabric::advance_idle(std::uint64_t clocks) {
+  return clocks == 0 || (idle_producers() && bus_.advance_idle(clocks));
+}
+
+bool SharcDmaFabric::idle_producers() const try {
   if (memory_.active() || chain_) { return false; }
   const auto arbitration = arbiter_.snapshot();
   if (arbitration.transfer) { return false; }
   const auto control = control_.snapshot();
   std::array<SharcDmaCandidate, 1> first{};
-  if (arbitration.mode != control.dma_rotation ||
-      std::ranges::any_of(control.dma_commands,
-                          [](const auto &command) { return command.has_value(); }) ||
-      pdap_.dma_discard_ready() || candidates(first) != 0) {
-    return false;
-  }
-  return bus_.advance_idle(clocks);
+  return arbitration.mode == control.dma_rotation &&
+         std::ranges::none_of(control.dma_commands,
+                              [](const auto &command) { return command.has_value(); }) &&
+         !pdap_.dma_discard_ready() && candidates(first) == 0;
 } catch (const std::logic_error &) {
 
   // The exact tick owns fault ordering and diagnostics for an unavailable preview.

@@ -167,6 +167,7 @@ private:
   [[nodiscard]] bool access(MemoryAccess access, bool writing, std::uint32_t &value) noexcept;
   [[nodiscard]] bool null_leaf_bus_cycle(MemoryAccess access, bool writing, std::uint32_t &value);
   void dispatch(BoardEvent event);
+  void dispatch_due_events(std::uint64_t horizon);
   void dispatch_cs3(BoardEvent event);
   void dispatch_uart(BoardEvent event);
   void dispatch_uart_transmit(BoardEvent event);
@@ -178,6 +179,10 @@ private:
   void dispatch_pru(BoardEvent event);
   void dispatch_sharc(BoardEvent event);
   void dispatch_sharc_serial(BoardEvent event);
+  [[nodiscard]] bool advance_quiet_sharc_serial(BoardEvent event, std::uint64_t horizon);
+  [[nodiscard]] SharcApplicationIo::SerialPeer serial_peer() noexcept;
+  static std::optional<SharcApplicationIo::HeldSerialInput>
+  held_serial_input(const void *owner, SharcSportLines lines, DacSerialPins pins) noexcept;
   void service_mcasp();
   static std::optional<bool> exchange_mcasp_serial(void *owner, SharcSportLines lines);
   static void sample_dac(void *owner, DacSerialPins pins, std::uint64_t timestamp) noexcept;

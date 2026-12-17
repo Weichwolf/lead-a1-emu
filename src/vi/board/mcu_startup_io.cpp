@@ -296,12 +296,19 @@ void McuStartupIo::arm_boundary(std::uint64_t cycles) {
   if (cs3_command_.remaining_bytes() != 0 && !scheduler_.state().sources[cs3_event].next) {
     scheduler_.rearm(cs3_event, cycles + cs3_strobe_cycles);
   }
-  while (const auto next = scheduler_.next()) {
-    if (next->timestamp > cycles) { break; }
+  dispatch_due_events(cycles);
+}
+
+void McuStartupIo::dispatch_due_events(std::uint64_t horizon) {
+  while (!event_faulted()) {
+    const auto next = scheduler_.next();
+    if (!next || next->timestamp > horizon) { return; }
+    if (next->source == sharc_serial_event && advance_quiet_sharc_serial(*next, horizon)) {
+      continue;
+    }
     const auto pending = scheduler_.claim();
     if (!pending) { throw std::logic_error("Board event disappeared"); }
     dispatch(pending->event);
-    if (event_faulted()) { return; }
   }
 }
 
@@ -645,12 +652,7 @@ void McuStartupIo::dispatch_sharc_serial(BoardEvent event) try {
       dsp.application.start_serial_dma(dsp.control, dsp.spi, dsp.ram_bus.state());
     }
   }
-  first.application.advance_serial_with(
-      second.application,
-      {.owner = this,
-       .observe = exchange_mcasp_serial,
-       .observe_dac = dac_sink_ != nullptr ? sample_dac : nullptr},
-      event.timestamp);
+  first.application.advance_serial_with(second.application, serial_peer(), event.timestamp);
   service_mcasp();
   if (audio_clock_ && !serial_cadence_) { serial_cadence_.emplace(*audio_clock_); }
   const auto elapsed = serial_cadence_ ? serial_cadence_->advance(1) : 1;
@@ -662,6 +664,64 @@ void McuStartupIo::dispatch_sharc_serial(BoardEvent event) try {
 
   fault_ = McuIoFault{
       .operation = "SHARC serial event", .access = {.size = 0}, .cause = std::current_exception()};
+}
+
+bool McuStartupIo::advance_quiet_sharc_serial(BoardEvent event, std::uint64_t horizon) try {
+  constexpr std::uint64_t maximum_serial_slice = 128;
+  constexpr auto counter_end = std::numeric_limits<std::uint64_t>::max();
+  if (scheduler_.state().active || event.timestamp >= horizon || horizon == counter_end) {
+    return false;
+  }
+  const auto other = scheduler_.second();
+  const auto before = other ? std::min(horizon + 1, other->timestamp) : horizon + 1;
+  if (before - event.timestamp < 2) { return false; }
+  auto cadence = serial_cadence_.value_or(DspCadence({.numerator = 1}));
+  const auto limit =
+      std::min(maximum_serial_slice, 1 + cadence.cycles_fitting(before - event.timestamp - 1));
+  auto &[first, second] = dsp_devices_;
+  if (limit < 2 || !first.application.has_serial_dma() || !second.application.has_serial_dma() ||
+      first.spi.state().interrupt_pending || second.spi.state().interrupt_pending) {
+    return false;
+  }
+  auto bound = cadence;
+  if (bound.advance(limit) > counter_end - event.timestamp) { return false; }
+  const auto clocks = first.application.advance_quiet_serial_with(
+      second.application, serial_peer(), static_cast<std::uint32_t>(limit));
+  if (clocks == 0) { return false; }
+  const auto last = event.timestamp + cadence.advance(clocks - 1);
+  const auto next = last + cadence.advance(1);
+  const std::array advanced{
+      BoardIdleAdvance{.source = event.source, .events = clocks, .last = last, .next = next}};
+  scheduler_.advance_idle_sources(std::min(next, before), advanced);
+  if (serial_cadence_) { serial_cadence_ = cadence; }
+  return true;
+} catch (...) {
+
+  fault_ = McuIoFault{
+      .operation = "SHARC serial event", .access = {.size = 0}, .cause = std::current_exception()};
+  return true;
+}
+
+SharcApplicationIo::SerialPeer McuStartupIo::serial_peer() noexcept {
+  return {.owner = this,
+          .observe = exchange_mcasp_serial,
+          .observe_dac = dac_sink_ != nullptr ? sample_dac : nullptr,
+          .held_input = held_serial_input};
+}
+
+std::optional<SharcApplicationIo::HeldSerialInput> McuStartupIo::held_serial_input(
+    const void *owner, SharcSportLines lines, DacSerialPins pins) noexcept {
+  const auto &board = *static_cast<const McuStartupIo *>(owner);
+  const auto &mcasp = board.mcasp1_;
+  if ((board.dac_sink_ != nullptr && !board.dac_.can_repeat_sample(pins)) ||
+      mcasp.dma_requested(false) || mcasp.dma_requested(true) ||
+      mcasp.interrupt_pending() != board.mcasp_irq_) {
+    return {};
+  }
+  const auto stable = mcasp.stable_serial_output(
+      {.clock = lines.clock, .frame = lines.frame, .receive = lines.data.front()});
+  if (!stable) { return {}; }
+  return SharcApplicationIo::HeldSerialInput{.data = stable->data};
 }
 
 void McuStartupIo::service_mcasp() {

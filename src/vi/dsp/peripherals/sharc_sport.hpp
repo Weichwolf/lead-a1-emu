@@ -91,6 +91,8 @@ public:
   // Serial-side disable flush. The DMA fabric clocks selected TCB loads.
   void advance_cclk(std::uint32_t clocks);
   void advance_half_pclk(std::uint32_t half_periods);
+  // Test whether a repeated wire sample has any serial-side effect.
+  [[nodiscard]] bool can_repeat_sample(const SharcSportLines &lines) const;
   void observe(SharcSportLines lines);
   [[nodiscard]] std::uint64_t read(MemoryAccess access) override;
   void write(MemoryAccess access, std::uint64_t value) override;

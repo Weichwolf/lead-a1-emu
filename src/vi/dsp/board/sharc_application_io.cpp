@@ -149,22 +149,11 @@ void SharcApplicationIo::bind_source_clock(SharcClockRatio core_to_input) {
   // retain the elapsed source phase.
   pcg_.observe(SharcPcgInput::clkin, false);
   pcg_.observe(SharcPcgInput::pclk, false);
-  source_clock_ = SourceClock{.ratio = core_to_input};
+  source_clock_.emplace(core_to_input);
 }
 
 void SharcApplicationIo::advance_source_clock(bool enabled) {
-  if (!source_clock_) { return; }
-  auto &clock = *source_clock_;
-  clock.pclk = !clock.pclk;
-  clock.phase += 2 * std::uint64_t{clock.ratio.denominator};
-  const bool input_edge = clock.phase >= clock.ratio.numerator;
-  if (input_edge) {
-    clock.phase -= clock.ratio.numerator;
-    clock.clkin = !clock.clkin;
-  }
-  if (!enabled) { return; }
-  pcg_.tick_source(SharcPcgInput::pclk, clock.pclk);
-  if (input_edge) { pcg_.tick_source(SharcPcgInput::clkin, clock.clkin); }
+  if (source_clock_) { source_clock_->advance(pcg_, enabled); }
 }
 
 std::optional<AccessKind> SharcApplicationIo::issue(std::uint32_t pc) {

@@ -73,6 +73,11 @@ std::optional<BoardEvent> BoardScheduler::next() const {
   return scheduled_.front();
 }
 
+std::optional<BoardEvent> BoardScheduler::second() const {
+  if (scheduled_.size() < 2) { return {}; }
+  return scheduled_[1];
+}
+
 std::optional<BoardDispatch> BoardScheduler::claim() {
   if (state_.active) { return state_.active; }
   const auto event = next();

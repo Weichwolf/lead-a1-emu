@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "vi/board/audio_clock.hpp"
 #include "vi/board/scheduler.hpp"
 
 #include <array>
@@ -169,6 +170,7 @@ void grouped_sources_keep_peer_deadlines() {
       .sources = {{.next = first}, {.next = peer, .priority = 1}}};
   lead_a1::BoardScheduler scalar(initial);
   lead_a1::BoardScheduler grouped(initial);
+  require(grouped.second() == Event{.timestamp = peer, .source = 1});
   constexpr std::array advanced{lead_a1::BoardIdleAdvance{
       .source = 0, .events = 3, .last = first + (2 * period), .next = peer}};
   rejected([&] { grouped.advance_idle_sources(peer + 1, advanced); }, "cover every source");
@@ -189,6 +191,35 @@ void grouped_sources_keep_peer_deadlines() {
   require(grouped.next() == Event{.timestamp = peer, .source = 1});
 }
 
+void cadence_budget_matches_scalar_steps() {
+  constexpr auto rate_44_1_khz = 44'100U;
+  constexpr auto rate_48_khz = 48'000U;
+  constexpr std::array rates{rate_44_1_khz, rate_48_khz};
+  constexpr auto largest = std::numeric_limits<std::uint64_t>::max();
+  for (const auto rate : rates) {
+    const auto ratio = lead_a1::application_clock(rate);
+    lead_a1::DspCadence cadence(ratio);
+    for (std::uint64_t phase = 0; phase < 16; ++phase) {
+      for (std::uint64_t limit = 0; limit < 64; ++limit) {
+        auto reference = cadence;
+        std::uint64_t elapsed = 0;
+        std::uint64_t count = 0;
+        for (auto interval = reference.advance(1); interval <= limit - elapsed;
+             interval = reference.advance(1)) {
+          elapsed += interval;
+          ++count;
+        }
+        auto granted = cadence;
+        const auto admitted = cadence.cycles_fitting(limit);
+        require(admitted == count && granted.advance(admitted) == elapsed);
+        require(granted.advance(1) > limit - elapsed);
+      }
+      static_cast<void>(cadence.advance(1));
+    }
+    require(lead_a1::DspCadence(ratio).cycles_fitting(largest) == largest / ratio.numerator);
+  }
+}
+
 }
 
 int main() try {
@@ -198,6 +229,7 @@ int main() try {
   park_rearm_and_stale_tickets();
   malformed_state_and_boundaries();
   grouped_sources_keep_peer_deadlines();
+  cadence_budget_matches_scalar_steps();
   std::cout << "Board event order, retained publication, source rearm and snapshot guards pass\n";
   return 0;
 } catch (const std::exception &error) {

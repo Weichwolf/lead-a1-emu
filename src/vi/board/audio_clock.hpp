@@ -3,6 +3,7 @@
 
 #include "vi/dsp/peripherals/sharc_clock.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <limits>
 #include <numeric>
@@ -40,6 +41,16 @@ public:
     const auto elapsed = (dsp_cycles * ratio_.numerator) + phase_;
     phase_ = elapsed % ratio_.denominator;
     return elapsed / ratio_.denominator;
+  }
+
+  // A native window can retire this many core clocks by the board deadline.
+  [[nodiscard]] std::uint64_t cycles_fitting(std::uint64_t board_cycles) const noexcept {
+    const auto [numerator, denominator] = ratio_;
+    const auto whole = (board_cycles / numerator) * denominator;
+    // floor((clocks * numerator + phase) / denominator) <= board_cycles
+    const auto remainder = ((board_cycles % numerator) * denominator) + denominator - 1 - phase_;
+    const auto representable = (std::numeric_limits<std::uint64_t>::max() - phase_) / numerator;
+    return std::min(whole + (remainder / numerator), representable);
   }
 
 private:

@@ -2,7 +2,9 @@
 #include "vi/dsp/peripherals/sharc_pcg.hpp"
 #include "vi/dsp/peripherals/sharc_pcg_internal.hpp"
 
+#include <algorithm>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <stdexcept>
 
@@ -57,25 +59,48 @@ void update(SharcPcgState &state, unsigned int unit, unsigned int lane) {
   runtime.output = runtime.position < high_cycles(state, unit, lane);
 }
 
-bool advance_lane(SharcPcgState &state, Tap tap, SharcPcg::SourceEdges edges) {
-  if (edges.count == 0) { return true; }
-  auto &runtime = state.lanes[tap.unit][tap.lane];
-  if (!enabled(state, tap.unit, tap.lane)) { return runtime.stop_half_periods == 0; }
+std::uint32_t quiet_limit(const SharcPcgState &state, Tap tap, bool initially_high) {
+  constexpr auto unlimited = std::numeric_limits<std::uint32_t>::max();
+  const auto &runtime = state.lanes[tap.unit][tap.lane];
+  if (!enabled(state, tap.unit, tap.lane)) {
+    return runtime.stop_half_periods == 0 ? unlimited : 0;
+  }
   const auto div = divider(state, tap.unit, tap.lane);
   if (div <= 1 || runtime.startup != 0 || runtime.lost_phase || !runtime.positioned ||
       !runtime.full_frame || !runtime.output) {
-    return false;
+    return 0;
   }
   try {
     require_mode(state, tap.unit, tap.lane);
-  } catch (const std::runtime_error &) { return false; }
+  } catch (const std::runtime_error &) { return 0; }
   const auto high = high_cycles(state, tap.unit, tap.lane);
   const bool current_high = runtime.position < high;
-  if (*runtime.output != current_high) { return false; }
+  if (*runtime.output != current_high) { return 0; }
+  const auto rises_before_change = (current_high ? high : div) - runtime.position - 1;
+  return (2 * rises_before_change) + std::uint32_t{initially_high};
+}
+
+SharcPcg::SourceEdges source_limit(const SharcPcgState &state, SharcPcgInput input) {
+  const auto index = static_cast<unsigned int>(input);
+  const auto level = state.inputs[index];
+  if (!level) { return {}; }
+  auto count = std::numeric_limits<std::uint32_t>::max();
+  for (unsigned int unit = 0; unit < units; ++unit) {
+    for (unsigned int lane = 0; lane < lanes; ++lane) {
+      const Tap tap{.unit = unit, .lane = lane};
+      if (source(state, tap) == index) { count = std::min(count, quiet_limit(state, tap, *level)); }
+    }
+  }
+  return {.count = count, .initially_high = *level};
+}
+
+bool advance_lane(SharcPcgState &state, Tap tap, SharcPcg::SourceEdges edges) {
+  if (edges.count == 0) { return true; }
+  if (edges.count > quiet_limit(state, tap, edges.initially_high)) { return false; }
+  if (!enabled(state, tap.unit, tap.lane)) { return true; }
   const auto rises = (edges.count / 2) +
                      static_cast<unsigned int>((edges.count & 1U) != 0 && !edges.initially_high);
-  if (rises >= (current_high ? high : div) - runtime.position) { return false; }
-  runtime.position += rises;
+  state.lanes[tap.unit][tap.lane].position += rises;
   return true;
 }
 
@@ -118,6 +143,13 @@ void edge(SharcPcgState &state,
 }
 
 namespace lead_a1 {
+SharcPcg::SourceLimits SharcPcg::quiet_limits() const {
+  idle();
+  require_clock();
+  return {.pclk = pcg_detail::source_limit(current_, SharcPcgInput::pclk),
+          .clkin = pcg_detail::source_limit(current_, SharcPcgInput::clkin)};
+}
+
 bool SharcPcg::advance_quiet(SourceEdges pclk, SourceEdges clkin) {
   idle();
   require_clock();

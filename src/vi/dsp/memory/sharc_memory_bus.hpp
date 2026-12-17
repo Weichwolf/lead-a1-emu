@@ -54,6 +54,7 @@ public:
   // A TCB owner can hold new IOD1 grants after any preceding carry completes.
   void advance(bool hold_io1 = false);
   // Advance an interval with no bus requests. Refusal leaves the bus unchanged.
+  [[nodiscard]] bool can_advance_idle(std::uint64_t clocks) const;
   [[nodiscard]] bool advance_idle(std::uint64_t clocks);
   [[nodiscard]] std::optional<SharcMemoryRequest> grant(SharcMemoryMaster master) const;
   // Actual RAM operation; only success consumes this grant. No other grant,
