@@ -29,6 +29,10 @@ struct DacSerialFrame {
 // Words remain in wire order and precision. The owner supplies the timestamp.
 class DacSerial {
 public:
+  [[nodiscard]] bool can_repeat_sample(DacSerialPins pins) const noexcept {
+    return clock_.has_value() && pins.clock == clock_;
+  }
+
   [[nodiscard]] std::optional<DacSerialFrame> sample(DacSerialPins pins,
                                                      std::uint64_t timestamp) noexcept;
 

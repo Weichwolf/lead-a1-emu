@@ -12,6 +12,7 @@
 #include "vi/dsp/peripherals/sharc_spi.hpp"
 #include "vi/dsp/peripherals/sharc_sport.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -191,6 +192,91 @@ void SharcApplicationIo::observe_sports(bool transmitting) {
   }
 }
 
+SharcSportLines SharcApplicationIo::external_serial_lines() const {
+  // Use transport 1 SPORT0 timing and the direction indicated by the guest SRU.
+  const auto drives = dai_pin_.drives(dai_enable_, 1U << transport1_pb05);
+  auto lines = sport_lines_.front();
+  lines.data = {pin_level(drives, {}, transport1_pb05), std::nullopt};
+  return lines;
+}
+
+DacSerialPins SharcApplicationIo::dac_pins() const {
+  // The candidate DAC input follows the first DSP's driven DAI pads.
+  constexpr unsigned int pb05 = 4;
+  constexpr unsigned int pb06 = 5;
+  constexpr unsigned int pb07 = 6;
+  constexpr unsigned int pb08 = 7;
+  constexpr auto dac_pads = (1U << pb05) | (1U << pb06) | (1U << pb07) | (1U << pb08);
+  const auto pins = dai_pin_.drives(dai_enable_, dac_pads);
+  return {.clock = pin_level(pins, {}, pb07),
+          .frame = pin_level(pins, {}, pb08),
+          .data = {pin_level(pins, {}, pb05), pin_level(pins, {}, pb06)}};
+}
+
+bool SharcApplicationIo::can_repeat_serial() const {
+  for (unsigned int unit = 0; unit < routed_pcg_.size(); ++unit) {
+    if (routed_pcg_[unit] != pcg_.signals(unit)) { return false; }
+  }
+  std::array<std::optional<bool>, 2 * std::size_t{sport_count}> data{};
+  dai_data_.outputs(data);
+  for (const auto &sport : sports_) {
+    const auto port = sport.number();
+    const auto enabled = sport.clock_enabled();
+    const auto signals = enabled ? sport.signals() : SharcSportSignals{};
+    if (routed_sport_[port] != signals) { return false; }
+    if (!enabled) { continue; }
+    const SharcDaiTimingTap tap{.word = 0, .field = port};
+    const auto lane = 2 * std::size_t{port};
+    const SharcSportLines lines{.clock = dai_clock_.output(tap),
+                                .frame = dai_frame_.output(tap),
+                                .data = {data[lane], data[lane + 1]}};
+    if (lines != sport_lines_[port] || !sport.can_repeat_sample(lines)) { return false; }
+  }
+  return true;
+}
+
+bool SharcApplicationIo::pads_unchanged(const SharcApplicationIo &peer,
+                                        std::optional<bool> external_data) const {
+  const auto first = dai_pin_.drives(dai_enable_, linked_pad_mask);
+  constexpr auto input_pin = 1U << transport1_pb06;
+  const auto second = peer.dai_pin_.drives(peer.dai_enable_, linked_pad_mask | input_pin);
+  for (const auto pin : linked_pads) {
+    const auto level = pin_level(first, second, pin);
+    if (pad_levels_[pin] != level || peer.pad_levels_[pin] != level) { return false; }
+  }
+  const bool listening = (second.high_impedance & input_pin) != 0;
+  if (!listening && external_data) { return false; }
+  // The first pin exchange supplies a low PB06. A subsequent high level
+  // could affect routed timing even though the final pin sample is unchanged.
+  const auto level = listening ? std::optional{false} : pin_level(second, {}, transport1_pb06);
+  return external_data != true && peer.pad_levels_[transport1_pb06] == level;
+}
+
+std::uint32_t SharcApplicationIo::advance_quiet_serial_with(SharcApplicationIo &peer,
+                                                            SerialPeer external,
+                                                            std::uint32_t limit) {
+  if (limit < 2 || external.held_input == nullptr || !source_clock_ || !peer.source_clock_ ||
+      !serial_dma_ || !peer.serial_dma_ || memory_.active() || peer.memory_.active() ||
+      !power_.enabled(SharcClockGate::dai) || !peer.power_.enabled(SharcClockGate::dai)) {
+    return 0;
+  }
+  const auto clocks = std::min(
+      {limit, source_clock_->quiet_cycles(pcg_), peer.source_clock_->quiet_cycles(peer.pcg_)});
+  if (clocks < 2 || !serial_dma_->can_advance_idle(clocks) ||
+      !peer.serial_dma_->can_advance_idle(clocks) || !can_repeat_serial() ||
+      !peer.can_repeat_serial()) {
+    return 0;
+  }
+  const auto held = external.held_input(external.owner, peer.external_serial_lines(), dac_pins());
+  if (!held || !pads_unchanged(peer, held->data)) { return 0; }
+  if (!serial_dma_->advance_idle(clocks) || !peer.serial_dma_->advance_idle(clocks) ||
+      !source_clock_->advance_quiet(pcg_, clocks) ||
+      !peer.source_clock_->advance_quiet(peer.pcg_, clocks)) {
+    throw std::logic_error("SHARC quiet serial interval changed after admission");
+  }
+  return clocks;
+}
+
 void SharcApplicationIo::advance_serial_with(SharcApplicationIo &peer,
                                              SerialPeer external,
                                              std::uint64_t timestamp) {
@@ -213,23 +299,9 @@ void SharcApplicationIo::advance_serial_with(SharcApplicationIo &peer,
   route_sport_outputs();
   peer.route_sport_outputs();
   if (external.observe_dac != nullptr) {
-    // The candidate DAC input follows the first DSP's driven DAI pads.
-    constexpr unsigned int pb05 = 4;
-    constexpr unsigned int pb06 = 5;
-    constexpr unsigned int pb07 = 6;
-    constexpr unsigned int pb08 = 7;
-    constexpr auto dac_pads = (1U << pb05) | (1U << pb06) | (1U << pb07) | (1U << pb08);
-    const auto pins = dai_pin_.drives(dai_enable_, dac_pads);
-    const DacSerialPins dac{.clock = pin_level(pins, {}, pb07),
-                            .frame = pin_level(pins, {}, pb08),
-                            .data = {pin_level(pins, {}, pb05), pin_level(pins, {}, pb06)}};
-    external.observe_dac(external.owner, dac, timestamp);
+    external.observe_dac(external.owner, dac_pins(), timestamp);
   }
-  // Use transport 1 SPORT0 timing and the direction indicated by the guest SRU.
-  const auto drives = peer.dai_pin_.drives(peer.dai_enable_, 1U << transport1_pb05);
-  auto lines = peer.sport_lines_.front();
-  lines.data = {pin_level(drives, {}, transport1_pb05), std::nullopt};
-  sample_serial_pads(peer, external.observe(external.owner, lines));
+  sample_serial_pads(peer, external.observe(external.owner, peer.external_serial_lines()));
   observe_sports(false);
   peer.observe_sports(false);
 

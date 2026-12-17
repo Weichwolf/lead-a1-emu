@@ -53,6 +53,7 @@ public:
   [[nodiscard]] const BoardScheduleState &state() const { return state_; }
 
   [[nodiscard]] std::optional<BoardEvent> next() const;
+  [[nodiscard]] std::optional<BoardEvent> second() const;
   // Repeated claim preserves the current execution/publication phase.
   [[nodiscard]] std::optional<BoardDispatch> claim();
   // Include the current clock even when a different source is due at that tick.

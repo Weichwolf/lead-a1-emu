@@ -8,6 +8,7 @@
 #include "vi/dsp/peripherals/sharc_spi_port.hpp"
 #include "vi/dsp/peripherals/sharc_sport.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <exception>
@@ -22,6 +23,8 @@ namespace {
 constexpr std::uint32_t iop_writer_pc = 0x80000;
 constexpr std::uint32_t boot_upload_end = 0x92180;
 constexpr std::array<std::uint32_t, 2> stereo_words{0x93ce53b2U, 0x690da590U};
+constexpr std::uint64_t clocks = 160000;
+constexpr std::uint64_t expected_frames = 155;
 
 void require(bool value, const char *message) {
   if (!value) { throw std::runtime_error(message); }
@@ -139,12 +142,14 @@ struct Capture {
   std::uint64_t frames{};
   std::uint64_t last_complete{};
   bool wrong_frame{};
+  bool fixed_input{};
 
   static std::optional<bool> observe(void *owner, lead_a1::SharcSportLines lines) noexcept {
     auto &capture = *static_cast<Capture *>(owner);
     ++capture.peer_events;
     if (capture.peer_clock == false && lines.clock == true) { ++capture.peer_edges; }
     capture.peer_clock = lines.clock;
+    if (capture.fixed_input) { return false; }
     constexpr unsigned int input_period = 127;
     constexpr unsigned int input_high_clocks = 61;
     return (capture.peer_events % input_period) < input_high_clocks;
@@ -165,13 +170,26 @@ struct Capture {
     ++capture.frames;
   }
 
+  static std::optional<lead_a1::SharcApplicationIo::HeldSerialInput>
+  hold(const void *owner, lead_a1::SharcSportLines lines, lead_a1::DacSerialPins pins) noexcept {
+    const auto &capture = *static_cast<const Capture *>(owner);
+    if (!capture.fixed_input || capture.peer_clock != lines.clock ||
+        !capture.decoder.can_repeat_sample(pins)) {
+      return {};
+    }
+    return lead_a1::SharcApplicationIo::HeldSerialInput{.data = false};
+  }
+
   lead_a1::SharcApplicationIo::SerialPeer endpoint() {
-    return {.owner = this, .observe = observe, .observe_dac = sample};
+    return {.owner = this, .observe = observe, .observe_dac = sample, .held_input = hold};
   }
 };
 
 void reject_active_instruction(Transport &source, Transport &peer, Capture &capture) {
   peer.memory.begin_instruction();
+  require(source.application.advance_quiet_serial_with(peer.application, capture.endpoint(), 8) ==
+              0,
+          "A quiet exchange admitted an active instruction");
   try {
     source.application.advance_serial_with(peer.application, capture.endpoint(), 0);
   } catch (const std::logic_error &error) {
@@ -189,6 +207,53 @@ void reject_active_instruction(Transport &source, Transport &peer, Capture &capt
   throw std::runtime_error("A serial exchange accepted an active instruction");
 }
 
+struct SerialReplay {
+  Capture capture;
+  std::uint64_t grouped{};
+};
+
+SerialReplay replay_at_owner_deadlines(bool batch) {
+  Transport source;
+  Transport peer;
+  configure_links(source, peer);
+  SerialReplay result;
+  result.capture.fixed_input = true;
+  constexpr std::uint64_t owner_period = 19;
+  for (std::uint64_t clock = 0; clock < clocks;) {
+    if (clock % owner_period == 0) {
+      source.application.advance(1);
+      peer.application.advance(1);
+    }
+    const auto left = std::min(clocks - clock, owner_period - (clock % owner_period));
+    const auto held =
+        batch ? source.application.advance_quiet_serial_with(
+                    peer.application, result.capture.endpoint(), static_cast<std::uint32_t>(left))
+              : 0;
+    if (held != 0) {
+      result.grouped += held;
+      clock += held;
+    } else {
+      source.application.advance_serial_with(peer.application, result.capture.endpoint(), clock);
+      ++clock;
+    }
+  }
+  return result;
+}
+
+void check_quiet_windows() {
+  const auto scalar = replay_at_owner_deadlines(false);
+  const auto batch = replay_at_owner_deadlines(true);
+  require(batch.grouped > clocks / 4 && batch.capture.events + batch.grouped == clocks &&
+              batch.capture.peer_events == batch.capture.events,
+          "The shared replay did not group the expected quiet serial clocks");
+  require(!scalar.capture.wrong_frame && !batch.capture.wrong_frame &&
+              scalar.capture.frames == expected_frames && batch.capture.frames == expected_frames &&
+              scalar.capture.last_complete == batch.capture.last_complete &&
+              scalar.capture.peer_edges == batch.capture.peer_edges,
+          "The quiet windows changed PCM words or serial edges at an owner deadline");
+  std::cout << "Grouped " << batch.grouped << " of " << clocks << " serial clocks\n";
+}
+
 } // namespace
 
 int main() try {
@@ -197,7 +262,6 @@ int main() try {
   configure_links(source, peer);
   Capture capture;
   reject_active_instruction(source, peer, capture);
-  constexpr std::uint64_t clocks = 160000;
   for (std::uint64_t clock = 0; clock < clocks; ++clock) {
     source.application.advance(1);
     peer.application.advance(1);
@@ -207,10 +271,10 @@ int main() try {
   constexpr auto full_peer_edges = clocks / 16U;
   require(capture.peer_edges == full_peer_edges || capture.peer_edges + 1U == full_peer_edges,
           "The linked SPORT lost or added a clock edge");
-  constexpr std::uint64_t expected_frames = 155;
   require(capture.events == clocks && capture.peer_events == clocks &&
               capture.frames == expected_frames && !capture.wrong_frame,
           "The serial link changed the board clocks or PCM words");
+  check_quiet_windows();
   return 0;
 } catch (const std::exception &error) {
 

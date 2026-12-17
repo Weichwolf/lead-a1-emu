@@ -70,6 +70,12 @@ public:
     bool initially_high{};
   };
 
+  struct SourceLimits {
+    SourceEdges pclk;
+    SourceEdges clkin;
+  };
+
+  [[nodiscard]] SourceLimits quiet_limits() const;
   [[nodiscard]] bool advance_quiet(SourceEdges pclk, SourceEdges clkin);
   void observe(SharcPcgInput input, std::optional<bool> level);
   void advance_half_periods(SharcPcgInput input, std::uint32_t half_periods);

@@ -182,14 +182,17 @@ std::optional<SharcMemoryRequest> SharcMemoryBus::grant(SharcMemoryMaster master
   return state_.granted[index(master)];
 }
 
+bool SharcMemoryBus::can_advance_idle(std::uint64_t clocks) const {
+  return clocks == 0 ||
+         (!memory_.active() && !occupied(state_) &&
+          std::ranges::none_of(state_.pending,
+                               [](const auto &request) { return request.has_value(); }) &&
+          clocks <= std::numeric_limits<std::uint64_t>::max() - state_.clocks);
+}
+
 bool SharcMemoryBus::advance_idle(std::uint64_t clocks) {
   if (clocks == 0) { return true; }
-  if (memory_.active() || occupied(state_) ||
-      std::ranges::any_of(state_.pending,
-                          [](const auto &request) { return request.has_value(); }) ||
-      clocks > std::numeric_limits<std::uint64_t>::max() - state_.clocks) {
-    return false;
-  }
+  if (!can_advance_idle(clocks)) { return false; }
   state_.clocks += clocks;
   state_.io1_held = false;
   if ((clocks & 1U) != 0) {

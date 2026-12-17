@@ -2,6 +2,7 @@
 #pragma once
 
 #include "vi/dsp/board/sharc_dma_fabric.hpp"
+#include "vi/dsp/board/sharc_source_clock.hpp"
 #include "vi/dsp/memory/sharc_iop_bridge.hpp"
 #include "vi/dsp/memory/sharc_memory.hpp"
 #include "vi/dsp/peripherals/sharc_clock.hpp"
@@ -34,10 +35,18 @@ class SharcApplicationIo {
 public:
   enum class Cycle : std::uint8_t { instruction, waiting, read_response };
 
+  struct HeldSerialInput {
+    std::optional<bool> data;
+  };
+
   struct SerialPeer {
     void *owner;
     std::optional<bool> (*observe)(void *, SharcSportLines);
     void (*observe_dac)(void *, DacSerialPins, std::uint64_t) noexcept {};
+    // Certify that repeating these samples leaves the external owner unchanged.
+    std::optional<HeldSerialInput> (*held_input)(const void *,
+                                                 SharcSportLines,
+                                                 DacSerialPins) noexcept {};
   };
 
   static constexpr std::uint32_t low_iop_zero_words = 2;
@@ -55,6 +64,9 @@ public:
 
   void start_serial_dma(SharcControl &control, SharcSpi &spi, const SharcMemoryBusState &bus);
   void advance_serial_with(SharcApplicationIo &peer, SerialPeer external, std::uint64_t timestamp);
+  // The caller bounds this interval by all other board events.
+  [[nodiscard]] std::uint32_t
+  advance_quiet_serial_with(SharcApplicationIo &peer, SerialPeer external, std::uint32_t limit);
   void sample_cs3_strobe(std::uint8_t byte);
   [[nodiscard]] bool dai_low_p2_pending() const;
   [[nodiscard]] bool sport_frame_pending(unsigned int transport) const;
@@ -71,13 +83,6 @@ private:
     SharcIopPort port;
   };
 
-  struct SourceClock {
-    SharcClockRatio ratio;
-    std::uint64_t phase{};
-    bool clkin{};
-    bool pclk{};
-  };
-
   [[nodiscard]] std::optional<AccessKind> issue(std::uint32_t pc);
   void advance_source_clock(bool enabled);
   void route_pcg_outputs();
@@ -86,6 +91,11 @@ private:
   void sample_serial_pads(SharcApplicationIo &peer, std::optional<bool> external_data);
   void sample_sport_clocks();
   void observe_sports(bool transmitting);
+  [[nodiscard]] SharcSportLines external_serial_lines() const;
+  [[nodiscard]] DacSerialPins dac_pins() const;
+  [[nodiscard]] bool can_repeat_serial() const;
+  [[nodiscard]] bool pads_unchanged(const SharcApplicationIo &peer,
+                                    std::optional<bool> external_data) const;
 
   static constexpr SharcIoMapping spi_registers{.first_word = sharc_spi_first_word,
                                                 .words = sharc_spi_word_count};
@@ -125,7 +135,7 @@ private:
   SharcIopPort spi_port_{iop_, spi_registers};
   std::array<Device, 16> devices_;
   std::vector<sharc::AbsoluteDataAccess> accesses_;
-  std::optional<SourceClock> source_clock_;
+  std::optional<SharcSourceClock> source_clock_;
   std::array<SharcSportLines, sport_count> sport_lines_{};
   // These levels mirror the inputs initialized in the DAI routers. Changes
   // to routing registers do not change the incoming electrical levels.
