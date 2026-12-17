@@ -58,6 +58,8 @@ private:
   [[nodiscard]] const SharcDaiDataState &working() const;
   SharcPower &power_;
   SharcDaiDataState current_;
+  mutable SharcDaiDataOutputs resolved_{};
+  mutable unsigned int resolved_count_{};
   std::optional<SharcDaiDataState> staged_;
 };
 
