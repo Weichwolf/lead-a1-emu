@@ -1835,8 +1835,9 @@ ID  State    Current evidence / remaining work
              the UART fix retains 7,616 stamped frames at 48 kHz, including
              5,208 nonzero stereo frames and 1,289 after the final scheduled
              Note-off byte. Its first 2,464 frames match the earlier
-             partial capture bit for bit. The 8,192-frame run stops during
-             release at the cached-state branch and peaks at 3.49 GiB RSS.
+             partial capture bit for bit. That attempt at the 8,192-frame
+             target stops during release at the cached-state branch and
+             peaks at 3.49 GiB RSS.
              A separate Slot B launch reaches the same original readiness
              boundary. The UART consumes the three Slot Enable bytes, then
              the ARM stops at undeclared PC 0xc0001524 in variant 1024.
@@ -1859,6 +1860,17 @@ ID  State    Current evidence / remaining work
              eight logical CPUs. This run uses the provisional gain-table
              mapping in item 3. An interrupted repeat produced no new
              Slot B capture.
+             A later local Slot A diagnostic with serial lookahead repeats
+             both DSPs' readiness at board tick 88,564,249 and consumes all
+             27 original UART1 bytes for the four-note workload. All 8,192
+             stamped DAC frames at 48 kHz match the earlier complete trace.
+             The capture contains 5,784 nonzero stereo frames, including
+             1,865 after the final Note-off byte. The 0.170646 s guest span
+             takes 2,573.6 s on the diagnostic host. It groups 35,936,126
+             serial clocks and reports zero DSP cycles in grouped native
+             grants. The observed offline rate is 0.00006631x real time.
+             See issue #14, comment 7815513445, for the trace identity and
+             measurement conditions.
              Other slot and output routes, sustained playback and
              real-time throughput remain open.
              The opt-in DAC capture also reports JACK queue reserve at
