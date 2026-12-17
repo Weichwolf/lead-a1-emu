@@ -172,11 +172,18 @@ private:
   void dispatch_uart(BoardEvent event);
   void dispatch_uart_transmit(BoardEvent event);
   void schedule_uart_transmit(std::uint64_t cycles);
-  void publish_uart_access(bool was_pending, bool was_transmitting);
+
+  struct UartAccessState {
+    bool receive_pending;
+    bool transmitting;
+  };
+
+  void publish_uart_access(UartAccessState before);
   void dispatch_psc(BoardEvent event);
   void dispatch_psc1(BoardEvent event);
   void synchronize_pwm(std::uint64_t cycles);
   void dispatch_pru(BoardEvent event);
+  [[nodiscard]] bool advance_quiet_prus(std::uint64_t horizon);
   void dispatch_sharc(BoardEvent event);
   void dispatch_sharc_serial(BoardEvent event);
   [[nodiscard]] bool advance_quiet_sharc_serial(BoardEvent event, std::uint64_t horizon);
@@ -200,7 +207,13 @@ private:
   void publish_spi_events(DspBoundary boundary);
   [[nodiscard]] bool advance_spi_dma(unsigned int transport);
   [[nodiscard]] bool sharc_release_level(unsigned int transport) const;
-  void publish_sharc_ready(unsigned int transport, bool ready);
+
+  struct SharcReadyLevel {
+    unsigned int transport;
+    bool ready;
+  };
+
+  void publish_sharc_ready(SharcReadyLevel level);
   [[nodiscard]] std::optional<unsigned int> advance_spi();
   void pulse_timer(TimerMatches matches, unsigned int source12);
   static bool

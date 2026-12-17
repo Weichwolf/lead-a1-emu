@@ -3,6 +3,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <span>
 
 namespace lead_a1 {
@@ -31,6 +32,16 @@ public:
   void resume() noexcept { state_.halted = false; }
 
   void step(PruBus &bus, std::uint32_t input);
+  // Inspect only immutable instruction memory. The owner holds R31 input
+  // constant and ends the interval before any observer or producer runs.
+  [[nodiscard]] bool polling(PruBus &bus, std::uint32_t input) const;
+
+  struct PollWindow {
+    std::uint32_t input;
+    std::uint64_t clocks;
+  };
+
+  [[nodiscard]] bool advance_poll(PruBus &bus, PollWindow window);
 
   [[nodiscard]] const PruState &state() const noexcept { return state_; }
 
@@ -44,6 +55,9 @@ private:
   void write_register(RegisterWrite write);
   [[nodiscard]] std::uint32_t right_operand(std::uint32_t instruction) const;
   [[nodiscard]] std::uint16_t sequential_pc() const noexcept;
+  [[nodiscard]] std::optional<std::uint16_t> poll_successor(PruBus &bus) const;
+  [[nodiscard]] std::optional<std::uint16_t> poll_alternate(PruBus &bus, std::uint32_t input) const;
+  [[nodiscard]] std::uint16_t jump_target(std::uint32_t instruction) const;
   [[nodiscard]] std::uint16_t execute_control(std::uint32_t instruction);
   [[nodiscard]] std::uint16_t execute_branch(std::uint32_t instruction) const;
   void transfer(PruBus &bus, std::uint32_t instruction);

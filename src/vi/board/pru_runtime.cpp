@@ -44,6 +44,29 @@ bool PruRuntime::needs_clock() const noexcept {
   return devices_.control.reset_pending() || devices_.control.instruction_enabled();
 }
 
+std::uint32_t PruRuntime::host_input() const {
+  return (std::uint32_t{devices_.interrupts.host_asserted(0)} << host0_input) |
+         (std::uint32_t{devices_.interrupts.host_asserted(1)} << host1_input);
+}
+
+bool PruRuntime::polling() try {
+  return !devices_.control.reset_pending() && devices_.control.instruction_enabled() &&
+         core_.polling(*this, host_input());
+} catch (const std::exception &) {
+
+  // The scalar event reports an invalid fetch or branch at its actual clock.
+  return false;
+}
+
+bool PruRuntime::advance_poll(std::uint64_t clocks) {
+  if (devices_.control.reset_pending() || !devices_.control.instruction_enabled() ||
+      !core_.advance_poll(*this, {.input = host_input(), .clocks = clocks})) {
+    return false;
+  }
+  if (clocks != 0) { devices_.control.retire(core_.state().pc, false); }
+  return true;
+}
+
 void PruRuntime::tick() {
   if (devices_.control.reset_pending()) {
     core_.reset();
@@ -52,10 +75,8 @@ void PruRuntime::tick() {
   }
   if (!devices_.control.instruction_enabled()) { return; }
   try {
-    const auto input = (std::uint32_t{devices_.interrupts.host_asserted(0)} << host0_input) |
-                       (std::uint32_t{devices_.interrupts.host_asserted(1)} << host1_input);
     if (core_.state().halted) { core_.resume(); }
-    core_.step(*this, input);
+    core_.step(*this, host_input());
   } catch (const std::exception &error) {
     std::ostringstream message;
     message << "PRU word PC 0x" << std::hex << core_.state().pc << ": " << error.what();

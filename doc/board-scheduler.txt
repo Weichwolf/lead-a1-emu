@@ -419,6 +419,12 @@ the event in software. Tables 7.1 and 7.2 assign event 7 different peripheral
 sources on AM18x depending on the event mode. The VM still needs to establish
 the Lead A1R event producer and sample inputs.
 
+Inside a published ARM horizon, the calendar can group PRU clocks for
+one- or two-instruction branch loops under a stable R31 sample. It stops
+before any other due event and preserves the PC phase at the end of a
+partial turn. A reset, an unknown fetch, a branch out of the loop or an
+instruction with other effects returns to scalar dispatch at its clock.
+
 The application handoff treats the EDMA3 channel controller as clocked.
 SPRUH93D Table 8-1 lists PSC0 module 0 as disabled at hardware reset. The
 EDMA3CC mapping at 01c00000 exposes DRAE0-3, DMAQNUM0-3, the global and
