@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <utility>
 
@@ -98,6 +99,38 @@ std::uint64_t BoardScheduler::grant_cycles(BoardEvent event, std::uint64_t front
     cycles = std::min(cycles, scheduled_[1].timestamp - event.timestamp);
   }
   return std::max(std::uint64_t{1}, cycles);
+}
+
+void BoardScheduler::advance_idle_sources(std::uint64_t before,
+                                          std::span<const BoardIdleAdvance> advances) {
+  if (state_.active || before < state_.frontier) {
+    throw std::logic_error("Idle advance requires an unclaimed future board boundary");
+  }
+  const auto before_cut = [before](BoardEvent event) { return event.timestamp < before; };
+  const auto end = std::ranges::partition_point(scheduled_, before_cut);
+  const auto due = std::span(scheduled_.begin(), end);
+  if (advances.size() != due.size()) {
+    throw std::invalid_argument("Idle advance must cover every source due before the boundary");
+  }
+  for (const auto &advance : advances) {
+    const auto first = std::ranges::find(due, advance.source, &BoardEvent::source);
+    if (first == due.end() || advance.events == 0 || advance.last < first->timestamp ||
+        advance.last >= before || advance.next < before ||
+        advance.events - 1 > advance.last - first->timestamp ||
+        (advance.events == 1 && advance.last != first->timestamp) ||
+        advance.events > std::numeric_limits<std::uint64_t>::max() - first->sequence ||
+        std::ranges::count(advances, advance.source, &BoardIdleAdvance::source) != 1) {
+      throw std::invalid_argument("Invalid idle board source advance");
+    }
+  }
+  scheduled_.erase(scheduled_.begin(), end);
+  for (const auto &advance : advances) {
+    auto &source = state_.sources[advance.source];
+    source.sequence += advance.events;
+    source.next = advance.next;
+    state_.frontier = std::max(state_.frontier, advance.last);
+    enqueue(advance.source, advance.next);
+  }
 }
 
 void BoardScheduler::retire(BoardEvent event) {

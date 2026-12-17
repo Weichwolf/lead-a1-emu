@@ -32,6 +32,7 @@
 #include <cstdint>
 #include <exception>
 #include <iostream>
+#include <limits>
 #include <optional>
 #include <sharc/core.hpp>
 #include <span>
@@ -68,6 +69,7 @@ constexpr unsigned int i2c0_interrupt = 15;
 constexpr unsigned int i2c1_interrupt = 51;
 constexpr unsigned int uart1_receive_source = 53;
 constexpr std::uint64_t auxclk_period = 19;
+constexpr std::uint64_t maximum_quiet_auxclk_ticks = 128;
 constexpr std::uint64_t sysclk4_period = 4;
 // The candidate EEPROM programs a page in one millisecond of the ARM clock.
 constexpr std::uint64_t serial_eeprom_write_cycles = arm_reference_hz / 1'000;
@@ -222,6 +224,32 @@ std::optional<std::uint64_t> McuStartupIo::next_event_cycle() const {
   return event ? std::optional{event->timestamp} : std::nullopt;
 }
 
+std::optional<std::uint64_t> McuStartupIo::next_arm_event_cycle() {
+  quiet_auxclk_cut_.reset();
+  const auto event = scheduler_.next();
+  if (!event) { return {}; }
+  const auto first = event->timestamp;
+  constexpr auto limit = std::numeric_limits<std::uint64_t>::max() - auxclk_period;
+  if (event->source != auxclk_event || !timer_clock_enabled() || scheduler_.state().active ||
+      first >= limit) {
+    return first;
+  }
+  auto before = first + std::min(maximum_quiet_auxclk_ticks, limit - first);
+  const auto &sources = scheduler_.state().sources;
+  for (unsigned int source = 0; source < sources.size(); ++source) {
+    if (source != auxclk_event) {
+      before = std::min(before, sources[source].next.value_or(before));
+    }
+  }
+  if (before == first) { return first; }
+  const auto clocks = 1 + ((before - first - 1) / auxclk_period);
+  const auto match = std::min(timer0_.next_match().value_or(clocks + 1),
+                              timer1_.next_match().value_or(clocks + 1));
+  if (match <= clocks) { before = first + (match - 1) * auxclk_period; }
+  if (before != first) { quiet_auxclk_cut_ = before; }
+  return before;
+}
+
 void McuStartupIo::queue_uart1_receive(MidiSerialTiming timing,
                                        std::span<const std::uint8_t> bytes) {
   if (scheduler_.state().active || timing.start < arm_cycles_) {
@@ -230,6 +258,7 @@ void McuStartupIo::queue_uart1_receive(MidiSerialTiming timing,
   const bool already_queued = midi_input_.next().has_value();
   midi_input_.enqueue(timing, bytes);
   arm_grant_ = {};
+  quiet_auxclk_cut_.reset();
   if (const auto next = midi_input_.next(); next && !already_queued) {
     scheduler_.rearm(midi_receive_event, next->completed_at);
   }
@@ -241,6 +270,9 @@ void McuStartupIo::bind_uart1_transmit(void *owner, Uart1TransmitSink sink) noex
 }
 
 void McuStartupIo::arm_boundary(std::uint64_t cycles) {
+  if (const auto before = std::exchange(quiet_auxclk_cut_, {})) {
+    advance_quiet_auxclk(cycles < *before ? cycles + 1 : *before);
+  }
   arm_grant_ = {};
   arm_cycles_ = std::max(arm_cycles_, cycles);
   if (!scheduler_.state().sources[psc_event].next && psc_.transitioning()) {
@@ -870,6 +902,37 @@ bool McuStartupIo::timer_clock_enabled() const noexcept {
   return timer0_.clock_enabled() || timer1_.clock_enabled();
 }
 
+void McuStartupIo::advance_quiet_auxclk(std::uint64_t before) {
+  const auto first = scheduler_.state().sources[auxclk_event].next;
+  if (!first || *first >= before) { return; }
+  const auto clocks = 1 + ((before - *first - 1) / auxclk_period);
+  if (timer0_.next_match().value_or(clocks + 1) <= clocks ||
+      timer1_.next_match().value_or(clocks + 1) <= clocks || !timer0_.advance_quiet(clocks) ||
+      !timer1_.advance_quiet(clocks)) {
+    throw std::logic_error("The AUXCLK timer changed inside a quiet ARM grant");
+  }
+  const std::array advance{BoardIdleAdvance{.source = auxclk_event,
+                                            .events = clocks,
+                                            .last = *first + ((clocks - 1) * auxclk_period),
+                                            .next = *first + (clocks * auxclk_period)}};
+  scheduler_.advance_idle_sources(before, advance);
+}
+
+void McuStartupIo::synchronize_auxclk_access(std::uint32_t base) {
+  if (base != timer0_base && base != timer1_base) { return; }
+  const auto before = std::exchange(quiet_auxclk_cut_, {});
+  if (!before) { return; }
+  if (mcu_ == nullptr || arm_grant_.end <= arm_grant_.begin) {
+    throw std::logic_error("A timer access needs a published ARM grant");
+  }
+  const auto issue = mcu_->state().progress.base_cycles + arm_grant_.bus_wait;
+  if (issue >= *before || issue < arm_cycles_) {
+    throw std::logic_error("A timer access escaped its quiet AUXCLK interval");
+  }
+  advance_quiet_auxclk(issue + 1);
+  mcu_->request_yield();
+}
+
 bool McuStartupIo::event_faulted() const noexcept {
   return fault_ && fault_->access.size == 0;
 }
@@ -904,19 +967,20 @@ void McuStartupIo::publish_arm_grant(std::uint64_t core_start, std::uint64_t cor
   arm_grant_ = {};
   if (core_end <= core_start || scheduler_.state().active || fault_) { return; }
   // The board clock includes EMIFA stalls that the ARM base clock does not count.
-  const auto event = scheduler_.next();
-  if (event &&
-      (event->timestamp < arm_cycles_ || event->timestamp - arm_cycles_ < core_end - core_start)) {
+  const auto deadline = quiet_auxclk_cut_ ? quiet_auxclk_cut_ : next_event_cycle();
+  if (core_start > arm_cycles_ ||
+      (deadline && (*deadline < arm_cycles_ || *deadline - arm_cycles_ < core_end - core_start))) {
     return;
   }
-  arm_grant_ = {.begin = core_start, .end = core_end};
+  arm_grant_ = {.begin = core_start, .end = core_end, .bus_wait = arm_cycles_ - core_start};
 }
 
 bool McuStartupIo::stable_arm_read(void *owner,
                                    armv5::StableWordRead request,
                                    std::uint32_t &value) noexcept {
   const auto &board = *static_cast<McuStartupIo *>(owner);
-  const auto [begin, end] = board.arm_grant_;
+  const auto begin = board.arm_grant_.begin;
+  const auto end = board.arm_grant_.end;
   if (board.fault_ || request.first_cycle < begin || request.first_cycle >= end ||
       request.turn_cycles == 0 || request.turns == 0 ||
       request.turns > (end - request.first_cycle) / request.turn_cycles) {
@@ -1003,6 +1067,7 @@ bool McuStartupIo::access(MemoryAccess access, bool writing, std::uint32_t &valu
       fault_ = McuIoFault{.operation = operation, .access = access, .cause = {}};
       return false;
     }
+    synchronize_auxclk_access(device->base);
     auto &registers = *device->registers;
     const bool uart_access = device->base == uart1_base;
     const auto *i2c = device->i2c_controller;

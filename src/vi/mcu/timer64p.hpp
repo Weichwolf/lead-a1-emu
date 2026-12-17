@@ -20,6 +20,10 @@ class Timer64p final : public MemoryDevice {
 public:
   [[nodiscard]] bool clock_enabled() const noexcept;
   [[nodiscard]] TimerMatches clock();
+  // Number of AUXCLK rising edges through the next compare output.
+  [[nodiscard]] std::optional<std::uint64_t> next_match() const noexcept;
+  // Match-free elapsed clocks update counter and divider readback.
+  [[nodiscard]] bool advance_quiet(std::uint64_t clocks) noexcept;
   [[nodiscard]] std::uint64_t read(MemoryAccess access) override;
   void write(MemoryAccess access, std::uint64_t value) override;
   void begin_instruction() override;

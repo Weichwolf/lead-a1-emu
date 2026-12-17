@@ -105,6 +105,7 @@ public:
   void arm_boundary(std::uint64_t cycles);
   void publish_arm_grant(std::uint64_t core_start, std::uint64_t core_end) noexcept;
   [[nodiscard]] std::optional<std::uint64_t> next_event_cycle() const;
+  [[nodiscard]] std::optional<std::uint64_t> next_arm_event_cycle();
   [[nodiscard]] std::optional<std::uint64_t> cs3_write_completion() const;
   [[nodiscard]] std::span<const std::byte> eeprom_image() const noexcept;
   [[nodiscard]] bool interrupt_pending() const;
@@ -201,6 +202,8 @@ private:
   stable_arm_read(void *owner, armv5::StableWordRead request, std::uint32_t &value) noexcept;
   [[nodiscard]] bool event_faulted() const noexcept;
   [[nodiscard]] bool timer_clock_enabled() const noexcept;
+  void advance_quiet_auxclk(std::uint64_t before);
+  void synchronize_auxclk_access(std::uint32_t base);
 
   static constexpr std::uint32_t pll_base = 0x01c11000;
   static constexpr std::uint32_t edma_base = 0x01c00000;
@@ -356,9 +359,11 @@ private:
   struct ArmGrant {
     std::uint64_t begin{};
     std::uint64_t end{};
+    std::uint64_t bus_wait{};
   };
 
   ArmGrant arm_grant_{};
+  std::optional<std::uint64_t> quiet_auxclk_cut_;
 };
 
 }

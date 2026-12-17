@@ -3,8 +3,10 @@
 
 #include "vi/memory.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 
 namespace lead_a1 {
@@ -44,7 +46,38 @@ bool advance(std::uint32_t &counter, std::uint32_t period) {
     counter = 0;
     return false;
   }
-  return ++counter == period;
+  counter = static_cast<std::uint32_t>(std::uint64_t{counter} + 1);
+  return counter == period;
+}
+
+std::optional<std::uint64_t> ticks_to_match(std::uint32_t counter, const std::uint32_t period) {
+  if (counter != period) {
+    constexpr auto wrap = std::uint64_t{1} << std::numeric_limits<std::uint32_t>::digits;
+    return (std::uint64_t{period} + wrap - counter) % wrap;
+  }
+  if (period == 0) { return {}; }
+  return std::uint64_t{period} + 1;
+}
+
+void advance_counter(std::uint32_t &counter, const std::uint32_t period, std::uint64_t ticks) {
+  if (ticks == 0) { return; }
+  if (counter == period) {
+    counter = period == 0 ? 0 : static_cast<std::uint32_t>(ticks - 1);
+  } else {
+    counter = static_cast<std::uint32_t>(std::uint64_t{counter} + ticks);
+  }
+}
+
+std::uint32_t divider_phase(std::uint32_t global) {
+  return (global >> divide_down_shift) & nibble_mask;
+}
+
+std::uint32_t divider_period(std::uint32_t global) {
+  return (global >> prescale_shift) & nibble_mask;
+}
+
+std::uint64_t first_divider_tick(std::uint32_t global) {
+  return ((divider_period(global) + nibble_mask + 1 - divider_phase(global)) & nibble_mask) + 1;
 }
 
 }
@@ -61,14 +94,48 @@ bool Timer64p::clock_enabled() const noexcept {
   return current_.running12() || current_.running34();
 }
 
+std::optional<std::uint64_t> Timer64p::next_match() const noexcept {
+  const auto &state = current_;
+  auto next = state.running12() ? ticks_to_match(state.counter[0], state.period[0]) : std::nullopt;
+  if (state.running34()) {
+    const auto tick = ticks_to_match(state.counter[1], state.period[1]);
+    if (tick) {
+      const auto deadline =
+          first_divider_tick(state.global) + ((*tick - 1) * (divider_period(state.global) + 1));
+      next = std::min(next.value_or(deadline), deadline);
+    }
+  }
+  return next;
+}
+
+bool Timer64p::advance_quiet(std::uint64_t clocks) noexcept {
+  if (pending_) { return false; }
+  if (clocks == 0) { return true; }
+  if (const auto next = next_match(); next && clocks >= *next) { return false; }
+  auto &state = current_;
+  state.output12 = false;
+  if (state.running12()) { advance_counter(state.counter[0], state.period[0], clocks); }
+  if (state.running34()) {
+    const auto first = first_divider_tick(state.global);
+    const auto reload = divider_period(state.global) + 1;
+    const auto following = clocks >= first ? ((clocks - first) / reload) + 1 : 0;
+    const auto phase = clocks >= first ? (clocks - first) % reload
+                                       : (divider_phase(state.global) + clocks) & nibble_mask;
+    state.global = (state.global & ~divide_down_mask) |
+                   (static_cast<std::uint32_t>(phase) << divide_down_shift);
+    advance_counter(state.counter[1], state.period[1], following);
+  }
+  return true;
+}
+
 TimerMatches Timer64p::clock() {
   if (pending_) { throw std::logic_error("Timer64P edge during an active instruction"); }
   auto &state = current_;
   state.output12 = state.running12() && advance(state.counter[0], state.period[0]);
   bool match34 = false;
   if (state.running34()) {
-    const auto prescale = (state.global >> prescale_shift) & nibble_mask;
-    const auto divider = state.global >> divide_down_shift;
+    const auto prescale = divider_period(state.global);
+    const auto divider = divider_phase(state.global);
     const auto next = divider == prescale ? 0U : (divider + 1U) & nibble_mask;
     state.global = (state.global & ~divide_down_mask) | (next << divide_down_shift);
     if (divider == prescale) { match34 = advance(state.counter[1], state.period[1]); }

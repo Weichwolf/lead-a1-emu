@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace lead_a1 {
@@ -28,6 +29,13 @@ struct BoardDispatch {
   bool operator==(const BoardDispatch &) const = default;
 };
 
+struct BoardIdleAdvance {
+  unsigned int source;
+  std::uint64_t events;
+  std::uint64_t last;
+  std::uint64_t next;
+};
+
 struct BoardScheduleState {
   std::vector<BoardSource> sources;
   std::uint64_t frontier{};
@@ -50,6 +58,10 @@ public:
   // Include the current clock even when a different source is due at that tick.
   // Any later clocks require an already published horizon and no intervening source.
   [[nodiscard]] std::uint64_t grant_cycles(BoardEvent event, std::uint64_t frontier) const;
+  // The owner has certified that these sources produce no visible effects
+  // before the exclusive boundary. Leave the state intact if any due event
+  // belongs to a source outside the grant.
+  void advance_idle_sources(std::uint64_t before, std::span<const BoardIdleAdvance> advances);
   void retire(BoardEvent event);
   // Complete publication, then park or queue strictly later work. Failure
   // retains the retired phase for repair without executing the guest again.
