@@ -46,6 +46,8 @@ public:
 
   // Both directions have one VM owner opposite the JACK process callback.
   [[nodiscard]] std::size_t send(std::span<const JackPcmFrame> frames) noexcept;
+  [[nodiscard]] bool send_midi(std::span<const std::uint8_t> message,
+                               std::optional<std::uint64_t> stream_frame) noexcept;
   [[nodiscard]] std::optional<JackMidiByte> receive() noexcept;
   [[nodiscard]] JackStatus status() const noexcept;
   [[nodiscard]] JackPcmStatus pcm_status() const noexcept;

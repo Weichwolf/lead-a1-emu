@@ -4,12 +4,14 @@
 #include "app/jack_dac_capture.hpp"
 #include "host/linux/jack/dac_pcm.hpp"
 #include "host/linux/jack/endpoint.hpp"
+#include "host/linux/jack/midi_output.hpp"
 #include "host/linux/jack/midi_timing.hpp"
 #include "vi/board/audio_clock.hpp"
 #include "vi/board/dac_serial.hpp"
 #include "vi/board/mcu_startup_io.hpp"
 #include "vi/board/serial_eeprom.hpp"
 #include "vi/firmware/os_start.hpp"
+#include "vi/mcu/uart.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -57,11 +59,18 @@ private:
     }
     if (cadence_error_) { throw std::runtime_error("DAC frame cadence differs from JACK"); }
     if (overflow_) { throw std::runtime_error("JACK pending PCM frame overflow"); }
+    if (midi_output_error_) { throw std::runtime_error("UART1 MIDI output could not reach JACK"); }
   }
 
   void poll(McuStartupIo &board, std::uint64_t cycles) {
     if (!endpoint_) { throw std::logic_error("Poll requires an active JACK client"); }
     auto &endpoint = *endpoint_;
+    if (!midi_output_bound_) {
+      board.bind_uart1_transmit(this, [](void *owner, const Uart::TransmittedByte &byte) noexcept {
+        static_cast<JackRun *>(owner)->send_midi(byte);
+      });
+      midi_output_bound_ = true;
+    }
     check_output(endpoint);
     if (capture_) { observe(board, *capture_, endpoint); }
     if (pending_) {
@@ -122,6 +131,7 @@ private:
         return;
       }
     }
+    if (!first_dac_edge_) { first_dac_edge_ = edge; }
     previous_edge_ = edge;
     if (pending_) {
       overflow_ = true;
@@ -132,15 +142,38 @@ private:
     if (endpoint_->send(std::span(&pcm, 1)) == 0) { pending_ = pcm; }
   }
 
+  void send_midi(const Uart::TransmittedByte &byte) noexcept {
+    if (midi_output_error_ || !endpoint_) { return; }
+    const auto message = midi_output_.push(byte.value);
+    if (message.malformed) {
+      midi_output_error_ = true;
+    } else if (!message.bytes.empty()) {
+      midi_output_error_ =
+          !endpoint_->send_midi(message.bytes, midi_stream_frame(byte.completed_at));
+    }
+  }
+
+  std::optional<std::uint64_t> midi_stream_frame(std::uint64_t tick) const noexcept {
+    if (!first_dac_edge_) { return {}; }
+    const auto elapsed = tick - std::min(*first_dac_edge_, tick);
+    const auto remainder = elapsed % arm_reference_hz;
+    return ((elapsed / arm_reference_hz) * rate_) +
+           (((remainder * rate_) + arm_reference_hz - 1) / arm_reference_hz);
+  }
+
   const std::uint32_t rate_;
   const std::optional<std::filesystem::path> capture_path_;
   std::optional<JackDacCapture> capture_;
   std::optional<JackEndpoint> endpoint_;
   std::optional<MidiClockAnchor> anchor_;
   std::optional<JackPcmFrame> pending_;
+  MidiOutput midi_output_;
+  std::optional<std::uint64_t> first_dac_edge_;
   std::optional<std::uint64_t> previous_edge_;
   bool cadence_error_{};
   bool overflow_{};
+  bool midi_output_bound_{};
+  bool midi_output_error_{};
   std::uint64_t last_report_{};
   bool observe_uart_{};
 };

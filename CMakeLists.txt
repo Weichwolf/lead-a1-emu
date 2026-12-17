@@ -62,6 +62,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   add_library(lead_a1_jack STATIC
     src/host/linux/jack/dac_pcm.cpp
     src/host/linux/jack/endpoint.cpp
+    src/host/linux/jack/midi_output.cpp
     src/host/linux/jack/midi_timing.cpp)
   target_include_directories(lead_a1_jack PUBLIC src)
   target_link_libraries(lead_a1_jack PUBLIC lead_a1_quality PRIVATE PkgConfig::JACK)
