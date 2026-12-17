@@ -409,6 +409,10 @@ ID  State    Current evidence / remaining work
              JUMP (LA) in counted loops. Installed fixtures check both
              predicate outcomes, the three stacks, mixed-width address
              units, precise retirement and an unframed instruction fault.
+             SHARC pin d0a7910 reports the issuing PC, variant and absolute
+             CCLK inside synchronous data callbacks. Standalone Release and
+             ASan/UBSan fixtures match split and uninterrupted grants,
+             parallel transfers, delayed-slot access, refusal and retry.
              ARMv5 pin 4999e00 lets a consumer supply matching native symbols
              before IR generation. An isolated warm application preparation
              with 212 matching objects takes 6.45 s, down from 90.01 s with
@@ -1721,6 +1725,13 @@ ID  State    Current evidence / remaining work
              The two SHARC threads overlap for 15.215 ms and 9.551 ms in
              four-second held-note samples. Total ARM and DSP thread
              time is 13.39% and 13.53% of eight logical CPUs.
+             A fresh instrumented launch with ARMv5 8ed6b02 and local
+             SHARC cache candidate 64be8ba repeats readiness at cycle
+             88,564,249. All 4,758 stamped DAC frames and the JACK WAV
+             match the complete earlier Slot A capture. All nine UART
+             reads recur. JACK matches 2,418 nonzero stereo frames,
+             including 2,095 after Note-off. The 50.354 ms guest span
+             takes 450.368 s in the JACK graph at 3,551.4 MiB peak RSS.
              A separate Slot B launch reaches the same original readiness
              boundary. The UART consumes the three Slot Enable bytes, then
              the ARM stops at undeclared PC 0xc0001524 in variant 1024.
@@ -1741,7 +1752,8 @@ ID  State    Current evidence / remaining work
              3,725.5 MiB. Both DSPs run simultaneously for 6.510 ms in a
              four-second held-note sample. ARM and both DSPs use 12.71% of
              eight logical CPUs. This run uses the provisional gain-table
-             mapping in item 3. The Slot B repeat is pending.
+             mapping in item 3. An interrupted repeat produced no new
+             Slot B capture.
              Other slot and output routes, sustained playback and
              real-time throughput remain open.
              The opt-in DAC capture also reports JACK queue reserve at
