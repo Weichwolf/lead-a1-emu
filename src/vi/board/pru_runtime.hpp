@@ -42,9 +42,13 @@ public:
   void reset() noexcept { core_.reset(); }
 
   [[nodiscard]] bool needs_clock() const noexcept;
+  [[nodiscard]] bool polling();
+  [[nodiscard]] bool advance_poll(std::uint64_t clocks);
   void tick();
 
 private:
+  [[nodiscard]] std::uint32_t host_input() const;
+
   struct RamPort {
     PruRam &ram;
     std::uint32_t offset;

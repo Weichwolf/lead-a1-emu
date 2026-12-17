@@ -6,6 +6,7 @@
 #include <bit>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <span>
 #include <stdexcept>
 
@@ -137,15 +138,59 @@ std::uint16_t PruCore::sequential_pc() const noexcept {
   return static_cast<std::uint16_t>(state_.pc + 1U);
 }
 
+std::optional<std::uint16_t> PruCore::poll_successor(PruBus &bus) const {
+  const auto instruction = bus.fetch(state_.pc);
+  switch (field(instruction, format_shift, 7)) {
+    case 1:
+      if (field(instruction, operation_shift, 0xf) == 0) { return jump_target(instruction); }
+      return {};
+    case 2:
+    case 3:
+    case 6: return execute_branch(instruction);
+    default: return {};
+  }
+}
+
+std::optional<std::uint16_t> PruCore::poll_alternate(PruBus &bus, std::uint32_t input) const {
+  if (state_.halted) { return {}; }
+  auto probe = *this;
+  probe.input_ = input;
+  const auto next = probe.poll_successor(bus);
+  if (!next || *next == state_.pc) { return next; }
+  probe.state_.pc = *next;
+  return probe.poll_successor(bus) == state_.pc ? next : std::nullopt;
+}
+
+bool PruCore::polling(PruBus &bus, std::uint32_t input) const {
+  return poll_alternate(bus, input).has_value();
+}
+
+bool PruCore::advance_poll(PruBus &bus, PollWindow window) {
+  const auto [input, clocks] = window;
+  const auto next = poll_alternate(bus, input);
+  if (!next) { return false; }
+  if (clocks != 0) {
+    input_ = input;
+    if ((clocks & 1U) != 0) { state_.pc = *next; }
+  }
+  return true;
+}
+
+std::uint16_t PruCore::jump_target(std::uint32_t instruction) const {
+  constexpr unsigned int immediate_word_mask = 0xffff;
+  const auto target = bit(instruction, immediate_bit)
+                          ? field(instruction, left_shift, immediate_word_mask)
+                          : right_operand(instruction);
+  return static_cast<std::uint16_t>(target);
+}
+
 std::uint16_t PruCore::execute_control(std::uint32_t instruction) {
   constexpr unsigned int immediate_word_mask = 0xffff;
   const auto operation = field(instruction, operation_shift, 0xf);
   const auto destination = field(instruction, 0, byte_mask);
   const auto immediate = field(instruction, left_shift, immediate_word_mask);
   switch (operation) {
-    case 0:
-      return static_cast<std::uint16_t>(
-          bit(instruction, immediate_bit) ? immediate : right_operand(instruction));
+    case 0: return jump_target(instruction);
     case 2: write_register({.operand = destination, .value = immediate}); break;
     case 3: {
       const auto operand = field(instruction, left_shift, byte_mask);

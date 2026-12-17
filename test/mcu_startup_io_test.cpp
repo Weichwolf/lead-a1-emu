@@ -1783,17 +1783,24 @@ void check_pru_clocked_host_event() {
   const auto running_pcs = board.pru_running_pcs();
   require(!running_pcs.front() && running_pcs.back() == 1, "PRU1 running PC was not reported");
   board.arm_boundary(4);
-  require(read(pru1_status) == 0 && io.write(io.owner, set_event, word_bytes, 7),
-          "PRU1 wait loop or ARM event delivery failed");
-  board.arm_boundary(5);
+  require(read(pru1_status) == 0, "PRU1 did not return to its wait instruction");
+  constexpr std::uint64_t wake_after = 261;
+  board.arm_boundary(wake_after);
+  require(read(pru1_status) == 1 && board.next_event_cycle() == wake_after + 1 &&
+              io.write(io.owner, set_event, word_bytes, 7),
+          "PRU1 changed its wait phase or refused event publication");
+  board.arm_boundary(wake_after + 1);
+  require(read(pru1_status) == 0 && read(hipir1) == 7,
+          "The event reached the PRU before its next input test");
+  board.arm_boundary(wake_after + 2);
   require(read(pru1_status) == 2 && read(hipir1) == 7, "PRU1 did not take the pending host event");
-  board.arm_boundary(7);
+  board.arm_boundary(wake_after + 4);
   require(read(hipir1) == no_pending && shared == decltype(shared){},
           "PRU1 did not acknowledge before processing the sample");
-  board.arm_boundary(11);
+  board.arm_boundary(wake_after + 8);
   require(shared == pattern && ddr == pattern && read(pru1_status) == 8,
           "PRU1 did not copy DDR output into ARM shared SRAM");
-  board.arm_boundary(12);
+  board.arm_boundary(wake_after + 9);
   require(read(pru1_control) == 1 && read(pru0_status) == 0 && !board.next_event_cycle() &&
               !board.fault() && !board.pru_running_pcs().back(),
           "PRU1 HALT or independent PRU0 state differs");

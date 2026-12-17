@@ -567,6 +567,12 @@ ID  State    Current evidence / remaining work
              An owned fixture observes the timed interrupt, PRU acknowledgement,
              little-endian sample and next selector. The port requires supplied
              raw samples. Contact polarity and wiring remain open.
+             The calendar groups PRU polling instructions after ARM
+             publishes its horizon. The owned fixtures preserve the odd
+             branch phase, an ARM host-event write, the Timer0 compare
+             route and final shared RAM output. A local original PRU1
+             replay folds 257 wait clocks and preserves the complete
+             local RAM and output ring against the independent simulator.
              The AM1705 EDMA3CC binds region access, queue selections,
              masked event enables and PaRAM. Tests check reset knowledge,
              shadow masks, rollback and faults for unqualified triggers.

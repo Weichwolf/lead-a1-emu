@@ -92,10 +92,42 @@ void register_fields_and_host_wait() {
           "PRU reset retained architectural state");
 }
 
+void quiet_branch_loops() {
+  constexpr std::array code{
+      0xd11fff02U, // QBBS 2, r31, 31
+      0x21000000U, // JMP 0
+      0x240031e2U, // LDI r2, 49
+      0x21000300U, // JMP 3
+  };
+  constexpr std::uint32_t host1 = 1U << 31;
+  constexpr std::uint64_t odd_clocks = 129;
+  constexpr std::uint64_t even_clocks = 128;
+  constexpr auto marker = 49;
+  OwnedBus bus(code);
+  lead_a1::PruCore core;
+  require(core.polling(bus, 0) && core.advance_poll(bus, {.input = 0, .clocks = odd_clocks}) &&
+              core.state().pc == 1 && core.state().registers[2] == 0,
+          "An odd wait interval did not preserve the alternate branch PC");
+  require(!core.advance_poll(bus, {.input = host1, .clocks = even_clocks}) && core.state().pc == 1,
+          "A newly asserted host line was folded across the wait's exit");
+  core.step(bus, host1);
+  require(core.state().pc == 0 && !core.polling(bus, host1),
+          "The unconditional back edge did not precede the host test");
+  core.step(bus, host1);
+  require(core.state().pc == 2 && !core.advance_poll(bus, {.input = host1, .clocks = odd_clocks}),
+          "A register write was treated as an idle branch");
+  core.step(bus, host1);
+  require(core.state().registers[2] == marker &&
+              core.advance_poll(bus, {.input = host1, .clocks = odd_clocks}) &&
+              core.state().pc == 3,
+          "A fixed-point branch changed its PC or data");
+}
+
 }
 
 int main() try {
   register_fields_and_host_wait();
+  quiet_branch_loops();
   return 0;
 } catch (const std::exception &error) {
 
