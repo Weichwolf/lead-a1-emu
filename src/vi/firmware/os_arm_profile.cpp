@@ -1512,6 +1512,11 @@ armv5::NativeImage prepare_os_irq(const OsArmMemoryView &memory, OsArmProfile pr
     add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_voice_irq_return);
     add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_midi_slot_control_ranges);
     add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_midi_command_ranges);
+    add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_midi_effect_ranges);
+    add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_sysex_dispatch_ranges);
+    add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_sysex_live_program_ranges);
+    add_runtime_ranges(
+        groups, memory.code, partition, arm_profile::a1r_sysex_protected_program_ranges);
     add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_panel_followup);
     add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_startup_table_followup);
     add_runtime_ranges(

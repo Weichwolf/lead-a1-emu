@@ -1682,6 +1682,22 @@ ID  State    Current evidence / remaining work
              In Release and ASan/UBSan, eight independent ARM926 cases
              cover the direct return and existing listener dispatch, with
              73 matching PCs, final registers and all fixture RAM.
+             Isolated original MIDI controller replays cover FX enable,
+             Delay enable and a Reverb mode change with parts A and C
+             active. The prepared profile covers all 21,463 ARM926 PCs
+             and 181 ordered device accesses, including the two PRU1 RAM
+             byte writes that enable the delay path. Three original SysEx
+             envelope replays cover successful dispatch, unsupported
+             protocol and invalid checksum. The prepared profile matches
+             4,321 ARM926 PCs and 12 device accesses. Both sets compare
+             final registers and RAM in Release and ASan/UBSan. The original
+             writer and listener also round-trip a 153-byte live Program
+             envelope. All 95 serialized Program payload bytes are recovered
+             and the live name retains the first 16 characters. The native
+             replay matches 212,434 ARM926 PC positions, 576 ordered
+             exchanges, final registers and RAM in both builds. The fixture
+             supplies separate FLAG observations and one timer publication.
+             Coupled effect PCM and host-to-guest Program SysEx are still open.
 5   partial  The headless VM requires a 48 kHz representative polyphonic
              render at 2x real time and the same live JACK workload with no
              underruns or xruns. Whole-VM throughput and live reserve are
@@ -1896,9 +1912,14 @@ ID  State    Current evidence / remaining work
              Ten isolated ARM926 cases match 331 instruction PCs,
              registers and memory through modifier writes, guarded
              returns and two action entries in Release and ASan/UBSan.
-             Live action service and persistence through a full restart
-             remain open. Installed loader selection, cold update and
-             recovery are reference work.
+             An isolated original stored-Program SysEx reaches the catalog
+             write guard. The original read succeeds and the stored header CRC
+             matches. The provider returns status 5 with write protection set
+             and issues no storage-device transaction. The native replay
+             matches 16,537 ARM926 PC positions, four ordered device accesses,
+             registers and RAM in Release and ASan/UBSan. Live writes and
+             persistence through a full restart remain open. Installed
+             loader selection, cold update and recovery are reference work.
 8   partial  LLVM 19/C++23, mandatory clang-format and clang-tidy, hardening and
              ASan/UBSan gates cover the current build. The local suite covers
              synthetic execution, component transitions, parser and snapshot
