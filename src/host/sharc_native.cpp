@@ -3,6 +3,7 @@
 
 #include "host/compiler_heap.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <llvm/ADT/StringRef.h>
@@ -120,8 +121,12 @@ private:
 sharc::NativeImage prepare_sharc(const sharc::CodeImage &code,
                                  const std::vector<std::uint32_t> &mode1_contexts) {
   SharcObjects objects;
+  const bool owner_boundaries = std::ranges::any_of(
+      code.variants, [](const auto &variant) { return !variant.owner_boundaries.empty(); });
   auto native = sharc::Core::compile(
-      code, {.callbacks = {}, .mode1_contexts = mode1_contexts}, objects.builder());
+      code,
+      {.callbacks = {}, .mode1_contexts = mode1_contexts, .owner_io_boundaries = owner_boundaries},
+      objects.builder());
   detail::release_compiler_heap();
   return native;
 }

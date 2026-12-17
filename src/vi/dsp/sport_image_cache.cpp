@@ -30,6 +30,7 @@ auto region_fields(const sharc::RegionLayout &region) {
 
 bool same_variant(const sharc::CodeVariant &lhs, const sharc::CodeVariant &rhs) {
   return lhs.id == rhs.id && lhs.entries == rhs.entries && lhs.deferred_loop == rhs.deferred_loop &&
+         lhs.owner_boundaries == rhs.owner_boundaries &&
          lhs.layout.ordinary_regions == rhs.layout.ordinary_regions &&
          std::ranges::equal(lhs.layout.regions,
                             rhs.layout.regions,

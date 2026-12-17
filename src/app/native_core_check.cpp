@@ -27,8 +27,11 @@ constexpr std::uint32_t dsp_entry = 0x100;
 constexpr std::uint32_t input_address = 0x4000;
 constexpr std::uint32_t input_value = 0x1234;
 constexpr std::size_t sharc_word_bytes = 6;
-constexpr std::uint64_t sharc_register_window = 2;
-constexpr std::size_t sharc_check_words = 1 + sharc_register_window;
+constexpr std::uint32_t sharc_register_window = 2;
+constexpr std::uint32_t dsp_owner_pc = dsp_entry + 1 + sharc_register_window;
+constexpr std::size_t sharc_check_words = 3 + sharc_register_window;
+constexpr std::uint32_t flag1_level = 1U << 2;
+constexpr std::uint32_t flag1_output = 1U << 3;
 
 template <std::size_t Width> void put_word(std::byte *output, std::uint64_t word) {
   for (std::size_t i = 0; i < Width; ++i) { output[i] = static_cast<std::byte>(word >> (8 * i)); }
@@ -91,14 +94,24 @@ void check_mcu(armv5::Core &core, const armv5::Memory::Region &program, const Ow
 
 struct OwnedDspProgram {
   explicit OwnedDspProgram(std::uint16_t marker) {
-    // Classic ISA load immediate into R0, followed by two NOPs.
+    // Classic ISA R0 immediate, two NOPs, BIT SET FLAGS and a latency NOP.
     constexpr std::uint64_t load_r0 = 0x0f0000000000;
-    constexpr std::uint16_t load_parcel = 0x0f00;
-    put_word<sharc_word_bytes>(bytes.data(), load_r0 | marker);
+    constexpr std::uint64_t set_flags = 0x140500000000;
+    constexpr std::uint64_t nop = 0;
+    constexpr std::size_t parcel_bits = 16;
+    const std::array words{load_r0 | marker, nop, nop, set_flags | flag1_level, nop};
     sharc::CodeVariant variant;
-    variant.spans.push_back(
-        {.address = dsp_entry, .parcels = {load_parcel, 0, marker, 0, 0, 0, 0, 0, 0}});
+    auto &span = variant.spans.emplace_back();
+    span.address = dsp_entry;
+    for (std::size_t index = 0; index < words.size(); ++index) {
+      const auto word = words[index];
+      put_word<sharc_word_bytes>(bytes.data() + (index * sharc_word_bytes), word);
+      for (const auto shift : {2 * parcel_bits, parcel_bits, std::size_t{0}}) {
+        span.parcels.push_back(static_cast<std::uint16_t>(word >> shift));
+      }
+    }
     variant.entries.push_back(dsp_entry);
+    variant.owner_boundaries = {dsp_owner_pc};
     variant.layout.regions.push_back({.space = sharc::MemorySpace::program,
                                       .view = sharc::MemoryView::instruction,
                                       .first = dsp_entry,
@@ -121,6 +134,9 @@ struct OwnedDspProgram {
 void check_dsp(sharc::Core &core, const sharc::NativeImage &native, std::uint16_t marker) {
   core.reset(dsp_entry);
   static_cast<void>(core.install(native, 0));
+  auto registers = core.registers();
+  registers.flags = flag1_output;
+  core.set_registers(registers);
   const auto result = core.run(1);
   if (result.has_fault || result.progress.instructions != 1 ||
       core.registers().pe[0].data[0][0] != (std::uint64_t{marker} << 8)) {
@@ -130,12 +146,25 @@ void check_dsp(sharc::Core &core, const sharc::NativeImage &native, std::uint16_
   if (prefix != sharc_register_window) {
     throw std::runtime_error("SHARC foreground window lost its two prepared NOPs");
   }
-  const auto grant = core.run_until(core.state().progress.base_cycles + prefix);
-  if (grant.has_fault || grant.progress.instructions != prefix ||
-      grant.progress.base_cycles != prefix ||
-      core.state().registers.pc != dsp_entry + sharc_check_words) {
-    throw std::runtime_error("SHARC foreground window retired incorrect work: " +
+  const auto grant = core.run_until_before_io(core.state().progress.base_cycles + prefix + 1);
+  if (grant.has_fault || !grant.before_owner_io || grant.progress.instructions != prefix ||
+      grant.progress.base_cycles != prefix || core.state().registers.pc != dsp_owner_pc ||
+      core.flag_outputs() != flag1_output) {
+    throw std::runtime_error("SHARC foreground grant missed its owner boundary: " +
                              grant.fault.detail);
+  }
+  const auto resumed = core.run(1);
+  if (resumed.has_fault || resumed.progress.instructions != 1 ||
+      resumed.progress.base_cycles != 1 || core.state().registers.pc != dsp_owner_pc + 1 ||
+      core.flag_outputs() != flag1_output || core.foreground_prefix() != 0) {
+    throw std::runtime_error("SHARC failed to retire the FLAG write at its owner boundary: " +
+                             resumed.fault.detail);
+  }
+  const auto settled = core.run(1);
+  if (settled.has_fault || settled.progress.instructions != 1 ||
+      settled.progress.base_cycles != 1 || core.flag_outputs() != (flag1_output | flag1_level)) {
+    throw std::runtime_error("SHARC FLAG did not reach the owner after the following clock: " +
+                             settled.fault.detail);
   }
 }
 
@@ -163,6 +192,9 @@ void check_native_cores() {
                          {first.memory(), second.memory()});
   check_mcu(board.mcu, regions.front(), input);
   SportImageCache images;
+  auto unbounded = first.image.variants.front();
+  unbounded.owner_boundaries.clear();
+  static_cast<void>(images.get(std::move(unbounded), {0}));
   const auto first_image = images.get(first.image.variants.front(), {0});
   const auto second_image = images.get(second.image.variants.front(), {0});
 
