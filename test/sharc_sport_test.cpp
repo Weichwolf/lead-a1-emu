@@ -145,6 +145,25 @@ void raw_controls_effect_and_readiness() {
   require(f.first.snapshot() == before);
 }
 
+void held_clock_retains_the_sampled_bit() {
+  Fixture f;
+  f.configure(late_rx8);
+  f.frame(true);
+  for (const auto bit : byte_bits) {
+    const bool high = bit == '1';
+    f.edge(true, high);
+    const auto sampled = f.first.snapshot().serial;
+    f.edge(true, !high);
+    const auto held = f.first.snapshot().serial;
+    require(held.lines == f.lines && held.bit == sampled.bit && held.shift == sampled.shift);
+    f.edge(false);
+  }
+  require(f.first.dma(Channel::a).snapshot().receive_buffer == byte_value);
+  f.edge(false, true);
+  f.store(0, 0);
+  rejected([&] { f.edge(false, true); }, "disable flush");
+}
+
 void dual_receive_readback_and_abort() {
   Fixture f;
   f.configure(dual_rx8);
@@ -715,6 +734,7 @@ void physical_pair_registers_and_clock_gate() {
 
 int main() try {
   check("raw_controls_effect_and_readiness", raw_controls_effect_and_readiness);
+  check("held clock keeps its sampled bit", held_clock_retains_the_sampled_bit);
   check("dual_receive_readback_and_abort", dual_receive_readback_and_abort);
   check("independent_linear_formats", independent_linear_formats);
   check("external_left_justified_stereo_transmit", external_left_justified_stereo_transmit);

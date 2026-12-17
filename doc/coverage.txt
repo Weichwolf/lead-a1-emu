@@ -1723,6 +1723,10 @@ ID  State    Current evidence / remaining work
              component behavior. The SPORT DMA status sampler preserves
              active and chain-loading bits for both ports and both channels,
              with the same two half-PCLK visibility delay.
+             SPORT retains pin data during a settled clock and frame sample
+             without repeating the wire operation. An owned receive fixture
+             checks that held data does not shift a second bit and that a
+             disable write still applies the flush rules on the same pins.
              The owned component benchmark measures a median of 15.46 host
              cycles per call, down from 22.88 with the same DMA states.
              Firmware and family timing establish conditional
