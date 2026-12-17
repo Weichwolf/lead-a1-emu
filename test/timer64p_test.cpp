@@ -2,8 +2,11 @@
 #include "vi/mcu/timer64p.hpp"
 #include "vi/memory.hpp"
 
+#include <algorithm>
+#include <cstdint>
 #include <exception>
 #include <iostream>
+#include <limits>
 #include <source_location>
 #include <stdexcept>
 #include <string>
@@ -99,11 +102,91 @@ void stop_and_transactions() {
   require(!stopped.timer12 && !stopped.timer34 && timer.read(tim34) == 2 && timer.read(tim12) == 0);
 }
 
+struct TimerCase {
+  std::uint32_t period;
+  std::uint32_t count;
+  std::uint32_t enable;
+  std::uint32_t divider;
+};
+
+void quiet_prefix(TimerCase scenario) {
+  const auto [period, count, enable, divider_configuration] = scenario;
+  lead_a1::Timer64p scalar;
+  lead_a1::Timer64p grouped;
+  for (auto *timer : {&scalar, &grouped}) {
+    timer->write(tgcr, unchained | release_both | divider_configuration);
+    timer->write(tim12, count);
+    timer->write(tim34, count);
+    timer->write(prd12, period);
+    timer->write(prd34, period);
+    timer->write(tcr, enable);
+  }
+  const auto compare_registers = [&] {
+    for (const auto access : {tim12, tim34, prd12, prd34, tcr, tgcr}) {
+      require(grouped.read(access) == scalar.read(access));
+    }
+  };
+  constexpr std::uint64_t horizon = 272;
+  const auto match = grouped.next_match().value_or(horizon + 1);
+  if (match <= horizon) {
+    require(!grouped.advance_quiet(match));
+    compare_registers();
+  }
+  const auto clocks = std::min(horizon, match - 1);
+  require(grouped.advance_quiet(clocks));
+  for (std::uint64_t clock = 0; clock < clocks; ++clock) {
+    const auto event = scalar.clock();
+    require(!event.timer12 && !event.timer34);
+  }
+  compare_registers();
+  if (match <= horizon) {
+    require(grouped.next_match() == 1);
+    const auto expected = scalar.clock();
+    const auto actual = grouped.clock();
+    require((actual.timer12 || actual.timer34) && actual.timer12 == expected.timer12 &&
+            actual.timer34 == expected.timer34);
+    compare_registers();
+  }
+}
+
+void quiet_clocks() {
+  constexpr auto max_count = std::numeric_limits<std::uint32_t>::max();
+  constexpr unsigned int prescale_shift = 8;
+  constexpr unsigned int divider_shift = 12;
+  for (const auto period : {0U, 1U, 2U, 7U, 31U, 270U, max_count}) {
+    for (const auto count : {0U, 1U, period, max_count}) {
+      for (const auto enable : {0U, continuous12, continuous34, continuous12 | continuous34}) {
+        for (const auto prescale : {0U, 1U, 7U, 15U}) {
+          for (unsigned int divider = 0; divider < 16; ++divider) {
+            quiet_prefix({.period = period,
+                          .count = count,
+                          .enable = enable,
+                          .divider = (prescale << prescale_shift) | (divider << divider_shift)});
+          }
+        }
+      }
+    }
+  }
+
+  lead_a1::Timer64p wrapped;
+  wrapped.write(tgcr, unchained | release_both);
+  wrapped.write(tim12, 4);
+  wrapped.write(prd12, 3);
+  wrapped.write(tcr, continuous12);
+  const auto deadline = std::uint64_t{max_count};
+  require(wrapped.next_match() == deadline && wrapped.advance_quiet(deadline - 1));
+  require(wrapped.read(tim12) == 2 && wrapped.clock().timer12);
+  wrapped.begin_instruction();
+  require(!wrapped.advance_quiet(1));
+  wrapped.abort_instruction();
+}
+
 }
 
 int main() try {
   unchained_edges();
   stop_and_transactions();
+  quiet_clocks();
   return 0;
 } catch (const std::exception &error) {
 

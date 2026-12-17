@@ -3,6 +3,7 @@
 #include "vi/board/mcu_startup_io.hpp"
 #include "vi/mcu/pll_reset_status.hpp"
 
+#include <algorithm>
 #include <armv5/core.hpp>
 #include <armv5/memory.hpp>
 #include <array>
@@ -367,12 +368,137 @@ void interrupt_after_code_transfer() {
           "The IRQ must save the destination PC before its first instruction retires");
 }
 
+constexpr std::uint32_t timer_counter = 0x01c20010;
+constexpr std::uint32_t timer_period = 0x01c20018;
+constexpr std::uint32_t timer_control = 0x01c20020;
+constexpr std::uint32_t timer_global = 0x01c20024;
+constexpr std::uint32_t uart_base = 0x01d0c000;
+constexpr std::uint32_t uart_power = uart_base + 0x30;
+constexpr std::uint8_t note_on = 0x90;
+constexpr std::uint64_t horizon = 620;
+constexpr unsigned int program_words = 650;
+using TimerProgram = std::array<std::byte, instruction_bytes * program_words>;
+
+TimerProgram timer_program(bool change_period) {
+  constexpr std::uint32_t nop = 0xe1a00000;
+  constexpr std::array<unsigned int, 4> reads{19, 60, 220, 243};
+  std::array<std::uint32_t, program_words> words{};
+  words.fill(nop);
+  for (std::uint32_t index = 0; index < reads.size(); ++index) {
+    constexpr std::uint32_t ldr = 0xe5910000; // LDR Rn,[R1]
+    words[reads[index]] = ldr | ((index + 2) << 12);
+  }
+  if (change_period) {
+    constexpr unsigned int timer_write_instruction = 76;
+    constexpr unsigned int uart_read_instruction = 143;
+    constexpr std::uint32_t write_period = 0xe5818008; // STR R8,[R1,#8].
+    constexpr std::uint32_t read_uart = 0xe59a9000;    // LDR R9,[R10].
+    words[timer_write_instruction] = write_period;
+    words[uart_read_instruction] = read_uart;
+  }
+  return little_endian_code(words);
+}
+
+void configure_timer(lead_a1::McuStartupIo &board, bool change_period) {
+  const auto io = board.callbacks();
+  require(io.write(io.owner, timer_global, 4, 5) && io.write(io.owner, timer_period, 4, 11) &&
+              io.write(io.owner, timer_control, 4, 2U << 6),
+          "Timer setup failed");
+  if (change_period) {
+    require(io.write(io.owner, uart_power, 4, 1U << 13), "UART setup failed");
+    constexpr std::array midi{note_on};
+    constexpr std::uint64_t uart_start = 100;
+    constexpr std::uint64_t uart_byte_cycles = 30;
+    board.queue_uart1_receive({.start = uart_start, .cycles_per_byte = uart_byte_cycles}, midi);
+  }
+}
+
+struct TimerResult {
+  armv5::State state;
+  unsigned int grants;
+  std::uint32_t counter;
+};
+
+TimerResult
+run_timer(const armv5::NativeImage &image, TimerProgram code, bool grouped, bool change_period) {
+  lead_a1::McuStartupIo board(lead_a1::PllResetCause::power_on);
+  configure_timer(board, change_period);
+  const std::array regions{armv5::Memory::Region{
+      .address = entry, .bytes = code, .writable = false, .executable = true}};
+  armv5::Core core({.regions = regions}, board.callbacks());
+  board.bind_core(core);
+  core.reset(entry);
+  auto registers = core.registers();
+  registers.r[1] = timer_counter;
+  registers.r[8] = 6;
+  registers.r[10] = uart_base;
+  core.set_registers(registers);
+  static_cast<void>(core.install(image, 0));
+  unsigned int grants{};
+  while (core.state().progress.base_cycles < horizon) {
+    const auto now = core.state().progress.base_cycles;
+    board.arm_boundary(now);
+    const auto deadline = grouped ? board.next_arm_event_cycle() : board.next_event_cycle();
+    if (!deadline) { throw std::runtime_error("The configured timer lost its next event"); }
+    const auto until = std::min(*deadline, horizon);
+    board.publish_arm_grant(now, until);
+    const auto result = core.run_until(until, board.interrupt_lines());
+    if (const auto &fault = board.fault(); fault && fault->cause) {
+      std::rethrow_exception(fault->cause);
+    }
+    require(!board.fault() &&
+                (result.execution == armv5::ExecutionState::ready ||
+                 result.execution == armv5::ExecutionState::yielded) &&
+                result.progress.instructions != 0,
+            "Native ARM did not reach the timer readback frontier");
+    ++grants;
+  }
+  board.arm_boundary(core.state().progress.base_cycles);
+  std::uint32_t counter{};
+  const auto io = board.callbacks();
+  require(board.completed() == (change_period ? 10U : 7U) &&
+              io.read(io.owner, timer_counter, 4, counter),
+          "The grouped run changed the number of real timer accesses");
+  return {.state = core.state(), .grants = grants, .counter = counter};
+}
+
+void compare_timer_grants(bool change_period) {
+  auto code = timer_program(change_period);
+  const std::array spans{armv5::CodeSpan{.address = entry, .bytes = code, .processor_modes = {}}};
+  const std::array entries{entry};
+  const std::array variants{armv5::CodeVariant{.id = 0, .spans = spans, .entries = entries}};
+  const auto image = armv5::Core::compile({.identity = "auxclk-owner-proof",
+                                           .variants = variants,
+                                           .layouts = {},
+                                           .transitions = {},
+                                           .interrupt_vectors = {}},
+                                          {});
+  const auto scalar = run_timer(image, code, false, change_period);
+  const auto grouped = run_timer(image, code, true, change_period);
+  const auto &registers = grouped.state.registers.r;
+  require(scalar.state == grouped.state && scalar.counter == grouped.counter && registers[2] == 1 &&
+              registers[3] == 3 && registers[4] == (change_period ? 4U : 11U) &&
+              registers[5] == (change_period ? 5U : 0U) &&
+              registers[9] == (change_period ? note_on : 0U),
+          "AUXCLK grouping changed ARM state, simultaneous readback or counter wrap");
+  std::cout << scalar.grants << " scalar grants and " << grouped.grants
+            << " grouped grants produce identical native ARM state and timer reads\n";
+  constexpr unsigned int scalar_periodic_grants = 33;
+  constexpr unsigned int grouped_periodic_grants = 10;
+  constexpr unsigned int scalar_rewritten_grants = 35;
+  constexpr unsigned int grouped_rewritten_grants = 11;
+  require(grouped.grants == (change_period ? grouped_rewritten_grants : grouped_periodic_grants) &&
+              scalar.grants == (change_period ? scalar_rewritten_grants : scalar_periodic_grants),
+          "The native grant count must reflect the quiet clocks, reads and UART deadline");
+}
+
 }
 
 int main() try {
   stable_status_grant();
   stable_status_execution();
   interrupt_after_code_transfer();
+  for (const bool rewrite_period : {false, true}) { compare_timer_grants(rewrite_period); }
   for (auto route : {Route::irq, Route::fiq, Route::both}) { compare(route); }
   return 0;
 } catch (const std::exception &error) {

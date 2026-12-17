@@ -286,7 +286,7 @@ void run_os(std::span<const char> bundle, std::optional<OsHostIo> host, EepromIn
       mcu.interrupt(*request);
       continue;
     }
-    const auto deadline = io.next_event_cycle();
+    const auto deadline = io.next_arm_event_cycle();
     const auto arm_now = state.progress.base_cycles;
     const auto safe_quantum =
         std::min(quantum, std::numeric_limits<std::uint64_t>::max() - arm_now);
