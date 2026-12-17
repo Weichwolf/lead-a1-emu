@@ -2,11 +2,13 @@
 #include "host/linux/jack/dac_pcm.hpp"
 #include "host/linux/jack/endpoint.hpp"
 #include "host/linux/jack/midi_timing.hpp"
+#include "host/linux/jack/pcm_prefill.hpp"
 #include "host/linux/jack/spsc_ring.hpp"
 #include "vi/board/audio_clock.hpp"
 #include "vi/board/dac_serial.hpp"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <exception>
 #include <iostream>
@@ -59,6 +61,14 @@ void check_ring_read_space() {
   }
 }
 
+void check_pcm_prefill() {
+  constexpr std::size_t target = 8;
+  lead_a1::PcmPrefill start(target);
+  if (start.ready(0) || start.ready(target - 1) || !start.ready(target) || !start.ready(0)) {
+    throw std::runtime_error("JACK prefill did not retain its playback boundary");
+  }
+}
+
 void check_fractional_clock() {
   constexpr std::uint64_t clocks_per_frame = 4'608;
   constexpr std::uint64_t first_frame_cycles = 10'340;
@@ -84,6 +94,7 @@ int main() try {
   check_midi_clock();
   check_fractional_clock();
   check_ring_read_space();
+  check_pcm_prefill();
 } catch (const std::exception &error) {
 
   std::cerr << error.what() << '\n';

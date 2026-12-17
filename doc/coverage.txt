@@ -1630,10 +1630,14 @@ ID  State    Current evidence / remaining work
 5   partial  The headless VM requires a 48 kHz representative polyphonic
              render at 2x real time and the same live JACK workload with no
              underruns or xruns. Whole-VM throughput and live reserve are
-             pending qualification. Owned SPORT serial/framing, DMA and
-             buffer checks cover component behavior. The SPORT DMA status
-             sampler preserves active and chain-loading bits for both ports
-             and both channels, with the same two half-PCLK visibility delay.
+             pending qualification. JACK starts PCM after four playback
+             periods are queued and accepts MIDI during that prefill.
+             An isolated JACK check verifies the first four ordered PCM
+             periods and reports an underrun when the active queue drains.
+             Owned SPORT serial/framing, DMA and buffer checks cover
+             component behavior. The SPORT DMA status sampler preserves
+             active and chain-loading bits for both ports and both channels,
+             with the same two half-PCLK visibility delay.
              The owned component benchmark measures a median of 15.46 host
              cycles per call, down from 22.88 with the same DMA states.
              Firmware and family timing establish conditional
