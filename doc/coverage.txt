@@ -567,7 +567,8 @@ ID  State    Current evidence / remaining work
              completion of the stop bit drive distinct LSR bits. At the
              original divisor 456 and 16x oversampling a byte takes 145,920
              ARM base cycles. Owned checks cover both stages, exact deadlines,
-             byte order and transmitter reset. JACK MIDI output remains open.
+             byte order and transmitter reset. The JACK runtime connects the
+             UART1 stop-bit completion to a timestamped MIDI output queue.
              See SPRUH93D Table 6-2 and section 27.2.5.1.
              eHRPWM0 uses SYSCLK2, PSC1 module 17 and CFGCHIP1.TBCLKSYNC.
              The VM handoff supplies the initial module enable. The up-count
@@ -1647,7 +1648,11 @@ ID  State    Current evidence / remaining work
              values. Six authored inputs match 420 ARM926 instruction PCs,
              ten ordered UART accesses, final registers and RAM in Release
              and ASan/UBSan. The replay checks one-byte service and the
-             raw queue read-index wrap. Coupled MIDI output remains open.
+             raw queue read-index wrap. The JACK output path expands running
+             status and separates real-time bytes from pending SysEx. An
+             isolated 48 kHz JACK graph receives startup realtime, a channel
+             message and a 153-byte SysEx at their expected PCM offsets.
+             Original firmware replies over the coupled JACK graph remain open.
              The original decoder and its prepared command paths match
              1,065 ARM926 instruction PCs and 32 ordered AINTC accesses
              for clock interleaving, running status and SysEx completion

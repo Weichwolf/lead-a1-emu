@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "host/linux/jack/endpoint.hpp"
 
+#include "host/linux/jack/midi_output.hpp"
 #include "host/linux/jack/pcm_prefill.hpp"
 #include "host/linux/jack/spsc_ring.hpp"
 
@@ -43,6 +44,13 @@ std::size_t pcm_capacity(jack_client_t *client) {
 }
 
 constexpr std::size_t max_midi_bytes = 4096;
+constexpr std::size_t midi_queue_bytes = 4 * jack_midi_packet_capacity;
+constexpr std::size_t midi_queue_messages = 128;
+
+struct MidiEvent {
+  std::optional<std::uint64_t> stream_frame;
+  std::size_t bytes;
+};
 
 jack_port_t *
 port(jack_client_t *client, const char *name, const char *format, unsigned long flags) {
@@ -68,12 +76,15 @@ struct JackEndpoint::Impl {
         prefill(pcm_capacity(opened.get())),
         pcm(prefill.target()),
         midi(max_midi_bytes),
+        midi_bytes(midi_queue_bytes),
+        midi_events(midi_queue_messages),
         handle(opened.get()),
         client(std::move(opened)) {
     if (rate == 0 || jack_get_sample_rate(client.get()) != expected_rate) {
       throw std::runtime_error("JACK sample rate differs from the VM output rate");
     }
     input = port(client.get(), "midi_in", JACK_DEFAULT_MIDI_TYPE, JackPortIsInput);
+    midi_output = port(client.get(), "midi_out", JACK_DEFAULT_MIDI_TYPE, JackPortIsOutput);
     for (std::size_t index = 0; index < outputs.size(); ++index) {
       outputs[index] =
           port(client.get(), audio_names[index], JACK_DEFAULT_AUDIO_TYPE, JackPortIsOutput);
@@ -110,7 +121,8 @@ struct JackEndpoint::Impl {
     const auto output_started = self.prefill.ready(self.pcm.read_space());
     if (self.observe_reserve && output_started) { self.sample_reserve(frames); }
     self.capture(frames);
-    self.render(frames, output_started);
+    const auto played = self.render(frames, output_started);
+    self.publish_midi(jack_port_get_buffer(self.midi_output, frames), played);
     return 0;
   }
 
@@ -139,7 +151,7 @@ struct JackEndpoint::Impl {
     }
   }
 
-  void render(jack_nframes_t frames, bool output_started) noexcept {
+  [[nodiscard]] std::size_t render(jack_nframes_t frames, bool output_started) noexcept {
     std::array<float *, audio_names.size()> buffers{};
     for (std::size_t channel = 0; channel < buffers.size(); ++channel) {
       buffers[channel] = static_cast<float *>(jack_port_get_buffer(outputs[channel], frames));
@@ -158,6 +170,37 @@ struct JackEndpoint::Impl {
       active_periods.fetch_add(1, std::memory_order_relaxed);
       if (ready < frames) { underfilled_periods.fetch_add(1, std::memory_order_release); }
     }
+    return ready;
+  }
+
+  void publish_midi(void *buffer, std::size_t played) noexcept {
+    jack_midi_clear_buffer(buffer);
+    const auto capacity = jack_midi_max_event_size(buffer);
+    while (const auto *message = next_midi_output()) {
+      const auto frame = message->stream_frame.value_or(played_frames);
+      const auto offset = frame - std::min(frame, played_frames);
+      if (message->stream_frame && offset >= played) { break; }
+      const auto too_large = message->bytes > capacity;
+      auto *bytes = too_large ? nullptr
+                              : jack_midi_event_reserve(
+                                    buffer, static_cast<jack_nframes_t>(offset), message->bytes);
+      if (!too_large && bytes == nullptr) { break; }
+      for (std::size_t i = 0; i < message->bytes; ++i) {
+        std::uint8_t byte{};
+        static_cast<void>(midi_bytes.receive(byte));
+        if (bytes != nullptr) { bytes[i] = byte; }
+      }
+      if (too_large) { dropped.fetch_add(1, std::memory_order_relaxed); }
+      pending_midi_output.reset();
+    }
+    played_frames += played;
+  }
+
+  const MidiEvent *next_midi_output() noexcept {
+    if (pending_midi_output) { return &*pending_midi_output; }
+    MidiEvent message{};
+    if (!midi_events.receive(message)) { return nullptr; }
+    return &pending_midi_output.emplace(message);
   }
 
   void sample_reserve(jack_nframes_t frames) noexcept {
@@ -185,7 +228,12 @@ struct JackEndpoint::Impl {
   PcmPrefill prefill;
   SpscRing<JackPcmFrame> pcm;
   SpscRing<JackMidiByte> midi;
+  SpscRing<std::uint8_t> midi_bytes;
+  SpscRing<MidiEvent> midi_events;
+  std::optional<MidiEvent> pending_midi_output;
+  std::uint64_t played_frames{};
   jack_port_t *input{};
+  jack_port_t *midi_output{};
   std::array<jack_port_t *, audio_names.size()> outputs{};
   std::atomic<std::uint64_t> empty;
   std::atomic<std::uint64_t> dropped;
@@ -212,6 +260,17 @@ JackEndpoint::~JackEndpoint() = default;
 
 std::size_t JackEndpoint::send(std::span<const JackPcmFrame> frames) noexcept {
   return impl_->pcm.send(frames);
+}
+
+bool JackEndpoint::send_midi(std::span<const std::uint8_t> message,
+                             std::optional<std::uint64_t> stream_frame) noexcept {
+  if (message.empty() || message.size() > impl_->midi_bytes.write_space() ||
+      impl_->midi_events.write_space() == 0) {
+    return false;
+  }
+  const MidiEvent event{.stream_frame = stream_frame, .bytes = message.size()};
+  static_cast<void>(impl_->midi_bytes.send(message));
+  return impl_->midi_events.send(std::span(&event, 1)) == 1;
 }
 
 std::optional<JackMidiByte> JackEndpoint::receive() noexcept {

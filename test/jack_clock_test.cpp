@@ -1,17 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "host/linux/jack/dac_pcm.hpp"
 #include "host/linux/jack/endpoint.hpp"
+#include "host/linux/jack/midi_output.hpp"
 #include "host/linux/jack/midi_timing.hpp"
 #include "host/linux/jack/pcm_prefill.hpp"
 #include "host/linux/jack/spsc_ring.hpp"
 #include "vi/board/audio_clock.hpp"
 #include "vi/board/dac_serial.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
 #include <iostream>
+#include <span>
 #include <stdexcept>
 
 namespace {
@@ -37,6 +40,42 @@ void check_midi_clock() {
       within_period->cycles_per_byte != expected_byte_cycles ||
       lead_a1::midi_timing(anchor, anchor.jack_frame - 1)) {
     throw std::runtime_error("JACK event offset or serial byte cycle differs");
+  }
+}
+
+void check_midi_output_framing() {
+  constexpr std::uint8_t note_on = 0x90;
+  constexpr std::uint8_t timing_clock = 0xf8;
+  constexpr std::uint8_t sysex_start = 0xf0;
+  constexpr std::uint8_t sysex_end = 0xf7;
+  constexpr std::array first_note{note_on, std::uint8_t{64}, std::uint8_t{112}};
+  constexpr std::array next_note{note_on, std::uint8_t{67}, std::uint8_t{111}};
+  constexpr std::array realtime{timing_clock};
+  constexpr std::array exclusive{sysex_start, std::uint8_t{17}, sysex_end};
+  lead_a1::MidiOutput output;
+  const auto send = [&](std::uint8_t byte, std::span<const std::uint8_t> expected = {}) {
+    const auto message = output.push(byte);
+    if (message.malformed || !std::ranges::equal(message.bytes, expected)) {
+      throw std::runtime_error("JACK MIDI output changed packet framing or bytes");
+    }
+  };
+  send(first_note[0]);
+  send(first_note[1]);
+  send(timing_clock, realtime);
+  send(first_note[2], first_note);
+  send(next_note[1]);
+  send(next_note[2], next_note);
+  send(exclusive[0]);
+  send(exclusive[1]);
+  send(timing_clock, realtime);
+  send(exclusive[2], exclusive);
+  if (!output.push(next_note[1]).malformed) {
+    throw std::runtime_error("System exclusive did not clear running status");
+  }
+  send(sysex_start);
+  for (auto size = 1U; size < lead_a1::jack_midi_packet_capacity; ++size) { send(1); }
+  if (!output.push(sysex_end).malformed) {
+    throw std::runtime_error("JACK MIDI output accepted an oversized SysEx event");
   }
 }
 
@@ -92,6 +131,7 @@ void check_fractional_clock() {
 int main() try {
   check_output_words();
   check_midi_clock();
+  check_midi_output_framing();
   check_fractional_clock();
   check_ring_read_space();
   check_pcm_prefill();
