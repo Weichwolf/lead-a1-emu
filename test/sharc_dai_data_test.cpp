@@ -182,6 +182,27 @@ void effect_phases_and_equal_inputs() {
   require(equal.outputs()[0] == true);
 }
 
+void output_prefix_tracks_later_destinations() {
+  lead_a1::SharcPower power;
+  constexpr unsigned int destination = 5;
+  constexpr unsigned int route_word = 1;
+  Router router(power, selected({.destination = destination, .source = 0}));
+  router.source(0, false);
+  require(router.outputs()[destination] == false);
+  router.source(0, true);
+  std::array<std::optional<bool>, 1> prefix{};
+  router.outputs(prefix);
+  require(prefix.front() == false && router.outputs()[destination] == true);
+
+  store(router, {.index = route_word, .value = all_low().routes[route_word]});
+  router.advance_half_pclk(3);
+  require(router.outputs()[destination] == true);
+  router.advance_half_pclk(1);
+  require(!router.outputs()[destination]);
+  router.advance_half_pclk(2);
+  require(router.outputs()[destination] == false);
+}
+
 void final_word_fields_and_reserved_bits() {
   lead_a1::SharcPower power;
   Router router(power, all_low());
@@ -328,6 +349,7 @@ int main() try {
   reset_and_live_inputs();
   every_source_destination();
   effect_phases_and_equal_inputs();
+  output_prefix_tracks_later_destinations();
   final_word_fields_and_reserved_bits();
   independent_intervals_and_restores();
   transaction_and_malformed_state();

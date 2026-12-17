@@ -4,6 +4,7 @@
 #include "vi/dsp/peripherals/sharc_power.hpp"
 #include "vi/memory.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <limits>
 #include <optional>
@@ -109,7 +110,8 @@ void SharcDaiData::outputs(std::span<std::optional<bool>> result) const {
   if (result.size() > sharc_dai_data_destinations) {
     throw std::out_of_range("Invalid SHARC DAI data output span");
   }
-  for (unsigned int destination = 0; destination < result.size(); ++destination) {
+  const auto count = static_cast<unsigned int>(result.size());
+  for (auto destination = resolved_count_; destination < count; ++destination) {
     const auto index = destination / fields;
     auto value = routed(current_, current_.routes[index], destination);
     const auto pending = current_.pending[index];
@@ -117,8 +119,10 @@ void SharcDaiData::outputs(std::span<std::optional<bool>> result) const {
       const auto target = routed(current_, pending->target, destination);
       if (value != target) { value.reset(); }
     }
-    result[destination] = value;
+    resolved_[destination] = value;
   }
+  resolved_count_ = std::max(resolved_count_, count);
+  std::copy_n(resolved_.begin(), count, result.begin());
 }
 
 void SharcDaiData::source(unsigned int encoding, std::optional<bool> value) {
@@ -126,7 +130,10 @@ void SharcDaiData::source(unsigned int encoding, std::optional<bool> value) {
   if (!dynamic_source(encoding)) {
     throw std::invalid_argument("Invalid SHARC DAI data dynamic source encoding");
   }
-  current_.sources[encoding] = value;
+  if (current_.sources[encoding] != value) {
+    current_.sources[encoding] = value;
+    resolved_count_ = 0;
+  }
 }
 
 void SharcDaiData::advance(std::uint64_t half_periods) {
@@ -135,6 +142,7 @@ void SharcDaiData::advance(std::uint64_t half_periods) {
   for (unsigned int index = 0; index < current_.pending.size(); ++index) {
     auto &pending = current_.pending[index];
     if (!pending) { continue; }
+    resolved_count_ = 0;
     if (half_periods >= guaranteed_effect - pending->half_periods) {
       current_.routes[index] = pending->target;
       pending.reset();

@@ -1727,6 +1727,10 @@ ID  State    Current evidence / remaining work
              without repeating the wire operation. An owned receive fixture
              checks that held data does not shift a second bit and that a
              disable write still applies the flush rules on the same pins.
+             Group B data routes reuse resolved destinations across output
+             requests. Source changes and pending route delivery invalidate
+             the resolved prefix. Owned checks cover short and full output
+             requests, the uncertain route interval and the settled route.
              The owned component benchmark measures a median of 15.46 host
              cycles per call, down from 22.88 with the same DMA states.
              Firmware and family timing establish conditional
