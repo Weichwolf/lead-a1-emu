@@ -1627,12 +1627,15 @@ ID  State    Current evidence / remaining work
              include an invalid bank, focused Slot B in Program mode and
              performance indices 199 and 200. Coupled application behavior
              for these commands and other slot routes remains open.
-5   partial  Owned SPORT serial/framing, DMA and buffer checks cover component
-             behavior. The SPORT DMA status sampler preserves active and
-             chain-loading bits for both ports and both channels, with the
-             same two half-PCLK visibility delay. In the owned component
-             benchmark, median status sampling costs 15.46 host cycles per
-             call, down from 22.88 with the same DMA states.
+5   partial  The headless VM requires a 48 kHz representative polyphonic
+             render at 2x real time and the same live JACK workload with no
+             underruns or xruns. Whole-VM throughput and live reserve are
+             pending qualification. Owned SPORT serial/framing, DMA and
+             buffer checks cover component behavior. The SPORT DMA status
+             sampler preserves active and chain-loading bits for both ports
+             and both channels, with the same two half-PCLK visibility delay.
+             The owned component benchmark measures a median of 15.46 host
+             cycles per call, down from 22.88 with the same DMA states.
              Firmware and family timing establish conditional
              PCG frame/bit ratios. The four original DSP streams establish
              transport 0 left-justified stereo (32-bit main, 24-bit TP)
