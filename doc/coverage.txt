@@ -426,6 +426,14 @@ ID  State    Current evidence / remaining work
              P6 slots and snapshot replay. The VM checks both linked cores,
              the image cache, paired grants and ARM publication in Release,
              ASan/UBSan and TSan. See SHARC PRs #153 and #154.
+             SHARC pin f6340c2 includes forward VISA DO/UNTIL AC and NOT AC
+             and qualified early direct and indirect loop-abort transfers.
+             The core fixtures check both carry values, exact mixed-width
+             loop refill, sampled FLAG conditions, the delayed VISA slots
+             and precise refusal of an indirect target inside its loop.
+             The VM checks the linked processors, image cache, paired board
+             and ARM publication in Release, ASan/UBSan and TSan.
+             See SHARC PRs #155 and #156.
              SHARC pin 13400d3 exposes per-unit native preparation. The VM
              compiles those units to objects and resolves their cross-unit
              links before installing each image. The isolated SPORT comparison
