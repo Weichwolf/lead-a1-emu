@@ -2034,7 +2034,14 @@ ID  State    Current evidence / remaining work
              A fresh process with a new I2C1 owner and the ARM record cache
              bypassed recovers the name and all 97 Program bytes accepted
              by the original listener. The EEPROM image remains identical
-             through readback. Full-VM restart and JACK transfer are open.
+             through readback. A normal ARM0 launch reached both DSP
+             readiness records. The JACK peer sent the 155-byte Store packet.
+             The VM then reported an undeclared SysEx status-parser transfer.
+             Its EEPROM matched the image captured just before the transfer.
+             The profile declares the observed IRQ continuation. Independent
+             ARM execution and the pinned native core agree on the original
+             six-instruction path, the status byte, stack, flags and PC.
+             Full-VM Store persistence and MIDI readback after restart remain open.
              Installed loader selection, cold update and recovery are
              reference work.
 8   partial  LLVM 19/C++23, mandatory clang-format and clang-tidy, hardening and
