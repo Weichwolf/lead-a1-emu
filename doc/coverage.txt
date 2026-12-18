@@ -374,8 +374,9 @@ ID  State    Current evidence / remaining work
              SHARC pin 78a664c exposes the last proved instruction issue
              clock within an owner-local grant. Timed control instructions
              bound such grants, and active timers or unsettled control effects
-             require ordinary dispatch. The paired board schedule remains a
-             local candidate.
+             require ordinary dispatch. The application calendar can submit
+             bounded native work to both owners and commit their SRAM packets
+             at the confirmed board boundary.
              A local paired-owner candidate groups prepared SHARC native
              clocks and records each owner's RAM publications. Its complete
              four-note replay publishes 6,797,271 and 6,782,992 native
@@ -387,6 +388,12 @@ ID  State    Current evidence / remaining work
              timestamped four-note DAC frames. Both launches reach the same
              DSP readiness and consume all 27 MIDI bytes. See Lead A1 #2,
              comments 7830162258 and 7838556024.
+             VM PR #300 repeats that entire comparison with ARMv5 71b151c
+             and SHARC a9c4f7f. The normal ARM0 path matches the same DSP
+             readiness at tick 88,564,249, the 27 UART reads, all 22,506,739
+             ordered board records, and all 8,192 stamped DAC frames.
+             Local Release, ASan/UBSan and TSan checks cover the installed
+             owners, rollback, tied publication and the existing PRU polls.
              SHARC pin abf2dfc qualifies linear Classic Type 5a reads of
              FADDR and DADDR, including SISD and SIMD lane predicates.
              Installed core checks cover exact grouped and stepped progress,
@@ -1931,6 +1938,13 @@ ID  State    Current evidence / remaining work
              0.00008745x for its scalar schedule. Both runs deliver 5,908
              nonzero frames in the bit-exact 8,192-frame comparison. Their
              timers for this comparison begin at the observed readiness.
+             The normal paired build in PR #300 renders the same 8,192
+             stamped frames in 892.136 s after readiness, or 0.000191x real
+             time. Its 12.066 s held-note sample measures 9.307 s scheduled
+             CPU on the ARM owner and 2.271 and 2.315 s on the SHARC owners.
+             User CPU samples in generated code account for 2.638, 0.503
+             and 0.557 s respectively. The exact captures and owner
+             measurements remain local.
              The first JACK launch of that candidate consumes all nine
              MIDI bytes and delivers 2,419 exact nonzero stereo frames,
              including 2,096 at or after Note-off, from 4,759 stamped DAC
