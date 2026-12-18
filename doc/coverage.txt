@@ -2087,6 +2087,8 @@ ID  State    Current evidence / remaining work
              ARM926 and the pinned native core agree on F7 with and without
              a buffer and the interrupted-message completion before the
              listener call. Release, ASan/UBSan and TSan pass these checks.
+             The optional JACK capture drains completed DAC and UART records
+             on exit and retains the original firmware exception on failure.
              Full-VM Store persistence and MIDI readback after restart remain open.
              Installed loader selection, cold update and recovery are
              reference work.
