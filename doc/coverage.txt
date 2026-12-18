@@ -411,6 +411,13 @@ ID  State    Current evidence / remaining work
              sampled FLAG conditions for Classic and full-width VISA RTS
              with loop reentry, including delayed returns. See SHARC PRs
              #149, #150 and #151.
+             SHARC pin f538117 admits a short counted VISA loop inside a
+             longer counted parent when their refill windows are separate.
+             The installed core fixture checks the parent and child counters,
+             mixed-width Fetch1 and Decode continuation, exact grants and
+             snapshot replay. Both independent VM cores, paired scheduling,
+             ARM publication and the image cache pass Release, ASan/UBSan
+             and TSan checks with the linked pin. See SHARC PR #152.
              SHARC pin 13400d3 exposes per-unit native preparation. The VM
              compiles those units to objects and resolves their cross-unit
              links before installing each image. The isolated SPORT comparison
