@@ -8,7 +8,6 @@
 #include "vi/memory.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -87,13 +86,11 @@ void PruRuntime::tick() {
 
 std::uint32_t PruRuntime::fetch(std::uint16_t word_address) {
   const MemoryAccess access{.address = word_address * word_bytes, .size = word_bytes};
-  std::array<std::uint8_t, word_bytes> bytes{};
   try {
-    devices_.instruction.load(access.address, bytes);
+    return devices_.instruction.fetch_word(access.address);
   } catch (const std::exception &error) {
     throw MemoryFault(AccessKind::fetch, access, core_.state().pc, error.what());
   }
-  return assemble(bytes);
 }
 
 std::uint32_t PruRuntime::constant(unsigned int index) const {

@@ -66,6 +66,12 @@ void PruRam::abort_instruction() noexcept {
   memory_.abort_instruction();
 }
 
+std::uint32_t PruRam::fetch_word(std::uint32_t address) const {
+  require_enabled();
+  check_range(address, word_bytes);
+  return static_cast<std::uint32_t>(memory_.read({.address = address, .size = word_bytes}));
+}
+
 void PruRam::load(std::uint32_t address, std::span<std::uint8_t> bytes) {
   require_enabled();
   check_range(address, bytes.size());

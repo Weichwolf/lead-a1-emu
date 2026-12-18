@@ -1807,6 +1807,52 @@ void check_pru_clocked_host_event() {
   require(read(pru1_iram) == code.front(), "ARM access did not resume after HALT");
 }
 
+void check_pru_instruction_ram_end() {
+  constexpr std::uint32_t psc_command = 0x01c10120;
+  constexpr std::uint32_t psc_pru_control = 0x01c10a34;
+  constexpr std::uint32_t pru1_control = 0x01c37800;
+  constexpr std::uint32_t pru1_iram = 0x01c3c000;
+  constexpr std::uint32_t instruction_bytes = 0x1000;
+  constexpr auto first_outside = instruction_bytes / word_bytes;
+  constexpr auto last_pc = first_outside - 1;
+  constexpr auto last_word = pru1_iram + (last_pc * word_bytes);
+  constexpr auto jump_last = 0x21000000U | (last_pc << 8);
+  constexpr auto ldi_r2 = 0x24002ae2U;
+  lead_a1::McuStartupIo board(lead_a1::PllResetCause::power_on);
+  const auto io = board.callbacks();
+
+  require(io.write(io.owner, psc_pru_control, word_bytes, 3) &&
+              io.write(io.owner, psc_command, word_bytes, 1),
+          "PSC did not accept the instruction boundary fixture");
+  board.arm_boundary(1);
+  board.arm_boundary(2);
+  require(io.write(io.owner, pru1_iram, word_bytes, jump_last) &&
+              io.write(io.owner, last_word, word_bytes, ldi_r2) &&
+              io.write(io.owner, pru1_control, word_bytes, 3),
+          "ARM could not configure the PRU instruction boundary fixture");
+  board.arm_boundary(2);
+  board.arm_boundary(3);
+  require(!board.fault() && board.pru_running_pcs().back() == last_pc,
+          "PRU did not reach the last complete instruction");
+  board.arm_boundary(4);
+  require(!board.fault() && board.pru_running_pcs().back() == first_outside,
+          "PRU stopped before retiring the last complete instruction");
+  board.arm_boundary(5);
+  const auto &fault = board.fault();
+  if (!fault) { throw std::runtime_error("PRU1 ran outside instruction RAM"); }
+  require(fault->operation == "PRU clock event" && fault->access.address == pru1_iram &&
+              fault->cause != nullptr,
+          "The first out-of-range fetch was not attributed to PRU1");
+  try {
+    std::rethrow_exception(fault->cause);
+  } catch (const std::runtime_error &error) {
+    const std::string_view message(error.what());
+    require(message.contains("PRU word PC 0x400") &&
+                message.contains("fetch address=0x1000 pc=0x400 width=4"),
+            "The first out-of-range word lost its issuing PC or byte address");
+  }
+}
+
 void check_separate_timer_registers() {
   constexpr std::uint32_t timer0_period34 = 0x01c2001c;
   constexpr std::uint32_t timer1_period34 = 0x01c2101c;
@@ -2139,6 +2185,7 @@ int main(int argc, char **argv) {
     check_psc_transition();
     check_pru_memory();
     check_pru_clocked_host_event();
+    check_pru_instruction_ram_end();
     check_clocked_contact_scan();
     check_separate_timer_registers();
     check_timer_edges();
