@@ -436,6 +436,12 @@ ID  State    Current evidence / remaining work
              the longer ISA retry. The owned VM fixture resumes both DSP
              owners at their declared FLAG boundaries and checks delayed
              drive and prepared-image reuse with those boundaries.
+             SHARC pin 9104eac exposes the instruction positions and
+             addresses of absolute DM operands before lowering. Its 17
+             structural preparation checks passed in Release and ASan/UBSan.
+             The SPORT image cache keys the write route of initialized RAM
+             layouts. The owned preparation fixture checks both directions
+             between direct stores and synchronous owner callbacks.
              ARMv5 pin 4999e00 lets a consumer supply matching native symbols
              before IR generation. An isolated warm application preparation
              with 212 matching objects takes 6.45 s, down from 90.01 s with
