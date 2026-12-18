@@ -76,6 +76,7 @@ public:
   [[nodiscard]] bool clock_enabled() const { return power_.enabled(gate_); }
 
   [[nodiscard]] SharcSportSnapshot snapshot() const;
+  [[nodiscard]] bool flush_pending() const;
   [[nodiscard]] bool transmits() const;
 
   [[nodiscard]] std::optional<bool> serial_clock_level() const { return current_.lines.clock; }
