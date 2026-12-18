@@ -1,22 +1,28 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "vi/board/board_trace.hpp"
 #include "vi/board/dac_serial.hpp"
 #include "vi/dsp/board/sharc_application_io.hpp"
 #include "vi/dsp/memory/sharc_memory.hpp"
+#include "vi/dsp/memory/sharc_memory_bus.hpp"
 #include "vi/dsp/peripherals/sharc_boot.hpp"
 #include "vi/dsp/peripherals/sharc_control.hpp"
 #include "vi/dsp/peripherals/sharc_spi.hpp"
 #include "vi/dsp/peripherals/sharc_spi_port.hpp"
 #include "vi/dsp/peripherals/sharc_sport.hpp"
+#include "vi/memory.hpp"
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <exception>
 #include <iostream>
 #include <optional>
+#include <ratio>
 #include <sharc/core.hpp>
 #include <stdexcept>
 #include <string_view>
+#include <vector>
 
 namespace {
 
@@ -25,6 +31,7 @@ constexpr std::uint32_t boot_upload_end = 0x92180;
 constexpr std::array<std::uint32_t, 2> stereo_words{0x93ce53b2U, 0x690da590U};
 constexpr std::uint64_t clocks = 160000;
 constexpr std::uint64_t expected_frames = 155;
+constexpr std::uint64_t route_write_at = 2052;
 
 void require(bool value, const char *message) {
   if (!value) { throw std::runtime_error(message); }
@@ -54,7 +61,7 @@ struct Transport {
 
   Transport() { application.bind_source_clock({.numerator = 4, .denominator = 1}); }
 
-  void store(std::uint32_t address, std::uint32_t value) {
+  void post(std::uint32_t address, std::uint32_t value) {
     const std::array accesses{
         sharc::AbsoluteDataAccess{.pc = iop_writer_pc, .address = address, .write = true}};
     application.bind_accesses(accesses);
@@ -70,6 +77,10 @@ struct Transport {
       memory.abort_instruction();
       throw;
     }
+  }
+
+  void store(std::uint32_t address, std::uint32_t value) {
+    post(address, value);
     application.advance(12);
   }
 };
@@ -94,7 +105,9 @@ void configure_stereo_transmitter(Transport &dsp) {
   dsp.store(sport0_control, stereo_32_tx_ab_dma);
 }
 
-void configure_links(Transport &source, Transport &peer) {
+void configure_links(Transport &source,
+                     Transport &peer,
+                     lead_a1::SharcMemoryBus::CompletionTrace dma_trace = {}) {
   constexpr unsigned int low = 126;
   constexpr unsigned int high = 127;
   constexpr unsigned int clock_b = 57;
@@ -129,7 +142,7 @@ void configure_links(Transport &source, Transport &peer) {
   source.store(pcg_b_frame_control, enable_clock_and_frame | 256U);
   source.application.advance(4096);
   require(source.application.serial_clock_running(), "No PCG B wire clock");
-  source.application.start_serial_dma(source.control, source.spi, {});
+  source.application.start_serial_dma(source.control, source.spi, {}, dma_trace);
   peer.application.start_serial_dma(peer.control, peer.spi, {});
 }
 
@@ -139,16 +152,54 @@ struct Capture {
   std::uint64_t peer_events{};
   std::uint64_t peer_edges{};
   std::optional<bool> peer_clock;
+  std::optional<bool> peer_data;
+  std::uint64_t peer_data_change{};
+  std::uint64_t board_clock{};
   std::uint64_t frames{};
   std::uint64_t last_complete{};
   bool wrong_frame{};
   bool fixed_input{};
+  bool trace_overflow{};
+  bool wrong_dma{};
+  std::uint64_t dma_words{};
+  std::vector<lead_a1::BoardTraceEvent> trace;
+
+  static void record(void *owner, const lead_a1::BoardTraceEvent &event) noexcept {
+    auto &capture = *static_cast<Capture *>(owner);
+    if (capture.trace.size() == capture.trace.capacity()) {
+      capture.trace_overflow = true;
+      return;
+    }
+    capture.trace.push_back(event);
+  }
+
+  static void dma(void *owner,
+                  lead_a1::SharcMemoryMaster master,
+                  const lead_a1::SharcMemoryRequest &request,
+                  std::uint64_t value) noexcept {
+    auto &capture = *static_cast<Capture *>(owner);
+    capture.wrong_dma |= master != lead_a1::SharcMemoryMaster::io0 ||
+                         request.kind != lead_a1::AccessKind::read ||
+                         request.access.width != lead_a1::SharcWidth::normal32 ||
+                         (value != stereo_words[0] && value != stereo_words[1]);
+    ++capture.dma_words;
+    record(owner,
+           {.tick = capture.board_clock,
+            .value = value,
+            .address = request.access.address,
+            .kind = lead_a1::BoardTraceKind::application_dma,
+            .width = static_cast<std::uint8_t>(request.access.width)});
+  }
 
   static std::optional<bool> observe(void *owner, lead_a1::SharcSportLines lines) noexcept {
     auto &capture = *static_cast<Capture *>(owner);
     ++capture.peer_events;
     if (capture.peer_clock == false && lines.clock == true) { ++capture.peer_edges; }
     capture.peer_clock = lines.clock;
+    if (capture.peer_data != lines.data.front()) {
+      capture.peer_data = lines.data.front();
+      capture.peer_data_change = capture.board_clock;
+    }
     if (capture.fixed_input) { return false; }
     constexpr unsigned int input_period = 127;
     constexpr unsigned int input_high_clocks = 61;
@@ -174,14 +225,18 @@ struct Capture {
   hold(const void *owner, lead_a1::SharcSportLines lines, lead_a1::DacSerialPins pins) noexcept {
     const auto &capture = *static_cast<const Capture *>(owner);
     if (!capture.fixed_input || capture.peer_clock != lines.clock ||
-        !capture.decoder.can_repeat_sample(pins)) {
+        capture.peer_data != lines.data.front() || !capture.decoder.can_repeat_sample(pins)) {
       return {};
     }
     return lead_a1::SharcApplicationIo::HeldSerialInput{.data = false};
   }
 
   lead_a1::SharcApplicationIo::SerialPeer endpoint() {
-    return {.owner = this, .observe = observe, .observe_dac = sample, .held_input = hold};
+    return {.owner = this,
+            .observe = observe,
+            .observe_dac = sample,
+            .held_input = hold,
+            .trace = {.owner = this, .observe = trace.capacity() == 0 ? nullptr : record}};
   }
 };
 
@@ -233,6 +288,7 @@ SerialReplay replay_at_owner_deadlines(bool batch) {
       result.grouped += held;
       clock += held;
     } else {
+      result.capture.board_clock = clock;
       source.application.advance_serial_with(peer.application, result.capture.endpoint(), clock);
       ++clock;
     }
@@ -252,6 +308,99 @@ void check_quiet_windows() {
               scalar.capture.peer_edges == batch.capture.peer_edges,
           "The quiet windows changed PCM words or serial edges at an owner deadline");
   std::cout << "Grouped " << batch.grouped << " of " << clocks << " serial clocks\n";
+}
+
+enum class ApplicationClockRun : std::uint8_t { scalar, serial_grouped, application_grouped };
+
+std::uint32_t advance_application(Transport &source,
+                                  Transport &peer,
+                                  Capture &capture,
+                                  std::uint32_t limit,
+                                  ApplicationClockRun mode) {
+  if (mode == ApplicationClockRun::application_grouped) {
+    return source.application.advance_quiet_application_with(
+        peer.application, capture.endpoint(), limit);
+  }
+  if (mode == ApplicationClockRun::scalar || !source.application.can_age_with_quiet_serial(limit) ||
+      !peer.application.can_age_with_quiet_serial(limit)) {
+    return 0;
+  }
+  const auto held =
+      source.application.advance_quiet_serial_with(peer.application, capture.endpoint(), limit);
+  source.application.advance(held);
+  peer.application.advance(held);
+  return held;
+}
+
+SerialReplay replay_with_posted_route(ApplicationClockRun mode) {
+  Transport source;
+  Transport peer;
+  SerialReplay result;
+  result.capture.fixed_input = true;
+  result.capture.trace.reserve(clocks);
+  configure_links(source, peer, {.owner = &result.capture, .observe = Capture::dma});
+  constexpr std::uint32_t pin_register = 0x2461;
+  constexpr unsigned int low = 126;
+  constexpr std::uint64_t offer = 12;
+  for (std::uint64_t clock = 0; clock < clocks;) {
+    if (clock == route_write_at) {
+      peer.post(pin_register, pin_routes({low, low, low, low}));
+      require(!peer.application.instruction_pending() &&
+                  !peer.application.can_age_with_quiet_serial(offer),
+              "A posted IOP write escaped the application clock deadline");
+    }
+    const auto next = clock < route_write_at ? route_write_at : clocks;
+    const auto left = std::min(offer, next - clock);
+    const auto held =
+        advance_application(source, peer, result.capture, static_cast<std::uint32_t>(left), mode);
+    if (held != 0) {
+      result.grouped += held;
+      clock += held;
+    } else {
+      source.application.advance(1);
+      peer.application.advance(1);
+      result.capture.board_clock = clock;
+      source.application.advance_serial_with(peer.application, result.capture.endpoint(), clock);
+      ++clock;
+    }
+  }
+  return result;
+}
+
+void check_paired_application_clocks() {
+  const auto scalar = replay_with_posted_route(ApplicationClockRun::scalar);
+  require(!scalar.capture.wrong_frame && scalar.capture.frames == expected_frames &&
+              scalar.capture.peer_data == false && scalar.capture.peer_data_change > route_write_at,
+          "The scalar replay did not deliver the authored samples and posted route");
+  std::optional<std::uint64_t> previous_grouping;
+  for (const auto mode :
+       {ApplicationClockRun::serial_grouped, ApplicationClockRun::application_grouped}) {
+    const auto started = std::chrono::steady_clock::now();
+    const auto grouped = replay_with_posted_route(mode);
+    const std::chrono::duration<double, std::milli> elapsed =
+        std::chrono::steady_clock::now() - started;
+    require(grouped.grouped > clocks / 4 && grouped.capture.events + grouped.grouped == clocks &&
+                grouped.grouped == previous_grouping.value_or(grouped.grouped),
+            "The application replay did not group the same quiet serial clocks");
+    previous_grouping = grouped.grouped;
+    require(!grouped.capture.wrong_frame && grouped.capture.frames == expected_frames &&
+                scalar.capture.last_complete == grouped.capture.last_complete &&
+                scalar.capture.peer_edges == grouped.capture.peer_edges &&
+                grouped.capture.peer_data == false &&
+                scalar.capture.peer_data_change == grouped.capture.peer_data_change,
+            "The grouped DSP clocks changed serial handoffs");
+    require(!scalar.capture.trace_overflow && !grouped.capture.trace_overflow &&
+                !scalar.capture.wrong_dma && !grouped.capture.wrong_dma &&
+                scalar.capture.dma_words != 0 &&
+                scalar.capture.dma_words == grouped.capture.dma_words &&
+                scalar.capture.trace == grouped.capture.trace,
+            "The grouped interval changed a DMA grant or a linked SPORT pin transition");
+    const std::string_view owner = mode == ApplicationClockRun::serial_grouped
+                                       ? "scalar DSP clock aging"
+                                       : "grouped DSP clock aging";
+    std::cout << owner << ": " << elapsed.count() << " ms, " << grouped.grouped
+              << " quiet clocks, posted route at " << grouped.capture.peer_data_change << '\n';
+  }
 }
 
 } // namespace
@@ -275,6 +424,7 @@ int main() try {
               capture.frames == expected_frames && !capture.wrong_frame,
           "The serial link changed the board clocks or PCM words");
   check_quiet_windows();
+  check_paired_application_clocks();
   return 0;
 } catch (const std::exception &error) {
 

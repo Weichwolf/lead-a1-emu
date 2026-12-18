@@ -254,6 +254,18 @@ void SharcIopBridge::tick(std::optional<std::uint32_t> busy_read_word) {
   deliver_due();
 }
 
+bool SharcIopBridge::can_advance_idle(std::uint64_t clocks) const noexcept {
+  return !staged_ && !core_.active() && !peripheral_.active() && !current_.request &&
+         current_.write_count == 0 &&
+         clocks <= std::numeric_limits<std::uint64_t>::max() - current_.clocks;
+}
+
+bool SharcIopBridge::advance_idle(std::uint64_t clocks) noexcept {
+  if (!can_advance_idle(clocks)) { return false; }
+  current_.clocks += clocks;
+  return true;
+}
+
 void SharcIopBridge::retry_due() {
   idle();
   if (!due(current_)) { throw std::runtime_error("Missing due SHARC IOP delivery"); }

@@ -215,6 +215,7 @@ std::uint64_t SharcMemoryBus::execute(SharcMemoryMaster master) try {
     value = memory_.read(request->access, request->kind);
   }
   state_.granted[bus].reset();
+  if (trace_.observe != nullptr) { trace_.observe(trace_.owner, master, *request, value); }
   return value;
 } catch (const std::exception &error) {
 

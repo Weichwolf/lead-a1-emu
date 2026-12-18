@@ -35,8 +35,24 @@ public:
   };
 
   [[nodiscard]] std::uint64_t advance(sharc::Core &core, Window window);
+  [[nodiscard]] std::uint32_t application_window_limit(const sharc::Core &core,
+                                                       Window window) const;
+
+  struct ApplicationProgress {
+    std::uint32_t clocks{};
+    std::uint32_t instructions{};
+    std::uint32_t last_issue{};
+    std::uint32_t ram_packets{};
+  };
+
+  [[nodiscard]] ApplicationProgress run_application_window(sharc::Core &core, std::uint32_t clocks);
+  void commit_application_window();
+  void abort_application_window() noexcept;
+  void age_application_foreground(std::uint32_t clocks);
 
 private:
+  friend struct PairedRamGrantFixture;
+
   enum class Stage : std::uint8_t {
     reset,
     boot,
@@ -57,6 +73,9 @@ private:
                              unsigned int transport,
                              std::optional<std::uint32_t> body_end = std::nullopt);
   void prepare_at_pc(sharc::Core &core, unsigned int transport);
+  void application_boundaries(sharc::CodeImage &image,
+                              unsigned int transport,
+                              std::optional<std::uint32_t> sport_entry) const;
   void bind_memory(sharc::Core &core);
   [[nodiscard]] std::uint64_t enter_spi_interrupt(sharc::Core &core, unsigned int transport);
   [[nodiscard]] std::uint64_t advance_finalizer_foreground(sharc::Core &core, Window window);
@@ -72,7 +91,14 @@ private:
     std::uint64_t value;
   };
 
+  struct RamWindow {
+    const sharc::Core &core;
+    std::optional<sharc::IoInstruction> packet;
+    std::uint32_t packets{};
+  };
+
   void bind_word(InstructionWord word);
+  [[nodiscard]] bool prepare_ram_access(std::uint32_t address);
   void check_bound_data_width(SharcAccess access) const;
   static bool read(void *owner,
                    sharc::MemorySpace space,
@@ -90,6 +116,7 @@ private:
   SportImageCache sport_images_;
   SharcClock clock_{{.configuration = 0, .input_stable = true, .reset_settled = true}};
   std::exception_ptr device_fault_;
+  RamWindow *ram_window_{};
   std::optional<sharc::DeferredArithmeticLoop> foreground_loop_;
   std::uint32_t application_entry_{};
   std::uint32_t application_end_{};

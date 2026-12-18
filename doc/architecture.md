@@ -60,10 +60,27 @@ JACK handles MIDI intake and PCM delivery on its own callback thread.
 Blofeld's `Coupling` and `PeerPort` are the reference for extending these
 windows. Blofeld publishes a timestamped prefix of effects, tests whether peer
 inputs remain valid, and rolls back an invalidated MCU window. Its DSP checks
-DMA, audio and timer crossings before granting further foreground work. The
-Lead A1 calendar still synchronizes application serial events at their exact
-clock boundaries. Joint application grants need proofs for both SHARCs and the
-McASP/DMA exchange. [Blofeld coupling](https://github.com/Weichwolf/blofeld-emu/blob/3317ffa3e7ce77ffafc198466adc6e056aa23306/src/vi/io/coupling.cpp) · [Blofeld foreground](https://github.com/Weichwolf/blofeld-emu/blob/3317ffa3e7ce77ffafc198466adc6e056aa23306/src/vi/dsp/foreground.cpp)
+DMA, audio and timer crossings before granting further foreground work.
+The Lead A1 board submits up to 32 foreground CCLKs to each DSP owner
+and uses the earlier confirmed retirement boundary. The calendar fences
+visible FLAG, DMA and SPORT effects as well as the next ARM-visible event.
+Each owner executes against its own SRAM. The board journals eligible writes
+until it can commit both grants. An ARM exit before the last included event
+or a shorter DSP retirement boundary restores both core snapshots and rolls
+back their uncommitted SRAM writes. Serial clocks keep their fractional phase.
+[Blofeld coupling](https://github.com/Weichwolf/blofeld-emu/blob/3317ffa3e7ce77ffafc198466adc6e056aa23306/src/vi/io/coupling.cpp) · [Lead A1 board](../src/vi/board/mcu_startup_io.cpp)
+
+The bounded offline trace fixture can run the scalar and paired schedules
+against the same local OS and factory EEPROM inputs. It compares the same
+four-note timeline at 48 kHz. Capture names must be fresh.
+
+```sh
+cmake --build build/release --target original-offline-ram
+build/release/original-offline-ram "$firmware" "$eeprom" "$scalar_pcm" "$scalar_trace" scalar
+build/release/original-offline-ram "$firmware" "$eeprom" "$paired_pcm" "$paired_trace" paired
+cmp "$scalar_pcm" "$paired_pcm"
+cmp "$scalar_trace" "$paired_trace"
+```
 
 ## Preparation and runtime cost
 

@@ -139,6 +139,44 @@ struct Fixture {
   }
 };
 
+void quiet_clocks_preserve_delivery_history() {
+  const SharcIopState history{.clocks = 10, .last_write = 3, .last_read = 7};
+  Fixture scalar(history);
+  Fixture grouped(history);
+  constexpr unsigned int quiet = 11;
+  scalar.ticks(quiet);
+  require(grouped.bus().advance_idle(quiet) && grouped.bus().snapshot() == scalar.bus().snapshot());
+  require(grouped.target.current == scalar.target.current);
+
+  constexpr unsigned int latency = 4;
+  grouped.issue(AccessKind::write, latency);
+  const auto ticket = grouped.bus().snapshot();
+  require(!grouped.bus().advance_idle(quiet) && grouped.bus().snapshot() == ticket);
+  write_word(grouped.memory, address, first_value);
+  const auto posted = grouped.bus().snapshot();
+  require(!grouped.bus().advance_idle(latency) && grouped.bus().snapshot() == posted);
+  grouped.ticks(latency - 1);
+  require(grouped.target.current.writes == 0);
+  grouped.ticks(1);
+  require(grouped.target.current.writes == 1 && grouped.target.current.words[0] == first_value);
+  require(grouped.bus().advance_idle(quiet) &&
+          grouped.bus().snapshot().last_write == history.clocks + quiet);
+}
+
+void quiet_clock_overflow_and_transaction_refusal() {
+  constexpr auto end = std::numeric_limits<std::uint64_t>::max();
+  Fixture fixture({.clocks = end - 2});
+  fixture.memory.begin_instruction();
+  require(!fixture.bus().advance_idle(1));
+  fixture.memory.abort_instruction();
+  fixture.peripheral.begin_instruction();
+  require(!fixture.bus().advance_idle(1));
+  fixture.peripheral.abort_instruction();
+  require(!fixture.bus().advance_idle(3) && fixture.bus().snapshot().clocks == end - 2);
+  require(fixture.bus().advance_idle(2) && fixture.bus().snapshot().clocks == end);
+  require(!fixture.bus().advance_idle(1) && fixture.bus().snapshot().clocks == end);
+}
+
 void posted_write_and_no_ticket() {
   for (const unsigned int latency : {4U, 5U}) {
     Fixture fixture;
@@ -575,6 +613,8 @@ void invalid_port_windows_and_offsets() {
 }
 
 int main() try {
+  quiet_clocks_preserve_delivery_history();
+  quiet_clock_overflow_and_transaction_refusal();
   posted_write_and_no_ticket();
   pipelined_write_spacing();
   read_capture_and_retry();

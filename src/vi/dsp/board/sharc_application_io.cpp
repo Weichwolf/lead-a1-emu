@@ -124,12 +124,20 @@ void SharcApplicationIo::add_layout(sharc::VariantLayout &layout, std::uint32_t 
   }
 }
 
+bool SharcApplicationIo::timed_access(std::uint32_t address) const noexcept {
+  const bool spi_word = address >= spi_registers.first_word &&
+                        address - spi_registers.first_word < spi_registers.words;
+  return spi_word || mapped(address);
+}
+
+bool SharcApplicationIo::timed_instruction(std::uint32_t pc) const noexcept {
+  return access_at(pc) != nullptr;
+}
+
 void SharcApplicationIo::bind_accesses(std::span<const sharc::AbsoluteDataAccess> accesses) {
   std::vector<sharc::AbsoluteDataAccess> mapped_accesses;
   for (const auto access : accesses) {
-    const bool spi_word = access.address >= spi_registers.first_word &&
-                          access.address - spi_registers.first_word < spi_registers.words;
-    if (spi_word || mapped(access.address)) { mapped_accesses.push_back(access); }
+    if (timed_access(access.address)) { mapped_accesses.push_back(access); }
   }
   // Preserve the loader's SPI device and post accesses during the application.
   if (!iop_.bound_to(memory_, spi_registers.first_word)) {
@@ -156,15 +164,22 @@ void SharcApplicationIo::advance_source_clock(bool enabled) {
   if (source_clock_) { source_clock_->advance(pcg_, enabled); }
 }
 
+const sharc::AbsoluteDataAccess *SharcApplicationIo::access_at(std::uint32_t pc) const noexcept {
+  if (accesses_.empty() || pc < accesses_.front().pc || pc > accesses_.back().pc) {
+    return nullptr;
+  }
+  const auto access = std::ranges::partition_point(
+      accesses_, [pc](const sharc::AbsoluteDataAccess &entry) { return entry.pc < pc; });
+  return access == accesses_.end() || access->pc != pc ? nullptr : &*access;
+}
+
 std::optional<AccessKind> SharcApplicationIo::issue(std::uint32_t pc) {
   if (const auto pending = iop_.request()) {
     if (pending->pc != pc) { throw std::logic_error("SHARC PC changed during a held IOP access"); }
     return pending->operation;
   }
-  if (accesses_.empty() || pc < accesses_.front().pc || pc > accesses_.back().pc) { return {}; }
-  const auto access = std::ranges::partition_point(
-      accesses_, [pc](const sharc::AbsoluteDataAccess &entry) { return entry.pc < pc; });
-  if (access == accesses_.end() || access->pc != pc) { return {}; }
+  const auto *access = access_at(pc);
+  if (access == nullptr) { return {}; }
   const auto operation = access->write ? AccessKind::write : AccessKind::read;
   iop_.issue({.pc = pc,
               .address = access->address,
@@ -179,6 +194,52 @@ SharcApplicationIo::Cycle SharcApplicationIo::before_instruction(std::uint32_t p
   advance(1);
   // A read retires on its response clock. A write still takes its own issue clock.
   return *operation == AccessKind::read && iop_.ready() ? Cycle::read_response : Cycle::waiting;
+}
+
+bool SharcApplicationIo::can_age_with_quiet_serial(std::uint32_t clocks) const {
+  if (!serial_dma_ || !iop_.can_advance_idle(clocks) || power_.state().remaining_pclk != 0 ||
+      pdap_.state().flush_cclk != 0) {
+    return false;
+  }
+  const auto settled = [](const auto &device) {
+    return std::ranges::none_of(device.pending,
+                                [](const auto &effect) { return effect.has_value(); });
+  };
+  return settled(dai_data_.state()) && settled(dai_enable_.state()) && settled(dai_pin_.state()) &&
+         settled(dai_clock_.state()) && settled(dai_frame_.state()) && settled(dpi_pin_.state()) &&
+         settled(dpi_enable_.state()) && std::ranges::all_of(sports_, [](const auto &sport) {
+           const auto serial = sport.snapshot().serial;
+           return serial.flush[0] == 0 && serial.flush[1] == 0;
+         });
+}
+
+bool SharcApplicationIo::advance_quiet_application(std::uint32_t clocks) {
+  if (clocks == 0) { return true; }
+  if (!can_age_with_quiet_serial(clocks) || !iop_.advance_idle(clocks)) { return false; }
+  // Settled control routes and gates keep their values. SPORT still ages the
+  // two-stage DMA status and applies its disabled-lane state on the first CCLK.
+  for (auto &sport : sports_) {
+    if (sport.clock_enabled()) {
+      sport.advance_cclk(clocks);
+      sport.advance_half_pclk(clocks);
+    }
+  }
+  return true;
+}
+
+std::uint32_t SharcApplicationIo::advance_quiet_application_with(SharcApplicationIo &peer,
+                                                                 SerialPeer external,
+                                                                 std::uint32_t limit) {
+  if (limit < 2 || !can_age_with_quiet_serial(limit) || !peer.can_age_with_quiet_serial(limit)) {
+    return 0;
+  }
+  // With the bridges, routes and clock gates settled, the DSP-side clocks
+  // cannot change a producer or wire in the admitted serial interval.
+  const auto clocks = advance_quiet_serial_with(peer, external, limit);
+  if (!advance_quiet_application(clocks) || !peer.advance_quiet_application(clocks)) {
+    throw std::logic_error("SHARC application clocks changed after serial admission");
+  }
+  return clocks;
 }
 
 void SharcApplicationIo::advance(std::uint32_t cycles) {

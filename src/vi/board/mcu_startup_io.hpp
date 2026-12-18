@@ -2,6 +2,7 @@
 #pragma once
 
 #include "vi/board/audio_clock.hpp"
+#include "vi/board/board_trace.hpp"
 #include "vi/board/contact_scan_port.hpp"
 #include "vi/board/cs3_command_port.hpp"
 #include "vi/board/dac_serial.hpp"
@@ -90,6 +91,7 @@ public:
   void bind_mcasp_dma(std::span<const armv5::Memory::Region> ram) noexcept;
   void bind_dac(void *owner, DacSink sink) noexcept;
   void select_audio_clock(std::uint32_t sample_rate);
+  void select_sharc_execution(bool group_application, BoardTrace trace = {});
 
   [[nodiscard]] bool mcasp_streaming() const noexcept {
     return mcasp_rx_serviced_ && mcasp_tx_serviced_;
@@ -127,6 +129,9 @@ public:
   }
 
 private:
+  friend struct PairedArmGrantFixture;
+  friend struct PairedRamGrantFixture;
+
   struct Device {
     std::uint32_t base;
     std::uint32_t size;
@@ -139,8 +144,19 @@ private:
     Dsp();
 
     struct Grant;
+    struct ApplicationGrant;
+    static void execute_application_grant(void *job);
     static void execute_grant(void *job);
     [[nodiscard]] SharcWorker &execution_owner();
+
+    struct DmaTrace {
+      BoardTrace sink{};
+      std::uint64_t tick{};
+      std::uint8_t transport{};
+      BoardTraceKind kind{BoardTraceKind::boot_dma};
+
+      [[nodiscard]] SharcMemoryBus::CompletionTrace completions() noexcept;
+    } dma_trace;
 
     SharcControl control{true};
     SharcSpi spi{SharcSpiSlaveBootReference{}};
@@ -165,6 +181,7 @@ private:
   static bool
   swap(void *owner, std::uint32_t address, unsigned int width, std::uint32_t &value) noexcept;
   [[nodiscard]] bool access(MemoryAccess access, bool writing, std::uint32_t &value) noexcept;
+  [[nodiscard]] bool access_device(MemoryAccess access, bool writing, std::uint32_t &value);
   [[nodiscard]] bool null_leaf_bus_cycle(MemoryAccess access, bool writing, std::uint32_t &value);
   void dispatch(BoardEvent event);
   void dispatch_due_events(std::uint64_t horizon);
@@ -172,13 +189,7 @@ private:
   void dispatch_uart(BoardEvent event);
   void dispatch_uart_transmit(BoardEvent event);
   void schedule_uart_transmit(std::uint64_t cycles);
-
-  struct UartAccessState {
-    bool receive_pending;
-    bool transmitting;
-  };
-
-  void publish_uart_access(UartAccessState before);
+  void publish_uart_access(bool was_pending, bool was_transmitting);
   void dispatch_psc(BoardEvent event);
   void dispatch_psc1(BoardEvent event);
   void synchronize_pwm(std::uint64_t cycles);
@@ -187,6 +198,40 @@ private:
   void dispatch_sharc(BoardEvent event);
   void dispatch_sharc_serial(BoardEvent event);
   [[nodiscard]] bool advance_quiet_sharc_serial(BoardEvent event, std::uint64_t horizon);
+
+  struct SharcPairLimit {
+    std::uint64_t before;
+    std::array<bool, 2> quiet_prus;
+  };
+
+  [[nodiscard]] SharcPairLimit limit_sharc_pair_on_calendar(std::uint64_t before);
+
+  struct SharcPairWindow {
+    std::uint64_t before;
+    std::array<BoardIdleAdvance, 6> advances;
+    std::size_t count;
+    std::array<DspCadence, 3> cadences;
+  };
+
+  [[nodiscard]] std::optional<SharcPairWindow> plan_sharc_application_pair(std::uint64_t before);
+
+  struct PendingSharcPair {
+    SharcPairWindow window;
+    std::array<sharc::Snapshot, 2> initial;
+    std::array<SharcStartup::ApplicationProgress, 2> progress;
+  };
+
+  [[nodiscard]] bool advance_sharc_application_pair(std::uint64_t horizon);
+  void synchronize_sharc_access();
+  [[nodiscard]] std::optional<PendingSharcPair> speculate_sharc_pair(std::uint64_t before);
+  [[nodiscard]] PendingSharcPair run_application_grants(SharcPairWindow window);
+  [[nodiscard]] std::uint64_t sharc_pair_cut(const PendingSharcPair &pair) const;
+  void stamp_sharc_pair(PendingSharcPair &pair) const;
+  void publish_sharc_pair(const PendingSharcPair &pair);
+  void abort_sharc_pair(const PendingSharcPair &pair);
+  void settle_sharc_pair(std::optional<std::uint64_t> through);
+  [[nodiscard]] std::uint32_t application_grant_prefix(unsigned int transport,
+                                                       std::uint64_t limit) const;
   [[nodiscard]] SharcApplicationIo::SerialPeer serial_peer() noexcept;
   static std::optional<SharcApplicationIo::HeldSerialInput>
   held_serial_input(const void *owner, SharcSportLines lines, DacSerialPins pins) noexcept;
@@ -207,19 +252,17 @@ private:
   void publish_spi_events(DspBoundary boundary);
   [[nodiscard]] bool advance_spi_dma(unsigned int transport);
   [[nodiscard]] bool sharc_release_level(unsigned int transport) const;
-
-  struct SharcReadyLevel {
-    unsigned int transport;
-    bool ready;
-  };
-
-  void publish_sharc_ready(SharcReadyLevel level);
+  void publish_sharc_ready(unsigned int transport, bool ready);
   [[nodiscard]] std::optional<unsigned int> advance_spi();
   void pulse_timer(TimerMatches matches, unsigned int source12);
   static bool
   stable_arm_read(void *owner, armv5::StableWordRead request, std::uint32_t &value) noexcept;
   [[nodiscard]] bool event_faulted() const noexcept;
   [[nodiscard]] bool timer_clock_enabled() const noexcept;
+  [[nodiscard]] std::uint64_t quiet_auxclk_before(std::uint64_t first,
+                                                  std::uint64_t before) const noexcept;
+  [[nodiscard]] std::optional<BoardIdleAdvance> auxclk_advance(std::uint64_t before) const;
+  void age_quiet_timers(std::uint64_t clocks);
   void advance_quiet_auxclk(std::uint64_t before);
   void synchronize_auxclk_access(std::uint32_t base);
 
@@ -301,6 +344,10 @@ private:
   bool mcasp_tx_serviced_{};
   std::optional<SharcClockRatio> audio_clock_;
   std::optional<DspCadence> serial_cadence_;
+  std::uint64_t paired_grants_{};
+  std::array<std::uint64_t, 2> paired_native_clocks_{};
+  BoardTrace board_trace_{};
+  bool group_sharc_application_{true};
   DacSerial dac_;
   void *dac_owner_{};
   DacSink dac_sink_{};
@@ -382,6 +429,11 @@ private:
 
   ArmGrant arm_grant_{};
   std::optional<std::uint64_t> quiet_auxclk_cut_;
+  std::optional<std::uint64_t> quiet_sharc_cut_;
+  std::optional<PendingSharcPair> pending_sharc_pair_;
+  std::array<std::uint64_t, 2> paired_ram_packets_{};
+  std::uint64_t sharc_arm_grants_{};
+  std::uint64_t sharc_arm_accesses_{};
 };
 
 }

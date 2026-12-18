@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
 
 namespace lead_a1 {
@@ -32,13 +33,19 @@ public:
   }
 
   [[nodiscard]] std::uint32_t quiet_cycles(const SharcPcg &pcg) const {
+    return quiet_cycles(pcg.quiet_limits());
+  }
+
+  // Serial exchange samples the current outputs before ticking the sources.
+  // A settled source may therefore cross its first edge after the last sample.
+  [[nodiscard]] std::uint32_t repeatable_samples(const SharcPcg &pcg) const {
     const auto limits = pcg.quiet_limits();
-    if (limits.pclk.initially_high != pclk_) { return 0; }
-    const auto input_edges = limits.clkin.initially_high == clkin_ ? limits.clkin.count : 0;
-    // A prefix with no CLKIN edge remains available if the gate left PCG out of phase.
-    const auto last_phase = ((std::uint64_t{input_edges} + 1) * ratio_.numerator) - 1;
-    return static_cast<std::uint32_t>(
-        std::min(std::uint64_t{limits.pclk.count}, (last_phase - phase_) / step()));
+    const auto quiet = quiet_cycles(limits);
+    if (quiet == 0 || quiet == std::numeric_limits<std::uint32_t>::max() ||
+        limits.clkin.count == 0 || limits.clkin.initially_high != clkin_) {
+      return quiet;
+    }
+    return quiet + 1;
   }
 
   [[nodiscard]] bool advance_quiet(SharcPcg &pcg, std::uint32_t cycles) {
@@ -54,9 +61,25 @@ public:
     return true;
   }
 
+  [[nodiscard]] bool advance_after_samples(SharcPcg &pcg, std::uint32_t samples) {
+    if (samples == 0 || advance_quiet(pcg, samples)) { return true; }
+    if (samples > repeatable_samples(pcg) || !advance_quiet(pcg, samples - 1)) { return false; }
+    advance(pcg, true);
+    return true;
+  }
+
   bool operator==(const SharcSourceClock &) const = default;
 
 private:
+  [[nodiscard]] std::uint32_t quiet_cycles(SharcPcg::SourceLimits limits) const {
+    if (limits.pclk.initially_high != pclk_) { return 0; }
+    const auto input_edges = limits.clkin.initially_high == clkin_ ? limits.clkin.count : 0;
+    // A prefix with no CLKIN edge remains available if the gate left PCG out of phase.
+    const auto last_phase = ((std::uint64_t{input_edges} + 1) * ratio_.numerator) - 1;
+    return static_cast<std::uint32_t>(
+        std::min(std::uint64_t{limits.pclk.count}, (last_phase - phase_) / step()));
+  }
+
   [[nodiscard]] std::uint64_t step() const { return 2 * std::uint64_t{ratio_.denominator}; }
 
   SharcClockRatio ratio_;
