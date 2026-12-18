@@ -2102,7 +2102,15 @@ ID  State    Current evidence / remaining work
              listener call. Release, ASan/UBSan and TSan pass these checks.
              The optional JACK capture drains completed DAC and UART records
              on exit and retains the original firmware exception on failure.
-             Full-VM Store persistence and MIDI readback after restart remain open.
+             The next normal run repeats both readiness records and reads all
+             155 Store bytes through F7. Program 1:1 gains twelve header
+             changes and a new valid CRC. The previous payload and the rest
+             of EEPROM are byte-identical. ARM stops at the byte comparison's
+             equality return word, 0xc01942d8 in variant 1074. The runtime
+             profile includes that word. Release, ASan/UBSan and TSan match
+             66 independent ARM926 cases and 2,390 PCs, including exact
+             comparison results, flags, stack and source memory.
+             The complete payload write and restart readback remain open.
              Installed loader selection, cold update and recovery are
              reference work.
 8   partial  LLVM 19/C++23, mandatory clang-format and clang-tidy, hardening and
