@@ -1966,6 +1966,13 @@ ID  State    Current evidence / remaining work
              Both DSPs report readiness at tick 88,564,249. The run takes
              2,206.07 s after readiness, or 0.00007735x real time, under
              competing host load. See Lead A1 #2, comment 7852617151.
+             A local routed SPORT trial folds held wire clocks during
+             projection and publication. With ARMv5 71b151c and SHARC
+             f538117, it reproduces both readiness records, all 27 UART
+             bytes, all 8,192 stamped DAC frames and all 22,506,739 board
+             events through tick 166,395,810. It takes 1,543.93 s after
+             readiness, or 0.00011054x real time. The merged paired run
+             takes 892.136 s. See Lead A1 #2, comment 7855173416.
              The first JACK launch of the paired candidate consumes all nine
              MIDI bytes and delivers 2,419 exact nonzero stereo frames,
              including 2,096 at or after Note-off, from 4,759 stamped DAC
