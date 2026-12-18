@@ -708,7 +708,7 @@ inline constexpr auto a1r_eeprom_ranges = std::to_array<ArmRange>({
     {.start = 0xc015ce28, .end = 0xc015ce48}, {.start = 0xc016c4f0, .end = 0xc016c594},
     {.start = 0xc016d4e8, .end = 0xc016d508}, {.start = 0xc016d514, .end = 0xc016d5b8},
     {.start = 0xc01745e0, .end = 0xc01746a8}, {.start = 0xc01746b0, .end = 0xc0174708},
-    {.start = 0xc0174718, .end = 0xc01747e0}, {.start = 0xc0194244, .end = 0xc01942d8},
+    {.start = 0xc0174718, .end = 0xc01747e0}, {.start = 0xc0194244, .end = 0xc01942dc},
     {.start = 0xc01942dc, .end = 0xc01942f8}, {.start = 0xc0194318, .end = 0xc0194330},
     {.start = 0xc019433c, .end = 0xc0194448}, {.start = 0xc0194468, .end = 0xc01944ac},
 });
