@@ -513,7 +513,14 @@ ID  State    Current evidence / remaining work
              cycles using the EMIFA wait offset and certifies I2C status
              reads within that grant. Owned tests compare exact registers,
              retirement and UART deadlines.
-             The complete firmware throughput measurement remains open.
+             ARMv5 pin 71b151c transfers register state on the selected
+             native entry edge. The independent ARM and Thumb suites pass
+             in Release and ASan/UBSan. In a frozen paired experiment with
+             the previous SHARC pin, the unchanged OS reaches the same
+             DSP readiness and matches all 27 UART bytes and 8,192 stamped
+             DAC frames. Render time after readiness is 905.704 s versus
+             1,815.18 s with the preceding ARM archive. Playback at 48 kHz
+             remains below real time. See Lead A1 #4, comment 7840013484.
              SHARC pin 290651e certifies straight-line register work. The VM
              runs each SHARC on a dedicated host thread and samples its state
              at the board calendar's completion boundary. Owned checks verify
