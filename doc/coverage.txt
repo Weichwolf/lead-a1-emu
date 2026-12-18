@@ -392,6 +392,10 @@ ID  State    Current evidence / remaining work
              Installed core checks cover exact grouped and stepped progress,
              snapshots and precise faults for out-of-scope samples in
              active loops and delay slots. See SHARC #26.
+             SHARC pin a9c4f7f qualifies Classic and full-width VISA Type 12a
+             counts from PX1, PX2, LCNTR, TPERIOD and TCOUNT. The independent
+             core fixture checks the active timer sample before its retiring
+             edge, exact loop state and replay. See SHARC #27.
              SHARC pin 13400d3 exposes per-unit native preparation. The VM
              compiles those units to objects and resolves their cross-unit
              links before installing each image. The isolated SPORT comparison
