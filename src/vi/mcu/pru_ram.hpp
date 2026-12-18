@@ -21,6 +21,7 @@ public:
   void begin_instruction() override;
   void commit_instruction() noexcept override;
   void abort_instruction() noexcept override;
+  [[nodiscard]] std::uint32_t fetch_word(std::uint32_t address) const;
   void load(std::uint32_t address, std::span<std::uint8_t> bytes);
   void store(std::uint32_t address, std::span<const std::uint8_t> bytes);
 
