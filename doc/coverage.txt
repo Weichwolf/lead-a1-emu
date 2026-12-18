@@ -381,8 +381,17 @@ ID  State    Current evidence / remaining work
              four-note replay publishes 6,797,271 and 6,782,992 native
              clocks. Both DSP readiness reports, all 27 UART bytes and all
              8,192 stamped DAC frames match the scalar schedule.
-             The ordered FLAG, DMA and serial comparison is pending.
-             See Lead A1 #2, comment 7830162258.
+             A separate original traced comparison matches all 22,506,739
+             ordered FLAG, boot and application DMA, SPORT, UART and DAC
+             records through board tick 166,395,810, including all 8,192
+             timestamped four-note DAC frames. Both launches reach the same
+             DSP readiness and consume all 27 MIDI bytes. See Lead A1 #2,
+             comments 7830162258 and 7838556024.
+             SHARC pin abf2dfc qualifies linear Classic Type 5a reads of
+             FADDR and DADDR, including SISD and SIMD lane predicates.
+             Installed core checks cover exact grouped and stepped progress,
+             snapshots and precise faults for out-of-scope samples in
+             active loops and delay slots. See SHARC #26.
              SHARC pin 13400d3 exposes per-unit native preparation. The VM
              compiles those units to objects and resolves their cross-unit
              links before installing each image. The isolated SPORT comparison
