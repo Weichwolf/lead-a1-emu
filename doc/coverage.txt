@@ -2080,6 +2080,13 @@ ID  State    Current evidence / remaining work
              Every application IRQ owner contains the shared selector. The
              prepared dispatch routes the SysEx body from those owners.
              The retry's EEPROM still matches its pre-transfer image.
+             The next coupled retry logs 154 matching bytes of the 155-byte
+             Store packet and stops at the SysEx completion entry 0xc0163a50
+             in interrupted variant 1070. Its EEPROM is unchanged. The
+             profile routes the completion entry from the same IRQ owners.
+             ARM926 and the pinned native core agree on F7 with and without
+             a buffer and the interrupted-message completion before the
+             listener call. Release, ASan/UBSan and TSan pass these checks.
              Full-VM Store persistence and MIDI readback after restart remain open.
              Installed loader selection, cold update and recovery are
              reference work.
