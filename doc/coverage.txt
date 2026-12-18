@@ -2059,6 +2059,14 @@ ID  State    Current evidence / remaining work
              The profile declares the observed IRQ continuation. Independent
              ARM execution and the pinned native core agree on the original
              six-instruction path, the status byte, stack, flags and PC.
+             The next normal launch repeats both DSP readiness states,
+             reads UART1 F0 and stops at undeclared PC 0xc01639e8 in
+             interrupted variant 1070. The pre-transfer EEPROM remains
+             unchanged. The profile admits the observed body transfer.
+             Independent ARM926 and pinned native execution agree on the
+             F0 branch, F1 fallthrough and seeded buffer decisions in
+             Release, ASan/UBSan and TSan. See Lead A1 #3,
+             comment 7843656379.
              Full-VM Store persistence and MIDI readback after restart remain open.
              Installed loader selection, cold update and recovery are
              reference work.

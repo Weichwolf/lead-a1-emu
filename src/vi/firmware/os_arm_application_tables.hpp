@@ -9291,6 +9291,8 @@ inline constexpr auto a1r_mmu_jumps = std::to_array<RuntimeJump>({
     {.source_group = 0xc0170000, .target = 0xc0163684},
     // The IRQ's ordinary-byte path falls through to the SysEx status parser.
     {.source_group = 0xc0170000, .target = 0xc0163994},
+    // The UART parser selects the stored SysEx status in the interrupted owner.
+    {.source_group = 0xc0170000, .target = 0xc01639e8},
     {.source_group = 0xc0170000, .target = 0xc0163b18},
     {.source_group = 0xc0170000, .target = 0xc0163bac},
     {.source_group = 0xc0170000, .target = 0xc0163bf0},
