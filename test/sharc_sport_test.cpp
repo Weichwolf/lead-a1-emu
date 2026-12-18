@@ -406,17 +406,22 @@ void clock_disable_flush_and_atomic_faults() {
   f.frame(true);
   f.first.acknowledge_interrupt();
   f.store(transmit_a, inverse_byte);
+  require(!f.first.flush_pending());
   f.store(0, 0);
-  require(f.first.snapshot().serial.flush[0] == 6);
+  require(f.first.snapshot().serial.flush[0] == 6 && f.first.flush_pending());
   f.first.advance_cclk(5);
   require(f.first.dma(Channel::a).snapshot().transmit_shift &&
-          f.first.dma(Channel::a).snapshot().transmit_buffer);
+          f.first.dma(Channel::a).snapshot().transmit_buffer && f.first.flush_pending());
   const auto before = f.first.snapshot();
   rejected([&] { f.edge(true); }, "disable flush");
   require(f.first.snapshot() == before);
   f.first.advance_cclk(1);
   require(!f.first.dma(Channel::a).snapshot().transmit_shift &&
-          !f.first.dma(Channel::a).snapshot().transmit_buffer && !f.first.interrupt_request());
+          !f.first.dma(Channel::a).snapshot().transmit_buffer && !f.first.interrupt_request() &&
+          !f.first.flush_pending());
+  f.first.dma(Channel::b).begin_instruction();
+  rejected([&] { static_cast<void>(f.first.flush_pending()); }, "DMA snapshot during active");
+  f.first.dma(Channel::b).abort_instruction();
   f.first.advance_sclk(3);
   require(f.first.signals().enable[0] == false);
   Fixture rx;

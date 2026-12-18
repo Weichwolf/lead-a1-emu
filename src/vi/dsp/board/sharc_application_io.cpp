@@ -207,10 +207,7 @@ bool SharcApplicationIo::can_age_with_quiet_serial(std::uint32_t clocks) const {
   };
   return settled(dai_data_.state()) && settled(dai_enable_.state()) && settled(dai_pin_.state()) &&
          settled(dai_clock_.state()) && settled(dai_frame_.state()) && settled(dpi_pin_.state()) &&
-         settled(dpi_enable_.state()) && std::ranges::all_of(sports_, [](const auto &sport) {
-           const auto serial = sport.snapshot().serial;
-           return serial.flush[0] == 0 && serial.flush[1] == 0;
-         });
+         settled(dpi_enable_.state()) && std::ranges::none_of(sports_, &SharcSport::flush_pending);
 }
 
 bool SharcApplicationIo::advance_quiet_application(std::uint32_t clocks) {

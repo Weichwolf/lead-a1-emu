@@ -139,6 +139,12 @@ SharcSportSnapshot SharcSport::snapshot() const {
   return {.serial = current_, .dma = {dma_[0].snapshot(), dma_[1].snapshot()}};
 }
 
+bool SharcSport::flush_pending() const {
+  if (staged_) { throw std::logic_error("SPORT snapshot during active instruction"); }
+  for (const auto &channel : dma_) { static_cast<void>(channel.serial_state()); }
+  return current_.flush[0] != 0 || current_.flush[1] != 0;
+}
+
 bool SharcSport::transmits() const {
   return (sport_detail::effective(current_)[0] & sport_detail::transmit_bit) != 0;
 }
