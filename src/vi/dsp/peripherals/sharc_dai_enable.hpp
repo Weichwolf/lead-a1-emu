@@ -60,6 +60,8 @@ private:
   [[nodiscard]] const SharcDaiEnableState &working() const;
   SharcPower &power_;
   SharcDaiEnableState current_;
+  mutable SharcDaiEnableOutputs resolved_{};
+  mutable std::uint32_t resolved_pins_{};
   std::optional<SharcDaiEnableState> staged_;
 };
 

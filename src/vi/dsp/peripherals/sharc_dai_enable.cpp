@@ -83,6 +83,8 @@ SharcDaiEnableOutputs SharcDaiEnable::outputs() const {
 }
 
 std::optional<bool> SharcDaiEnable::output(unsigned int pin) const {
+  const auto bit = 1U << pin;
+  if ((resolved_pins_ & bit) != 0) { return resolved_[pin]; }
   const auto index = pin / fields;
   const auto field = pin % fields;
   auto value = level(current_, selector(current_.routes[index], field));
@@ -91,6 +93,8 @@ std::optional<bool> SharcDaiEnable::output(unsigned int pin) const {
     const auto target = level(current_, selector(pending->target, field));
     if (value != target) { value.reset(); }
   }
+  resolved_[pin] = value;
+  resolved_pins_ |= bit;
   return value;
 }
 
@@ -99,7 +103,11 @@ void SharcDaiEnable::source(unsigned int encoding, std::optional<bool> value) {
   if (encoding < first_dynamic || encoding >= source_count) {
     throw std::invalid_argument("Invalid SHARC DAI dynamic source encoding");
   }
-  current_.sources[encoding - first_dynamic] = value;
+  auto &source = current_.sources[encoding - first_dynamic];
+  if (source != value) {
+    source = value;
+    resolved_pins_ = 0;
+  }
 }
 
 void SharcDaiEnable::advance_pclk(std::uint32_t clocks) {
@@ -108,6 +116,7 @@ void SharcDaiEnable::advance_pclk(std::uint32_t clocks) {
   for (unsigned int index = 0; index < current_.pending.size(); ++index) {
     auto &pending = current_.pending[index];
     if (!pending) { continue; }
+    resolved_pins_ = 0;
     if (clocks >= maximum_latency - pending->elapsed_pclk) {
       current_.routes[index] = pending->target;
       pending.reset();
@@ -123,6 +132,7 @@ void SharcDaiEnable::advance_half_pclk(std::uint32_t half_cycles) {
   for (unsigned int index = 0; index < current_.pending.size(); ++index) {
     auto &pending = current_.pending[index];
     if (!pending) { continue; }
+    resolved_pins_ = 0;
     const auto remaining =
         ((maximum_latency - pending->elapsed_pclk) * 2) - (pending->half_elapsed ? 1U : 0U);
     if (half_cycles >= remaining) {
@@ -169,6 +179,7 @@ void SharcDaiEnable::begin_instruction() {
 void SharcDaiEnable::commit_instruction() noexcept {
   if (staged_) {
     current_ = *staged_;
+    resolved_pins_ = 0;
     staged_.reset();
   }
 }
