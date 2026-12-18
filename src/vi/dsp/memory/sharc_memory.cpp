@@ -11,6 +11,7 @@
 #include <exception>
 #include <ios>
 #include <limits>
+#include <ranges>
 #include <span>
 #include <sstream>
 #include <stdexcept>
@@ -60,7 +61,8 @@ SharcMemory::~SharcMemory() {
 }
 
 void SharcMemory::map(SharcRegion region, std::span<const SharcCell> initial) {
-  if (active_ || region.bank >= 4 || region.halfwords == 0 || region.first_halfword >= bank_cells ||
+  if (active_ || window_ || region.bank >= 4 || region.halfwords == 0 ||
+      region.first_halfword >= bank_cells ||
       region.halfwords > bank_cells - region.first_halfword || initial.size() > region.halfwords) {
     throw std::invalid_argument("Invalid SHARC physical mapping");
   }
@@ -87,7 +89,7 @@ void SharcMemory::map_2148x_5mbit_ram() {
   constexpr std::uint32_t upper_ram = 0x24000;
   constexpr std::uint32_t large_cells = 0x18000;
   constexpr std::uint32_t small_cells = 0x10000;
-  if (active_ || !regions_.empty()) {
+  if (active_ || window_ || !regions_.empty()) {
     throw std::logic_error("SHARC geometry needs an empty memory");
   }
   for (unsigned int bank = 0; bank < 4; ++bank) {
@@ -100,7 +102,8 @@ void SharcMemory::map_2148x_5mbit_ram() {
 
 void SharcMemory::map_io(SharcIoMapping mapping, MemoryDevice &device) {
   const auto [first_word, words] = mapping;
-  if (active_ || words == 0 || first_word >= long_base || words > long_base - first_word) {
+  if (active_ || window_ || words == 0 || first_word >= long_base ||
+      words > long_base - first_word) {
     throw std::invalid_argument("Invalid SHARC IOP mapping");
   }
   for (const auto &entry : io_) {
@@ -116,6 +119,7 @@ void SharcMemory::rebind_io(SharcIoMapping mapping,
                             const MemoryDevice *current,
                             MemoryDevice &replacement) {
   if (active_) { throw std::logic_error("SHARC IOP rebind during active instruction"); }
+  if (window_) { throw std::logic_error("SHARC IOP rebind during a RAM window"); }
   const auto slot = std::ranges::find_if(io_, [&](const auto &entry) {
     return entry.first_word == mapping.first_word && entry.words == mapping.words &&
            entry.device == current;
@@ -129,6 +133,7 @@ void SharcMemory::rebind_io(SharcIoMapping mapping,
 
 const SharcMemory::IoRegion *SharcMemory::io(SharcAccess access) const {
   if (access.address >= long_base) { return nullptr; }
+  if (window_) { throw std::runtime_error("SHARC IOP access requires the board owner"); }
   if (access.width != SharcWidth::normal32) {
     throw std::runtime_error("SHARC IOP requires 32-bit words");
   }
@@ -217,6 +222,9 @@ void SharcMemory::write(SharcAccess access, std::uint64_t value) try {
   if (active_ && view.cells > writes_.size() - write_count_) {
     throw std::runtime_error("SHARC instruction write journal full");
   }
+  if (window_ && view.cells > window_->maximum_writes - undo_.size() - write_count_) {
+    throw std::runtime_error("SHARC RAM window write journal full");
+  }
   for (unsigned int index = 0; index < view.cells; ++index) {
     const auto location = locate({.bank = view.bank, .index = view.cell + index});
     if (!regions_[location.region].mapping.writable) {
@@ -234,7 +242,7 @@ void SharcMemory::write(SharcAccess access, std::uint64_t value) try {
     if (active_) {
       writes_[write_count_++] = entry;
     } else {
-      regions_[entry.region].cells[entry.cell] = entry.value;
+      write_cell(entry);
     }
   }
 } catch (const std::exception &error) {
@@ -250,10 +258,7 @@ void SharcMemory::begin_instruction() {
 
 void SharcMemory::commit_instruction() {
   if (!active_) { throw std::logic_error("Missing SHARC memory transaction"); }
-  for (std::size_t index = 0; index < write_count_; ++index) {
-    const auto &entry = writes_[index];
-    regions_[entry.region].cells[entry.cell] = entry.value;
-  }
+  for (std::size_t index = 0; index < write_count_; ++index) { write_cell(writes_[index]); }
   if (io_joined_) {
     for (auto &entry : io_) {
       if (entry.joined) {
@@ -280,6 +285,35 @@ void SharcMemory::abort_instruction() noexcept {
   }
   write_count_ = 0;
   active_ = false;
+}
+
+void SharcMemory::write_cell(const Write &entry) {
+  auto &cell = regions_[entry.region].cells[entry.cell];
+  if (window_) { undo_.push_back({.region = entry.region, .cell = entry.cell, .value = cell}); }
+  cell = entry.value;
+}
+
+void SharcMemory::begin_ram_window(std::size_t maximum_writes) {
+  if (active_ || window_) { throw std::logic_error("SHARC RAM window requires idle memory"); }
+  undo_.reserve(maximum_writes);
+  window_ = RamWindow{.maximum_writes = maximum_writes, .pc = pc_};
+}
+
+void SharcMemory::commit_ram_window() {
+  if (active_ || !window_) { throw std::logic_error("SHARC RAM window cannot commit"); }
+  undo_.clear();
+  window_.reset();
+}
+
+void SharcMemory::abort_ram_window() noexcept {
+  if (!window_) { return; }
+  abort_instruction();
+  for (const auto &entry : undo_ | std::views::reverse) {
+    regions_[entry.region].cells[entry.cell] = entry.value;
+  }
+  pc_ = window_->pc;
+  undo_.clear();
+  window_.reset();
 }
 
 }

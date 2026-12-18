@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 
+#include "vi/board/board_trace.hpp"
 #include "vi/dsp/board/sharc_dma_fabric.hpp"
 #include "vi/dsp/board/sharc_source_clock.hpp"
 #include "vi/dsp/memory/sharc_iop_bridge.hpp"
 #include "vi/dsp/memory/sharc_memory.hpp"
+#include "vi/dsp/memory/sharc_memory_bus.hpp"
 #include "vi/dsp/peripherals/sharc_clock.hpp"
 #include "vi/dsp/peripherals/sharc_dai_data.hpp"
 #include "vi/dsp/peripherals/sharc_dai_enable.hpp"
@@ -47,12 +49,15 @@ public:
     std::optional<HeldSerialInput> (*held_input)(const void *,
                                                  SharcSportLines,
                                                  DacSerialPins) noexcept {};
+    BoardTrace trace{};
   };
 
   static constexpr std::uint32_t low_iop_zero_words = 2;
 
   SharcApplicationIo(SharcMemory &memory, SharcSpiPort &spi);
   [[nodiscard]] bool mapped(std::uint32_t address) const noexcept;
+  [[nodiscard]] bool timed_access(std::uint32_t address) const noexcept;
+  [[nodiscard]] bool timed_instruction(std::uint32_t pc) const noexcept;
   void add_layout(sharc::VariantLayout &layout, std::uint32_t storage) const;
   void bind_accesses(std::span<const sharc::AbsoluteDataAccess> accesses);
   void bind_source_clock(SharcClockRatio core_to_input);
@@ -62,11 +67,23 @@ public:
 
   [[nodiscard]] bool has_serial_dma() const { return serial_dma_.has_value(); }
 
-  void start_serial_dma(SharcControl &control, SharcSpi &spi, const SharcMemoryBusState &bus);
+  void start_serial_dma(SharcControl &control,
+                        SharcSpi &spi,
+                        const SharcMemoryBusState &bus,
+                        SharcMemoryBus::CompletionTrace trace = {});
   void advance_serial_with(SharcApplicationIo &peer, SerialPeer external, std::uint64_t timestamp);
   // The caller bounds this interval by all other board events.
   [[nodiscard]] std::uint32_t
   advance_quiet_serial_with(SharcApplicationIo &peer, SerialPeer external, std::uint32_t limit);
+  [[nodiscard]] std::uint32_t quiet_serial_clocks(const SharcApplicationIo &peer,
+                                                  SerialPeer external,
+                                                  std::uint32_t limit) const;
+  [[nodiscard]] bool can_age_with_quiet_serial(std::uint32_t clocks) const;
+  // Advance owner-side CCLKs within an admitted quiet serial interval.
+  [[nodiscard]] bool advance_quiet_application(std::uint32_t clocks);
+  [[nodiscard]] std::uint32_t advance_quiet_application_with(SharcApplicationIo &peer,
+                                                             SerialPeer external,
+                                                             std::uint32_t limit);
   void sample_cs3_strobe(std::uint8_t byte);
   [[nodiscard]] bool dai_low_p2_pending() const;
   [[nodiscard]] bool sport_frame_pending(unsigned int transport) const;
@@ -83,12 +100,17 @@ private:
     SharcIopPort port;
   };
 
+  [[nodiscard]] const sharc::AbsoluteDataAccess *access_at(std::uint32_t pc) const noexcept;
   [[nodiscard]] std::optional<AccessKind> issue(std::uint32_t pc);
   void advance_source_clock(bool enabled);
   void route_pcg_outputs();
   void route_sport_outputs();
   void sample_pad(unsigned int pin, std::optional<bool> level);
-  void sample_serial_pads(SharcApplicationIo &peer, std::optional<bool> external_data);
+  void sample_serial_pads(SharcApplicationIo &peer,
+                          std::optional<bool> external_data,
+                          BoardTrace trace,
+                          std::uint64_t timestamp,
+                          std::uint8_t phase);
   void sample_sport_clocks();
   void observe_sports(bool transmitting);
   [[nodiscard]] SharcSportLines external_serial_lines() const;

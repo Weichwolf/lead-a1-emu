@@ -6,6 +6,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -72,6 +73,12 @@ public:
   void commit_instruction();
   void abort_instruction() noexcept;
 
+  // The caller retains exclusive ownership of this RAM until publication.
+  // Reserve undo space in physical halfwords before admitting native work.
+  void begin_ram_window(std::size_t maximum_writes);
+  void commit_ram_window();
+  void abort_ram_window() noexcept;
+
 private:
   friend class SharcIopBridge;
 
@@ -98,6 +105,11 @@ private:
     std::size_t cell;
   };
 
+  struct RamWindow {
+    std::size_t maximum_writes;
+    std::uint32_t pc;
+  };
+
   struct PhysicalCell {
     unsigned int bank;
     std::uint32_t index;
@@ -107,9 +119,12 @@ private:
   [[nodiscard]] SharcCell cell(Located location) const;
   [[nodiscard]] const IoRegion *io(SharcAccess access) const;
   void join(const IoRegion &region) const;
+  void write_cell(const Write &entry);
   std::vector<Region> regions_;
   std::vector<IoRegion> io_;
   std::array<Write, 32> writes_{};
+  std::vector<Write> undo_;
+  std::optional<RamWindow> window_;
   std::size_t write_count_{};
   std::uint32_t pc_{};
   bool active_{};

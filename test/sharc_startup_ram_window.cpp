@@ -1,0 +1,686 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#include "vi/board/audio_clock.hpp"
+#include "vi/board/mcu_startup_io.hpp"
+#include "vi/board/scheduler.hpp"
+#include "vi/dsp/board/sharc_application_io.hpp"
+#include "vi/dsp/memory/sharc_memory.hpp"
+#include "vi/dsp/memory/sharc_memory_bus.hpp"
+#include "vi/dsp/peripherals/sharc_clock.hpp"
+#include "vi/dsp/peripherals/sharc_control.hpp"
+#include "vi/dsp/sharc_startup.hpp"
+#include "vi/mcu/pll_reset_status.hpp"
+#include "vi/memory.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <exception>
+#include <iostream>
+#include <limits>
+#include <sharc/core.hpp>
+#include <sharc/memory.hpp>
+#include <span>
+#include <stdexcept>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace lead_a1 {
+namespace {
+
+constexpr std::uint32_t entry = 0x8c000;
+constexpr std::uint32_t ram = 0x92000;
+constexpr std::uint32_t dai_pin = 0x2460;
+constexpr std::uint64_t load_indexed = 0xa00000000000;
+constexpr std::uint64_t store_indexed = 0xa10000000000;
+constexpr std::uint64_t read_absolute = 0x100000000000;
+constexpr std::uint64_t nop = 0;
+constexpr std::size_t word_bytes = 6;
+constexpr unsigned int word_parcels = 3;
+constexpr unsigned int parcel_bits = std::numeric_limits<std::uint16_t>::digits;
+constexpr std::uint32_t first_word = 0x12345678;
+constexpr std::uint32_t peer_word = 0x87654321;
+constexpr std::uint32_t dma_word = 0xabcdef01;
+constexpr unsigned int first_dsp_event = 7;
+constexpr unsigned int peer_dsp_event = 8;
+constexpr unsigned int serial_event = 9;
+constexpr unsigned int midi_event = 12;
+constexpr unsigned int auxclk_event = 1;
+constexpr std::uint64_t first_auxclk = 104;
+constexpr std::uint64_t auxclk_period = 19;
+constexpr std::uint64_t first_tick = 100;
+constexpr std::uint64_t peer_tick = 101;
+constexpr std::uint64_t io_deadline = 106;
+constexpr std::uint64_t proposed_deadline = 110;
+constexpr unsigned int prefix_clocks = 3;
+constexpr std::uint32_t iop_pc = entry + 4;
+constexpr std::array words{nop, load_indexed, nop, store_indexed | 1, read_absolute | dai_pin, nop};
+constexpr std::uint32_t variable_iop_pc = entry + 5;
+constexpr std::uint64_t jump_absolute = 0x063e00000000;
+constexpr std::array variable_words{
+    nop, nop, nop, jump_absolute | variable_iop_pc, nop, read_absolute | dai_pin, nop};
+constexpr std::array refill_words{nop,
+                                  load_indexed,
+                                  store_indexed | 1,
+                                  jump_absolute | variable_iop_pc,
+                                  nop,
+                                  read_absolute | dai_pin,
+                                  nop};
+constexpr std::uint32_t jump_clocks = 4;
+constexpr std::uint64_t jump_board_clocks = std::uint64_t{jump_clocks} * 2;
+constexpr std::uint64_t grouped_instructions = 3;
+constexpr std::uint64_t grouped_clocks = (grouped_instructions - 1) + jump_clocks;
+constexpr std::uint64_t grouped_boundary = first_tick + (grouped_clocks * 2);
+constexpr std::uint64_t refill_boundary = 108;
+constexpr unsigned int long_prefix_clocks = 24;
+constexpr auto longer_words = [] {
+  std::array<std::uint64_t, long_prefix_clocks + 3> code{};
+  for (unsigned int index = 1; index <= long_prefix_clocks; index += 2) {
+    code[index] = load_indexed;
+    code[index + 1] = store_indexed | 1;
+  }
+  code[long_prefix_clocks + 1] = read_absolute | dai_pin;
+  return code;
+}();
+
+void require(bool condition, const char *message) {
+  if (!condition) { throw std::runtime_error(message); }
+}
+
+sharc::CodeImage program(std::span<const std::uint64_t> instructions) {
+  sharc::CodeVariant variant;
+  variant.entries = {entry};
+  auto &span =
+      variant.spans.emplace_back(entry, sharc::InstructionSet::isa, std::vector<std::uint16_t>{});
+  for (const auto word : instructions) {
+    for (auto parcel = word_parcels; parcel != 0; --parcel) {
+      span.parcels.push_back(static_cast<std::uint16_t>(word >> ((parcel - 1) * parcel_bits)));
+    }
+  }
+  variant.layout.regions = {{.space = sharc::MemorySpace::program,
+                             .view = sharc::MemoryView::instruction,
+                             .first = entry,
+                             .count = instructions.size(),
+                             .byte_stride = word_bytes,
+                             .writable = false,
+                             .initialized = true},
+                            {.first = ram, .count = 2, .storage_id = 1, .byte_stride = 4}};
+  variant.layout.ordinary_regions = true;
+  return {.variants = {variant}, .transitions = {}};
+}
+
+void give_dma_input(SharcMemory &memory) {
+  const SharcMemoryRequest dma{
+      .access = {.address = ram}, .kind = AccessKind::write, .value = dma_word};
+  SharcMemoryBus bus(memory, SharcPeripheralPhase::active);
+  bus.request(SharcMemoryMaster::io0, dma);
+  bus.advance();
+  require(bus.grant(SharcMemoryMaster::io0) == dma &&
+              bus.execute(SharcMemoryMaster::io0) == dma_word,
+          "The real IOD0 memory grant did not deliver the replacement word");
+}
+
+} // namespace
+
+struct PairedRamGrantFixture {
+  static void couple(McuStartupIo &board) {
+    constexpr SharcClockRatio dsp_cadence{.numerator = 2};
+    constexpr SharcClockRatio source_cadence{.numerator = 8};
+    auto &[first, peer] = board.dsp_devices_;
+    for (auto &dsp : board.dsp_devices_) {
+      dsp.startup.stage_ = SharcStartup::Stage::application;
+      dsp.cadence.emplace(dsp_cadence);
+      dsp.application.bind_source_clock(source_cadence);
+      dsp.application.start_serial_dma(dsp.control, dsp.spi, dsp.ram_bus.state());
+    }
+    first.application.advance_serial_with(peer.application, board.serial_peer(), first_tick - 2);
+    board.serial_cadence_.emplace(dsp_cadence);
+    board.scheduler_.rearm(first_dsp_event, first_tick);
+    board.scheduler_.rearm(peer_dsp_event, peer_tick);
+    board.scheduler_.rearm(serial_event, first_tick);
+  }
+
+  static void queue_midi(McuStartupIo &board, std::uint64_t deadline) {
+    constexpr std::uint64_t clocks = 5;
+    constexpr std::array<std::uint8_t, 1> midi{0x90};
+    board.queue_uart1_receive({.start = deadline - clocks, .cycles_per_byte = clocks}, midi);
+  }
+
+  static void start_timer(McuStartupIo &board, std::uint32_t period) {
+    constexpr std::uint32_t timer_period = 0x01c2001c;
+    constexpr std::uint32_t timer_control = 0x01c20020;
+    constexpr std::uint32_t timer_global = 0x01c20024;
+    constexpr std::uint32_t timer34_continuous = 1U << 23;
+    constexpr std::uint32_t release_unchained_timer34 = 6;
+    constexpr auto bytes = sizeof(std::uint32_t);
+    const auto io = board.callbacks();
+    require(io.write(io.owner, timer_global, bytes, release_unchained_timer34) &&
+                io.write(io.owner, timer_period, bytes, period) &&
+                io.write(io.owner, timer_control, bytes, timer34_continuous),
+            "The board could not start the Timer64P fixture");
+    board.scheduler_.rearm(auxclk_event, first_auxclk);
+  }
+
+  static std::uint64_t timer_counter(McuStartupIo &board) {
+    constexpr std::uint32_t tim34 = 0x14;
+    return board.timer0_.read({.address = tim34, .size = sizeof(std::uint32_t)});
+  }
+
+  static void verify_timer_calendar() {
+    McuStartupIo board(PllResetCause::power_on);
+    std::array<sharc::Core, 2> cores;
+    board.bind_dsps(cores);
+    for (auto &core : cores) { core.reset(entry); }
+    couple(board);
+    start_timer(board, 2);
+    const auto match = first_auxclk + auxclk_period;
+    const auto original = board.scheduler_.state();
+    const auto planned = board.plan_sharc_application_pair(match + auxclk_period);
+    if (!planned) { throw std::runtime_error("The quiet AUXCLK edge blocked the DSPs"); }
+    require(planned->before == match && planned->count == 4,
+            "The paired DSPs crossed the Timer64P match or stopped at the first quiet edge");
+    const auto &timer = planned->advances[planned->count - 1];
+    require(timer.source == auxclk_event && timer.events == 1 && timer.last == first_auxclk &&
+                timer.next == match && timer_counter(board) == 0 &&
+                board.scheduler_.state() == original,
+            "The AUXCLK proof consumed time or lost the tied timer event");
+
+    // Exercise board publication with certified quiet owners. Guest execution
+    // over the same timer source is covered by the longer native window fixture.
+    for (auto &dsp : board.dsp_devices_) { dsp.memory.begin_ram_window(0); }
+    const McuStartupIo::PendingSharcPair quiet{
+        .window = *planned,
+        .initial = {cores[0].save(), cores[1].save()},
+        .progress = {{{.clocks = static_cast<std::uint32_t>(planned->advances[0].events)},
+                      {.clocks = static_cast<std::uint32_t>(planned->advances[1].events)}}}};
+    board.publish_sharc_pair(quiet);
+    const auto next = board.scheduler_.claim();
+    if (!next) { throw std::runtime_error("The paired grant lost the next timer event"); }
+    require(next->event.source == auxclk_event && next->event.timestamp == match &&
+                timer_counter(board) == 1,
+            "The quiet publication aged the Timer64P match or moved its tied event");
+    board.dispatch(next->event);
+    require(timer_counter(board) == 2 &&
+                board.scheduler_.state().sources[auxclk_event].next == match + auxclk_period &&
+                !board.fault(),
+            "The ordinary dispatch did not retire the first Timer64P match at its own clock");
+  }
+
+  static void verify_variable_calendar(bool fractional) {
+    McuStartupIo board(PllResetCause::power_on);
+    std::array<sharc::Core, 2> cores;
+    board.bind_dsps(cores);
+    for (auto &core : cores) { core.reset(entry); }
+    couple(board);
+    if (fractional) {
+      constexpr SharcClockRatio cadence{.numerator = 5, .denominator = 2};
+      board.dsp_devices_[0].cadence.emplace(cadence);
+      auto &peer = board.dsp_devices_[1].cadence.emplace(cadence);
+      auto &serial = board.serial_cadence_.emplace(cadence);
+      require(peer.advance(1) == 2 && serial.advance(1) == 2,
+              "The variable-cycle fixture lost the peer clock phase");
+    }
+    constexpr std::uint32_t fractional_clocks = 5;
+    constexpr std::uint64_t fractional_interval = 12;
+    const auto clocks = fractional ? fractional_clocks : jump_clocks;
+    const auto boundary = first_tick + (fractional ? fractional_interval : jump_board_clocks);
+    const auto calendar = board.plan_sharc_application_pair(boundary);
+    if (!calendar) { throw std::runtime_error("The variable-cycle fixture did not open a grant"); }
+    McuStartupIo::PendingSharcPair pair{
+        .window = *calendar,
+        .initial = {cores[0].save(), cores[1].save()},
+        .progress = {{{.clocks = clocks, .instructions = 1, .last_issue = 0},
+                      {.clocks = clocks, .instructions = 2, .last_issue = 1}}}};
+    require(board.sharc_pair_cut(pair) == boundary,
+            "Retirement counts shortened a grant which filled the clock budget");
+    board.stamp_sharc_pair(pair);
+    const auto &first = pair.window.advances[0];
+    const auto &peer = pair.window.advances[1];
+    const auto &serial = pair.window.advances[2];
+    const auto peer_last = peer_tick + (fractional ? 3 : 2);
+    const auto peer_next = boundary + (fractional ? 2 : 1);
+    const auto serial_next = boundary + (fractional ? 1 : 0);
+    require(first.events == 1 && first.last == first_tick && first.next == boundary &&
+                peer.events == 2 && peer.last == peer_last && peer.next == peer_next &&
+                serial.events == clocks && serial.last == boundary - 2 &&
+                serial.next == serial_next,
+            "The variable-cycle grant moved an issue timestamp or a separate serial edge");
+    auto &cadences = pair.window.cadences;
+    require(cadences[0].advance(1) == (fractional ? 3 : 2) && cadences[1].advance(1) == 2 &&
+                cadences[2].advance(1) == 2,
+            "The paired grant did not retain each independent clock phase");
+  }
+
+  static void verify_refill_calendar() {
+    McuStartupIo board(PllResetCause::power_on);
+    std::array<sharc::Core, 2> cores;
+    board.bind_dsps(cores);
+    for (auto &core : cores) { core.reset(entry); }
+    couple(board);
+    const auto plan = board.plan_sharc_application_pair(refill_boundary);
+    if (!plan) { throw std::runtime_error("The refill fixture did not open a calendar grant"); }
+    constexpr std::uint32_t issue = 2;
+    constexpr std::uint32_t retired = 3;
+    constexpr std::uint32_t clocks = 6;
+    require(plan->advances[0].events == 4 && plan->advances[1].events == 4,
+            "The authored boundary must leave two refill clocks after the grant");
+    McuStartupIo::PendingSharcPair pair{
+        .window = *plan,
+        .initial = {cores[0].save(), cores[1].save()},
+        .progress = {{{.clocks = clocks, .instructions = retired, .last_issue = issue},
+                      {.clocks = clocks, .instructions = retired, .last_issue = issue}}}};
+    require(board.sharc_pair_cut(pair) == refill_boundary, "A refill changed the serial cutoff");
+    board.stamp_sharc_pair(pair);
+    const auto &first = pair.window.advances[0];
+    const auto &peer = pair.window.advances[1];
+    const auto &serial = pair.window.advances[2];
+    constexpr std::uint64_t first_issue = 104;
+    constexpr std::uint64_t peer_issue = 105;
+    constexpr std::uint64_t last_serial = 106;
+    constexpr std::uint64_t first_next = 112;
+    constexpr std::uint64_t peer_next = 113;
+    require(first.events == retired && first.last == first_issue && first.next == first_next &&
+                peer.events == retired && peer.last == peer_issue && peer.next == peer_next &&
+                serial.events == 4 && serial.last == last_serial && serial.next == refill_boundary,
+            "A refill shifted the next DSP issue or the independent serial clock");
+  }
+
+  static void verify_dma_mode_fence(McuStartupIo &board, const BoardScheduleState &calendar) {
+    auto &peer = board.dsp_devices_[1];
+    constexpr std::uint32_t rotating_dma_priority = 0x80;
+    const auto previous = peer.control.snapshot().control;
+    peer.memory.begin_instruction();
+    peer.memory.write({.address = sharc_sysctl_word}, previous | rotating_dma_priority);
+    peer.memory.commit_instruction();
+    require(peer.control.snapshot().delayed &&
+                !board.plan_sharc_application_pair(proposed_deadline),
+            "The paired calendar crossed a pending SYSCTL effect on peer DMA arbitration");
+
+    peer.control.advance_internal_clocks(1);
+    const auto control = peer.control.snapshot();
+    require(!control.delayed && control.dma_rotation == false &&
+                control.dma_commands.back() == true &&
+                !board.plan_sharc_application_pair(proposed_deadline),
+            "The paired calendar crossed the delayed half-PCLK DMA priority command");
+    require(board.scheduler_.state() == calendar,
+            "Refusing the pending DMA command changed the board calendar");
+  }
+
+  static void verify_calendar(bool fractional) {
+    McuStartupIo board(PllResetCause::power_on);
+    std::array<sharc::Core, 2> cores;
+    board.bind_dsps(cores);
+    for (auto &core : cores) { core.reset(entry); }
+    couple(board);
+    if (fractional) {
+      constexpr SharcClockRatio cadence{.numerator = 5, .denominator = 2};
+      board.dsp_devices_[0].cadence.emplace(cadence);
+      auto &peer = board.dsp_devices_[1].cadence.emplace(cadence);
+      auto &serial = board.serial_cadence_.emplace(cadence);
+      require(peer.advance(1) == 2 && serial.advance(1) == 2,
+              "The authored peer or serial clock lost its fractional phase");
+    }
+    const auto midi_deadline = fractional ? io_deadline + 1 : io_deadline;
+    queue_midi(board, midi_deadline);
+
+    // An updated FLAG1 at the peer cannot be passed until its GPIO input is visible to ARM.
+    constexpr std::uint32_t flag1_direction = 1U << 3;
+    constexpr std::uint32_t flag1_level = 1U << 2;
+    auto registers = cores[1].registers();
+    registers.flags = flag1_direction;
+    registers.flag_latches = flag1_level;
+    cores[1].set_registers(registers);
+    require(!board.plan_sharc_application_pair(proposed_deadline),
+            "An unpublished peer FLAG1 was admitted into a paired grant");
+    board.publish_sharc_ready(1, true);
+
+    const auto original = board.scheduler_.state();
+    const auto plan = board.plan_sharc_application_pair(proposed_deadline);
+    if (!plan) { throw std::runtime_error("The published FLAG1 did not release the calendar"); }
+    require(plan->before == midi_deadline && plan->count == 3,
+            "The paired calendar crossed the exact UART cutoff");
+    constexpr std::array sources{first_dsp_event, peer_dsp_event, serial_event};
+    constexpr std::array<std::uint64_t, 3> integral_last{104, 105, 104};
+    constexpr std::array<std::uint64_t, 3> integral_next{106, 107, 106};
+    constexpr std::array<std::uint64_t, 3> fractional_last{105, 106, 105};
+    constexpr std::array<std::uint64_t, 3> fractional_next{107, 109, 108};
+    const auto &last = fractional ? fractional_last : integral_last;
+    const auto &next = fractional ? fractional_next : integral_next;
+    for (std::size_t index = 0; index < sources.size(); ++index) {
+      const auto &advance = plan->advances[index];
+      require(advance.source == sources[index] && advance.events == prefix_clocks &&
+                  advance.last == last[index] && advance.next == next[index],
+              "A paired owner or serial event advanced at the wrong board clock");
+    }
+    require(board.scheduler_.state() == original &&
+                original.sources[midi_event].next == midi_deadline,
+            "The preflight retired an event or advanced the UART boundary");
+    verify_dma_mode_fence(board, original);
+  }
+
+  static void verify_timed_entry() {
+    McuStartupIo board(PllResetCause::power_on);
+    std::array<sharc::Core, 2> cores;
+    board.bind_dsps(cores);
+    for (auto &core : cores) { core.reset(entry); }
+    couple(board);
+    constexpr std::uint64_t store_absolute = 0x110000000000;
+    constexpr std::array image_words{
+        read_absolute | ram, read_absolute | dai_pin, store_absolute | dai_pin, nop};
+    const auto accesses = sharc::Core::absolute_data_accesses(program(image_words));
+    const std::array expected{
+        sharc::AbsoluteDataAccess{.pc = entry, .address = ram},
+        sharc::AbsoluteDataAccess{.pc = entry + 1, .address = dai_pin},
+        sharc::AbsoluteDataAccess{.pc = entry + 2, .address = dai_pin, .write = true}};
+    require(std::ranges::equal(accesses, expected), "The entry fixture lost its IOP operands");
+    for (auto &dsp : board.dsp_devices_) { dsp.application.bind_accesses(accesses); }
+    const auto calendar = board.scheduler_.state();
+
+    const auto quiet = board.plan_sharc_application_pair(proposed_deadline);
+    require(quiet && quiet->before == proposed_deadline,
+            "An absolute RAM operand incorrectly fenced the paired grant");
+    for (auto &core : cores) {
+      for (const auto pc : {entry + 1, entry + 2}) {
+        core.reset(pc);
+        require(!board.plan_sharc_application_pair(proposed_deadline),
+                "An IOP instruction at the entry sent a futile paired grant to the workers");
+      }
+      core.reset(entry);
+    }
+    const auto resumed = board.plan_sharc_application_pair(proposed_deadline);
+    require(resumed && resumed->before == proposed_deadline &&
+                board.scheduler_.state() == calendar &&
+                std::ranges::none_of(
+                    board.dsp_devices_,
+                    [](const auto &dsp) { return dsp.application.instruction_pending(); }),
+            "IOP preflight consumed a device operation or changed board time");
+  }
+
+  static sharc::NativeImage prepare(McuStartupIo &board,
+                                    std::span<const std::uint64_t> instructions,
+                                    std::uint32_t owner_pc) {
+    auto image = program(instructions);
+    board.dsp_devices_.front().application.add_layout(image.variants.front().layout, 1);
+    const sharc::AbsoluteDataAccess access{.pc = owner_pc, .address = dai_pin};
+    const auto operands = sharc::Core::absolute_data_accesses(image);
+    require(operands.size() == 1 && operands.front() == access,
+            "The static absolute operand scan included an indexed RAM access");
+    board.dsp_devices_.front().startup.application_boundaries(image, 0, {});
+    require(std::ranges::contains(image.variants.front().owner_boundaries, owner_pc),
+            "The posted device access has no prepared owner cut");
+    return sharc::Core::compile(image, {.callbacks = {}, .owner_io_boundaries = true});
+  }
+
+  static void bind(McuStartupIo &board,
+                   const sharc::NativeImage &native,
+                   std::span<const std::uint64_t> instructions) {
+    constexpr std::array input{first_word, peer_word};
+    for (std::size_t index = 0; index < board.dsp_devices_.size(); ++index) {
+      auto &dsp = board.dsp_devices_[index];
+      auto &core = board.dsps_->at(index);
+      auto &startup = dsp.startup;
+      startup.stage_ = SharcStartup::Stage::application;
+      for (std::size_t offset = 0; offset < instructions.size(); ++offset) {
+        startup.bind_word(
+            {.address = entry + static_cast<std::uint32_t>(offset), .value = instructions[offset]});
+      }
+      startup.bind_memory(core);
+      core.reset(entry);
+      static_cast<void>(core.install(native, 0));
+      auto registers = core.registers();
+      registers.dag[0][0].index = ram;
+      core.set_registers(registers);
+      dsp.memory.write({.address = ram}, input[index]);
+      dsp.memory.write({.address = ram + 1}, 0);
+      dsp.cadence.emplace(SharcClockRatio{.numerator = 2});
+      dsp.application.bind_accesses(native.absolute_data_accesses());
+      require(core.run(1).progress.instructions == 1 && core.registers().pc == entry + 1,
+              "The authored entry NOP did not reach the application continuation");
+    }
+  }
+
+  static McuStartupIo::SharcPairWindow plan(std::uint64_t events) {
+    const auto limit = events * 2;
+    const DspCadence cadence({.numerator = 2});
+    return {.before = first_tick + limit,
+            .advances = {{
+                {.source = first_dsp_event,
+                 .events = events,
+                 .last = first_tick + limit - 2,
+                 .next = first_tick + limit},
+                {.source = peer_dsp_event,
+                 .events = events,
+                 .last = peer_tick + limit - 2,
+                 .next = peer_tick + limit},
+            }},
+            .count = 2,
+            .cadences = {cadence, cadence, cadence}};
+  }
+
+  static void verify() {
+    McuStartupIo board(PllResetCause::power_on);
+    std::array<sharc::Core, 2> cores;
+    board.bind_dsps(cores);
+    const auto native = prepare(board, words, iop_pc);
+    bind(board, native, words);
+    auto &first = board.dsp_devices_.front();
+    auto &peer = board.dsp_devices_.back();
+    board.scheduler_.rearm(first_dsp_event, first_tick);
+    board.scheduler_.rearm(peer_dsp_event, peer_tick);
+    const auto calendar = board.scheduler_.state();
+
+    constexpr unsigned int proposed_clocks = 5;
+    auto trial = board.run_application_grants(plan(proposed_clocks));
+    require(board.sharc_pair_cut(trial) == io_deadline &&
+                trial.progress[0].clocks == prefix_clocks &&
+                trial.progress[1].clocks == prefix_clocks && trial.progress[0].ram_packets == 2 &&
+                trial.progress[1].ram_packets == 2 && cores[0].registers().pc == iop_pc &&
+                cores[1].registers().pc == iop_pc,
+            "The real startup RAM callback or common clock cut missed the posted IOP instruction");
+    require(first.memory.read({.address = ram + 1}) == first_word &&
+                peer.memory.read({.address = ram + 1}) == peer_word &&
+                !first.application.instruction_pending() && !peer.application.instruction_pending(),
+            "A speculative IOP request retired or both RAM owners wrote the same word");
+    board.pending_sharc_pair_ = std::move(trial);
+    constexpr std::uint64_t early_arm_observer = 103;
+    board.settle_sharc_pair(early_arm_observer);
+    require(board.scheduler_.state() == calendar && cores[0].registers().pc == entry + 1 &&
+                cores[1].registers().pc == entry + 1 &&
+                first.memory.read({.address = ram + 1}) == 0 &&
+                peer.memory.read({.address = ram + 1}) == 0,
+            "An early ARM observer did not restore both RAM owners and their PC positions");
+
+    give_dma_input(first.memory);
+    const auto admitted = board.run_application_grants(plan(prefix_clocks));
+    require(admitted.progress[0].clocks == prefix_clocks &&
+                admitted.progress[1].clocks == prefix_clocks,
+            "The owner could not replay the exact shortened native prefix");
+    first.startup.commit_application_window();
+    peer.startup.commit_application_window();
+    require(first.memory.read({.address = ram + 1}) == dma_word &&
+                peer.memory.read({.address = ram + 1}) == peer_word,
+            "The replay did not retain the independently clocked DMA replacement");
+  }
+
+  static void verify_calendar_publication() {
+    McuStartupIo board(PllResetCause::power_on);
+    std::array<sharc::Core, 2> cores;
+    board.bind_dsps(cores);
+    constexpr auto owner_pc = entry + long_prefix_clocks + 1;
+    constexpr auto fence = first_tick + (std::uint64_t{2} * long_prefix_clocks);
+    constexpr auto horizon = fence + 4;
+    const auto native = prepare(board, longer_words, owner_pc);
+    bind(board, native, longer_words);
+    couple(board);
+    start_timer(board, 4);
+    constexpr auto midi_deadline = fence + 2;
+    queue_midi(board, midi_deadline);
+
+    const auto initial = board.scheduler_.state();
+    board.pending_sharc_pair_ = board.speculate_sharc_pair(horizon);
+    require(board.pending_sharc_pair_ && board.pending_sharc_pair_->window.before == fence,
+            "The first real SHARC IOP operation did not shorten the paired calendar grant");
+    board.settle_sharc_pair(fence - 2);
+    require(board.scheduler_.state() == initial && board.paired_grants_ == 0 &&
+                timer_counter(board) == 0,
+            "The early ARM boundary published a partial DSP and serial interval");
+    require(board.advance_sharc_application_pair(horizon - 1) && !board.event_faulted(),
+            "The paired DSPs and serial owner did not publish their common interval");
+
+    const auto &published = board.scheduler_.state();
+    const auto &sources = published.sources;
+    constexpr auto last_peer_clock = fence - 1;
+    require(published.frontier == last_peer_clock && sources[first_dsp_event].next == fence &&
+                sources[peer_dsp_event].next == fence + 1 && sources[serial_event].next == fence &&
+                sources[midi_event].next == midi_deadline,
+            "Paired publication moved an IOP, serial or external event from its exact clock");
+    constexpr auto timer_edges = 3;
+    require(sources[auxclk_event].sequence == timer_edges &&
+                sources[auxclk_event].next == first_auxclk + (timer_edges * auxclk_period) &&
+                timer_counter(board) == timer_edges,
+            "The paired DSP publication did not advance the quiet timer edges exactly once");
+    constexpr std::array<std::uint64_t, 2> published_clocks{long_prefix_clocks, long_prefix_clocks};
+    require(board.paired_grants_ == 1 && sources[serial_event].sequence == long_prefix_clocks &&
+                board.paired_native_clocks_ == published_clocks &&
+                board.paired_ram_packets_ == published_clocks &&
+                cores[0].registers().pc == owner_pc && cores[1].registers().pc == owner_pc,
+            "The calendar published the wrong DSP or serial progress before the IOP boundary");
+    require(board.dsp_devices_[0].memory.read({.address = ram + 1}) == first_word &&
+                board.dsp_devices_[1].memory.read({.address = ram + 1}) == peer_word,
+            "The published native window lost or crossed the physical SRAM writes");
+  }
+
+  static void verify_variable_publication() {
+    McuStartupIo board(PllResetCause::power_on);
+    std::array<sharc::Core, 2> cores;
+    board.bind_dsps(cores);
+    const auto native = prepare(board, variable_words, variable_iop_pc);
+    bind(board, native, variable_words);
+    couple(board);
+    start_timer(board, 1);
+    board.scheduler_.park(auxclk_event);
+    board.scheduler_.rearm(auxclk_event, grouped_boundary);
+    const auto initial = board.scheduler_.state();
+    const std::array initial_owners{cores[0].state(), cores[1].state()};
+    board.pending_sharc_pair_ = board.speculate_sharc_pair(grouped_boundary + 3);
+    require(board.pending_sharc_pair_ &&
+                board.pending_sharc_pair_->window.before == grouped_boundary,
+            "The native prefix and branch did not reach the tied Timer64P and IOP boundary");
+    board.settle_sharc_pair(grouped_boundary - 3);
+    require(board.scheduler_.state() == initial && cores[0].state() == initial_owners[0] &&
+                cores[1].state() == initial_owners[1] && timer_counter(board) == 0,
+            "An early ARM observation kept partial native branch or timer effects");
+    require(board.advance_sharc_application_pair(grouped_boundary + 2) && !board.event_faulted(),
+            "The same timed prefix failed to publish after fresh owner grants");
+    const auto &published = board.scheduler_.state();
+    const auto &sources = published.sources;
+    require(sources[first_dsp_event].sequence == grouped_instructions &&
+                sources[peer_dsp_event].sequence == grouped_instructions &&
+                sources[first_dsp_event].next == grouped_boundary &&
+                sources[peer_dsp_event].next == grouped_boundary + 1 &&
+                sources[serial_event].sequence == grouped_clocks &&
+                sources[serial_event].next == grouped_boundary &&
+                published.frontier == grouped_boundary - 2 &&
+                board.paired_native_clocks_ ==
+                    std::array<std::uint64_t, 2>{grouped_clocks, grouped_clocks} &&
+                cores[0].registers().pc == variable_iop_pc &&
+                cores[1].registers().pc == variable_iop_pc,
+            "A multi-cycle native branch changed the DSP event count or device ordering");
+    const auto tied = board.scheduler_.claim();
+    if (!tied) { throw std::runtime_error("The native publication lost the next board event"); }
+    require(tied->event.source == auxclk_event && tied->event.timestamp == grouped_boundary &&
+                timer_counter(board) == 0,
+            "The native publication took the tied timer edge before the board could dispatch it");
+    board.dispatch(tied->event);
+    require(timer_counter(board) == 1 && !board.event_faulted() &&
+                sources[first_dsp_event].next == grouped_boundary &&
+                sources[serial_event].next == grouped_boundary,
+            "Timer64P did not complete before the DSP IOP and SPORT events at the tied tick");
+  }
+
+  static void setup_refill(McuStartupIo &board, const sharc::NativeImage &native) {
+    bind(board, native, refill_words);
+    couple(board);
+    board.audio_clock_ = SharcClockRatio{.numerator = 2};
+    start_timer(board, 1);
+    board.scheduler_.park(auxclk_event);
+    board.scheduler_.rearm(auxclk_event, refill_boundary);
+    board.arm_cycles_ = refill_boundary - 1;
+  }
+
+  static void verify_refill_publication() {
+    McuStartupIo board(PllResetCause::power_on);
+    McuStartupIo reference(PllResetCause::power_on);
+    std::array<sharc::Core, 2> cores;
+    std::array<sharc::Core, 2> scalar;
+    board.bind_dsps(cores);
+    reference.bind_dsps(scalar);
+    const auto native = prepare(board, refill_words, variable_iop_pc);
+    setup_refill(board, native);
+    setup_refill(reference, native);
+    const auto initial = board.scheduler_.state();
+    board.pending_sharc_pair_ = board.speculate_sharc_pair(refill_boundary);
+    if (!board.pending_sharc_pair_) {
+      throw std::runtime_error("The board refused a JUMP issued before the exact serial cutoff");
+    }
+    const auto &first = board.pending_sharc_pair_->progress[0];
+    const auto &peer = board.pending_sharc_pair_->progress[1];
+    require(first.clocks == grouped_clocks && peer.clocks == grouped_clocks &&
+                first.last_issue == 2 && peer.last_issue == 2 && first.ram_packets == 2 &&
+                peer.ram_packets == 2,
+            "The native clocks or RAM packets changed at the short issue deadline");
+    constexpr std::uint64_t early_arm_observer = 103;
+    board.settle_sharc_pair(early_arm_observer);
+    require(board.scheduler_.state() == initial && cores[0].state() == scalar[0].state() &&
+                cores[1].state() == scalar[1].state() &&
+                board.dsp_devices_[0].memory.read({.address = ram + 1}) == 0 &&
+                board.dsp_devices_[1].memory.read({.address = ram + 1}) == 0,
+            "An early ARM boundary retained a speculative write or refill");
+    require(board.advance_sharc_application_pair(refill_boundary - 1) && !board.event_faulted(),
+            "The replay could not publish the native interval before Timer64P");
+    while (const auto next = reference.scheduler_.next()) {
+      if (next->timestamp >= refill_boundary) { break; }
+      require(reference.scheduler_.claim().has_value(), "The scalar calendar lost its next event");
+      reference.dispatch(*next);
+      require(!reference.event_faulted(), "The ordinary board dispatch failed before Timer64P");
+    }
+    require(board.scheduler_.state() == reference.scheduler_.state() &&
+                cores[0].state() == scalar[0].state() && cores[1].state() == scalar[1].state() &&
+                board.dsp_devices_[0].memory.read({.address = ram + 1}) == first_word &&
+                board.dsp_devices_[1].memory.read({.address = ram + 1}) == peer_word,
+            "The grouped refill diverged from ordinary board dispatch");
+    const auto tied = board.scheduler_.next();
+    require(tied && tied->source == auxclk_event && tied->timestamp == refill_boundary &&
+                timer_counter(board) == 0,
+            "The grouped refill displaced the Timer64P edge tied with SPORT");
+  }
+};
+
+} // namespace lead_a1
+
+int main(int argc, char **argv) try {
+  if (argc == 2 && std::string_view(argv[1]) == "--refill-only") {
+    lead_a1::PairedRamGrantFixture::verify_refill_publication();
+    return 0;
+  }
+  lead_a1::PairedRamGrantFixture::verify_calendar(false);
+  lead_a1::PairedRamGrantFixture::verify_calendar(true);
+  lead_a1::PairedRamGrantFixture::verify_timed_entry();
+  lead_a1::PairedRamGrantFixture::verify_timer_calendar();
+  lead_a1::PairedRamGrantFixture::verify_variable_calendar(false);
+  lead_a1::PairedRamGrantFixture::verify_variable_calendar(true);
+  lead_a1::PairedRamGrantFixture::verify_refill_calendar();
+  if (argc == 2 && std::string_view(argv[1]) == "--calendar-only") { return 0; }
+  if (argc != 1) {
+    throw std::invalid_argument("Expected --calendar-only, --refill-only or no arguments");
+  }
+  lead_a1::PairedRamGrantFixture::verify();
+  lead_a1::PairedRamGrantFixture::verify_calendar_publication();
+  lead_a1::PairedRamGrantFixture::verify_variable_publication();
+  lead_a1::PairedRamGrantFixture::verify_refill_publication();
+} catch (const std::exception &error) {
+
+  std::cerr << error.what() << '\n';
+  return 1;
+}

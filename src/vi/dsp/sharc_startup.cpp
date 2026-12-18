@@ -634,6 +634,37 @@ void SharcStartup::prepare_dai_handler(sharc::CodeVariant &variant,
   append_visa_span(memory_, dai_handler, variant, parcels);
 }
 
+void SharcStartup::application_boundaries(sharc::CodeImage &image,
+                                          unsigned int transport,
+                                          std::optional<std::uint32_t> sport_entry) const {
+  auto &variant = image.variants.front();
+  // Every application binding has a scalar entry. This also requests fenced
+  // preparation for cached SPORT sections with no immediate device operands.
+  auto &boundaries = variant.owner_boundaries;
+  boundaries.push_back(variant.entries.front());
+  for (const auto &access : sharc::Core::absolute_data_accesses(image)) {
+    if (application_.timed_access(access.address)) { boundaries.push_back(access.pc); }
+  }
+  const auto declare = [&](std::uint32_t pc) {
+    if (std::ranges::any_of(variant.spans, [pc](const auto &span) {
+          return span.instruction_set == sharc::InstructionSet::visa && pc >= span.address &&
+                 pc - span.address < span.parcels.size();
+        })) {
+      boundaries.push_back(pc);
+    }
+  };
+  if (!sport_entry) {
+    for (const auto entry : application_mode_entries.at(transport)) { declare(entry); }
+  } else {
+    if (*sport_entry != visa_application_foreground) { declare(visa_application_foreground); }
+    for (const auto &section : sport_bodies.at(transport)) {
+      if (section.code.first != *sport_entry) { declare(section.code.first); }
+    }
+  }
+  std::ranges::sort(boundaries);
+  boundaries.erase(std::ranges::unique(boundaries).begin(), boundaries.end());
+}
+
 void SharcStartup::prepare_visa(sharc::Core &core, unsigned int transport) {
   const bool application = stage_ >= Stage::visa;
   const auto application_code = application ? visa_application_code.at(transport) : CodeRange{};
@@ -656,8 +687,12 @@ void SharcStartup::prepare_visa(sharc::Core &core, unsigned int transport) {
   }
   const auto ranges = application ? visa_application_spans(application_code) : visa_spans;
   for (const auto range : ranges) { append_visa_span(memory_, range, variant, parcels); }
-  const auto image = sharc::Core::compile({.variants = {variant}, .transitions = {}},
-                                          {.callbacks = {}, .mode1_contexts = std::move(contexts)});
+  const auto variant_id = variant.id;
+  sharc::CodeImage code{.variants = {std::move(variant)}, .transitions = {}};
+  if (application) { application_boundaries(code, transport, {}); }
+  const auto image = sharc::Core::compile(
+      code,
+      {.callbacks = {}, .mode1_contexts = std::move(contexts), .owner_io_boundaries = application});
   if (!application) {
     bind_word(
         {.address = pc,
@@ -665,7 +700,7 @@ void SharcStartup::prepare_visa(sharc::Core &core, unsigned int transport) {
   }
   visa_code_ = std::move(parcels);
   bind_memory(core);
-  static_cast<void>(core.install(image, variant.id));
+  static_cast<void>(core.install(image, variant_id));
   if (application) { application_.bind_accesses(image.absolute_data_accesses()); }
   if (stage_ == Stage::visa) {
     const auto rates = clock_.rates();
@@ -726,7 +761,9 @@ void SharcStartup::prepare_sport_handler(sharc::Core &core,
     }
   }
   const auto variant_id = variant.id;
-  const auto image = sport_images_.get(std::move(variant), std::move(contexts));
+  sharc::CodeImage code{.variants = {std::move(variant)}, .transitions = {}};
+  application_boundaries(code, transport, entry);
+  const auto image = sport_images_.get(std::move(code.variants.front()), std::move(contexts));
   if (!body_end) {
     bind_word({.address = sport_vector.first,
                .value = memory_.read({.address = sport_vector.first, .width = SharcWidth::wide48},
@@ -844,6 +881,111 @@ std::uint64_t SharcStartup::advance_finalizer_foreground(sharc::Core &core, Wind
   return admitted;
 }
 
+std::uint32_t SharcStartup::application_window_limit(const sharc::Core &core, Window window) const {
+  if (stage_ != Stage::application || window.cycles < 2 ||
+      window.cycles > std::numeric_limits<std::uint32_t>::max() ||
+      core.state().execution != sharc::ExecutionState::stopped || core.timer_expiry_in()) {
+    return 0;
+  }
+  const auto clocks = static_cast<std::uint32_t>(window.cycles);
+  if (!application_.can_age_with_quiet_serial(clocks) || application_.dai_low_p2_pending() ||
+      application_.sport_frame_pending(window.transport) ||
+      core.interrupt_latched(dai_interrupt.source)) {
+    return 0;
+  }
+  const auto clock = clock_.state();
+  if ((clock.control & pll_bypass) != 0 || clock.divider_remaining != 0 ||
+      clock.pll_remaining != 0 || clock.bypass_reentry_remaining != 0) {
+    return 0;
+  }
+  const auto control = control_.snapshot();
+  if (control.delayed || std::ranges::any_of(control.dma_commands, [](const auto &command) {
+        return command.has_value();
+      })) {
+    return 0;
+  }
+  return clocks;
+}
+
+SharcStartup::ApplicationProgress SharcStartup::run_application_window(sharc::Core &core,
+                                                                       std::uint32_t clocks) try {
+  const auto start = core.state().progress.base_cycles;
+  if (clocks == 0 || clocks > std::numeric_limits<std::uint64_t>::max() - start) { return {}; }
+  constexpr std::size_t maximum_halfwords_per_packet = 32;
+  memory_.begin_ram_window(std::size_t{clocks} * maximum_halfwords_per_packet);
+  RamWindow window{.core = core, .packet = {}};
+  ram_window_ = &window;
+  const auto flags = core.flag_outputs();
+  const auto result =
+      core.run_until_before_io(start + clocks, sharc::OwnerIoPolicy::local_callbacks);
+  ram_window_ = nullptr;
+  const auto [instructions, elapsed] = result.progress;
+  auto last_issue = result.last_instruction_start;
+  if (!last_issue && instructions != 0 && instructions == elapsed) { last_issue = elapsed - 1; }
+  // Scalar dispatch charges stalls and refills at issue. A final instruction
+  // may finish after the issue boundary when its owner-local clocks stay quiet.
+  if (result.has_fault || !last_issue || *last_issue >= std::min(elapsed, std::uint64_t{clocks}) ||
+      instructions > elapsed || elapsed > std::numeric_limits<std::uint32_t>::max() ||
+      core.flag_outputs() != flags ||
+      (result.execution != sharc::ExecutionState::stopped && !result.before_owner_io)) {
+    abort_application_window();
+    return {};
+  }
+  if (window.packet) { memory_.commit_instruction(); }
+  // The last SRAM packet must reach the reversible journal before the IOP
+  // can certify idle clocks. The enclosing window still owns rollback.
+  if (elapsed > clocks &&
+      !application_.can_age_with_quiet_serial(static_cast<std::uint32_t>(elapsed))) {
+    abort_application_window();
+    return {};
+  }
+  return {.clocks = static_cast<std::uint32_t>(elapsed),
+          .instructions = static_cast<std::uint32_t>(instructions),
+          .last_issue = static_cast<std::uint32_t>(*last_issue),
+          .ram_packets = window.packets};
+} catch (...) {
+
+  ram_window_ = nullptr;
+  abort_application_window();
+  throw;
+}
+
+void SharcStartup::commit_application_window() {
+  memory_.commit_ram_window();
+}
+
+void SharcStartup::abort_application_window() noexcept {
+  memory_.abort_ram_window();
+  device_fault_ = {};
+}
+
+bool SharcStartup::prepare_ram_access(std::uint32_t address) {
+  if (ram_window_ == nullptr) { return true; }
+  if (address < normal_ram_first) { return false; }
+  auto &window = *ram_window_;
+  const auto packet = window.core.current_io_instruction();
+  if (!packet) { throw std::logic_error("SHARC RAM access has no issuing instruction"); }
+  if (window.packet == packet) { return true; }
+  if (window.packet) {
+    if (packet->base_cycle <= window.packet->base_cycle) {
+      throw std::logic_error("SHARC RAM instruction clocks are not increasing");
+    }
+    memory_.commit_instruction();
+  }
+  memory_.set_pc(packet->pc);
+  memory_.begin_instruction();
+  window.packet = packet;
+  ++window.packets;
+  return true;
+}
+
+void SharcStartup::age_application_foreground(std::uint32_t clocks) {
+  if (!application_.advance_quiet_application(clocks)) {
+    throw std::logic_error("The SHARC application left its quiet clock interval");
+  }
+  clock_.advance({.core_cycles = clocks});
+}
+
 std::uint64_t SharcStartup::advance(sharc::Core &core, Window window) try {
   const auto transport = window.transport;
   prepare_at_pc(core, transport);
@@ -900,6 +1042,7 @@ bool SharcStartup::read(void *owner,
                         std::uint32_t address,
                         std::uint64_t &value) noexcept {
   auto &dsp = *static_cast<SharcStartup *>(owner);
+  if (dsp.ram_window_ != nullptr && address < normal_ram_first) { return false; }
   if (space == sharc::MemorySpace::data && view == sharc::MemoryView::normal_word &&
       address < SharcApplicationIo::low_iop_zero_words) {
     value = 0;
@@ -913,6 +1056,7 @@ bool SharcStartup::read(void *owner,
       dsp.clock_access_ = true;
       return true;
     }
+    if (!dsp.prepare_ram_access(address)) { return false; }
     dsp.check_bound_data_width(*access);
     value = dsp.memory_.read(*access);
     return true;
@@ -926,6 +1070,7 @@ bool SharcStartup::write(sharc::MemorySpace space,
                          SharcAccess access,
                          std::uint64_t value) noexcept {
   try {
+    if (!prepare_ram_access(access.address)) { return false; }
     if (pmctl_access(space, access.address)) {
       clock_.write(clock_register, value);
       clock_access_ = true;

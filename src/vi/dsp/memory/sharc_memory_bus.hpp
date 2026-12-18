@@ -41,12 +41,22 @@ struct SharcMemoryBusState {
 // A previously launched losing IO1 request can finish on the intervening clock.
 class SharcMemoryBus {
 public:
+  struct CompletionTrace {
+    void *owner{};
+    void (*observe)(void *,
+                    SharcMemoryMaster,
+                    const SharcMemoryRequest &,
+                    std::uint64_t) noexcept {};
+  };
+
   SharcMemoryBus(SharcMemory &memory, SharcPeripheralPhase initial_phase);
   SharcMemoryBus(SharcMemory &memory, SharcMemoryBusState initial);
 
   [[nodiscard]] const SharcMemoryBusState &state() const { return state_; }
 
   [[nodiscard]] SharcMemory &memory() const { return memory_; }
+
+  void trace_completions(CompletionTrace observer) noexcept { trace_ = observer; }
 
   void request(SharcMemoryMaster master, SharcMemoryRequest request);
   // Grants at most one access per physical block, IO0>IO1>DM>PM. All grants
@@ -65,6 +75,7 @@ private:
   friend class SharcFetch;
   SharcMemory &memory_;
   SharcMemoryBusState state_;
+  CompletionTrace trace_;
 };
 
 }

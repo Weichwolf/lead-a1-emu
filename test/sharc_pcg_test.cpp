@@ -455,6 +455,7 @@ void source_clock_cut_matches_scalar_exchange(lead_a1::SharcClockRatio ratio) {
 
   bool clkin_limited{};
   bool pclk_limited{};
+  bool grouped_edge{};
   constexpr unsigned int checks = 120;
   for (unsigned int index = 0; index < checks; ++index) {
     const auto initial = reference.pcg.snapshot();
@@ -462,6 +463,13 @@ void source_clock_cut_matches_scalar_exchange(lead_a1::SharcClockRatio ratio) {
     const auto before_b = reference.pcg.signals(1);
     const auto cycles = clock.quiet_cycles(reference.pcg);
     require(cycles < pclk_divisor);
+    const auto samples = clock.repeatable_samples(reference.pcg);
+    require(samples == cycles || samples == cycles + 1);
+    Fixture trailing(initial);
+    auto trailing_clock = clock;
+    require(!trailing_clock.advance_after_samples(trailing.pcg, samples + 1));
+    require(trailing.pcg.snapshot() == initial && trailing_clock == clock);
+    require(trailing_clock.advance_after_samples(trailing.pcg, samples));
     Fixture batch(initial);
     auto batched_clock = clock;
     require(!batched_clock.advance_quiet(batch.pcg, cycles + 1));
@@ -472,12 +480,19 @@ void source_clock_cut_matches_scalar_exchange(lead_a1::SharcClockRatio ratio) {
       require(reference.pcg.signals(0) == before_a && reference.pcg.signals(1) == before_b);
     }
     require(reference.pcg.snapshot() == batch.pcg.snapshot() && clock == batched_clock);
+    if (samples == cycles) {
+      require(reference.pcg.snapshot() == trailing.pcg.snapshot() && clock == trailing_clock);
+    }
     clock.advance(reference.pcg, true);
+    if (samples > cycles) {
+      grouped_edge = true;
+      require(reference.pcg.snapshot() == trailing.pcg.snapshot() && clock == trailing_clock);
+    }
     clkin_limited |= reference.pcg.signals(0) != before_a;
     pclk_limited |= reference.pcg.signals(1) != before_b;
     require(reference.pcg.signals(0) != before_a || reference.pcg.signals(1) != before_b);
   }
-  require(clkin_limited && pclk_limited);
+  require(clkin_limited && pclk_limited && grouped_edge);
 }
 
 void source_clock_cuts() {
@@ -490,6 +505,7 @@ void source_clock_cuts() {
   Fixture bounded;
   lead_a1::SharcSourceClock large({.numerator = ceiling, .denominator = ceiling / 2});
   require(large.quiet_cycles(bounded.pcg) == ceiling);
+  require(large.repeatable_samples(bounded.pcg) == ceiling);
   require(large.advance_quiet(bounded.pcg, ceiling));
   constexpr auto pclk = static_cast<unsigned int>(Input::pclk);
   constexpr auto clkin = static_cast<unsigned int>(Input::clkin);
@@ -501,7 +517,22 @@ void source_clock_cuts() {
   independent.advance(gate.pcg, false);
   const auto before = gate.pcg.snapshot();
   require(independent.quiet_cycles(gate.pcg) == 0);
+  require(independent.repeatable_samples(gate.pcg) == 0);
   require(!independent.advance_quiet(gate.pcg, 1) && gate.pcg.snapshot() == before);
+
+  // Four gated clocks leave PCLK aligned and CLKIN one edge ahead at 15:2.
+  Fixture stopped;
+  lead_a1::SharcSourceClock unobserved(ratios.front());
+  constexpr unsigned int gated_clocks = 4;
+  for (unsigned int tick = 0; tick < gated_clocks; ++tick) {
+    unobserved.advance(stopped.pcg, false);
+  }
+  const auto quiet = unobserved.quiet_cycles(stopped.pcg);
+  constexpr std::uint32_t before_missing_edge = 3;
+  require(quiet == before_missing_edge && unobserved.repeatable_samples(stopped.pcg) == quiet);
+  const auto gated = stopped.pcg.snapshot();
+  require(!unobserved.advance_after_samples(stopped.pcg, quiet + 1) &&
+          stopped.pcg.snapshot() == gated);
 }
 
 }

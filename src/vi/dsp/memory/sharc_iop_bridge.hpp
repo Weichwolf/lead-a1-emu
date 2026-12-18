@@ -67,6 +67,8 @@ public:
   // One elapsed CCLK. A busy target can hold a read of its word for this cycle.
   // A failed delivery retains its due request at this clock for retry_due.
   void tick(std::optional<std::uint32_t> busy_read_word = std::nullopt);
+  [[nodiscard]] bool can_advance_idle(std::uint64_t clocks) const noexcept;
+  [[nodiscard]] bool advance_idle(std::uint64_t clocks) noexcept;
   void retry_due();
   [[nodiscard]] std::uint64_t read(MemoryAccess access) override;
   void write(MemoryAccess access, std::uint64_t value) override;

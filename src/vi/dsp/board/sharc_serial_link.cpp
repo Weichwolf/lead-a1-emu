@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "vi/board/board_trace.hpp"
 #include "vi/board/dac_serial.hpp"
 #include "vi/dsp/board/sharc_application_io.hpp"
 #include "vi/dsp/board/sharc_dma_fabric.hpp"
@@ -55,7 +56,8 @@ bool SharcApplicationIo::serial_clock_running() const {
 
 void SharcApplicationIo::start_serial_dma(SharcControl &control,
                                           SharcSpi &spi,
-                                          const SharcMemoryBusState &bus) {
+                                          const SharcMemoryBusState &bus,
+                                          SharcMemoryBus::CompletionTrace trace) {
   if (serial_dma_ || spi.dma_word_request()) {
     throw std::logic_error("SHARC serial DMA requires an idle boot DMA handoff");
   }
@@ -65,6 +67,7 @@ void SharcApplicationIo::start_serial_dma(SharcControl &control,
   const SharcDmaFabricState initial{.memory_bus = bus,
                                     .arbiter = {.heads = 1, .mode = control.dma_rotation()}};
   serial_dma_.emplace(control, memory_, spi, pdap_, ports, initial, &dai_interrupt_);
+  serial_dma_->memory_bus().trace_completions(trace);
 }
 
 void SharcApplicationIo::route_pcg_outputs() {
@@ -146,21 +149,40 @@ void SharcApplicationIo::sample_cs3_strobe(std::uint8_t byte) {
 }
 
 void SharcApplicationIo::sample_serial_pads(SharcApplicationIo &peer,
-                                            std::optional<bool> external_data) {
+                                            std::optional<bool> external_data,
+                                            BoardTrace trace,
+                                            std::uint64_t timestamp,
+                                            std::uint8_t phase) {
+  const auto sample = [&](SharcApplicationIo &io,
+                          std::uint8_t transport,
+                          unsigned int pin,
+                          std::optional<bool> level) {
+    const bool changed = trace.observe != nullptr && io.pad_levels_[pin] != level;
+    io.sample_pad(pin, level);
+    if (changed) {
+      constexpr std::uint64_t unknown = 2;
+      trace.emit({.tick = timestamp,
+                  .value = level ? std::uint64_t{*level} : unknown,
+                  .address = pin,
+                  .kind = BoardTraceKind::sport_pad,
+                  .transport = transport,
+                  .phase = phase});
+    }
+  };
   const auto first = dai_pin_.drives(dai_enable_, linked_pad_mask);
   const auto second =
       peer.dai_pin_.drives(peer.dai_enable_, linked_pad_mask | (1U << transport1_pb06));
   for (const auto pin : linked_pads) {
     const auto value = pin_level(first, second, pin);
-    sample_pad(pin, value);
-    peer.sample_pad(pin, value);
+    sample(*this, 0, pin, value);
+    sample(peer, 1, pin, value);
   }
   // The VM gives the undriven DSP1 input a low level while McASP is in reset.
   const bool listening = (second.high_impedance & (1U << transport1_pb06)) != 0;
   if (!listening && external_data) { throw std::runtime_error("Conflicting drivers on DSP1 PB06"); }
   const auto pb06 = listening ? std::optional{external_data.value_or(false)}
                               : pin_level(second, {}, transport1_pb06);
-  peer.sample_pad(transport1_pb06, pb06);
+  sample(peer, 1, transport1_pb06, pb06);
 }
 
 void SharcApplicationIo::sample_sport_clocks() {
@@ -252,26 +274,37 @@ bool SharcApplicationIo::pads_unchanged(const SharcApplicationIo &peer,
   return external_data != true && peer.pad_levels_[transport1_pb06] == level;
 }
 
-std::uint32_t SharcApplicationIo::advance_quiet_serial_with(SharcApplicationIo &peer,
-                                                            SerialPeer external,
-                                                            std::uint32_t limit) {
+std::uint32_t SharcApplicationIo::quiet_serial_clocks(const SharcApplicationIo &peer,
+                                                      SerialPeer external,
+                                                      std::uint32_t limit) const {
   if (limit < 2 || external.held_input == nullptr || !source_clock_ || !peer.source_clock_ ||
       !serial_dma_ || !peer.serial_dma_ || memory_.active() || peer.memory_.active() ||
       !power_.enabled(SharcClockGate::dai) || !peer.power_.enabled(SharcClockGate::dai)) {
     return 0;
   }
-  const auto clocks = std::min(
-      {limit, source_clock_->quiet_cycles(pcg_), peer.source_clock_->quiet_cycles(peer.pcg_)});
+  const auto clocks = std::min({limit,
+                                source_clock_->repeatable_samples(pcg_),
+                                peer.source_clock_->repeatable_samples(peer.pcg_)});
   if (clocks < 2 || !serial_dma_->can_advance_idle(clocks) ||
       !peer.serial_dma_->can_advance_idle(clocks) || !can_repeat_serial() ||
       !peer.can_repeat_serial()) {
     return 0;
   }
   const auto held = external.held_input(external.owner, peer.external_serial_lines(), dac_pins());
-  if (!held || !pads_unchanged(peer, held->data)) { return 0; }
+  return held && pads_unchanged(peer, held->data) ? clocks : 0;
+}
+
+std::uint32_t SharcApplicationIo::advance_quiet_serial_with(SharcApplicationIo &peer,
+                                                            SerialPeer external,
+                                                            std::uint32_t limit) {
+  const auto clocks = quiet_serial_clocks(peer, external, limit);
+  if (clocks == 0) { return 0; }
+  if (!serial_dma_ || !peer.serial_dma_ || !source_clock_ || !peer.source_clock_) {
+    throw std::logic_error("SHARC quiet serial owners disappeared");
+  }
   if (!serial_dma_->advance_idle(clocks) || !peer.serial_dma_->advance_idle(clocks) ||
-      !source_clock_->advance_quiet(pcg_, clocks) ||
-      !peer.source_clock_->advance_quiet(peer.pcg_, clocks)) {
+      !source_clock_->advance_after_samples(pcg_, clocks) ||
+      !peer.source_clock_->advance_after_samples(peer.pcg_, clocks)) {
     throw std::logic_error("SHARC quiet serial interval changed after admission");
   }
   return clocks;
@@ -290,7 +323,7 @@ void SharcApplicationIo::advance_serial_with(SharcApplicationIo &peer,
   auto &second_dma = *peer.serial_dma_;
   route_pcg_outputs();
   peer.route_pcg_outputs();
-  sample_serial_pads(peer, {});
+  sample_serial_pads(peer, {}, external.trace, timestamp, 0);
   sample_sport_clocks();
   peer.sample_sport_clocks();
 
@@ -301,7 +334,11 @@ void SharcApplicationIo::advance_serial_with(SharcApplicationIo &peer,
   if (external.observe_dac != nullptr) {
     external.observe_dac(external.owner, dac_pins(), timestamp);
   }
-  sample_serial_pads(peer, external.observe(external.owner, peer.external_serial_lines()));
+  sample_serial_pads(peer,
+                     external.observe(external.owner, peer.external_serial_lines()),
+                     external.trace,
+                     timestamp,
+                     1);
   observe_sports(false);
   peer.observe_sports(false);
 
