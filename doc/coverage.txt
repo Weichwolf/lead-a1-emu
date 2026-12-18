@@ -371,6 +371,18 @@ ID  State    Current evidence / remaining work
              Idle DMA intervals preserve bus phase, producer priority and the
              first following grant. Pending control writes and active requests
              retain clock-by-clock arbitration.
+             SHARC pin 78a664c exposes the last proved instruction issue
+             clock within an owner-local grant. Timed control instructions
+             bound such grants, and active timers or unsettled control effects
+             require ordinary dispatch. The paired board schedule remains a
+             local candidate.
+             A local paired-owner candidate groups prepared SHARC native
+             clocks and records each owner's RAM publications. Its complete
+             four-note replay publishes 6,797,271 and 6,782,992 native
+             clocks. Both DSP readiness reports, all 27 UART bytes and all
+             8,192 stamped DAC frames match the scalar schedule.
+             The ordered FLAG, DMA and serial comparison is pending.
+             See Lead A1 #2, comment 7830162258.
              SHARC pin 13400d3 exposes per-unit native preparation. The VM
              compiles those units to objects and resolves their cross-unit
              links before installing each image. The isolated SPORT comparison
@@ -652,6 +664,11 @@ ID  State    Current evidence / remaining work
              selector 1 sample 0x3f and GPIO bank 4 sample 0x0040. PSC
              completion is scheduled one ARM base cycle after command
              retirement and produces one busy poll in startup.
+             Two fresh normal launches of VM 00a1d1b with ARMv5 177a8ac
+             and SHARC d1f3bea reach cycle 88,564,249 with both DSPs ready.
+             They repeat the Slot A note and release through JACK. Whole-VM
+             Program Store persistence is tracked in item 7. See Lead A1
+             #3, comment 7826448695.
              The VM schedules AUXCLK at 19 ARM base cycles per edge,
              using the nominal 456 MHz to 24 MHz startup ratio. Native
              ARM grants can group AUXCLK edges before the next timer
@@ -1889,6 +1906,20 @@ ID  State    Current evidence / remaining work
              grants. The observed offline rate is 0.00006631x real time.
              See issue #14, comment 7815513445, for the trace identity and
              measurement conditions.
+             The local paired-owner candidate completes the same-length
+             offline acceptance capture at 0.00009402x real time, against
+             0.00008745x for its scalar schedule. Both runs deliver 5,908
+             nonzero frames in the bit-exact 8,192-frame comparison. Their
+             timers for this comparison begin at the observed readiness.
+             The first JACK launch of that candidate consumes all nine
+             MIDI bytes and delivers 2,419 exact nonzero stereo frames,
+             including 2,096 at or after Note-off, from 4,759 stamped DAC
+             frames. A second process repeats ARM0 startup and captures
+             2,416 exact nonzero stereo JACK frames. Its 4,748 stamped
+             DAC records and WAV are byte-identical to the earlier pinned
+             VM 00a1d1b restart. The last periodic reports have 80,964 and
+             47,957 PCM underfills, with 210 and zero backend xruns
+             respectively. See Lead A1 #3, comment 7833397443.
              Other slot and output routes, sustained playback and
              real-time throughput remain open.
              The opt-in DAC capture also reports JACK queue reserve at
@@ -1994,7 +2025,11 @@ ID  State    Current evidence / remaining work
              ASan/UBSan gates cover the current build. The local suite covers
              synthetic execution, component transitions, parser and snapshot
              behavior, and optional original image identities and ARM0 startup.
-             End-to-end qualification and concurrency checks remain open.
+             Scoped board and native checks include ASan/UBSan and separate
+             TSan. SHARC 78a664c passed 27 affected core checks across Release,
+             ASan/UBSan and TSan. The original JACK note and restart regression
+             passes for the pinned 00a1d1b build. Sustained live playback and
+             complete integration qualification remain open.
 9   partial  Private reconstruction coordination and known image equivalence
              evidence are in coordination.txt and reconstruction-equivalence.txt.
              Full source-only bundle and execution equivalence remain open.
