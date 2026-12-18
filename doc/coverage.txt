@@ -403,6 +403,14 @@ ID  State    Current evidence / remaining work
              counts from PX1, PX2, LCNTR, TPERIOD and TCOUNT. The independent
              core fixture checks the active timer sample before its retiring
              edge, exact loop state and replay. See SHARC #27.
+             SHARC pin 84eecad qualifies Classic normal-word DM stores of
+             FADDR and DADDR. A declared direct delayed jump can redirect
+             Fetch1 in either delay slot and Decode in the second slot.
+             Installed fixtures check the predicates, SRAM lanes, nominal
+             clocks and rerun after a snapshot. The same pin includes
+             sampled FLAG conditions for Classic and full-width VISA RTS
+             with loop reentry, including delayed returns. See SHARC PRs
+             #149, #150 and #151.
              SHARC pin 13400d3 exposes per-unit native preparation. The VM
              compiles those units to objects and resolves their cross-unit
              links before installing each image. The isolated SPORT comparison
