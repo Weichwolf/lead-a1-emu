@@ -2013,6 +2013,12 @@ ID  State    Current evidence / remaining work
              9.74% less owner CPU time. The mixed-width workload uses 5.81%
              fewer instructions and 7.04% less owner CPU time.
              See dsp-roles.txt.
+             Repeated DAI pad-enable reads reuse the settled route value.
+             Owned tests cover invalidation from dynamic sources, route
+             delivery and instruction transactions, plus serial timing and
+             PCM, in Release, ASan/UBSan and TSan. An owned 4,194,304-read
+             fixture with an enable change every 64 reads matches all
+             drive bits and takes 211.395 ms of owner CPU versus 279.470 ms.
 6   optional Searchable GTK parameter table covers slots A-D. Snapshot checks
              cover missing, invalid and stale state. A firmware-state producer
              and live parameter qualification remain open (parameter-ui.txt).
