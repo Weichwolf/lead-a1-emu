@@ -2066,7 +2066,12 @@ ID  State    Current evidence / remaining work
              Independent ARM926 and pinned native execution agree on the
              F0 branch, F1 fallthrough and seeded buffer decisions in
              Release, ASan/UBSan and TSan. See Lead A1 #3,
-             comment 7843656379.
+             comment 7843656379. The coupled retry repeats both DSP
+             readiness records and reads 21 of 155 Store bytes in order.
+             It reaches the same SysEx body from interrupted variant 1067.
+             Every application IRQ owner contains the shared selector. The
+             prepared dispatch routes the SysEx body from those owners.
+             The retry's EEPROM still matches its pre-transfer image.
              Full-VM Store persistence and MIDI readback after restart remain open.
              Installed loader selection, cold update and recovery are
              reference work.
