@@ -2139,6 +2139,13 @@ ID  State    Current evidence / remaining work
              profile includes that word. Release, ASan/UBSan and TSan match
              66 independent ARM926 cases and 2,390 PCs, including exact
              comparison results, flags, stack and source memory.
+             The normal retry crosses that return and reads the same 155
+             Store bytes. It repeats the header and CRC write and stops at
+             the equal-result caller guard, 0xc015c714 in variant 1067.
+             The runtime profile includes that guard and the secondary
+             original guard at 0xc015c950. Release, ASan/UBSan and TSan
+             match 54 independent ARM926 cases and 420 PCs across equal,
+             different and forced updates, including flags and stack writes.
              The complete payload write and restart readback remain open.
              Installed loader selection, cold update and recovery are
              reference work.
