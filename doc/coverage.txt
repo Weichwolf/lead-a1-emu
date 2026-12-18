@@ -418,6 +418,14 @@ ID  State    Current evidence / remaining work
              snapshot replay. Both independent VM cores, paired scheduling,
              ARM publication and the image cache pass Release, ASan/UBSan
              and TSan checks with the linked pin. See SHARC PR #152.
+             SHARC pin 05b30ba includes Classic Type 5a reads of FADDR
+             in both qualified delayed jump slots and DADDR in the second.
+             The same pin qualifies FLAG-predicated Classic and full-width
+             VISA RTI with parallel and ELSE compute. The core checks IRQ2
+             status restoration on immediate return and tests the delayed
+             P6 slots and snapshot replay. The VM checks both linked cores,
+             the image cache, paired grants and ARM publication in Release,
+             ASan/UBSan and TSan. See SHARC PRs #153 and #154.
              SHARC pin 13400d3 exposes per-unit native preparation. The VM
              compiles those units to objects and resolves their cross-unit
              links before installing each image. The isolated SPORT comparison
