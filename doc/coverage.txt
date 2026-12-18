@@ -1953,7 +1953,13 @@ ID  State    Current evidence / remaining work
              User CPU samples in generated code account for 2.638, 0.503
              and 0.557 s respectively. The exact captures and owner
              measurements remain local.
-             The first JACK launch of that candidate consumes all nine
+             A separate routed SPORT trial with pending DMA IRQ preview
+             matches the same 27 UART bytes, 8,192 stamped DAC frames and
+             22,506,739 ordered board records using the same core pins.
+             Both DSPs report readiness at tick 88,564,249. The run takes
+             2,206.07 s after readiness, or 0.00007735x real time, under
+             competing host load. See Lead A1 #2, comment 7852617151.
+             The first JACK launch of the paired candidate consumes all nine
              MIDI bytes and delivers 2,419 exact nonzero stereo frames,
              including 2,096 at or after Note-off, from 4,759 stamped DAC
              frames. A second process repeats ARM0 startup and captures
