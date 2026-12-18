@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <exception>
 #include <filesystem>
 #include <iostream>
 #include <optional>
@@ -44,6 +45,10 @@ public:
                 [](void *owner, const DacSerialFrame &frame) noexcept {
                   static_cast<JackRun *>(owner)->receive(frame);
                 }};
+  }
+
+  void flush_capture() {
+    if (capture_) { capture_->flush(); }
   }
 
 private:
@@ -185,7 +190,17 @@ void run_jack_os(std::span<const char> bundle,
                  EepromInput eeprom,
                  std::optional<std::filesystem::path> dac_capture) {
   JackRun host(sample_rate, std::move(dac_capture));
-  run_os(bundle, host.callbacks(), eeprom);
+  try {
+    run_os(bundle, host.callbacks(), eeprom);
+  } catch (...) {
+    try {
+      host.flush_capture();
+    } catch (const std::exception &error) {
+      std::clog << "JACK capture flush failed after firmware stopped (" << error.what() << ")\n";
+    }
+    throw;
+  }
+  host.flush_capture();
 }
 
 }
