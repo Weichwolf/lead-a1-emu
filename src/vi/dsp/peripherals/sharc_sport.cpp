@@ -177,6 +177,21 @@ void SharcSport::acknowledge_interrupt() {
 void SharcSport::advance_sclk(std::uint32_t periods) {
   idle();
   require_clock();
+  const auto at_control = [this](const auto &sample) { return sample == current_.control; };
+  const auto at_select = [this](const auto &sample) { return sample == current_.select; };
+  const auto at_compand = [this](const auto &sample) { return sample == current_.compand; };
+  // A settled enabled lane has no control change to commit. A rising edge
+  // still invalidates the held timing so observe() samples the new wire.
+  if (!dma_[0].staged_ && !dma_[1].staged_ &&
+      (sport_detail::enabled(current_.control, 0) || sport_detail::enabled(current_.control, 1)) &&
+      std::ranges::all_of(current_.sampled, at_control) &&
+      std::ranges::all_of(current_.sampled_select, at_select) &&
+      std::ranges::all_of(current_.sampled_compand, at_compand) &&
+      dma_[0].current_.mode == dma_mode(current_.control, 0) &&
+      dma_[1].current_.mode == dma_mode(current_.control, 1)) {
+    held_timing_ = false;
+    return;
+  }
   // Three stable samples exhaust this control/readiness reference. Wire bits
   // advance only through observe(), never through this elapsed-period API.
   constexpr unsigned int settle_samples = 3;
