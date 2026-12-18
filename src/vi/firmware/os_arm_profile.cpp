@@ -1535,8 +1535,10 @@ armv5::NativeImage prepare_os_irq(const OsArmMemoryView &memory, OsArmProfile pr
     add_panel_interrupt(groups, partition, transitions);
     // The shared UART1 parser dispatches from whichever region it interrupted.
     constexpr auto sysex_body = 0xc01639e8U;
+    constexpr auto sysex_completion = 0xc0163a50U;
     constexpr auto slot_enable_parser = 0xc0163d10U;
     static_cast<void>(add_irq_dispatch(groups, partition, transitions, sysex_body));
+    static_cast<void>(add_irq_dispatch(groups, partition, transitions, sysex_completion));
     static_cast<void>(add_irq_dispatch(groups, partition, transitions, slot_enable_parser));
     add_contact_scan_callback(groups, partition, memory.shared, transitions);
     add_application_timer_dispatch(groups, partition, memory.shared, transitions);
