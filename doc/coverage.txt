@@ -568,6 +568,18 @@ ID  State    Current evidence / remaining work
              Readiness to the last DAC frame takes 826.462 s, approximately
              0.000207 times real time. The optional factory passes the owned
              native execution check in Release, ASan/UBSan and TSan.
+             Isolated original Program Read on the same 16 KiB profile
+             matches 32,094 catalog and 153 UART submission instruction
+             PCs, 1,662 ordered device accesses and checkpoint registers,
+             CPSR and logical RAM. The UART transmit continuation matches
+             another 9,087 PCs and 311 ordered UART accesses through 157
+             calls. Authored CP15 clean instructions run on copied state
+             after the original checkpoints and expose the dirty lines
+             for an exact backing RAM comparison. The isolated descriptor
+             fixture delivers completion with a same-ARM store and a
+             local prepared continuation. All comparisons pass in Release,
+             ASan/UBSan and TSan. See Lead A1 #4, comments 7860093922
+             and 7860341417.
              Instruction-cache contents, asynchronous write-buffer effects,
              physical bus waits and optional-cache program persistence
              remain open.
