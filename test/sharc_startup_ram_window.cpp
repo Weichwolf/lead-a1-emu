@@ -124,6 +124,45 @@ void give_dma_input(SharcMemory &memory) {
 } // namespace
 
 struct PairedRamGrantFixture {
+  static void verify_shaper_write_guard() {
+    constexpr std::uint32_t shaper_first = 0x1c126f;
+    constexpr std::uint32_t shaper_last = 0x1c2767;
+    constexpr std::uint32_t unprepared = 0x1c3000;
+    constexpr std::uint16_t before = 0x1234;
+    constexpr std::uint16_t after = 0x5678;
+    constexpr std::array protected_accesses{
+        SharcAccess{.address = shaper_first, .width = SharcWidth::short16},
+        SharcAccess{.address = shaper_last, .width = SharcWidth::short16},
+        SharcAccess{.address = 0xe0938, .width = SharcWidth::normal32},
+        SharcAccess{.address = 0xe0625, .width = SharcWidth::wide48}};
+    constexpr SharcAccess outside{.address = unprepared, .width = SharcWidth::short16};
+    McuStartupIo board(PllResetCause::power_on);
+    for (unsigned int transport = 0; transport < board.dsp_devices_.size(); ++transport) {
+      auto &dsp = board.dsp_devices_.at(transport);
+      dsp.startup.stage_ = SharcStartup::Stage::application;
+      dsp.startup.application_transport_ = transport;
+      dsp.startup.sport_entry_ = entry;
+      for (const auto target : protected_accesses) {
+        dsp.memory.write(target, before);
+        dsp.startup.device_fault_ = {};
+        const auto space = target.width == SharcWidth::wide48 ? sharc::MemorySpace::program
+                                                              : sharc::MemorySpace::data;
+        require(!dsp.startup.write(space, target, after) && dsp.startup.device_fault_,
+                "The SPORT shaper code was writable through a physical alias");
+        try {
+          std::rethrow_exception(dsp.startup.device_fault_);
+        } catch (const std::runtime_error &error) {
+          require(std::string_view(error.what()).ends_with("aliases prepared instructions"),
+                  "The write failed for a reason other than prepared instruction protection");
+        }
+        require(dsp.memory.read(target) == before, "A rejected write changed the shaper backing");
+      }
+      require(dsp.startup.write(sharc::MemorySpace::data, outside, after) &&
+                  dsp.memory.read(outside) == after,
+              "The SPORT code guard blocked an unrelated bank 3 data write");
+    }
+  }
+
   static void couple(McuStartupIo &board) {
     constexpr SharcClockRatio dsp_cadence{.numerator = 2};
     constexpr SharcClockRatio source_cadence{.numerator = 8};
@@ -664,6 +703,7 @@ int main(int argc, char **argv) try {
     lead_a1::PairedRamGrantFixture::verify_refill_publication();
     return 0;
   }
+  lead_a1::PairedRamGrantFixture::verify_shaper_write_guard();
   lead_a1::PairedRamGrantFixture::verify_calendar(false);
   lead_a1::PairedRamGrantFixture::verify_calendar(true);
   lead_a1::PairedRamGrantFixture::verify_timed_entry();
