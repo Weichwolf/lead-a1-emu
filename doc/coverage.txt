@@ -2067,6 +2067,12 @@ ID  State    Current evidence / remaining work
              events through tick 166,395,810. It takes 1,543.93 s after
              readiness, or 0.00011054x real time. The merged paired run
              takes 892.136 s. See Lead A1 #2, comment 7855173416.
+             The same pinned routed trial with a 512-CCLK maximum matches
+             all 27 UART bytes, 8,192 DAC frames and 22,506,739 records.
+             Original startup grants exceed the earlier 128-CCLK maximum.
+             Post-readiness rendering takes 2,373.48 s under varying host
+             load, or 0.00007191x real time. See Lead A1 #2, comment
+             7861100252 for the held-note ARM and DSP owner samples.
              The first JACK launch of the paired candidate consumes all nine
              MIDI bytes and delivers 2,419 exact nonzero stereo frames,
              including 2,096 at or after Note-off, from 4,759 stamped DAC
