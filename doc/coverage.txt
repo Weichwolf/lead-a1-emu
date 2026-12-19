@@ -2181,8 +2181,15 @@ ID  State    Current evidence / remaining work
              decoder, constructor, dispatch and catalog-entry transfers.
              Release, ASan/UBSan and TSan match all 657 ARM926 PCs, full
              registers, CPSR and captured RAM through the catalog lookup.
-             The full coupled reply remains open. See Lead A1 #3,
-             comment 7858065170.
+             The original catalog reader and reply writer then match
+             32,094 ARM926 PCs, 1,654 ordered EEPROM controller accesses,
+             registers, CPSR and captured RAM in all three configurations.
+             The original writer serializes the name, kind and 97 payload
+             bytes into the 155-byte response. A separate original UART1
+             owner replay matches another 153 PCs and eight AINTC accesses
+             during enqueue, a busy return and descriptor completion.
+             The full coupled reply remains open. The previous stop is
+             recorded in Lead A1 #3, comment 7858065170.
              Installed loader selection, cold update and recovery are
              reference work.
 8   partial  LLVM 19/C++23, mandatory clang-format and clang-tidy, hardening and
