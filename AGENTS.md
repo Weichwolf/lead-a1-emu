@@ -34,6 +34,10 @@
   instrument's memory backing, device behavior, clocks and cross-core scheduling.
   Develop generic core changes in their own repositories under the shared
   issue/branch workflow, then update the pins and verify Lead A1 integration.
+- Prioritize SHARC throughput parity (Weichwolf/sharc#29) and Lead A1
+  verification (#14) before expanding VM integration. Retain the original
+  four-note replay and limit integration changes during this work to
+  reproducible blockers of the comparison or replay.
 - Separate CPU/DSP cores, board/scheduler, host MIDI/audio and UI. Future audio
   callbacks must not allocate or throw. Run as a regular user.
 - SIMD acceleration and multiple host cores are optional design choices; the
