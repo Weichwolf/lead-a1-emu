@@ -491,6 +491,17 @@ ID  State    Current evidence / remaining work
              FADD/FSUB with FADDR and DADDR transfers. The linked processors,
              paired board, ARM publication and SHARC image cache pass in
              Release, ASan/UBSan and TSan. See SHARC PRs #163 to #165.
+             The original four-note replay at VM 83bbfce and SHARC 85089ad
+             matches both DSP readiness records and all 27 original MIDI
+             bytes, 8,192 stamped DAC frames and 22,506,739 ordered board
+             records. It takes 889.516 s after readiness, or 0.000192x.
+             See Lead A1 #2, comment 7864489399.
+             SHARC pin 0cd1f53 retires combined PC and status stack pops
+             in Classic and full-width VISA, with optional cache flush.
+             The installed core checks both stack effects, the following
+             Decode hold and a precise empty-stack refusal. The linked VM
+             passes the scoped processor, paired scheduling and hardening
+             checks in Release, ASan/UBSan and TSan. See SHARC PR #166.
              SHARC pin 13400d3 exposes per-unit native preparation. The VM
              compiles those units to objects and resolves their cross-unit
              links before installing each image. The isolated SPORT comparison
