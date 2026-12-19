@@ -2034,6 +2034,13 @@ ID  State    Current evidence / remaining work
              LLVM 19.1.7 measures 16.8 ns/output with full mapped RAM and
              427.7 ns/output with a finite mapped DM interval under the
              standalone compiler. All 262,144 outputs match in each run.
+             With SHARC afec544, a separate checked A/B run on the same Mac
+             uses finite PM and DM banks, physically separate output banks
+             and an unused IOP aperture. Strict/Exact continuous execution
+             drops from 1349.72 to 54.82 ns/output. With 256-clock deadlines
+             and IRQs it drops from 1332.74 to 484.96 ns/output. The board
+             fixture checks that a native load sees DMA, a subsequent load
+             sees the journaled store, and discard restores the bank.
              Finite bank binding and word/frame scheduling still need
              original-workload throughput evidence.
              VM 6d919ba repeats the Slot A E4 note and release after
