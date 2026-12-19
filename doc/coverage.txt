@@ -387,6 +387,12 @@ ID  State    Current evidence / remaining work
              Idle DMA intervals preserve bus phase, producer priority and the
              first following grant. Pending control writes and active requests
              retain clock-by-clock arbitration.
+             SHARC SRAM keeps 32-bit physical word data and bit-knowledge
+             masks in separate arrays. Aligned normal RAM transfers use one
+             word while other views and instruction rollback share the same
+             data. SPI rechecks its idle schedule after committed ARM changes
+             or a PSC transition. Prepared SHARC SPORT units use optimized
+             native generation and the shared optional object cache.
              SHARC pin 78a664c exposes the last proved instruction issue
              clock within an owner-local grant. Timed control instructions
              bound such grants, and active timers or unsettled control effects
@@ -2017,6 +2023,12 @@ ID  State    Current evidence / remaining work
              of scheduled CPU. Samples in generated code account for
              2.470, 0.611 and 0.617 s of user CPU respectively. Sampled
              synchronization accounts for 0.430, 0.215 and 0.315 s.
+             A checked K1 diagnostic on A18 Pro with SHARC 98b09fe and
+             LLVM 19.1.7 measures 16.8 ns/output with full mapped RAM and
+             427.7 ns/output with a finite mapped DM interval under the
+             standalone compiler. All 262,144 outputs match in each run.
+             Finite bank binding and word/frame scheduling still need
+             original-workload throughput evidence.
              VM 6d919ba repeats the Slot A E4 note and release after
              restart on isolated 48 kHz JACK dummy servers. Its two
              launches match 2,418 and 2,419 nonzero stereo DAC frames.

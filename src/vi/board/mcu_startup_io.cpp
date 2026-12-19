@@ -351,7 +351,7 @@ void McuStartupIo::arm_boundary(std::uint64_t cycles) {
   if (!scheduler_.state().sources[auxclk_event].next && timer_clock_enabled()) {
     scheduler_.rearm(auxclk_event, cycles + (auxclk_period - (cycles % auxclk_period)));
   }
-  schedule_spi(cycles);
+  if (spi_schedule_pending_) { schedule_spi(cycles); }
   if (event_faulted()) { return; }
   schedule_usb(cycles);
   schedule_prus(cycles);
@@ -1340,11 +1340,18 @@ void McuStartupIo::schedule_spi(std::uint64_t cycles) try {
     // occupies one ARM base cycle.
     scheduler_.rearm(spi_event, cycles + *delay);
   }
+  spi_schedule_pending_ = false;
 } catch (...) {
 
   fault_ = McuIoFault{.operation = "SPI pin update",
                       .access = {.address = spi0_base, .size = 0},
                       .cause = std::current_exception()};
+}
+
+void McuStartupIo::publish_spi_access(std::uint32_t base, bool writing) noexcept {
+  // The serial event reschedules itself. ARM changes to SPI registers or
+  // GPIO outputs are the other inputs to its deadline.
+  spi_schedule_pending_ |= base == spi0_base || (writing && base == gpio_base);
 }
 
 bool McuStartupIo::advance_spi_dma(unsigned int transport) try {
@@ -1646,6 +1653,7 @@ bool McuStartupIo::access_device(MemoryAccess access, bool writing, std::uint32_
     throw;
   }
   registers.commit_instruction();
+  publish_spi_access(device->base, writing);
   if (i2c != nullptr) {
     constexpr std::uint32_t interrupt_vector = 0x28;
     acknowledge_i2c(

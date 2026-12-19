@@ -84,6 +84,21 @@ or a shorter DSP retirement boundary restores both core snapshots and rolls
 back their uncommitted SRAM writes. Serial clocks keep their fractional phase.
 [Blofeld coupling](https://github.com/Weichwolf/blofeld-emu/blob/3317ffa3e7ce77ffafc198466adc6e056aa23306/src/vi/io/coupling.cpp) · [Lead A1 board](../src/vi/board/mcu_startup_io.cpp)
 
+For settled SPORT and McASP routes, schedule the next word or frame and its
+FIFO, DMA, interrupt and PCM effects. The producing owner advances the local
+clock phase and publishes timestamped payloads. DMA and the native core use
+the owner's canonical RAM and stop at an earlier deadline if they can
+contend for a bank or observe each other's writes. Re-evaluate the fast path
+on control writes, route changes and partial transfers. Compare those
+boundaries against the pin and clock reference before enabling the path.
+
+Bind PM instruction fetch, PM data and DM with their own address and access
+rules. Map shared physical banks to the same storage and give disjoint banks
+independent ranges. This lets native code pair independent PM and DM operands
+while the VM preserves alias visibility and DMA bank priority. Use normal
+32-bit SRAM words for the common path. Short, packed instruction, extended
+and long views retain their part of the same physical word data.
+
 The bounded offline trace fixture can run the scalar and paired schedules
 against the same local OS and factory EEPROM inputs. It compares the same
 four-note timeline at 48 kHz. Capture names must be fresh.
@@ -106,8 +121,10 @@ The ARM and SHARC cores each emit a native unit through their `NativeBuilder`
 interface. The host compiles each unit's LLVM module to an object and releases
 its module before the next unit. The ARM provider materializes each object
 before accepting another unit. The SHARC provider registers the objects before
-symbol lookup resolves branches across units. Both cores bind their prepared
-entries before executing an image. On glibc the host returns free heap pages
+symbol lookup resolves branches across units. The SPORT provider applies LLVM
+O3 and reuses matching relocatable objects from the optional native cache.
+Both cores bind their prepared entries before executing an image. On glibc
+the host returns free heap pages
 after preparation.
 The pinned core shares indirect target tables across the sites in each unit.
 The SPORT handler prefix prepares the interrupted MODE1 value and the

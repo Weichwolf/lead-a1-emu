@@ -249,6 +249,7 @@ private:
   void acknowledge_i2c(const I2c &controller, std::uint32_t prior, bool vector_read);
   void schedule_usb(std::uint64_t cycles);
   void schedule_spi(std::uint64_t cycles);
+  void publish_spi_access(std::uint32_t base, bool writing) noexcept;
   void publish_spi_events(DspBoundary boundary);
   [[nodiscard]] bool advance_spi_dma(unsigned int transport);
   [[nodiscard]] bool sharc_release_level(unsigned int transport) const;
@@ -327,6 +328,7 @@ private:
   // The observed firmware path accepts this provisional idle bus input.
   Cs3CommandPort cs3_command_{std::uint8_t{0}};
   Spi spi0_{{.chip_selects = 1, .previous_hold = false}};
+  bool spi_schedule_pending_{true};
   SpiNorLink spi_nor_;
   std::array<Dsp, 2> dsp_devices_;
   SpiSharcBus spi_bus_;
