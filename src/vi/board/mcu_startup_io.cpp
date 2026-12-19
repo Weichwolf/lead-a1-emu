@@ -1331,19 +1331,24 @@ void McuStartupIo::schedule_spi(std::uint64_t cycles) try {
     throw std::runtime_error("SHARC reset reasserted during the boot receive sequence");
   }
   const auto delay = spi0_.next_event();
+  const auto scheduled = scheduler_.state().sources[spi_event].next;
   if (!delay) {
-    if (scheduler_.state().sources[spi_event].next) { scheduler_.park(spi_event); }
-    // Observe CS changes caused by an idle controller or reset.
-    if (spi_nor_.selected() || dsp_reset_released_) { spi_bus_.observe(); }
-  } else if (!scheduler_.state().sources[spi_event].next) {
-    // The VM profile uses SYSCLK2 at ARM/2, so each SPI half-module period
-    // occupies one ARM base cycle.
+    if (scheduled) { scheduler_.park(spi_event); }
+    spi_character_started_ = false;
+  }
+  if (spi_character_started_) {
+    spi_bus_.check_character_selects();
+  } else if (spi_nor_.selected() || dsp_reset_released_ || delay) {
+    spi_bus_.observe_character_selects();
+  }
+  if (delay && !scheduled) {
+    // The setup deadline precedes the character's receive deadline.
     scheduler_.rearm(spi_event, cycles + *delay);
   }
   spi_schedule_pending_ = false;
 } catch (...) {
 
-  fault_ = McuIoFault{.operation = "SPI pin update",
+  fault_ = McuIoFault{.operation = "SPI route update",
                       .access = {.address = spi0_base, .size = 0},
                       .cause = std::current_exception()};
 }
@@ -1376,15 +1381,29 @@ bool McuStartupIo::advance_spi_dma(unsigned int transport) try {
 std::optional<unsigned int> McuStartupIo::advance_spi() {
   try {
     std::optional<unsigned int> delay;
-    spi_bus_.observe();
     do {
-      spi0_.advance(spi_bus_.input(true));
-      spi_bus_.observe();
+      if (const auto character = spi0_.character()) {
+        if (!spi_character_started_) {
+          const auto begin = spi0_.next_event();
+          const auto end = spi0_.next_character_event();
+          if (!begin || !end || *end <= *begin) {
+            throw std::logic_error("Invalid SPI character deadlines");
+          }
+          spi_bus_.begin_character(*character);
+          spi_character_started_ = true;
+          return *end - *begin;
+        }
+        spi0_.complete_character(spi_bus_.exchange_character(*character));
+        spi_character_started_ = false;
+      } else {
+        spi0_.advance_character_boundary();
+      }
+      spi_bus_.observe_character_selects();
       delay = spi0_.next_event();
     } while (delay == 0);
     return delay;
   } catch (...) {
-    fault_ = McuIoFault{.operation = "SPI clock event",
+    fault_ = McuIoFault{.operation = "SPI character event",
                         .access = {.address = spi0_base, .size = 0},
                         .cause = std::current_exception()};
     return {};

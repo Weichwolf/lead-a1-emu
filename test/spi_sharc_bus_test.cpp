@@ -243,6 +243,37 @@ void actual_selected_miso() {
   }
 }
 
+void character_exchange() {
+  Fixture fixture;
+  fixture.transmit(0, outgoing0);
+  fixture.transmit(1, outgoing1);
+  fixture.serial();
+  fixture.select(0);
+  fixture.bus.observe_character_selects();
+  const auto peer = fixture.receivers[1].state();
+  constexpr unsigned int halfword_bits = 16;
+  constexpr unsigned int half_period = 3;
+  constexpr auto receive_deadline = ((halfword_bits * 2) - 1) * half_period;
+  for (const auto shift : {0U, halfword_bits}) {
+    const auto value = static_cast<std::uint16_t>(incoming0 >> shift);
+    fixture.master.write({.address = spi_data, .size = 4}, value);
+    require(fixture.master.next_event() == 0 &&
+            fixture.master.next_character_event() == receive_deadline);
+    const auto character = fixture.master.character();
+    if (!character) { throw std::runtime_error("Missing direct SPI character"); }
+    require(character->bits == halfword_bits && character->data == value);
+    fixture.bus.begin_character(*character);
+    const auto &active = fixture.receivers[0].state();
+    require(active.transmit_shift == outgoing0 && active.serial.bits == shift && !active.receive);
+    fixture.master.complete_character(fixture.bus.exchange_character(*character));
+    require(fixture.master.read({.address = spi_buffer, .size = 4}) ==
+            static_cast<std::uint16_t>(outgoing0 >> shift));
+    while (fixture.master.next_event()) { fixture.master.advance_character_boundary(); }
+  }
+  require(fixture.receivers[0].state().receive == incoming0 &&
+          fixture.receivers[1].state() == peer);
+}
+
 void contention_equal_drivers_and_unknown_data() {
   constexpr std::uint32_t zero_bits = 0xaaaaaaaa;
   constexpr std::uint32_t one_bits = 0x55555555;
@@ -398,6 +429,7 @@ int main() try {
   independent_kernel_receivers();
   late_receiver_rejection_and_retry();
   actual_selected_miso();
+  character_exchange();
   contention_equal_drivers_and_unknown_data();
   ownership_and_topology();
   missing_pull_and_internal_loopback();

@@ -4,6 +4,7 @@
 
 #include <bit>
 #include <cstdint>
+#include <optional>
 #include <stdexcept>
 
 namespace lead_a1::detail {
@@ -206,10 +207,59 @@ bool spi_samples_input(const SpiState &state) {
   return leading == phase;
 }
 
+std::optional<SpiCharacter> spi_character(const SpiState &state) {
+  if (!state.active || state.active->stage != SpiStage::shifting) { return {}; }
+  const auto &transfer = *state.active;
+  if (transfer.edges != 0 || (transfer.format & spi_parity) != 0) {
+    throw std::runtime_error(
+        "SPI character transport requires an unstarted character without parity");
+  }
+  const auto bits = transfer.format & character_mask;
+  const auto mask = (std::uint32_t{1} << bits) - 1;
+  const bool high = (transfer.format & spi_polarity) != 0;
+  const bool phase = (transfer.format & spi_phase) != 0;
+  return SpiCharacter{.data = static_cast<std::uint16_t>(transfer.word.data & mask),
+                      .bits = bits,
+                      .lsb_first = (transfer.format & spi_reverse) != 0,
+                      .idle_high = high,
+                      .rising_sample = high != phase,
+                      .loopback = (state.control & spi_loopback) != 0};
+}
+
+unsigned int spi_character_delay(const SpiState &state) {
+  const auto character = spi_character(state);
+  if (!character || !state.active) { return state.event_delay; }
+  const auto &transfer = *state.active;
+  const auto phase = (transfer.format & spi_phase) != 0 ? 1U : 0U;
+  return state.event_delay + (((character->bits * 2) - 1 - phase) * half_period(transfer));
+}
+
+void spi_complete_character(SpiState &state, std::uint16_t received) {
+  const auto character = spi_character(state);
+  if (!character || !state.active) {
+    throw std::logic_error("SPI receive without an active character");
+  }
+  auto &transfer = *state.active;
+  const auto mask = (std::uint32_t{1} << character->bits) - 1;
+  transfer.received =
+      static_cast<std::uint16_t>((character->loopback ? character->data : received) & mask);
+  transfer.samples = character->bits;
+  transfer.receive_committed = true;
+  receive_word(state, transfer);
+  state.data = output_bit(transfer, character->bits - 1);
+  if ((transfer.format & spi_phase) != 0) {
+    transfer.stage = SpiStage::finish;
+    state.event_delay = half_period(transfer);
+  } else {
+    finish_shift(state);
+  }
+}
+
 void spi_advance(SpiState &state, SpiInput input) {
   if (!state.active) { throw std::logic_error("SPI clock event without active transfer"); }
   auto &transfer = *state.active;
   switch (transfer.stage) {
+    case SpiStage::finish: finish_shift(state); return;
     case SpiStage::hold: finish_hold(state); return;
     case SpiStage::gap:
       state.active.reset();

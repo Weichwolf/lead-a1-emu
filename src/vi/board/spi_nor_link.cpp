@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <ios>
+#include <limits>
 #include <optional>
 #include <span>
 #include <sstream>
@@ -64,6 +65,10 @@ void SpiNorLink::receive_bit(State &next, std::optional<bool> mosi) const {
   if (!mosi) { throw std::runtime_error("Unknown N25Q032 command/address input on DQ0"); }
   next.header = (next.header << 1) | static_cast<std::uint32_t>(*mosi);
   ++next.header_bits;
+  accept_header(next);
+}
+
+void SpiNorLink::accept_header(State &next) const {
   if (identifying(next) && identification_.empty()) {
     throw std::runtime_error("N25Q032 READ ID requires explicit identification bytes");
   }
@@ -114,6 +119,52 @@ SpiNorLink::State SpiNorLink::next_state() const {
   if (*clock && !data_phase(next)) { receive_bit(next, level(pins, dq0)); }
   if (!*clock && data_phase(next)) { drive_bit(next); }
   return next;
+}
+
+bool SpiNorLink::chip_selected() const {
+  master_.check_external_event();
+  const auto drive = level(master_.pins(), cs0);
+  const auto selected_level = drive ? drive : select_pull_;
+  if (!selected_level) { throw std::runtime_error("Undriven N25Q032 CS0"); }
+  return !*selected_level;
+}
+
+void SpiNorLink::select_character_endpoint() {
+  const auto selected = chip_selected();
+  if (selected != state_.selected) { state_ = {.selected = selected, .miso = {}}; }
+}
+
+std::uint8_t SpiNorLink::exchange_byte(State &next, std::uint8_t outgoing) const {
+  if (!data_phase(next)) {
+    next.header = (next.header << byte_bits) | outgoing;
+    next.header_bits += byte_bits;
+    accept_header(next);
+    return std::numeric_limits<std::uint8_t>::max();
+  }
+  const bool id = identifying(next);
+  const auto data = id ? identification_ : image_;
+  const auto base = id ? 0 : image_address_;
+  if (next.address < base || next.address - base >= data.size()) {
+    throw std::runtime_error("N25Q032 read lies outside the supplied bytes");
+  }
+  const auto value = std::to_integer<std::uint8_t>(data[next.address - base]);
+  ++next.address;
+  return value;
+}
+
+std::uint16_t SpiNorLink::exchange_character(SpiCharacter character) {
+  if (!state_.selected || character.lsb_first || !character.rising_sample ||
+      (character.bits != byte_bits && character.bits != 2 * byte_bits)) {
+    throw std::runtime_error("N25Q032 requires MSB-first SPI bytes with rising sampling");
+  }
+  auto next = state_;
+  std::uint32_t response = 0;
+  for (auto left = character.bits; left != 0; left -= byte_bits) {
+    const auto outgoing = static_cast<std::uint8_t>(character.data >> (left - byte_bits));
+    response = (response << byte_bits) | exchange_byte(next, outgoing);
+  }
+  state_ = next;
+  return static_cast<std::uint16_t>(response);
 }
 
 void SpiNorLink::check_observe() const {

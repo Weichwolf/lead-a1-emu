@@ -66,22 +66,24 @@ void receive_word(SharcSpiState &state) {
   state.serial.bits = 0;
 }
 
-void transmit_bit(SharcSpiState &state) {
-  if (state.serial.bits == 0) {
-    if (state.transmit) {
-      state.transmit_shift = state.transmit;
-      state.transmit_latch = state.transmit;
-      state.transmit.reset();
-    } else {
-      constexpr std::uint32_t send_zero = 4;
-      state.transmit_shift = (state.port_control & send_zero) != 0 ? std::optional<std::uint32_t>{0}
-                                                                   : state.transmit_latch;
-      state.transmit_underflow = true;
-      if ((state.control & (error_interrupt | receive_dma)) == error_interrupt) {
-        state.interrupt_pending = true;
-      }
+void begin_transmit_word(SharcSpiState &state) {
+  if (state.transmit) {
+    state.transmit_shift = state.transmit;
+    state.transmit_latch = state.transmit;
+    state.transmit.reset();
+  } else {
+    constexpr std::uint32_t send_zero = 4;
+    state.transmit_shift = (state.port_control & send_zero) != 0 ? std::optional<std::uint32_t>{0}
+                                                                 : state.transmit_latch;
+    state.transmit_underflow = true;
+    if ((state.control & (error_interrupt | receive_dma)) == error_interrupt) {
+      state.interrupt_pending = true;
     }
   }
+}
+
+void transmit_bit(SharcSpiState &state) {
+  if (state.serial.bits == 0) { begin_transmit_word(state); }
   state.transmit_bit = state.serial.bits;
 }
 
@@ -202,6 +204,38 @@ SharcSpiState SharcSpi::observed(const SharcMemory &memory, SharcBootLines lines
           << current_.serial.next_word << std::dec << " bit=" << current_.serial.bits << ": "
           << error.what();
   throw std::runtime_error(message.str());
+}
+
+void SharcSpi::select_character_endpoint(const SharcMemory &memory, bool selected) {
+  check_external_event(memory);
+  if (selected != current_.serial.selected && current_.serial.bits != 0) {
+    throw std::runtime_error("SHARC SPI select changed within a DMA word");
+  }
+  current_.serial.selected = selected;
+  current_.serial.clock = true;
+}
+
+void SharcSpi::begin_halfword(const SharcMemory &memory) {
+  check_external_event(memory);
+  constexpr unsigned int halfword_bits = 16;
+  const auto offset = current_.serial.bits;
+  if (!current_.serial.selected || (offset != 0 && offset != halfword_bits)) {
+    throw std::runtime_error("Unqualified SHARC SPI halfword delivery");
+  }
+  if (offset == 0) { begin_transmit_word(current_); }
+}
+
+std::uint16_t SharcSpi::exchange_halfword(const SharcMemory &memory, std::uint16_t value) {
+  check_external_event(memory);
+  constexpr unsigned int halfword_bits = 16;
+  auto next = current_;
+  const auto offset = next.serial.bits;
+  const auto result = static_cast<std::uint16_t>(next.transmit_shift.value_or(~0U) >> offset);
+  next.serial.shift |= std::uint32_t{value} << offset;
+  next.serial.bits += halfword_bits;
+  if (next.serial.bits == word_bits) { receive_word(next); }
+  current_ = next;
+  return result;
 }
 
 bool SharcSpi::unchanged_observation(const SharcMemory &memory,

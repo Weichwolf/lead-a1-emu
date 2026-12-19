@@ -27,7 +27,7 @@ struct SpiReceived {
   bool operator==(const SpiReceived &) const = default;
 };
 
-enum class SpiStage : std::uint8_t { shifting, hold, gap };
+enum class SpiStage : std::uint8_t { shifting, finish, hold, gap };
 
 struct SpiTransfer {
   SpiWord word;
@@ -74,6 +74,15 @@ struct SpiState {
   bool operator==(const SpiState &) const = default;
 };
 
+struct SpiCharacter {
+  std::uint16_t data{};
+  unsigned int bits{};
+  bool lsb_first{};
+  bool idle_high{};
+  bool rising_sample{};
+  bool loopback{};
+};
+
 struct SpiPins {
   std::uint16_t enabled{};
   std::uint16_t high{};
@@ -104,6 +113,10 @@ public:
   [[nodiscard]] std::optional<unsigned int> next_event() const;
   // Board advances emulated time by next_event(), then supplies sampled pads.
   void advance(SpiInput input = {});
+  [[nodiscard]] std::optional<SpiCharacter> character() const;
+  [[nodiscard]] std::optional<unsigned int> next_character_event() const;
+  void complete_character(std::uint16_t received);
+  void advance_character_boundary();
   void sample_pins(SpiPins sample);
   // Board pad mux gates the functional output levels, independently of input.
   void set_output_pad_mask(std::uint16_t mask);
