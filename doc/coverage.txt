@@ -479,6 +479,12 @@ ID  State    Current evidence / remaining work
              current linked VM passes the board, processor, image cache
              and publication checks in Release, ASan/UBSan and TSan.
              See SHARC PR #161.
+             SHARC pin 83ae6fb extends the qualified Classic pipeline
+             register reads to ASHIFT, ROT, OR LSHIFT and OR ASHIFT.
+             The core verifies old operands, aliased destination priority,
+             arithmetic fill, rotate wrap and flags after the OR operation.
+             The linked Release, ASan/UBSan and TSan gates pass with the
+             recurring board calendar update. See SHARC PR #162.
              SHARC pin 13400d3 exposes per-unit native preparation. The VM
              compiles those units to objects and resolves their cross-unit
              links before installing each image. The isolated SPORT comparison
