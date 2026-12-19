@@ -2112,6 +2112,15 @@ ID  State    Current evidence / remaining work
              including 3,273 after the last Note-off. Rendering after
              readiness takes 1,092.87 s, or 0.000156x real time. See
              Lead A1 #2, comment 7862327010.
+             The same frozen VM and core pins also ran with LLVM machine
+             optimization set to Less for SHARC units up to 1 MiB and
+             None for larger units. Both runs match the full ordered trace,
+             including all 27 MIDI bytes and 8,192 stamped DAC frames.
+             Rendering after readiness takes 817.325 s (0.000209x) in the
+             bounded trial. Other host load differs, and its cold boot
+             takes about 49 minutes. The two corresponding sets of 2,048
+             cached objects occupy 391.83 MiB with the bound and 833.01 MiB
+             with None. See Lead A1 #2, comment 7863049968.
              The first JACK launch of the paired candidate consumes all nine
              MIDI bytes and delivers 2,419 exact nonzero stereo frames,
              including 2,096 at or after Note-off, from 4,759 stamped DAC
