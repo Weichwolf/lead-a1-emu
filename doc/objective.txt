@@ -16,6 +16,15 @@ Diagnose unsupported accesses with address, operation, PC and execution
 context. Preserve failures explicitly, including missing inputs and device
 behaviors that are still under investigation.
 
+Verify standalone SHARC throughput before expanding VM integration.
+SHARC Strict/Exact must match or beat DSP56300 Exact with native regions
+enabled in median warm host time per output sample. Measure the checked K1 FIR
+and K2 four-biquad workloads first, then K6 with matched run-bound and IRQ
+request density per output. Run pinned revisions on the same host with
+Clang/LLVM 19 Release and check complete output and guest-visible order.
+Retain the original 48 kHz four-note PCM and ordered events as the VM
+reference. See Weichwolf/sharc#29 and Lead A1 #14.
+
 1. Pin the official firmware and applicable manual and factory data by
    origin, size and SHA-256. Decode the original images and document the
    entry, guest memory layout, supplied processor state and section contents.
