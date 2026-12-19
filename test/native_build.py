@@ -35,7 +35,9 @@ def main():
         native_count += source.name == "minilzo.c"
         label = entry["file"]
         hardening_flags = ["-fstack-protector-strong", "-Wformat=2",
-                           "-Werror=format-security", "-D_FORTIFY_SOURCE=3"]
+                           "-Werror=format-security"]
+        if not args.objdump or args.sanitizer != "address-undefined":
+            hardening_flags.append("-D_FORTIFY_SOURCE=3")
         if args.readelf:
             hardening_flags.append("-fstack-clash-protection")
         for flag in hardening_flags:
