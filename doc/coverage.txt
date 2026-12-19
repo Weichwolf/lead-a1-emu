@@ -591,6 +591,13 @@ ID  State    Current evidence / remaining work
              local prepared continuation. All comparisons pass in Release,
              ASan/UBSan and TSan. See Lead A1 #4, comments 7860093922
              and 7860341417.
+             The pinned ARMv5 core also executes the original OS 1.36
+             cache sweep and drain under the owned 16 KiB mapping. All
+             2,581 ARM926 instruction PCs, 512 Set/Way operands and final
+             registers match the independent trace in all three modes.
+             Round-robin replacement retains both dirty fixture lines
+             before the sweep. The expected bytes are present after the
+             original drain. See Lead A1 #4, comment 7861848614.
              Instruction-cache contents, asynchronous write-buffer effects,
              physical bus waits and optional-cache program persistence
              remain open.
