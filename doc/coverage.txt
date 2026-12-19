@@ -613,9 +613,18 @@ ID  State    Current evidence / remaining work
              Round-robin replacement retains both dirty fixture lines
              before the sweep. The expected bytes are present after the
              original drain. See Lead A1 #4, comment 7861848614.
-             Instruction-cache contents, asynchronous write-buffer effects,
-             physical bus waits and optional-cache program persistence
-             remain open.
+             The optional cache profile also completes original Program
+             Store and fresh Program Read through the headless JACK CLI.
+             Both processes reach the same DSP readiness at board tick
+             88,564,249. Store consumes 155 bytes and changes only the
+             selected Program 1:1 record with its correct CRC. A new
+             process consumes the 11-byte Read request and returns the
+             complete 155-byte reply. The whole JACK MIDI capture matches
+             the functional-cache reference. The persisted EEPROM is
+             byte-identical before and after the restart's readback.
+             Instruction-cache contents, asynchronous write-buffer effects
+             and physical bus waits remain in the ARM926 profile work
+             tracked by Weichwolf/armv5 #3.
              ARMv5 pin 8ed6b02 adds an optional word-aligned LDRD/STRD
              profile and identifies it in prepared artifacts. The A1R IRQ
              preparation uses the word-aligned profile. An isolated original
