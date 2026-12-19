@@ -447,6 +447,12 @@ ID  State    Current evidence / remaining work
              samples and snapshot replay. The linked processor, image cache,
              paired board and ARM publication tests pass in Release,
              ASan/UBSan and TSan. See SHARC PR #157.
+             SHARC pin 5870269 admits qualified Classic FADDR and DADDR
+             reads alongside register-count LSHIFT. The installed checks
+             cover old input, the aliased destination, both shift directions,
+             selected flags and exact retirement. The VM repeats the linked
+             Release, ASan/UBSan and TSan gates with the SRAM alias interval
+             and serial publication updates. See SHARC PR #158.
              SHARC pin 13400d3 exposes per-unit native preparation. The VM
              compiles those units to objects and resolves their cross-unit
              links before installing each image. The isolated SPORT comparison
