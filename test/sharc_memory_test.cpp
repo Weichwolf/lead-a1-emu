@@ -68,6 +68,27 @@ void golden_boot_packing() {
   require(read(memory, wide_base + 1, SharcWidth::wide48) == changed_instruction);
 }
 
+void words_crossing_physical_mappings() {
+  lead_a1::SharcMemory memory;
+  memory.map({.bank = 0, .halfwords = 1, .name = "first"});
+  memory.map({.bank = 0, .first_halfword = 1, .halfwords = 3, .name = "remainder"});
+  constexpr std::uint32_t normal = 0x80000;
+  constexpr std::uint32_t short_word = 0x100000;
+  constexpr std::uint16_t initial_low = 0x5566;
+  constexpr std::uint16_t replacement_high = 0xccdd;
+  memory.write({.address = short_word, .width = SharcWidth::short16}, initial_low);
+  rejected([&] { static_cast<void>(read(memory, normal, SharcWidth::normal32)); }, "Unknown");
+  memory.write({.address = normal}, first_word);
+  memory.write({.address = normal + 1}, second_word);
+  require(read(memory, normal, SharcWidth::normal32) == first_word);
+  require(read(memory, normal + 1, SharcWidth::normal32) == second_word);
+  memory.begin_ram_window(2);
+  memory.write({.address = normal}, second_word);
+  require(read(memory, short_word + 1, SharcWidth::short16) == replacement_high);
+  memory.abort_ram_window();
+  require(read(memory, normal, SharcWidth::normal32) == first_word);
+}
+
 void extended_knowledge_and_rotations() {
   lead_a1::SharcMemory memory;
   memory.map_2148x_5mbit_ram();
@@ -278,6 +299,7 @@ void mapping_guards() {
 int main() {
   try {
     golden_boot_packing();
+    words_crossing_physical_mappings();
     extended_knowledge_and_rotations();
     geometry();
     transactions_and_iop();

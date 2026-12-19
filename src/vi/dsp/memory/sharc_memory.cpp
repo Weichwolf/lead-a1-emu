@@ -17,6 +17,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace lead_a1 {
 namespace {
@@ -24,6 +25,8 @@ namespace {
 constexpr std::uint32_t long_base = 0x40000;
 constexpr std::uint32_t bank_cells = 0x40000;
 constexpr unsigned int half_bits = 16;
+constexpr auto half_mask = std::uint32_t{0xffff};
+constexpr auto word_mask = std::numeric_limits<std::uint32_t>::max();
 
 unsigned int width_bits(SharcWidth width) {
   switch (width) {
@@ -56,6 +59,25 @@ std::uint64_t mask(SharcWidth width) {
 
 }
 
+bool SharcMemory::Region::has_word(std::size_t halfword) const {
+  return halfword % 2 == 0 && halfword + 1 < mapping.halfwords;
+}
+
+SharcCell SharcMemory::Region::cell(std::size_t halfword) const {
+  const auto shift = (halfword % 2) * half_bits;
+  const auto index = halfword / 2;
+  return {.value = static_cast<std::uint16_t>(words[index] >> shift),
+          .known = static_cast<std::uint16_t>(known[index] >> shift)};
+}
+
+void SharcMemory::Region::set_cell(std::size_t halfword, SharcCell value) {
+  const auto shift = (halfword % 2) * half_bits;
+  const auto index = halfword / 2;
+  const auto mask = half_mask << shift;
+  words[index] = (words[index] & ~mask) | (std::uint32_t{value.value} << shift);
+  known[index] = (known[index] & ~mask) | (std::uint32_t{value.known} << shift);
+}
+
 SharcMemory::~SharcMemory() {
   abort_instruction();
 }
@@ -79,9 +101,13 @@ void SharcMemory::map(SharcRegion region, std::span<const SharcCell> initial) {
       throw std::invalid_argument("Invalid SHARC cell knowledge");
     }
   }
-  Region entry{.mapping = std::move(region), .cells = {}};
-  entry.cells.resize(entry.mapping.halfwords);
-  std::ranges::copy(initial, entry.cells.begin());
+  const auto words = (std::size_t{region.halfwords} + 1) / 2;
+  Region entry{.mapping = std::move(region),
+               .words = std::vector<std::uint32_t>(words),
+               .known = std::vector<std::uint32_t>(words)};
+  for (std::size_t halfword = 0; halfword < initial.size(); ++halfword) {
+    entry.set_cell(halfword, initial[halfword]);
+  }
   regions_.push_back(std::move(entry));
 }
 
@@ -169,7 +195,7 @@ SharcCell SharcMemory::cell(Located location) const {
     const auto &entry = writes_[pending - 1];
     if (entry.region == location.region && entry.cell == location.cell) { return entry.value; }
   }
-  return regions_[location.region].cells[location.cell];
+  return regions_[location.region].cell(location.cell);
 }
 
 std::uint64_t SharcMemory::read(SharcAccess access, AccessKind kind) const try {
@@ -182,12 +208,24 @@ std::uint64_t SharcMemory::read(SharcAccess access, AccessKind kind) const try {
     join(*entry);
     const auto value =
         entry->device->read({.address = (access.address - entry->first_word) * 4, .size = 4});
-    if (value > std::numeric_limits<std::uint32_t>::max()) {
-      throw std::runtime_error("Oversized SHARC IOP readback");
-    }
+    if (value > word_mask) { throw std::runtime_error("Oversized SHARC IOP readback"); }
     return value;
   }
   const auto view = sharc_memory_view(access);
+  if (access.width == SharcWidth::normal32 && write_count_ == 0) {
+    const auto location = locate({.bank = view.bank, .index = view.cell});
+    const auto &region = regions_[location.region];
+    if (region.has_word(location.cell)) {
+      if (kind == AccessKind::fetch && !region.mapping.executable) {
+        throw std::runtime_error("Non-executable SHARC physical region");
+      }
+      const auto word = location.cell / 2;
+      if (region.known[word] != word_mask) {
+        throw std::runtime_error("Unknown SHARC memory bits");
+      }
+      return region.words[word];
+    }
+  }
   const auto required = mask(access.width) << view.shift;
   std::uint64_t value{};
   for (unsigned int index = 0; index < view.cells; ++index) {
@@ -216,6 +254,17 @@ void SharcMemory::write(SharcAccess access, std::uint64_t value) try {
     return;
   }
   const auto view = sharc_memory_view(access);
+  if (access.width == SharcWidth::normal32 && !active_ && !window_) {
+    const auto location = locate({.bank = view.bank, .index = view.cell});
+    auto &region = regions_[location.region];
+    if (region.has_word(location.cell)) {
+      if (!region.mapping.writable) { throw std::runtime_error("Read-only SHARC region"); }
+      const auto word = location.cell / 2;
+      region.words[word] = static_cast<std::uint32_t>(value);
+      region.known[word] = word_mask;
+      return;
+    }
+  }
   std::array<Write, 4> next{};
   const auto bits = value << view.shift;
   const auto selected = mask(access.width) << view.shift;
@@ -291,9 +340,11 @@ void SharcMemory::abort_instruction() noexcept {
 }
 
 void SharcMemory::write_cell(const Write &entry) {
-  auto &cell = regions_[entry.region].cells[entry.cell];
-  if (window_) { undo_.push_back({.region = entry.region, .cell = entry.cell, .value = cell}); }
-  cell = entry.value;
+  auto &region = regions_[entry.region];
+  if (window_) {
+    undo_.push_back({.region = entry.region, .cell = entry.cell, .value = region.cell(entry.cell)});
+  }
+  region.set_cell(entry.cell, entry.value);
 }
 
 void SharcMemory::begin_ram_window(std::size_t maximum_writes) {
@@ -312,7 +363,7 @@ void SharcMemory::abort_ram_window() noexcept {
   if (!window_) { return; }
   abort_instruction();
   for (const auto &entry : undo_ | std::views::reverse) {
-    regions_[entry.region].cells[entry.cell] = entry.value;
+    regions_[entry.region].set_cell(entry.cell, entry.value);
   }
   pc_ = window_->pc;
   undo_.clear();

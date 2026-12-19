@@ -84,7 +84,12 @@ private:
 
   struct Region {
     SharcRegion mapping;
-    std::vector<SharcCell> cells;
+    std::vector<std::uint32_t> words;
+    std::vector<std::uint32_t> known;
+
+    [[nodiscard]] bool has_word(std::size_t halfword) const;
+    [[nodiscard]] SharcCell cell(std::size_t halfword) const;
+    void set_cell(std::size_t halfword, SharcCell value);
   };
 
   struct IoRegion {
