@@ -499,6 +499,7 @@ CodeAliases application_code_aliases(unsigned int transport, bool sport) {
     aliases.add(idp_block_callbacks, SharcWidth::short16);
     aliases.add(sport_handlers.at(transport), SharcWidth::short16);
     aliases.add(sport_phase_bank, SharcWidth::short16);
+    aliases.add(sport_shaper_bank, SharcWidth::short16);
     const auto body = sport_bodies.at(transport);
     aliases.add(CodeRange{.first = body.front().code.first, .end = body.back().code.end},
                 SharcWidth::short16);

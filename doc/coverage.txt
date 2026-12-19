@@ -410,6 +410,10 @@ ID  State    Current evidence / remaining work
              startup layout. Six layouts match 18,874,368 address and width
              decisions from the prior guard. Scalar wire, paired board and
              owner publication checks pass in Release, ASan/UBSan and TSan.
+             The SPORT shaper backing is protected through its short,
+             normal and packed views on both DSPs. The owned fixture
+             checks unchanged backing after rejection and a separate
+             writable address in the same bank.
              Inlining the PCG register accessors preserves the independent
              clock and routing expectations and all 129,903 grouped
              serial clocks in the 160,000-clock board fixture. The median
