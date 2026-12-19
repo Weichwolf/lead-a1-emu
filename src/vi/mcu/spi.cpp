@@ -302,6 +302,34 @@ void Spi::advance(SpiInput input) {
   current_ = next;
 }
 
+std::optional<SpiCharacter> Spi::character() const {
+  if (!power_.clock_enabled || power_.reset_asserted) { return {}; }
+  return detail::spi_character(working());
+}
+
+std::optional<unsigned int> Spi::next_character_event() const {
+  if (!next_event()) { return {}; }
+  return detail::spi_character_delay(working());
+}
+
+void Spi::complete_character(std::uint16_t received) {
+  check_external_event();
+  if (!power_.clock_enabled || power_.reset_asserted) {
+    throw std::runtime_error("SPI character event while PSC clock or reset blocks the module");
+  }
+  auto next = current_;
+  detail::spi_complete_character(next, received);
+  current_ = next;
+}
+
+void Spi::advance_character_boundary() {
+  check_external_event();
+  if (!current_.active || current_.active->stage == SpiStage::shifting) {
+    throw std::logic_error("SPI character boundary during an unfinished transfer");
+  }
+  advance();
+}
+
 void Spi::sample_pins(SpiPins sample) {
   check_external_event();
   const auto mask = 0xf00U | current_.chip_selects;

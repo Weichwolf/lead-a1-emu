@@ -47,7 +47,12 @@ required samples diagnose without advancing state. No MMIO read advances the
 serial engine or manufactures peer data. All access runs on one owning thread;
 clock/sample events cannot occur inside a CPU instruction transaction.
 
-Each character executes both edges of every bit, with selected bit length,
+The board delivers complete SPI characters to NOR flash and SHARC endpoints.
+It schedules transmit ownership and receive completion from the configured
+character length, phase, prescaler and setup time. Hold and gap deadlines
+preserve chip-select, FIFO and interrupt ordering.
+
+The standalone SPI reference tests execute both edges of each bit with selected bit length,
 MSB/LSB order, TI PHASE/POLARITY and optional even/odd parity. PHASE=0 outputs
 on the leading edge and samples on the trailing edge; PHASE=1 samples on the
 leading edge after the first bit has been driven. Data is right-justified and

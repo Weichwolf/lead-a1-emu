@@ -328,6 +328,7 @@ private:
   // The observed firmware path accepts this provisional idle bus input.
   Cs3CommandPort cs3_command_{std::uint8_t{0}};
   Spi spi0_{{.chip_selects = 1, .previous_hold = false}};
+  bool spi_character_started_{};
   bool spi_schedule_pending_{true};
   SpiNorLink spi_nor_;
   std::array<Dsp, 2> dsp_devices_;

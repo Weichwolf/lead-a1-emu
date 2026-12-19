@@ -46,30 +46,37 @@ SpiSharcLink::SpiSharcLink(Spi &master, Gpio &gpio, SharcMemory &memory, SpiShar
   }
 }
 
-SharcBootLines SpiSharcLink::lines() const {
-  master_.check_external_event();
+bool SpiSharcLink::selected() const {
   gpio_.check_external_event();
   if (memory_.active()) {
-    throw std::logic_error("SPI/SHARC sample during active DSP memory transaction");
+    throw std::logic_error("SPI/SHARC selection during active DSP memory transaction");
   }
   const auto select = std::uint32_t{1} << wiring_.select_pin;
   const auto driver = gpio_.drive(wiring_.bank);
+  const auto level = (driver.enabled & select) != 0 ? std::optional{(driver.high & select) != 0}
+                                                    : wiring_.select_pull;
+  if (!level) {
+    std::ostringstream message;
+    message << "Undriven SPI/SHARC select bank=" << wiring_.bank
+            << " select-pin=" << wiring_.select_pin << " core-pc=0x" << std::hex << memory_.pc();
+    throw std::runtime_error(message.str());
+  }
+  return *level != wiring_.active_low;
+}
+
+SharcBootLines SpiSharcLink::lines() const {
+  master_.check_external_event();
+  const bool active = selected();
   const auto serial = master_.pins();
   const auto driven_clock = output(serial, wiring_.clock_pin);
   const auto clock = driven_clock ? driven_clock : wiring_.clock_pull;
-  const auto selected_level = (driver.enabled & select) != 0
-                                  ? std::optional{(driver.high & select) != 0}
-                                  : wiring_.select_pull;
-  if (!selected_level || !clock) {
+  if (!clock) {
     std::ostringstream message;
-    message << "Undriven SPI/SHARC " << (!selected_level ? "select" : "clock")
-            << " bank=" << wiring_.bank << " select-pin=" << wiring_.select_pin
+    message << "Undriven SPI/SHARC clock bank=" << wiring_.bank
             << " clock-pin=" << wiring_.clock_pin << " core-pc=0x" << std::hex << memory_.pc();
     throw std::runtime_error(message.str());
   }
-  return {.selected = *selected_level != wiring_.active_low,
-          .clock = *clock,
-          .mosi = output(serial, wiring_.mosi_pin)};
+  return {.selected = active, .clock = *clock, .mosi = output(serial, wiring_.mosi_pin)};
 }
 
 void SpiSharcLink::observe(SharcSpiBoot &boot) const {

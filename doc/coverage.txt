@@ -2047,8 +2047,12 @@ ID  State    Current evidence / remaining work
              run must finish with zero bit-edge dispatches.
              CS3 byte deadlines now deliver directly into PDAP's receive
              group. The fixture checks the configured route, the rejected
-             byte and the literal packed FIFO word. The SPI and SPORT
-             serial calendars still require direct transfer events.
+             byte and the literal packed FIFO word. The SPI board calendar
+             exchanges complete NOR and SHARC characters at their deadlines.
+             The checked SHARC fixture covers transmit ownership, 16-bit
+             receive timing and assembly of a 32-bit word. The original SPI
+             workload still needs qualification. SPORT, McASP and DAC routing
+             still require direct word or frame events.
              VM 6d919ba repeats the Slot A E4 note and release after
              restart on isolated 48 kHz JACK dummy servers. Its two
              launches match 2,418 and 2,419 nonzero stereo DAC frames.

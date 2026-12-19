@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <exception>
 #include <ios>
+#include <limits>
 #include <optional>
 #include <span>
 #include <sstream>
@@ -58,15 +59,14 @@ void SpiSharcBus::release_receiver(SharcSpi &receiver) {
   if (endpoint == endpoints_.end() || !endpoint->held_in_reset) {
     throw std::invalid_argument("SPI/SHARC receiver is not held in reset");
   }
-  const auto levels = endpoint->link.lines();
-  if (levels.selected) {
+  if (endpoint->link.selected()) {
     std::ostringstream message;
     message << "SPI/SHARC reset release with active select bank=" << endpoint->link.wiring().bank
             << " pin=" << endpoint->link.wiring().select_pin << " core-pc=0x" << std::hex
             << endpoint->memory->pc();
     throw std::runtime_error(message.str());
   }
-  receiver.observe(*endpoint->memory, levels);
+  receiver.select_character_endpoint(*endpoint->memory, false);
   endpoint->held_in_reset = false;
 }
 
@@ -81,6 +81,63 @@ void SpiSharcBus::observe() const {
     if (!endpoint.held_in_reset) { endpoint.link.observe(*endpoint.receiver); }
   }
   if (flash_ != nullptr) { flash_->observe(); }
+}
+
+void SpiSharcBus::observe_character_selects() {
+  for (const auto &endpoint : endpoints_) {
+    if (!endpoint.held_in_reset) {
+      endpoint.receiver->select_character_endpoint(*endpoint.memory, endpoint.link.selected());
+    }
+  }
+  if (flash_ != nullptr) { flash_->select_character_endpoint(); }
+}
+
+void SpiSharcBus::check_character_selects() const {
+  for (const auto &endpoint : endpoints_) {
+    if (!endpoint.held_in_reset &&
+        endpoint.link.selected() != endpoint.receiver->state().serial.selected) {
+      throw std::runtime_error("SHARC SPI select changed during a character");
+    }
+  }
+  if (flash_ != nullptr && flash_->chip_selected() != flash_->selected()) {
+    throw std::runtime_error("N25Q032 select changed during a character");
+  }
+}
+
+const SpiSharcBus::Endpoint *SpiSharcBus::selected_dsp() const {
+  const Endpoint *selected = nullptr;
+  for (const auto &endpoint : endpoints_) {
+    if (endpoint.held_in_reset || !endpoint.receiver->state().serial.selected) { continue; }
+    if (selected != nullptr || (flash_ != nullptr && flash_->selected())) {
+      throw std::runtime_error("SPI character selected multiple active slaves");
+    }
+    selected = &endpoint;
+  }
+  return selected;
+}
+
+void SpiSharcBus::begin_character(SpiCharacter character) const {
+  check_character_selects();
+  if (character.loopback) { return; }
+  const auto *selected = selected_dsp();
+  if (selected == nullptr) { return; }
+  constexpr unsigned int halfword_bits = 16;
+  if (character.bits != halfword_bits || !character.lsb_first || !character.idle_high ||
+      !character.rising_sample) {
+    throw std::runtime_error(
+        "SHARC SPI requires LSB-first halfwords with idle-high clock and rising sampling");
+  }
+  selected->receiver->begin_halfword(*selected->memory);
+}
+
+std::uint16_t SpiSharcBus::exchange_character(SpiCharacter character) const {
+  check_character_selects();
+  if (character.loopback) { return character.data; }
+  if (const auto *selected = selected_dsp()) {
+    return selected->receiver->exchange_halfword(*selected->memory, character.data);
+  }
+  if (flash_ != nullptr && flash_->selected()) { return flash_->exchange_character(character); }
+  return std::numeric_limits<std::uint16_t>::max();
 }
 
 SpiInput SpiSharcBus::input(std::optional<bool> miso_pull) const {

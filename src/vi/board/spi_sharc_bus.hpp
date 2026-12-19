@@ -36,6 +36,10 @@ public:
   void release_receiver(SharcSpi &receiver);
   // Validate every receiver before publishing any serial/FIFO transition.
   void observe() const;
+  void observe_character_selects();
+  void check_character_selects() const;
+  void begin_character(SpiCharacter character) const;
+  [[nodiscard]] std::uint16_t exchange_character(SpiCharacter character) const;
   // Combine actual MISO drivers only on a consuming master event. Equal drives
   // resolve; conflicting or unknown drives reject. Pull applies only if all HiZ.
   [[nodiscard]] SpiInput input(std::optional<bool> miso_pull) const;
@@ -47,6 +51,8 @@ private:
     SpiSharcLink link;
     bool held_in_reset;
   };
+
+  [[nodiscard]] const Endpoint *selected_dsp() const;
 
   Spi &master_;
   SpiNorLink *flash_;

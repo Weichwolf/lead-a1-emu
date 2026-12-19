@@ -26,6 +26,9 @@ public:
 
   [[nodiscard]] bool uses(const Spi &master) const { return &master_ == &master; }
 
+  [[nodiscard]] bool chip_selected() const;
+  void select_character_endpoint();
+  [[nodiscard]] std::uint16_t exchange_character(SpiCharacter character);
   void check_observe() const;
   void observe();
   [[nodiscard]] SpiInput input() const;
@@ -45,6 +48,8 @@ private:
   [[nodiscard]] static bool identifying(const State &state);
   [[nodiscard]] static bool data_phase(const State &state);
   void receive_bit(State &next, std::optional<bool> mosi) const;
+  void accept_header(State &next) const;
+  [[nodiscard]] std::uint8_t exchange_byte(State &next, std::uint8_t outgoing) const;
   void drive_bit(State &next) const;
 
   Spi &master_;
