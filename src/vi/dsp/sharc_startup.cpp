@@ -432,48 +432,109 @@ std::optional<SharcAccess> startup_access(const SharcApplicationIo &application,
   return SharcAccess{.address = address, .width = SharcWidth::normal32};
 }
 
-void check_code_alias(SharcAccess access, bool visa, CodeRange application, bool sport) {
-  const auto target = sharc_memory_view(access);
-  const auto overlaps = [target](CodeRange range, SharcWidth width) {
+class CodeAliases {
+public:
+  void add(CodeRange range, SharcWidth width) {
     const auto first = sharc_memory_view({.address = range.first, .width = width});
     const auto last = sharc_memory_view({.address = range.end - 1, .width = width});
-    return target.bank == first.bank && target.cell < last.cell + last.cells &&
-           first.cell < target.cell + target.cells;
-  };
-  const auto native = [&overlaps](CodeRange range) { return overlaps(range, SharcWidth::wide48); };
-  const auto short_word = [&overlaps](CodeRange range) {
-    return overlaps(range, SharcWidth::short16);
-  };
-  const bool aliased = [&] {
-    if (application.first != 0 && (native(dai_vector) || short_word(dai_handler))) { return true; }
-    if (sport) {
-      const bool first = application.first == visa_application_code.front().first;
-      const auto transport = first ? 0U : 1U;
-      if (native(sport_vectors.at(transport)) || short_word(visa_foreground_loop) ||
-          short_word(idp_block_callbacks) || short_word(sport_handlers.at(transport)) ||
-          short_word(sport_phase_bank)) {
-        return true;
-      }
-      const auto body = sport_bodies.at(transport);
-      return short_word({.first = body.front().code.first, .end = body.back().code.end}) ||
-             std::ranges::any_of(body, [&short_word](const auto &section) {
-               return std::ranges::any_of(section.targets, short_word);
-             });
-    }
-    if (application.first != 0) {
-      return std::ranges::any_of(visa_application_spans(application), short_word);
-    }
-    if (visa) { return native(visa_jump) || std::ranges::any_of(visa_spans, short_word); }
-    return std::ranges::any_of(boot_spans, native) || std::ranges::any_of(setup_spans, native) ||
-           std::ranges::any_of(stream_spans, native) ||
-           std::ranges::any_of(finalizer_spans, native);
-  }();
-  if (aliased) {
-    std::ostringstream message;
-    message << "SHARC RAM write to word 0x" << std::hex << access.address
-            << " aliases prepared instructions";
-    throw std::runtime_error(message.str());
+    if (first.bank != last.bank) { throw std::logic_error("Prepared SHARC range crosses a bank"); }
+    banks_.at(first.bank).push_back({.first = first.cell, .end = last.cell + last.cells});
   }
+
+  void add(std::span<const CodeRange> ranges, SharcWidth width) {
+    for (const auto range : ranges) { add(range, width); }
+  }
+
+  void coalesce() {
+    for (auto &bank : banks_) {
+      std::ranges::sort(bank, {}, &CodeRange::first);
+      auto output = bank.begin();
+      for (const auto range : bank) {
+        if (output != bank.begin() && range.first <= (output - 1)->end) {
+          auto &end = (output - 1)->end;
+          end = std::max(end, range.end);
+        } else {
+          *output++ = range;
+        }
+      }
+      bank.erase(output, bank.end());
+    }
+  }
+
+  [[nodiscard]] bool overlaps(SharcAccess access) const {
+    const auto target = sharc_memory_view(access);
+    const auto &bank = banks_.at(target.bank);
+    const auto range =
+        std::ranges::find_if(bank, [target](const auto &item) { return item.end > target.cell; });
+    return range != bank.end() && range->first < target.cell + target.cells;
+  }
+
+private:
+  static constexpr auto bank_count = 4U;
+  std::array<std::vector<CodeRange>, bank_count> banks_{};
+};
+
+CodeAliases boot_code_aliases(bool visa) {
+  CodeAliases aliases;
+  if (visa) {
+    aliases.add(visa_jump, SharcWidth::wide48);
+    aliases.add(visa_spans, SharcWidth::short16);
+  } else {
+    aliases.add(boot_spans, SharcWidth::wide48);
+    aliases.add(setup_spans, SharcWidth::wide48);
+    aliases.add(stream_spans, SharcWidth::wide48);
+    aliases.add(finalizer_spans, SharcWidth::wide48);
+  }
+  aliases.coalesce();
+  return aliases;
+}
+
+CodeAliases application_code_aliases(unsigned int transport, bool sport) {
+  CodeAliases aliases;
+  aliases.add(dai_vector, SharcWidth::wide48);
+  aliases.add(dai_handler, SharcWidth::short16);
+  if (sport) {
+    aliases.add(sport_vectors.at(transport), SharcWidth::wide48);
+    aliases.add(visa_foreground_loop, SharcWidth::short16);
+    aliases.add(idp_block_callbacks, SharcWidth::short16);
+    aliases.add(sport_handlers.at(transport), SharcWidth::short16);
+    aliases.add(sport_phase_bank, SharcWidth::short16);
+    const auto body = sport_bodies.at(transport);
+    aliases.add(CodeRange{.first = body.front().code.first, .end = body.back().code.end},
+                SharcWidth::short16);
+    for (const auto &section : body) { aliases.add(section.targets, SharcWidth::short16); }
+  } else {
+    aliases.add(visa_application_spans(visa_application_code.at(transport)), SharcWidth::short16);
+  }
+  aliases.coalesce();
+  return aliases;
+}
+
+const CodeAliases &
+prepared_code_aliases(bool visa, std::optional<unsigned int> transport, bool sport) {
+  if (transport) {
+    if (sport) {
+      static const std::array aliases{application_code_aliases(0, true),
+                                      application_code_aliases(1, true)};
+      return aliases.at(*transport);
+    }
+    static const std::array aliases{application_code_aliases(0, false),
+                                    application_code_aliases(1, false)};
+    return aliases.at(*transport);
+  }
+  static const std::array aliases{boot_code_aliases(false), boot_code_aliases(true)};
+  return aliases.at(static_cast<std::size_t>(visa));
+}
+
+void check_code_alias(SharcAccess access,
+                      bool visa,
+                      std::optional<unsigned int> transport,
+                      bool sport) {
+  if (!prepared_code_aliases(visa, transport, sport).overlaps(access)) { return; }
+  std::ostringstream message;
+  message << "SHARC RAM write to word 0x" << std::hex << access.address
+          << " aliases prepared instructions";
+  throw std::runtime_error(message.str());
 }
 
 }
@@ -707,8 +768,7 @@ void SharcStartup::prepare_visa(sharc::Core &core, unsigned int transport) {
     if (!rates.core) { throw std::runtime_error("SHARC application clocks are unsettled"); }
     application_.bind_source_clock(*rates.core);
   }
-  application_entry_ = application_code.first;
-  application_end_ = application_code.end;
+  application_transport_ = application ? std::optional{transport} : std::nullopt;
   stage_ = application ? Stage::application : Stage::visa;
 }
 
@@ -1077,10 +1137,7 @@ bool SharcStartup::write(sharc::MemorySpace space,
       return true;
     }
     if (stage_ != Stage::foreground && access.address >= normal_ram_first) {
-      check_code_alias(access,
-                       stage_ == Stage::visa,
-                       {.first = application_entry_, .end = application_end_},
-                       sport_entry_ != 0);
+      check_code_alias(access, stage_ == Stage::visa, application_transport_, sport_entry_ != 0);
     }
     check_bound_data_width(access);
     memory_.write(access, value);

@@ -394,6 +394,13 @@ ID  State    Current evidence / remaining work
              ordered board records, and all 8,192 stamped DAC frames.
              Local Release, ASan/UBSan and TSan checks cover the installed
              owners, rollback, tied publication and the existing PRU polls.
+             Paired publication admits and commits the complete quiet serial
+             interval once. A rejected shorter candidate leaves both
+             serial clocks and DMA untouched. The SHARC write guard resolves
+             prepared instructions to physical bank intervals once per
+             startup layout. Six layouts match 18,874,368 address and width
+             decisions from the prior guard. Scalar wire, paired board and
+             owner publication checks pass in Release, ASan/UBSan and TSan.
              SHARC pin abf2dfc qualifies linear Classic Type 5a reads of
              FADDR and DADDR, including SISD and SIMD lane predicates.
              Installed core checks cover exact grouped and stepped progress,

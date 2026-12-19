@@ -280,10 +280,25 @@ SerialReplay replay_at_owner_deadlines(bool batch) {
       peer.application.advance(1);
     }
     const auto left = std::min(clocks - clock, owner_period - (clock % owner_period));
-    const auto held =
-        batch ? source.application.advance_quiet_serial_with(
-                    peer.application, result.capture.endpoint(), static_cast<std::uint32_t>(left))
-              : 0;
+    std::uint32_t held = 0;
+    if (batch) {
+      const auto limit = static_cast<std::uint32_t>(left);
+      const auto quiet = source.application.quiet_serial_clocks(
+          peer.application, result.capture.endpoint(), limit);
+      if (quiet < limit) {
+        require(!source.application.advance_exact_quiet_serial_with(
+                    peer.application, result.capture.endpoint(), limit) &&
+                    source.application.quiet_serial_clocks(
+                        peer.application, result.capture.endpoint(), limit) == quiet,
+                "Refusing an exact interval consumed a quiet prefix");
+      }
+      if (quiet != 0) {
+        require(source.application.advance_exact_quiet_serial_with(
+                    peer.application, result.capture.endpoint(), quiet),
+                "The complete certified quiet interval was refused");
+        held = quiet;
+      }
+    }
     if (held != 0) {
       result.grouped += held;
       clock += held;

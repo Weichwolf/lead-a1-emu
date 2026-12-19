@@ -298,7 +298,19 @@ std::uint32_t SharcApplicationIo::advance_quiet_serial_with(SharcApplicationIo &
                                                             SerialPeer external,
                                                             std::uint32_t limit) {
   const auto clocks = quiet_serial_clocks(peer, external, limit);
-  if (clocks == 0) { return 0; }
+  if (clocks != 0) { age_quiet_serial(peer, clocks); }
+  return clocks;
+}
+
+bool SharcApplicationIo::advance_exact_quiet_serial_with(SharcApplicationIo &peer,
+                                                         SerialPeer external,
+                                                         std::uint32_t clocks) {
+  if (clocks == 0 || quiet_serial_clocks(peer, external, clocks) != clocks) { return false; }
+  age_quiet_serial(peer, clocks);
+  return true;
+}
+
+void SharcApplicationIo::age_quiet_serial(SharcApplicationIo &peer, std::uint32_t clocks) {
   if (!serial_dma_ || !peer.serial_dma_ || !source_clock_ || !peer.source_clock_) {
     throw std::logic_error("SHARC quiet serial owners disappeared");
   }
@@ -307,7 +319,6 @@ std::uint32_t SharcApplicationIo::advance_quiet_serial_with(SharcApplicationIo &
       !peer.source_clock_->advance_after_samples(peer.pcg_, clocks)) {
     throw std::logic_error("SHARC quiet serial interval changed after admission");
   }
-  return clocks;
 }
 
 void SharcApplicationIo::advance_serial_with(SharcApplicationIo &peer,
