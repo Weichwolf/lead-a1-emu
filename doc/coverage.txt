@@ -894,10 +894,11 @@ ID  State    Current evidence / remaining work
              They repeat the Slot A note and release through JACK. Whole-VM
              Program Store persistence is tracked in item 7. See Lead A1
              #3, comment 7826448695.
-             VM 1ddb8f9 with ARMv5 786b48b and SHARC 06b5aaf repeats both
-             DSP PCs, retirement counts and FLAG levels at the same tick
-             across two normal Linux JACK launches. Each original UART
-             consumes all nine Slot A bytes. See #2, comment 7868230938.
+             VM 6d919ba with ARMv5 786b48b and SHARC 98b09fe repeats both
+             DSP PCs, retirement counts and high FLAG0/FLAG1 at tick
+             88,564,249 across two normal Linux JACK launches. Each
+             original UART consumes all nine Slot A bytes. See #2,
+             comment 7874924413.
              The first complete Program Store and its fresh process repeat
              both DSP readiness records at cycle 88,564,249. The fresh
              process opens the byte-identical written EEPROM and receives
@@ -2016,11 +2017,14 @@ ID  State    Current evidence / remaining work
              of scheduled CPU. Samples in generated code account for
              2.470, 0.611 and 0.617 s of user CPU respectively. Sampled
              synchronization accounts for 0.430, 0.215 and 0.315 s.
-             The preceding pinned Linux executable repeats the Slot A note
-             and release after restart. JACK matches 2,420 and 2,421
-             nonzero stereo DAC frames at 48 kHz. The last periodic
-             reports show 24,267 and 19,170 underfilled periods, and 61
-             and zero xruns. See #2, comment 7868230938.
+             VM 6d919ba repeats the Slot A E4 note and release after
+             restart on isolated 48 kHz JACK dummy servers. Its two
+             launches match 2,418 and 2,419 nonzero stereo DAC frames.
+             The first nonzero JACK PCM follows Note-on after 10.229 and
+             13.387 s. At DAC frame 4,608 the VM reports 19,132 and
+             23,279 underfilled periods and zero and 77 callback xruns.
+             The complete driver logs report two and 85 timed xruns.
+             See #347, comment 7874920853.
              JACK starts PCM after four playback
              periods are queued and accepts MIDI during that prefill.
              An isolated JACK check verifies the first four ordered PCM
