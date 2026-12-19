@@ -1683,6 +1683,19 @@ ID  State    Current evidence / remaining work
              The earlier checked ELF probe runs both original ARM0 entries
              to the first RSTYPE read and compares all RAM with the ARM926
              trace. See a1r-hardware.txt.
+             The native scalar and paired OS application traces verify
+             all 28,528 DSP0 and 28,447 DSP1 boot DMA words against the
+             original CODE stream hashes. Both write the initial and
+             terminal 384-word vector windows at 0x92000 and reproduce
+             the archived FLAG1 and FLAG0 handoff sequence. Native
+             scalar and paired board timestamps match. See Lead A1 #5,
+             comment 7858841051.
+             SHARC 84d8dbe matches the archived original ARM command,
+             IDP block, DAI completion and P2 trace in Release,
+             ASan/UBSan and TSan. An independent core restores the
+             pending Classic P2 delay slot and returns through the
+             original VISA handler to the same foreground state and RAM
+             ring. The normal reference inputs and core mode are retained.
              Earlier software-entry, handoff, SPI bootstrap and application
              traces used explicit inputs and the former local cores. Reconnect
              those regression oracles to the external core bindings.
@@ -2021,6 +2034,15 @@ ID  State    Current evidence / remaining work
              VM 00a1d1b restart. The last periodic reports have 80,964 and
              47,957 PCM underfills, with 210 and zero backend xruns
              respectively. See Lead A1 #3, comment 7833397443.
+             With SHARC 5870269 and a local native object provider, two
+             fresh normal ARM0 processes agree on both DSP readiness
+             states. Each consumes the exact nine Slot A MIDI bytes.
+             JACK matches 2,416 and 2,420 nonzero stereo frames to the
+             respective 48 kHz DAC captures. The restart reuses all
+             2,048 native SHARC objects from the first process. The last
+             periodic reports record 21,974 and 24,372 active PCM
+             underfills. The JACK driver logs one and four xruns.
+             See Lead A1 #3, comment 7858819927.
              Other slot and output routes, sustained playback and
              real-time throughput remain open.
              The opt-in DAC capture also reports JACK queue reserve at
