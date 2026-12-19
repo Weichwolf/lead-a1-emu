@@ -17,6 +17,10 @@ Native processor libraries, GPL-3.0-only:
   licenses/sharc. See those notices for LLVM and other dependency attribution.
   Include corresponding source and notices when redistributing binaries.
 
+The macOS LLVM 19 header adapter backports LLVM's aligned-buffer change from
+6a5dd04013a1442ed4c5861216c8c67a81f37ed0. The generated header retains the
+installed LLVM source notice and Apache-2.0 WITH LLVM-exception license.
+
 LZO 2.10 / miniLZO, Markus F. X. J. Oberhumer, GPL-2.0-or-later:
   https://www.oberhumer.com/opensource/lzo/
   Pinned source archive in doc/dependencies.json. Notice in LICENSES/LZO-GPL2.txt.

@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-only
 find_package(Git REQUIRED)
 find_package(LLVM 19.1 CONFIG REQUIRED GLOBAL)
+if(APPLE)
+  include("${CMAKE_CURRENT_LIST_DIR}/LLVM19Darwin.cmake")
+endif()
 set(manifest "${CMAKE_CURRENT_LIST_DIR}/native-cores.json")
 file(READ "${manifest}" lead_a1_native_cores)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${manifest}")

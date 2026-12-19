@@ -5,7 +5,6 @@
 
 #include <cerrno>
 #include <cstddef>
-#include <fcntl.h>
 #include <filesystem>
 #include <fstream>
 #include <ios>
@@ -14,15 +13,22 @@
 #include <llvm/Support/raw_ostream.h>
 #include <span>
 #include <stdexcept>
-#include <sys/file.h>
-#include <sys/stat.h>
 #include <system_error>
 #include <unistd.h>
 #include <utility>
 #include <vector>
+#if defined(__APPLE__)
+#include <sys/fcntl.h>
+#else
+#include <fcntl.h>
+#include <sys/file.h>
+#endif
 
 namespace lead_a1 {
 namespace {
+
+constexpr unsigned permissions =
+    unsigned{llvm::sys::fs::owner_read} | unsigned{llvm::sys::fs::owner_write};
 
 void check(llvm::Error error) {
   if (error) { throw std::runtime_error(llvm::toString(std::move(error))); }
@@ -63,8 +69,7 @@ std::vector<std::byte> read_eeprom_image(const std::filesystem::path &path) {
 // The lock inode stays fixed when publication atomically replaces the image.
 EepromFile::EepromFile(const std::filesystem::path &path)
     : path_(std::filesystem::canonical(path)),
-      lock_(::open(
-          (path_.string() + ".lock").c_str(), O_RDWR | O_CREAT | O_CLOEXEC, S_IRUSR | S_IWUSR)) {
+      lock_(::open((path_.string() + ".lock").c_str(), O_RDWR | O_CREAT | O_CLOEXEC, permissions)) {
   if (lock_ < 0) {
     throw std::system_error(errno, std::generic_category(), "Open EEPROM working-copy lock");
   }
@@ -87,8 +92,6 @@ void EepromFile::publish(std::span<const std::byte> image) const {
   if (image.size() != SerialEeprom::size) {
     throw std::invalid_argument("The EEPROM working copy requires a complete image");
   }
-  constexpr unsigned permissions =
-      unsigned{llvm::sys::fs::owner_read} | unsigned{llvm::sys::fs::owner_write};
   const auto destination = path_.string();
   auto file = llvm::sys::fs::TempFile::create(destination + ".tmp-%%%%%%", permissions);
   if (!file) { check(file.takeError()); }

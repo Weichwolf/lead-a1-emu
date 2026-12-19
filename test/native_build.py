@@ -19,7 +19,9 @@ def main():
     parser.add_argument("--build", type=Path, required=True)
     parser.add_argument("--sanitizer", required=True)
     parser.add_argument("--nm", required=True)
-    parser.add_argument("--readelf", required=True)
+    inspector = parser.add_mutually_exclusive_group(required=True)
+    inspector.add_argument("--readelf")
+    inspector.add_argument("--objdump")
     parser.add_argument("--binary", required=True)
     parser.add_argument("--native", action="append", required=True)
     args = parser.parse_args()
@@ -32,8 +34,11 @@ def main():
         owned = source.is_relative_to(root / "src") or source.is_relative_to(root / "test")
         native_count += source.name == "minilzo.c"
         label = entry["file"]
-        for flag in ("-fstack-protector-strong", "-fstack-clash-protection", "-Wformat=2",
-                     "-Werror=format-security", "-D_FORTIFY_SOURCE=3"):
+        hardening_flags = ["-fstack-protector-strong", "-Wformat=2",
+                           "-Werror=format-security", "-D_FORTIFY_SOURCE=3"]
+        if args.readelf:
+            hardening_flags.append("-fstack-clash-protection")
+        for flag in hardening_flags:
             require(flag in flags, f"Missing {flag}: {label}")
         require("-fPIC" in flags or "-fPIE" in flags, f"Missing PIC/PIE: {label}")
         if owned:
@@ -56,12 +61,18 @@ def main():
                     f"Native dependency lacks ASan/UBSan object hooks: {archive}")
         elif args.sanitizer == "thread":
             require("__tsan_" in symbols, f"Native dependency lacks TSan object hooks: {archive}")
-    elf = subprocess.check_output([args.readelf, "--file-header", "--program-headers",
-                                   "--dynamic", args.binary], text=True)
-    require("Type:                              DYN" in elf and "PIE" in elf, "Non-PIE executable")
-    require("GNU_RELRO" in elf and "BIND_NOW" in elf, "Missing full RELRO")
-    stack = [line for line in elf.splitlines() if "GNU_STACK" in line]
-    require(len(stack) == 1 and " RW " in stack[0] and "RWE" not in stack[0], "Executable stack")
+    if args.objdump:
+        header = subprocess.check_output([args.objdump, "--macho", "--private-header", args.binary],
+                                         text=True).split()
+        require("EXECUTE" in header and "PIE" in header, "Non-PIE Mach-O executable")
+        require("ALLOW_STACK_EXECUTION" not in header, "Executable stack")
+    else:
+        elf = subprocess.check_output([args.readelf, "--file-header", "--program-headers",
+                                       "--dynamic", args.binary], text=True)
+        require("Type:                              DYN" in elf and "PIE" in elf, "Non-PIE executable")
+        require("GNU_RELRO" in elf and "BIND_NOW" in elf, "Missing full RELRO")
+        stack = [line for line in elf.splitlines() if "GNU_STACK" in line]
+        require(len(stack) == 1 and " RW " in stack[0] and "RWE" not in stack[0], "Executable stack")
     print(f"Verified native instrumentation and hardening across {len(commands)} translation units")
 
 

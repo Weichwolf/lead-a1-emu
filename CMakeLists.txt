@@ -15,10 +15,24 @@ foreach(language C CXX)
   endif()
 endforeach()
 include(cmake/Quality.cmake)
-find_program(LEAD_A1_CLANG_TIDY NAMES clang-tidy-19 REQUIRED)
-find_program(LEAD_A1_CLANG_FORMAT NAMES clang-format-19 REQUIRED)
-find_program(LEAD_A1_LLVM_NM NAMES llvm-nm-19 REQUIRED)
-find_program(LEAD_A1_LLVM_READELF NAMES llvm-readelf-19 REQUIRED)
+if(APPLE)
+  get_filename_component(lead_a1_llvm_bin "${CMAKE_CXX_COMPILER}" DIRECTORY)
+  find_program(LEAD_A1_CLANG_TIDY NAMES clang-tidy-19 clang-tidy
+    PATHS "${lead_a1_llvm_bin}" NO_DEFAULT_PATH REQUIRED)
+  find_program(LEAD_A1_CLANG_FORMAT NAMES clang-format-19 clang-format
+    PATHS "${lead_a1_llvm_bin}" NO_DEFAULT_PATH REQUIRED)
+  find_program(LEAD_A1_LLVM_NM NAMES llvm-nm-19 llvm-nm
+    PATHS "${lead_a1_llvm_bin}" NO_DEFAULT_PATH REQUIRED)
+  find_program(LEAD_A1_LLVM_OBJDUMP NAMES llvm-objdump-19 llvm-objdump
+    PATHS "${lead_a1_llvm_bin}" NO_DEFAULT_PATH REQUIRED)
+  set(lead_a1_native_inspector --objdump "${LEAD_A1_LLVM_OBJDUMP}")
+else()
+  find_program(LEAD_A1_CLANG_TIDY NAMES clang-tidy-19 REQUIRED)
+  find_program(LEAD_A1_CLANG_FORMAT NAMES clang-format-19 REQUIRED)
+  find_program(LEAD_A1_LLVM_NM NAMES llvm-nm-19 REQUIRED)
+  find_program(LEAD_A1_LLVM_READELF NAMES llvm-readelf-19 REQUIRED)
+  set(lead_a1_native_inspector --readelf "${LEAD_A1_LLVM_READELF}")
+endif()
 find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
 find_package(Threads REQUIRED)
 include(cmake/Dependencies.cmake)
@@ -211,7 +225,7 @@ if(BUILD_TESTING)
   target_link_libraries(lead-a1-sharc-image-cache-test PRIVATE LLVM lead_a1_board)
   add_executable(lead-a1-arm-cache-test test/arm_native_cache_test.cpp)
   target_include_directories(lead-a1-arm-cache-test PRIVATE src)
-  target_link_libraries(lead-a1-arm-cache-test PRIVATE lead_a1_quality lead_a1_vm armv5::core LLVM)
+  target_link_libraries(lead-a1-arm-cache-test PRIVATE lead_a1_quality lead_a1_vm LLVM lead_a1_board)
   add_test(NAME arm_native_object_reuse COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/test/arm_native_cache_test.py" $<TARGET_FILE:lead-a1-arm-cache-test>)
   list(APPEND hardware_tests lead-a1-arm-cache-test)
@@ -243,7 +257,7 @@ if(BUILD_TESTING)
   add_test(NAME native_build COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/test/native_build.py"
     --build "${CMAKE_CURRENT_BINARY_DIR}" --sanitizer "${LEAD_A1_SANITIZER}"
-    --nm "${LEAD_A1_LLVM_NM}" --readelf "${LEAD_A1_LLVM_READELF}"
+    --nm "${LEAD_A1_LLVM_NM}" ${lead_a1_native_inspector}
     --binary $<TARGET_FILE:lead-a1-emu> --native $<TARGET_FILE:lead_a1_lzo>
     --native $<TARGET_FILE:armv5::core> --native $<TARGET_FILE:sharc::core>)
   add_test(NAME bootstrap_python COMMAND "${Python3_EXECUTABLE}" -B -m unittest

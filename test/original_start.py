@@ -25,6 +25,11 @@ def check_rss(peak_kib, limit_mib):
         raise ValueError(f"ARM0 peak RSS {peak_kib / 1024:.1f} MiB exceeds {limit_mib} MiB")
 
 
+def reaped_peak_rss_kib():
+    peak = getrusage(RUSAGE_CHILDREN).ru_maxrss
+    return peak // 1024 if sys.platform == "darwin" else peak
+
+
 def run(emulator, bundle, limit_mib):
     command = [emulator, str(bundle)]
     timeout = 1200
@@ -37,9 +42,7 @@ def run(emulator, bundle, limit_mib):
                 except subprocess.TimeoutExpired:
                     check_rss(peak_rss_kib(child.pid), limit_mib)
                     continue
-                # Linux retains the maximum RSS of reaped children, including
-                # any peak between the last sample and the process exit.
-                check_rss(getrusage(RUSAGE_CHILDREN).ru_maxrss, limit_mib)
+                check_rss(reaped_peak_rss_kib(), limit_mib)
                 return subprocess.CompletedProcess(command, child.returncode, stdout, stderr)
             raise subprocess.TimeoutExpired(command, timeout)
         finally:
@@ -70,7 +73,7 @@ def main(emulator, limit_mib):
         result = run(emulator, bundle, limit_mib)
         if result.returncode != 1 or result.stderr.strip() != expected:
             raise ValueError(f"Unexpected original firmware stop: {result}")
-    peak_mib = getrusage(RUSAGE_CHILDREN).ru_maxrss / 1024
+    peak_mib = reaped_peak_rss_kib() / 1024
     print(f"ARM0 peak RSS {peak_mib:.1f} MiB across both launches (limit {limit_mib} MiB)")
     return 0
 

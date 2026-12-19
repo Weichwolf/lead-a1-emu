@@ -13,8 +13,12 @@ target_compile_options(lead_a1_quality INTERFACE
   -Wimplicit-fallthrough -Wnon-virtual-dtor -Wold-style-cast
   -Woverloaded-virtual -Wextra-semi -Wvla -Wswitch-enum -Wswitch-default
   -ffp-contract=off -fno-omit-frame-pointer)
-target_link_options(lead_a1_quality INTERFACE
-  -Wl,--fatal-warnings -Wl,-z,defs)
+if(APPLE)
+  target_compile_options(lead_a1_quality INTERFACE $<$<COMPILE_LANGUAGE:CXX>:-fexperimental-library>)
+  target_link_options(lead_a1_quality INTERFACE -fexperimental-library -Wl,-fatal_warnings)
+else()
+  target_link_options(lead_a1_quality INTERFACE -Wl,--fatal-warnings -Wl,-z,defs)
+endif()
 
 if(LEAD_A1_SANITIZER STREQUAL "address-undefined")
   set(lead_a1_sanitizers "address,undefined,float-divide-by-zero,unsigned-integer-overflow,implicit-conversion")
