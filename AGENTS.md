@@ -6,10 +6,16 @@
 - Use the Nord Lead A1R as the first firmware behavior reference. Execute
   unmodified Nord Lead A1 OS 1.36 firmware. Do not substitute a host synthesizer,
   scripted MIDI replies or silently successful peripheral stubs.
-- The target is a firmware VM. Start at a verified original OS entry with a
-  reproducible VM-supplied handoff. Use firmware execution to establish required
-  instructions, guest-visible memory, clocks, signals and I/O. A physical reset
-  path and complete board reconstruction are optional reference work.
+- Build a firmware VM in the Blofeld sense. Start at the verified original ARM0
+  entry with a reproducible VM-supplied handoff. Implement the memory, device
+  state, timing and I/O the firmware can observe. Keep physical reset and
+  detailed pin and clock models as reference evidence wherever a coarser
+  implementation preserves those observations.
+- Run the application in prepared native blocks. Bound each processor's work
+  by observable effects and dependencies. Keep local DMA and clock work with
+  its owner when possible. Qualify coarser serial and scheduling paths against
+  the reference with bit-exact PCM, timed guest effects, fault and retry behavior,
+  and measure throughput without the detailed trace enabled.
 - Base firmware-facing behavior on original execution, independent expectations
   and relevant device documentation. Attribute physical observations to their
   model and revision. Diagnose failed startup or operation at the first
@@ -22,9 +28,12 @@
   src/vi for the Lead A1 board and processor bindings, and src/host for host
   runtime services as they are integrated.
 - Use the pinned armv5::core and sharc::core targets from Weichwolf/armv5 and
-  Weichwolf/sharc. Keep one independent SHARC instance per DSP. Develop generic
-  core changes in their own repositories under the shared issue/branch workflow,
-  then update the pinned revisions and verify Lead A1 integration.
+  Weichwolf/sharc. Keep one independent SHARC instance per DSP. Follow the
+  cpu12 and dsp56300 model. Cores own processor semantics and expose generic
+  execution, memory and I/O contracts. The VM caller owns the
+  instrument's memory backing, device behavior, clocks and cross-core scheduling.
+  Develop generic core changes in their own repositories under the shared
+  issue/branch workflow, then update the pins and verify Lead A1 integration.
 - Separate CPU/DSP cores, board/scheduler, host MIDI/audio and UI. Future audio
   callbacks must not allocate or throw. Run as a regular user.
 - SIMD acceleration and multiple host cores are optional design choices; the

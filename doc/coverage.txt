@@ -368,6 +368,9 @@ ID  State    Current evidence / remaining work
 2   partial  The executable prepares and runs owned programs using armv5::core
              and two independent sharc::core instances. Board calendar, panel,
              SPI links, DMA, memory and peripheral models have component checks.
+             Word- and frame-level serial progress and owner-local DMA
+             windows still need original-workload qualification against the
+             detailed reference. See Lead A1 #2.
              Idle DMA intervals preserve bus phase, producer priority and the
              first following grant. Pending control writes and active requests
              retain clock-by-clock arbitration.
@@ -1970,7 +1973,9 @@ ID  State    Current evidence / remaining work
 5   partial  The headless VM requires a 48 kHz representative polyphonic
              render at 2x real time and the same live JACK workload with no
              underruns or xruns. Whole-VM throughput and live reserve are
-             pending qualification. JACK starts PCM after four playback
+             pending qualification. A matched post-readiness throughput
+             comparison with the detailed board trace disabled remains open.
+             JACK starts PCM after four playback
              periods are queued and accepts MIDI during that prefill.
              An isolated JACK check verifies the first four ordered PCM
              periods and reports an underrun when the active queue drains.

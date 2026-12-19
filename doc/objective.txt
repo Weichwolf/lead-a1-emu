@@ -9,9 +9,12 @@ programs generate instrument behavior and audio.
 Implement the instruction, state and device behavior exercised by this
 firmware. Use original execution, independent expectations and relevant
 device documentation as evidence. Model software-visible effects and timing
-where they affect the guest. Diagnose unsupported accesses with address,
-operation, PC and execution context. Preserve failures explicitly, including
-missing inputs and device behaviors that are still under investigation.
+where they affect the guest. Physical board models provide reference evidence.
+Advance the production VM at firmware-visible boundaries and use coarser
+device operations wherever they preserve the same guest and host observations.
+Diagnose unsupported accesses with address, operation, PC and execution
+context. Preserve failures explicitly, including missing inputs and device
+behaviors that are still under investigation.
 
 1. Pin the official firmware and applicable manual and factory data by
    origin, size and SHA-256. Decode the original images and document the
@@ -20,10 +23,11 @@ missing inputs and device behaviors that are still under investigation.
 2. Execute with armv5::core and two independent sharc::core instances. Run
    each SHARC instance on its own execution thread. Keep generic instruction,
    architectural state, exception and processor semantics in the respective
-   core repositories. In lead-a1-emu, compose the firmware-facing memory,
-   peripherals, clocks, interprocessor links and deterministic scheduling.
-   Execute firmware in prepared native blocks. Bound owner execution and
-   publication by guest-visible memory, DMA, interrupt and serial events.
+   core repositories. The VM caller supplies firmware-specific memory
+   backing, peripheral behavior, clocks, interprocessor links and scheduling
+   through the cores' public contracts. Execute firmware in prepared native
+   blocks. Keep owner-local work within its execution window and synchronize
+   where another owner can observe an effect or change the result.
    Verify the pinned integration and preserve guest-visible ordering, faults
    and arithmetic.
 3. Start the original OS through the normal application entry point. Reach
@@ -42,8 +46,9 @@ missing inputs and device behaviors that are still under investigation.
    rendering under a representative polyphonic MIDI workload. Run the same
    workload live over JACK with zero PCM underruns and zero backend xruns.
    Compare optimized runs with the reference PCM and guest-visible event
-   timing. Measure time spent in native blocks and owner synchronization
-   separately for ARM and both SHARCs.
+   timing. Measure throughput after readiness with detailed tracing disabled.
+   Measure time spent in native blocks and owner synchronization separately
+   for ARM and both SHARCs.
 6. The optional native parameter viewer follows observed firmware state
    through a versioned atomic snapshot. When connecting it to the VM, show
    unknown, missing and stale values explicitly and qualify restart and
