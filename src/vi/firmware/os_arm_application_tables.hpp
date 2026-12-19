@@ -1839,6 +1839,14 @@ inline constexpr auto a1r_sysex_live_program_ranges = std::to_array<ArmRange>({
     {.start = 0xc017c04c, .end = 0xc017c05c}, {.start = 0xc017c070, .end = 0xc017c080},
 });
 
+// Original Program Read decoder and catalog-provider entry checked with ARM926.
+inline constexpr auto a1r_sysex_read_program_ranges = std::to_array<ArmRange>({
+    {.start = 0xc0015d04, .end = 0xc0015d28},
+    {.start = 0xc0157b30, .end = 0xc0157bb0},
+    {.start = 0xc0157fb0, .end = 0xc0158004},
+    {.start = 0xc0169010, .end = 0xc016908c},
+});
+
 // Original phase-three SysEx message dispatch checked with ARM926.
 inline constexpr auto a1r_sysex_dispatch_ranges = std::to_array<ArmRange>({
     {.start = 0xc0013b2c, .end = 0xc0013bd4},
@@ -9435,6 +9443,16 @@ inline constexpr auto a1r_mmu_jumps = std::to_array<RuntimeJump>({
     {.source_group = 0xc0170000, .target = 0xc01560d8},
     {.source_group = 0xc0170000, .target = 0xc01560f0},
     {.source_group = 0xc0178000, .target = 0xc0157bdc},
+    // Original Program Read command and catalog-provider entry.
+    {.source_group = 0xc0120000, .target = 0xc0015d20},
+    {.source_group = 0xc0150000, .target = 0xc0157b30},
+    {.source_group = 0xc0150000, .target = 0xc0158000},
+    {.source_group = 0xc0150000, .target = 0xc0169010},
+    {.source_group = 0xc0158000, .target = 0xc0169030},
+    {.source_group = 0xc0168000, .target = 0xc0015d04},
+    {.source_group = 0xc0168000, .target = 0xc0157fb0},
+    {.source_group = 0xc0178000, .target = 0xc0157b3c},
+    {.source_group = 0xc0178000, .target = 0xc0157fc0},
 });
 
 inline constexpr std::size_t a1r_startup_mmu_range_count = 85;
