@@ -2269,8 +2269,14 @@ ID  State    Current evidence / remaining work
              The prepared service matches all 9,087 ARM926 PCs and
              311 UART accesses across 157 calls, with registers, CPSR
              and full captured RAM, in all three build configurations.
-             See Lead A1 #3, comment 7859208279. The coupled reply
-             remains under test.
+             See Lead A1 #3, comment 7859208279. With VM e8a1b91,
+             ARMv5 71b151c and SHARC 84d8dbe, a fresh normal ARM0
+             process opens the original Store image, repeats both DSP
+             readiness records at tick 88,564,249 and reads all 11
+             request bytes. JACK delivers the original 155-byte Program
+             1:1 reply. All reply bytes match the independent ARM926
+             UART trace, and the complete EEPROM before and after
+             Read is byte-identical. See Lead A1 #3, comment 7861642873.
              Installed loader selection, cold update and recovery are
              reference work.
 8   partial  LLVM 19/C++23, mandatory clang-format and clang-tidy, hardening and
