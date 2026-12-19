@@ -485,6 +485,12 @@ ID  State    Current evidence / remaining work
              arithmetic fill, rotate wrap and flags after the OR operation.
              The linked Release, ASan/UBSan and TSan gates pass with the
              recurring board calendar update. See SHARC PR #162.
+             SHARC pin 85089ad includes explicit Classic and VISA PC stack
+             pops with optional cache flush, forward VISA DO with MV, MS,
+             TF and SF conditions and DO FOREVER, and Classic parallel
+             FADD/FSUB with FADDR and DADDR transfers. The linked processors,
+             paired board, ARM publication and SHARC image cache pass in
+             Release, ASan/UBSan and TSan. See SHARC PRs #163 to #165.
              SHARC pin 13400d3 exposes per-unit native preparation. The VM
              compiles those units to objects and resolves their cross-unit
              links before installing each image. The isolated SPORT comparison
