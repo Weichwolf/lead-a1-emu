@@ -746,6 +746,10 @@ ID  State    Current evidence / remaining work
              They repeat the Slot A note and release through JACK. Whole-VM
              Program Store persistence is tracked in item 7. See Lead A1
              #3, comment 7826448695.
+             The first complete Program Store and its fresh process repeat
+             both DSP readiness records at cycle 88,564,249. The fresh
+             process opens the byte-identical written EEPROM and receives
+             the original Read request. See item 7 for the response boundary.
              The VM schedules AUXCLK at 19 ARM base cycles per edge,
              using the nominal 456 MHz to 24 MHz startup ratio. Native
              ARM grants can group AUXCLK edges before the next timer
@@ -2165,7 +2169,20 @@ ID  State    Current evidence / remaining work
              original guard at 0xc015c950. Release, ASan/UBSan and TSan
              match 54 independent ARM926 cases and 420 PCs across equal,
              different and forced updates, including flags and stack writes.
-             The complete payload write and restart readback remain open.
+             The normal retry completes the original payload write. The
+             name, kind, all 97 payload bytes and record CRC match the
+             original listener. All 49 changes are in the one selected
+             116-byte Program slot. A fresh ARM0 process opens those exact
+             bytes. It reads all 11 UART bytes of the Read request and stops
+             at 0xc0157b30 in variant 1066 before any JACK MIDI reply.
+             Independent ARM926 requests for three program positions execute
+             the original decoder and pass the requested indices to the
+             catalog provider. The runtime profile declares the observed
+             decoder, constructor, dispatch and catalog-entry transfers.
+             Release, ASan/UBSan and TSan match all 657 ARM926 PCs, full
+             registers, CPSR and captured RAM through the catalog lookup.
+             The full coupled reply remains open. See Lead A1 #3,
+             comment 7858065170.
              Installed loader selection, cold update and recovery are
              reference work.
 8   partial  LLVM 19/C++23, mandatory clang-format and clang-tidy, hardening and
