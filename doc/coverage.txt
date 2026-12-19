@@ -2042,7 +2042,9 @@ ID  State    Current evidence / remaining work
              fixture checks that a native load sees DMA, a subsequent load
              sees the journaled store, and discard restores the bank.
              Finite bank binding and word/frame scheduling still need
-             original-workload throughput evidence.
+             original-workload throughput evidence. The current serial
+             calendar still dispatches bit edges. The production acceptance
+             run must finish with zero bit-edge dispatches.
              VM 6d919ba repeats the Slot A E4 note and release after
              restart on isolated 48 kHz JACK dummy servers. Its two
              launches match 2,418 and 2,419 nonzero stereo DAC frames.

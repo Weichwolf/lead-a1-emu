@@ -85,13 +85,16 @@ or a shorter DSP retirement boundary restores both core snapshots and rolls
 back their uncommitted SRAM writes. Serial clocks keep their fractional phase.
 [Blofeld coupling](https://github.com/Weichwolf/blofeld-emu/blob/3317ffa3e7ce77ffafc198466adc6e056aa23306/src/vi/io/coupling.cpp) · [Lead A1 board](../src/vi/board/mcu_startup_io.cpp)
 
-For settled SPORT and McASP routes, schedule the next word or frame and its
-FIFO, DMA, interrupt and PCM effects. The producing owner advances the local
-clock phase and publishes timestamped payloads. DMA and the native core use
-the owner's canonical RAM and stop at an earlier deadline if they can
-contend for a bank or observe each other's writes. Re-evaluate the fast path
-on control writes, route changes and partial transfers. Compare those
-boundaries against the pin and clock reference before enabling the path.
+For production serial I/O, schedule timestamped word and frame events from
+the configured clock and route. A peer transfer reads the producer's word at
+its DMA fetch boundary and delivers it to the consumer's independently owned
+RAM at the receive DMA boundary. A route to the DAC publishes the completed
+frame. Preserve firmware-visible counters, DMA arbitration, buffer status and
+interrupts, including earlier deadlines for IRQs, routing and contended RAM.
+Recalculate deadlines on clock and control changes. Unsupported production
+routes stop with execution context. The detailed pin and clock path is the
+comparison reference. Production acceptance requires an original replay
+with no individual bit-edge dispatch and matching PCM and ordered events.
 
 Bind PM instruction fetch, PM data and DM with their own address and access
 rules. Map shared physical banks to the same storage and give disjoint banks
