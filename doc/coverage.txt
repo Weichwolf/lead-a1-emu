@@ -506,6 +506,12 @@ ID  State    Current evidence / remaining work
              Decode hold and a precise empty-stack refusal. The linked VM
              passes the scoped processor, paired scheduling and hardening
              checks in Release, ASan/UBSan and TSan. See SHARC PR #166.
+             SHARC pin 9a0f2f0 adds forward full-width VISA DO UNTIL LCE
+             with an existing counter and Classic floating average,
+             absolute sum and absolute difference alongside pipeline
+             register reads. Both installed core fixtures pass together.
+             The linked board and processor checks pass in Release,
+             ASan/UBSan and TSan. See SHARC PRs #167 and #168.
              SHARC pin 13400d3 exposes per-unit native preparation. The VM
              compiles those units to objects and resolves their cross-unit
              links before installing each image. The isolated SPORT comparison
