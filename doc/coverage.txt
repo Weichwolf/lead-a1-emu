@@ -646,8 +646,12 @@ ID  State    Current evidence / remaining work
              and original-firmware replay remain open.
              The board calendar indexes pending events by timestamp, priority
              and source. Owned checks preserve grant bounds and snapshot
-             recovery before and after retirement. The worker mailbox uses an
-             independent futex key for each owner on Linux. Owned jobs verify
+             recovery before and after retirement. A recurring head event
+             shifts only the entries affected by its new deadline. An
+             independent scan matches one million periodic events, and the
+             linked calendar and serial checks pass in Release, ASan/UBSan
+             and TSan. The worker mailbox uses an independent futex key for
+             each owner on Linux. Owned jobs verify
              thread identity, completion and recovery after a reported fault.
              The ARM interrupt controller visits pending enabled sources in
              source order and stops at the lowest eligible channel. The
