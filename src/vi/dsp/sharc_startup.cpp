@@ -700,10 +700,14 @@ void SharcStartup::application_boundaries(sharc::CodeImage &image,
                                           unsigned int transport,
                                           std::optional<std::uint32_t> sport_entry) const {
   auto &variant = image.variants.front();
-  // Every application binding has a scalar entry. This also requests fenced
-  // preparation for cached SPORT sections with no immediate device operands.
+  // On the already-bound SPORT wait image the foreground branch returns to
+  // this same binding. The core can retire it in a grant until the board's
+  // interrupt boundary. The vector still requires ordinary dispatch.
   auto &boundaries = variant.owner_boundaries;
-  boundaries.push_back(variant.entries.front());
+  const auto scalar_entry = sport_entry == visa_application_foreground
+                                ? sport_vectors.at(transport).first
+                                : variant.entries.front();
+  boundaries.push_back(scalar_entry);
   for (const auto &access : sharc::Core::absolute_data_accesses(image)) {
     if (application_.timed_access(access.address)) { boundaries.push_back(access.pc); }
   }
