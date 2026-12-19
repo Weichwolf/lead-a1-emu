@@ -11,7 +11,21 @@ The VM stages the pinned Nord Lead A1 OS 1.36 and enters the original ARM0 code.
 | `src/host` | Link native images and manage host artifacts. Host transport for timestamped MIDI and PCM belongs here. |
 | `armv5::core` and `sharc::core` | Own generic decoding, lowering, execution and architectural processor state. |
 
-The board binds pinned core revisions through their public interfaces. It supplies original code spans, variants and memory layouts. The core repositories own complete ISA coverage, including SHARC ISA/VISA transitions. The two SHARCs have separate memory, reset, interrupt and continuation state even when they execute identical prepared code.
+The VM binds the pinned cores through their public interfaces. As with Blofeld's
+`cpu12` and `dsp56300`, the caller supplies executable spans, variants, memory
+backing, peripheral behavior and event deadlines. ARM926 CP15, MMU and cache
+semantics and the SHARC instruction sequencer, core timer and interrupt entry
+belong to the processors. AINTC, PICR routing, SPI, DMA, SPORT, McASP and their
+board connections belong to the VM. The two SHARCs have separate memory, reset,
+interrupt and continuation state even when they execute identical prepared code.
+
+The production VM needs the effects that the original programs or the host can
+observe. Qualify word- and frame-level serial transfers against the detailed
+clock and pin reference. Retain the issue and completion clocks of visible
+register, DMA, interrupt and PCM effects. An internal clock or pin transition
+needs a shared scheduling boundary only when it can affect another owner's
+execution. Keep local device progress with its owner wherever the guest
+observations and ordering permit it.
 
 ## Processor communication
 
@@ -43,7 +57,7 @@ Isolated replays use the two original OS SPI streams with supplied timing. They 
 
 The startup profile uses ARM base cycles for the shared timeline. It models one ARM cycle per nominal DSP core cycle, eight per DSP input clock during PLL bypass, and a three-cycle interval between eligible SPI DMA grants. The application PCG receives CLKIN from the settled PLL ratio and PCLK at half the DSP core rate. The VM starts their logical phases low at the application handoff. In the isolated transport 0 replay, the original release path enables PCG A and B and produces clock/frame periods of 72/4,608 and 12/4,608 DSP core clocks, respectively. [SHARC startup adapter](../src/vi/dsp/sharc_startup.cpp) · [MCU board I/O](../src/vi/board/mcu_startup_io.cpp)
 
-After both DSP events at a shared clock boundary, the board resolves DAI PB03/04 for PCG B timing and PB01/02 and PB09/10 for bidirectional SPORT data. The programmed SRU routes select the inputs. Transmit lanes publish before receive lanes sample at that boundary. The DMA fabric then services actual SPORT, SPI and PDAP requests on each DSP's RAM bus. The VM starts the rotating order at the SPORT0/1 group. The shared serial event advances the running PCG source clocks one CCLK at a time. Edge-framed SPORTs require a known initial frame level and sample SCLK while establishing that baseline. The VM supplies a quiet external low level to transport 1 PB06 while the pin is an input. Transport 0's left-justified SPORT2 path uses PCG A. [Serial link](../src/vi/dsp/board/sharc_serial_link.cpp) · [Processor links](processor-links.txt) · [SPORT](sharc-sport.txt)
+In the scalar reference, after both DSP events at a shared clock boundary, the board resolves DAI PB03/04 for PCG B timing and PB01/02 and PB09/10 for bidirectional SPORT data. The programmed SRU routes select the inputs. Transmit lanes publish before receive lanes sample at that boundary. The DMA fabric then services actual SPORT, SPI and PDAP requests on each DSP's RAM bus. The VM starts the rotating order at the SPORT0/1 group. The shared serial event advances the running PCG source clocks one CCLK at a time. Edge-framed SPORTs require a known initial frame level and sample SCLK while establishing that baseline. The VM supplies a quiet external low level to transport 1 PB06 while the pin is an input. Transport 0's left-justified SPORT2 path uses PCG A. [Serial link](../src/vi/dsp/board/sharc_serial_link.cpp) · [Processor links](processor-links.txt) · [SPORT](sharc-sport.txt)
 
 Transport 1's SPORT0 DMA request follows the programmed PICR route to P6. At a DSP boundary the core latches the request, enters the uploaded native vector and preserves the interrupted VISA PC. The adapter prepares the foreground loop and the current interrupt-handler ranges with their MODE1 contexts. The handler switches banks and compares the producer index from IDP with its consumer cursor in `I0`. The original initializer establishes that cursor by writing `B0`, which also loads `I0` in the same bank. If the SPORT0 A chain-pointer read arrives during a TCB load, the VM holds the response until the DMA installs the next pointer. [SHARC startup adapter](../src/vi/dsp/sharc_startup.cpp) · [VM execution coverage](coverage.txt)
 
@@ -81,6 +95,10 @@ build/release/original-offline-ram "$firmware" "$eeprom" "$paired_pcm" "$paired_
 cmp "$scalar_pcm" "$paired_pcm"
 cmp "$scalar_trace" "$paired_trace"
 ```
+
+For throughput, omit the optional trace path and use a fresh DAC capture name.
+The fixture reports elapsed time after readiness. Measure cold preparation and
+warm startup separately.
 
 ## Preparation and runtime cost
 
