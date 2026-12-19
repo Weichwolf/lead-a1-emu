@@ -453,6 +453,12 @@ ID  State    Current evidence / remaining work
              selected flags and exact retirement. The VM repeats the linked
              Release, ASan/UBSan and TSan gates with the SRAM alias interval
              and serial publication updates. See SHARC PR #158.
+             SHARC pin 48721ca includes forward full-width VISA DO UNTIL
+             SZ, NOT SZ, AV and NOT AV. Installed core fixtures check the
+             sampled shifter and ALU flags, mixed-width continuation, exact
+             retirement and snapshot replay. The VM checks the linked
+             processors, image cache, paired board and ARM publication in
+             Release, ASan/UBSan and TSan. See SHARC PRs #159 and #160.
              SHARC pin 13400d3 exposes per-unit native preparation. The VM
              compiles those units to objects and resolves their cross-unit
              links before installing each image. The isolated SPORT comparison
