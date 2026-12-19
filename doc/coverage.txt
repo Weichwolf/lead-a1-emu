@@ -372,6 +372,12 @@ ID  State    Current evidence / remaining work
              Lead A1 #14 verifies the gate and retains the original four-note
              PCM and ordered-event replay. Lead A1 #2 resumes VM integration
              after the gate.
+             Standalone SHARC 3bc930f on Linux measures 236.896 ns per K1
+             output and 280.384 ns per matched K6 output with LLVM 19 Release.
+             DSP56300 Exact with native regions measures 70.841 ns in matched
+             K6. Both runs check every output and retain 65,536 output bounds,
+             4,095 accepted interrupts, and zero guest-cycle IRQ delay.
+             See Lead A1 #14, comment 7869291245.
              Word- and frame-level serial progress and owner-local DMA
              windows still need original-workload qualification against the
              detailed reference.
