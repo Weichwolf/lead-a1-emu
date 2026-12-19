@@ -512,6 +512,16 @@ ID  State    Current evidence / remaining work
              register reads. Both installed core fixtures pass together.
              The linked board and processor checks pass in Release,
              ASan/UBSan and TSan. See SHARC PRs #167 and #168.
+             An already-bound SPORT wait can retire its VISA branch in a
+             paired native grant. The SPORT vector keeps its owner fence.
+             Images that require rebinding keep their foreground fence.
+             The installed fixture restores the exact stepped state after
+             three branches in 12 CCLKs, with the last issue at CCLK 8.
+             The original ARM0 replay with SHARC 9a0f2f0 matches readiness,
+             all 27 MIDI bytes, 8,192 stamped DAC frames, and 22,506,739
+             ordered board records. It produces 3,273 active frames after
+             the last Note-off. It takes 1,072.030 s after readiness,
+             including a host thread-placement observation, or 0.000159x.
              SHARC pin 13400d3 exposes per-unit native preparation. The VM
              compiles those units to objects and resolves their cross-unit
              links before installing each image. The isolated SPORT comparison

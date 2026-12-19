@@ -30,6 +30,9 @@ namespace lead_a1 {
 namespace {
 
 constexpr std::uint32_t entry = 0x8c000;
+constexpr std::uint32_t visa_wait = 0x1c47d7;
+constexpr std::array<std::uint32_t, 2> sport_vectors{0x8c038, 0x8c044};
+constexpr std::array<std::uint16_t, 3> wait_branch{0x073e, 0, 0};
 constexpr std::uint32_t ram = 0x92000;
 constexpr std::uint32_t dai_pin = 0x2460;
 constexpr std::uint64_t load_indexed = 0xa00000000000;
@@ -161,6 +164,85 @@ struct PairedRamGrantFixture {
                   dsp.memory.read(outside) == after,
               "The SPORT code guard blocked an unrelated bank 3 data write");
     }
+  }
+
+  static sharc::CodeImage wait_program(std::uint32_t vector) {
+    sharc::CodeVariant variant;
+    variant.entries = {visa_wait};
+    variant.spans = {
+        {.address = vector, .parcels = {0, 0, 0}},
+        {.address = visa_wait,
+         .instruction_set = sharc::InstructionSet::visa,
+         .parcels = std::vector<std::uint16_t>(wait_branch.begin(), wait_branch.end())}};
+    variant.layout.regions = {{.space = sharc::MemorySpace::program,
+                               .view = sharc::MemoryView::instruction,
+                               .first = vector,
+                               .count = 1,
+                               .byte_stride = word_bytes,
+                               .writable = false,
+                               .initialized = true},
+                              {.space = sharc::MemorySpace::program,
+                               .view = sharc::MemoryView::short_instruction,
+                               .first = visa_wait,
+                               .count = wait_branch.size(),
+                               .storage_id = 1,
+                               .byte_stride = sizeof(std::uint16_t),
+                               .writable = false,
+                               .initialized = true}};
+    return {.variants = {std::move(variant)}, .transitions = {}};
+  }
+
+  static void verify_wait_boundaries() {
+    McuStartupIo board(PllResetCause::power_on);
+    for (unsigned int transport = 0; transport < sport_vectors.size(); ++transport) {
+      const auto vector = sport_vectors.at(transport);
+      auto &startup = board.dsp_devices_.at(transport).startup;
+      auto active = wait_program(vector);
+      startup.application_boundaries(active, transport, visa_wait);
+      require(active.variants.front().owner_boundaries == std::vector{vector},
+              "The already-bound SPORT wait still requires scalar issue");
+
+      auto rebind = wait_program(vector);
+      rebind.variants.front().entries.insert(rebind.variants.front().entries.begin(), vector);
+      startup.application_boundaries(rebind, transport, vector);
+      require(rebind.variants.front().owner_boundaries == std::vector{vector, visa_wait},
+              "The native grant could pass the entry that needs the board to rebind it");
+    }
+  }
+
+  static void verify_installed_wait() {
+    constexpr auto vector = sport_vectors.front();
+    constexpr std::uint64_t branch_period = 4;
+    constexpr std::uint64_t branches = 3;
+    constexpr auto bound = (branch_period * branches) - 1;
+    std::array<std::byte, word_bytes> vector_bytes{};
+    auto parcels = wait_branch;
+    McuStartupIo board(PllResetCause::power_on);
+    auto image = wait_program(vector);
+    board.dsp_devices_.front().startup.application_boundaries(image, 0, visa_wait);
+    const auto native = sharc::Core::compile(image, {.callbacks = {}, .owner_io_boundaries = true});
+    sharc::Core core(
+        {.regions = {{.storage_id = 0, .bytes = vector_bytes},
+                     {.storage_id = 1, .bytes = std::as_writable_bytes(std::span(parcels))}},
+         .io = {}});
+    core.reset(visa_wait, sharc::InstructionSet::visa);
+    static_cast<void>(core.install(native, 0));
+    const auto initial = core.save();
+    const auto granted = core.run_until_before_io(bound, sharc::OwnerIoPolicy::local_callbacks);
+    require(!granted.has_fault && !granted.before_owner_io &&
+                granted.progress.instructions == branches &&
+                granted.progress.base_cycles == branches * branch_period &&
+                granted.last_instruction_start == (branches - 1) * branch_period &&
+                core.fixed_point_branch_cycles() == branch_period,
+            "The VISA wait lost a branch, its final issue clock or its continuation");
+    const auto state = core.state();
+    core.restore(initial);
+    for (std::uint64_t count = 0; count < branches; ++count) {
+      const auto stepped = core.run(1);
+      require(stepped.progress.instructions == 1 && stepped.progress.base_cycles == branch_period,
+              "Ordinary VISA wait timing differs from the documented branch period");
+    }
+    require(core.state() == state, "Grouping the SPORT wait changed the DSP state");
   }
 
   static void couple(McuStartupIo &board) {
@@ -704,6 +786,7 @@ int main(int argc, char **argv) try {
     return 0;
   }
   lead_a1::PairedRamGrantFixture::verify_shaper_write_guard();
+  lead_a1::PairedRamGrantFixture::verify_wait_boundaries();
   lead_a1::PairedRamGrantFixture::verify_calendar(false);
   lead_a1::PairedRamGrantFixture::verify_calendar(true);
   lead_a1::PairedRamGrantFixture::verify_timed_entry();
@@ -716,6 +799,7 @@ int main(int argc, char **argv) try {
     throw std::invalid_argument("Expected --calendar-only, --refill-only or no arguments");
   }
   lead_a1::PairedRamGrantFixture::verify();
+  lead_a1::PairedRamGrantFixture::verify_installed_wait();
   lead_a1::PairedRamGrantFixture::verify_calendar_publication();
   lead_a1::PairedRamGrantFixture::verify_variable_publication();
   lead_a1::PairedRamGrantFixture::verify_refill_publication();
