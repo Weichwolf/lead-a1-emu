@@ -230,11 +230,14 @@ void SharcMemory::write(SharcAccess access, std::uint64_t value) try {
     if (!regions_[location.region].mapping.writable) {
       throw std::runtime_error("Read-only SHARC region");
     }
-    auto part = cell(location);
     const auto written = static_cast<std::uint16_t>(selected >> (index * half_bits));
     const auto fragment = static_cast<std::uint16_t>(bits >> (index * half_bits));
-    part.value = static_cast<std::uint16_t>((part.value & ~written) | (fragment & written));
-    part.known |= written;
+    SharcCell part{.value = fragment, .known = written};
+    if (written != std::numeric_limits<std::uint16_t>::max()) {
+      const auto old = cell(location);
+      part.value = static_cast<std::uint16_t>((old.value & ~written) | (fragment & written));
+      part.known |= old.known;
+    }
     next[index] = {.region = location.region, .cell = location.cell, .value = part};
   }
   for (unsigned int index = 0; index < view.cells; ++index) {
