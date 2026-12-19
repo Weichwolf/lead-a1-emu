@@ -614,7 +614,6 @@ void McuStartupIo::synchronize_pwm(std::uint64_t cycles) {
 }
 
 bool McuStartupIo::advance_quiet_prus(std::uint64_t horizon) {
-  constexpr std::uint64_t maximum_poll_slice = 128;
   const auto &schedule = scheduler_.state();
   if (schedule.active || horizon == std::numeric_limits<std::uint64_t>::max()) { return false; }
   auto before = horizon + 1;
@@ -625,23 +624,20 @@ bool McuStartupIo::advance_quiet_prus(std::uint64_t horizon) {
     if (source >= first_pru_event && source < midi_receive_event &&
         prus_[source - first_pru_event].polling()) {
       polling[source - first_pru_event] = true;
-      before = std::min(before, *next + std::min(maximum_poll_slice, before - *next));
     } else {
       before = *next;
     }
   }
   std::array<BoardIdleAdvance, 2> advances{};
   std::size_t count{};
-  std::uint64_t clocks{};
   for (unsigned int index = 0; index < polling.size(); ++index) {
     const auto source = first_pru_event + index;
     const auto next = schedule.sources[source].next;
     if (!polling[index] || !next || *next >= before) { continue; }
     const auto events = before - *next;
     advances[count++] = {.source = source, .events = events, .last = before - 1, .next = before};
-    clocks += events;
   }
-  if (clocks < 2) { return false; }
+  if (count == 0 || (count == 1 && advances[0].events == 1)) { return false; }
   const auto due = std::span(advances).first(count);
   for (const auto &window : due) {
     if (!prus_[window.source - first_pru_event].advance_poll(window.events)) {
