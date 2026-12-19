@@ -3,11 +3,14 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <iterator>
 #include <limits>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 namespace lead_a1 {
 namespace {
@@ -29,6 +32,19 @@ std::optional<BoardEvent> earliest(const BoardScheduleState &state) {
   return result;
 }
 
+auto insertion_point(std::ranges::subrange<std::vector<BoardEvent>::iterator> schedule,
+                     const BoardScheduleState &state,
+                     BoardEvent event) {
+  const auto priority = state.sources[event.source].priority;
+  const auto ordered = [&](BoardEvent previous) {
+    if (previous.timestamp != event.timestamp) { return previous.timestamp < event.timestamp; }
+    const auto earlier_priority = state.sources[previous.source].priority;
+    if (earlier_priority != priority) { return earlier_priority < priority; }
+    return previous.source < event.source;
+  };
+  return std::ranges::partition_point(schedule, ordered);
+}
+
 }
 
 BoardScheduler::BoardScheduler(BoardScheduleState initial) : state_(std::move(initial)) {
@@ -40,16 +56,10 @@ BoardScheduler::BoardScheduler(BoardScheduleState initial) : state_(std::move(in
 }
 
 void BoardScheduler::enqueue(unsigned int source, std::uint64_t timestamp) {
-  const auto &entry = state_.sources[source];
-  const auto ordered = [&](BoardEvent previous) {
-    if (previous.timestamp != timestamp) { return previous.timestamp < timestamp; }
-    const auto priority = state_.sources[previous.source].priority;
-    if (priority != entry.priority) { return priority < entry.priority; }
-    return previous.source < source;
-  };
-  scheduled_.insert(
-      std::ranges::partition_point(scheduled_, ordered),
-      BoardEvent{.timestamp = timestamp, .source = source, .sequence = entry.sequence});
+  const BoardEvent event{
+      .timestamp = timestamp, .source = source, .sequence = state_.sources[source].sequence};
+  const auto position = insertion_point(std::ranges::subrange(scheduled_), state_, event);
+  scheduled_.insert(position, event);
 }
 
 void BoardScheduler::validate() const {
@@ -153,10 +163,20 @@ void BoardScheduler::complete(BoardEvent event, std::optional<std::uint64_t> nex
     throw std::invalid_argument(
         "Board completion needs a future timestamp and unexhausted sequence");
   }
-  scheduled_.erase(scheduled_.begin());
   source.next = next;
   ++source.sequence;
-  if (next) { enqueue(event.source, *next); }
+  const auto head = scheduled_.begin();
+  if (next) {
+    const BoardEvent replacement{
+        .timestamp = *next, .source = event.source, .sequence = source.sequence};
+    const auto following = std::next(head);
+    const auto position =
+        insertion_point(std::ranges::subrange(following, scheduled_.end()), state_, replacement);
+    std::ranges::move(std::ranges::subrange(following, position), head);
+    *std::prev(position) = replacement;
+  } else {
+    scheduled_.erase(head);
+  }
   state_.active.reset();
 }
 
