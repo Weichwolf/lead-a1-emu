@@ -464,6 +464,12 @@ ID  State    Current evidence / remaining work
              retirement and snapshot replay. The VM checks the linked
              processors, image cache, paired board and ARM publication in
              Release, ASan/UBSan and TSan. See SHARC PRs #159 and #160.
+             SHARC pin 43643e1 adds forward VISA DO UNTIL SV and NOT SV.
+             The installed fixtures compare opposing shifter-overflow
+             samples, mixed-width refill and exact snapshot replay. The
+             current linked VM passes the board, processor, image cache
+             and publication checks in Release, ASan/UBSan and TSan.
+             See SHARC PR #161.
              SHARC pin 13400d3 exposes per-unit native preparation. The VM
              compiles those units to objects and resolves their cross-unit
              links before installing each image. The isolated SPORT comparison
