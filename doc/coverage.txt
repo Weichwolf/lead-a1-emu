@@ -552,8 +552,19 @@ ID  State    Current evidence / remaining work
              17,075 and 17,025 PC records, 28 and 26 MMIO operations and
              the final registers. After an authored CP15 clean loop all
              three external RAM hashes match in both runs.
-             The VM uses the default functional cache profile. Original boot
-             and clocked DMA with the optional profile remain open.
+             The normal CLI uses the default functional cache profile.
+             A separately linked 16 KiB factory at ARMv5 71b151c and SHARC
+             f1cea54 completes the original four-note replay from ARM0.
+             Both DSPs become ready at board tick 88,564,249. All 27 UART
+             bytes, 8,192 timestamped DAC frames at 48 kHz and 22,506,739
+             ordered board events match the reference. The comparison
+             includes DMA, FLAG and serial transitions through note release.
+             Readiness to the last DAC frame takes 826.462 s, approximately
+             0.000207 times real time. The optional factory passes the owned
+             native execution check in Release, ASan/UBSan and TSan.
+             Instruction-cache contents, asynchronous write-buffer effects,
+             physical bus waits and optional-cache program persistence
+             remain open.
              ARMv5 pin 8ed6b02 adds an optional word-aligned LDRD/STRD
              profile and identifies it in prepared artifacts. The A1R IRQ
              preparation uses the word-aligned profile. An isolated original
