@@ -142,6 +142,17 @@ std::optional<bool> SharcDaiTiming::output(SharcDaiTimingTap tap) const {
   return value;
 }
 
+bool SharcDaiTiming::routes_from(SharcDaiTimingTap tap, unsigned int source) const {
+  require_clock();
+  if (tap.field >= field_count || (fields(tap.word) & (1U << tap.field)) == 0) {
+    throw std::out_of_range("Unqualified/nonexistent SHARC DAI timing destination");
+  }
+  const auto pending = current_.pending[tap.word];
+  return selector(current_.routes[tap.word], tap.field) == source &&
+         (!pending || pending->half_periods < first_possible_effect ||
+          selector(pending->target, tap.field) == source);
+}
+
 void SharcDaiTiming::source(unsigned int encoding, std::optional<bool> value) {
   if (staged_) { throw std::logic_error("DAI timing source during active instruction"); }
   if (encoding >= low || (group_ == SharcDaiTimingGroup::frame && encoding == frame_reserved)) {

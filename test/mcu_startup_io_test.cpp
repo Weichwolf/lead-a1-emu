@@ -2122,7 +2122,17 @@ void check_cs3_sharc_receiver() {
   configure(ppen, pdap_global_enable);
 
   constexpr std::array<std::uint8_t, 4> bytes{0x12, 0x34, 0x56, 0x78};
-  for (const auto byte : bytes) { receiver.sample_cs3_strobe(byte); }
+  configure(dai_clock2, pb12 << timing_field_shift);
+  bool rejected = false;
+  try {
+    receiver.receive_cs3_byte(bytes.front());
+  } catch (const std::runtime_error &error) {
+    rejected =
+        std::string_view(error.what()) == "The live PDAP routes do not select CS3 byte acquisition";
+  }
+  require(rejected, "CS3 accepted a byte before the clock route was qualified");
+  configure(dai_clock2, pb11 << timing_field_shift);
+  for (const auto byte : bytes) { receiver.receive_cs3_byte(byte); }
   constexpr unsigned int iop_read_clocks = 8;
   require(access(ppfifo, false) == Cycle::waiting, "PDAP FIFO completed before the IOP response");
   for (unsigned int cycle = 1; cycle < iop_read_clocks - 1; ++cycle) {
@@ -2134,7 +2144,7 @@ void check_cs3_sharc_receiver() {
   memory.begin_instruction();
   constexpr std::uint32_t assembled_word = 0x78563412;
   require(memory.read({.address = ppfifo}) == assembled_word,
-          "The PDAP did not pack the real CS3 strobes in order");
+          "The PDAP did not pack the CS3 bytes in order");
   memory.commit_instruction();
 }
 

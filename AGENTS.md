@@ -44,9 +44,11 @@
   DMA share their owner's canonical RAM. Schedule
   serial work at word and frame boundaries, with earlier deadlines for
   firmware-visible status, interrupts, contention and routing changes.
-  Keep pin and clock simulation in reference tests. Production must never
-  dispatch individual bit edges, including during startup or route changes.
-  Reject unqualified routes with execution context.
+  Production must never dispatch individual bit edges, including during
+  startup or route changes. Reject unqualified routes with execution
+  context. The functional acceptance run executes the original firmware
+  through the direct transports and verifies its PCM. A pin and clock
+  simulator is optional diagnostic work.
 - Separate CPU/DSP cores, board/scheduler, host MIDI/audio and UI. Future audio
   callbacks must not allocate or throw. Run as a regular user.
 - SIMD acceleration and multiple host cores are optional design choices; the

@@ -107,45 +107,22 @@ void SharcApplicationIo::sample_pad(unsigned int pin, std::optional<bool> level)
   pad_levels_[pin] = level;
 }
 
-void SharcApplicationIo::sample_cs3_strobe(std::uint8_t byte) {
-  if (memory_.active()) { throw std::logic_error("CS3 strobe during a SHARC transaction"); }
-  constexpr unsigned int samples_per_word = 4;
+void SharcApplicationIo::receive_cs3_byte(std::uint8_t byte) {
+  if (memory_.active()) { throw std::logic_error("CS3 byte during a SHARC transaction"); }
   constexpr unsigned int pb11_clock = 10;
   constexpr unsigned int pb12_hold = 11;
   constexpr unsigned int pb13_data = 12;
-  constexpr unsigned int data_width = 8;
   constexpr std::uint32_t data_mask = 0xffU << pb13_data;
   constexpr auto input_mask = data_mask | (1U << pb11_clock) | (1U << pb12_hold);
   if ((dai_pin_.drives(dai_enable_, input_mask).high_impedance) != input_mask) {
     throw std::runtime_error("CS3 and SHARC both drive a PDAP pad");
   }
-  for (unsigned int pin = 0; pin < data_width; ++pin) {
-    sample_pad(pb13_data + pin, (byte & (1U << pin)) != 0);
-  }
-  sample_pad(pb12_hold, false);
   constexpr SharcDaiTimingTap pdap_input{.word = 2, .field = 3};
-  const auto before = pdap_.state();
-  pdap_.advance_sclk(1);
-  for (const auto clock : {false, true}) {
-    sample_pad(pb11_clock, clock);
-    const auto routed_clock = dai_clock_.output(pdap_input);
-    const auto routed_hold = dai_frame_.output(pdap_input);
-    if (routed_clock != clock || routed_hold != false) {
-      throw std::runtime_error("The live PDAP routes do not select the CS3 clock and HOLD");
-    }
-    pdap_.observe(SharcPdapPort::dai,
-                  {.clock = clock,
-                   .hold = false,
-                   .data = std::uint32_t{byte} << pb13_data,
-                   .known = data_mask});
+  if (!dai_clock_.routes_from(pdap_input, pb11_clock) ||
+      !dai_frame_.routes_from(pdap_input, pb12_hold)) {
+    throw std::runtime_error("The live PDAP routes do not select CS3 byte acquisition");
   }
-  const auto &after = pdap_.state();
-  if (after.overflow) { throw std::runtime_error("The CS3 transfer overflowed PDAP"); }
-  const auto samples = (before.samples + 1) % samples_per_word;
-  const auto words = before.count + (samples == 0 ? 1U : 0U);
-  if (after.samples != samples || after.count != words) {
-    throw std::runtime_error("The live PDAP did not acquire the CS3 byte in its eight-bit mode");
-  }
+  pdap_.receive_dai_byte(byte);
 }
 
 void SharcApplicationIo::sample_serial_pads(SharcApplicationIo &peer,

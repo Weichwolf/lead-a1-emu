@@ -13,9 +13,9 @@ where they affect the guest. Physical board models provide reference evidence.
 Advance the production VM at firmware-visible boundaries and use coarser
 device operations wherever they preserve the same guest and host observations.
 Use timestamped serial words and frames throughout production execution.
-Pin and bit-edge simulation belongs in reference tests. Each owner keeps
-its core and DMA effects against one canonical RAM backing and publishes
-effects before a peer can observe them. Preserve earlier deadlines for
+Verify instrument operation by running the original firmware through this
+path. Each owner keeps its core and DMA effects against one canonical RAM
+backing and publishes effects before a peer can observe them. Preserve earlier deadlines for
 memory conflicts, status changes, interrupts and routing changes. Derive
 elapsed guest clocks from event timestamps.
 Diagnose unsupported accesses with address, operation, PC and execution

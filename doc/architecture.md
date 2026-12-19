@@ -92,9 +92,9 @@ RAM at the receive DMA boundary. A route to the DAC publishes the completed
 frame. Preserve firmware-visible counters, DMA arbitration, buffer status and
 interrupts, including earlier deadlines for IRQs, routing and contended RAM.
 Recalculate deadlines on clock and control changes. Unsupported production
-routes stop with execution context. The detailed pin and clock path is the
-comparison reference. Production acceptance requires an original replay
-with no individual bit-edge dispatch and matching PCM and ordered events.
+routes stop with execution context. Production acceptance requires an
+original replay with no individual bit-edge dispatch and correct PCM and
+guest-visible events. A separate pin and clock simulator is optional.
 
 Bind PM instruction fetch, PM data and DM with their own address and access
 rules. Map shared physical banks to the same storage and give disjoint banks
