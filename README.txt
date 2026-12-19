@@ -65,6 +65,16 @@ Use Python 3.11 or newer from Homebrew for the reference tools.
 The macOS build exposes the headless firmware VM and offline PCM fixture.
 The live JACK target uses the Linux backend.
 
+On macOS 27.2.1 the sanitizer runtimes bundled with Homebrew LLVM 19 can
+fail during process initialization. Build the strict and thread presets with
+Clang 19 as above. Use the compatible Homebrew LLVM runtime for the test
+processes. This combination was verified with compiler-rt 23.1.7.
+
+  lead_a1_runtime_llvm="$(brew --prefix llvm)"
+  lead_a1_compiler_rt="$("$lead_a1_runtime_llvm/bin/clang" -print-resource-dir)/lib/darwin"
+  env DYLD_LIBRARY_PATH="$lead_a1_compiler_rt" ctest --preset strict
+  env DYLD_LIBRARY_PATH="$lead_a1_compiler_rt" ctest --preset thread
+
 Local official references (never published)
 Reuse the verified bundle already prepared by the reconstruction project:
 

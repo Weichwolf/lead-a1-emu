@@ -18,7 +18,10 @@ add_library(lead_a1_hardening INTERFACE)
 target_compile_options(lead_a1_hardening INTERFACE
   -fstack-protector-strong
   -Wformat=2 -Werror=format-security $<$<CONFIG:Debug>:-O1>)
-target_compile_definitions(lead_a1_hardening INTERFACE _FORTIFY_SOURCE=3)
+# Clang's Darwin ASan driver defines _FORTIFY_SOURCE=0 for its interceptors.
+if(NOT APPLE OR NOT LEAD_A1_SANITIZER STREQUAL "address-undefined")
+  target_compile_definitions(lead_a1_hardening INTERFACE _FORTIFY_SOURCE=3)
+endif()
 if(LEAD_A1_USE_LIBSTDCXX)
   target_compile_definitions(lead_a1_hardening INTERFACE
     $<$<COMPILE_LANGUAGE:CXX>:_GLIBCXX_ASSERTIONS>)
