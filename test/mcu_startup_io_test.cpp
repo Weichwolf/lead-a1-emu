@@ -1784,7 +1784,7 @@ void check_pru_clocked_host_event() {
   require(!running_pcs.front() && running_pcs.back() == 1, "PRU1 running PC was not reported");
   board.arm_boundary(4);
   require(read(pru1_status) == 0, "PRU1 did not return to its wait instruction");
-  constexpr std::uint64_t wake_after = 261;
+  constexpr std::uint64_t wake_after = 1'000'261;
   board.arm_boundary(wake_after);
   require(read(pru1_status) == 1 && board.next_event_cycle() == wake_after + 1 &&
               io.write(io.owner, set_event, word_bytes, 7),

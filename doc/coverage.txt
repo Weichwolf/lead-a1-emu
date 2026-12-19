@@ -830,7 +830,7 @@ ID  State    Current evidence / remaining work
              ring observations.
              The calendar groups PRU polling instructions after ARM
              publishes its horizon. The owned fixtures preserve the odd
-             branch phase, an ARM host-event write, the Timer0 compare
+             branch phase over a million clocks, an ARM host-event write, the Timer0 compare
              route and final shared RAM output. A local original PRU1
              replay folds 257 wait clocks and preserves the complete
              local RAM and output ring against the independent simulator.
