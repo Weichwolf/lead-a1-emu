@@ -399,6 +399,10 @@ ID  State    Current evidence / remaining work
              and SHARC a9c4f7f. The normal ARM0 path matches the same DSP
              readiness at tick 88,564,249, the 27 UART reads, all 22,506,739
              ordered board records, and all 8,192 stamped DAC frames.
+             Linux VM 1ddb8f9 with ARMv5 786b48b and SHARC 06b5aaf
+             repeats readiness, all 27 UART reads and all 8,192 stamped
+             DAC frames without detailed board tracing. See Lead A1 #14,
+             comment 7866374272.
              Local Release, ASan/UBSan and TSan checks cover the installed
              owners, rollback, tied publication and the existing PRU polls.
              Paired publication admits and commits the complete quiet serial
@@ -1988,8 +1992,10 @@ ID  State    Current evidence / remaining work
              render at 2x real time and the same live JACK workload with no
              underruns or xruns. Whole-VM throughput and live reserve are
              pending qualification in Lead A1 #347 after the SHARC gate.
-             A matched post-readiness throughput comparison with the
-             detailed board trace disabled remains open.
+             The verified Linux four-note run took 700.840 s after
+             readiness for 0.170646 s of 48 kHz audio with detailed board
+             tracing disabled, or 0.000243488x real time. A matched speed
+             comparison and sustained JACK qualification remain open.
              JACK starts PCM after four playback
              periods are queued and accepts MIDI during that prefill.
              An isolated JACK check verifies the first four ordered PCM
