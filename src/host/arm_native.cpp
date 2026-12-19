@@ -57,6 +57,17 @@ configure_optimized_machine(llvm::orc::JITTargetMachineBuilder target) {
   return unwrap(target.createTargetMachine());
 }
 
+std::unique_ptr<llvm::orc::TMOwningSimpleCompiler>
+configure_large_darwin_compiler(llvm::orc::JITTargetMachineBuilder target) {
+  const auto &triple = target.getTargetTriple();
+  if (!triple.isMacOSX() || !triple.isAArch64()) { return {}; }
+  auto machine = unwrap(target.createTargetMachine());
+  // LLVM 19 enables GlobalISel for AArch64 at O0. Its register-bank pass
+  // repeatedly walks nested PHIs in the original ARM interrupt units.
+  machine->setGlobalISel(false);
+  return std::make_unique<llvm::orc::TMOwningSimpleCompiler>(std::move(machine));
+}
+
 class ArmObjects {
 public:
   armv5::NativeBuilder builder() noexcept {
@@ -102,10 +113,11 @@ private:
   }
 
   [[nodiscard]] detail::NativeObjectCache::Key key(std::string_view name) {
+    const std::string_view pipeline = large_darwin_compiler_
+                                          ? "arm-exact-bounded-less-1mib-fastisel-darwin-v1"
+                                          : "arm-exact-bounded-less-1mib-v1";
     return detail::native_object_key(
-        {.core = armv5::Core::compiler_identity(), .pipeline = "arm-exact-bounded-less-1mib-v1"},
-        target_,
-        name);
+        {.core = armv5::Core::compiler_identity(), .pipeline = pipeline}, target_, name);
   }
 
   std::unique_ptr<llvm::MemoryBuffer> compile(std::string_view name,
@@ -123,10 +135,11 @@ private:
     }
     constexpr std::size_t maximum_optimized_bitcode = std::size_t{1} << 20U;
     // Keep machine optimization bounded on large original AOT units.
-    auto &compile = bitcode.size() <= maximum_optimized_bitcode
-                        ? optimizing_compiler_
-                        : jit_->getIRCompileLayer().getCompiler();
-    return unwrap(compile(*module));
+    if (bitcode.size() <= maximum_optimized_bitcode) {
+      return unwrap(optimizing_compiler_(*module));
+    }
+    if (large_darwin_compiler_) { return unwrap((*large_darwin_compiler_)(*module)); }
+    return unwrap(jit_->getIRCompileLayer().getCompiler()(*module));
   }
 
   static armv5::NativeSymbols finish(void *owner, std::span<const std::string> /*exports*/) {
@@ -139,6 +152,8 @@ private:
   std::shared_ptr<llvm::orc::LLJIT> jit_{
       unwrap(llvm::orc::LLJITBuilder().setJITTargetMachineBuilder(target_).create())};
   llvm::orc::TMOwningSimpleCompiler optimizing_compiler_{configure_optimized_machine(target_)};
+  std::unique_ptr<llvm::orc::TMOwningSimpleCompiler> large_darwin_compiler_{
+      configure_large_darwin_compiler(target_)};
   std::vector<armv5::NativeSymbols::Symbol> symbols_;
 };
 
