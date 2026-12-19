@@ -390,7 +390,13 @@ ID  State    Current evidence / remaining work
              SHARC SRAM keeps 32-bit physical word data and bit-knowledge
              masks in separate arrays. Aligned normal RAM transfers use one
              word while other views and instruction rollback share the same
-             data. SPI rechecks its idle schedule after committed ARM changes
+             data. At application handoff, the native PM and DM views bind
+             the same known normal-word spans as owner-local DMA. Accesses
+             outside those spans retain physical geometry and bit-knowledge
+             checks. Packet and owner-window journals restore earlier bytes
+             and knowledge on abort. Native stores still use the owner
+             callback for code-alias checks and journaling.
+             SPI rechecks its idle schedule after committed ARM changes
              or a PSC transition. Prepared SHARC SPORT units use optimized
              native generation and the shared optional object cache.
              SHARC pin 78a664c exposes the last proved instruction issue
@@ -2010,8 +2016,9 @@ ID  State    Current evidence / remaining work
              Coupled effect PCM and host-to-guest Program SysEx are still open.
 5   partial  The headless VM requires a 48 kHz representative polyphonic
              render at 2x real time and the same live JACK workload with no
-             underruns or xruns. Whole-VM throughput and live reserve are
-             pending qualification in Lead A1 #347 after the SHARC gate.
+             underruns or xruns. The checked macOS four-note replay requires
+             4x real time after readiness. Whole-VM throughput and live
+             reserve are pending qualification in Lead A1 #347.
              The verified Linux four-note run took 700.840 s after
              readiness for 0.170646 s of 48 kHz audio with detailed board
              tracing disabled, or 0.000243488x real time. A matched speed

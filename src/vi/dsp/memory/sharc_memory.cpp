@@ -126,6 +126,37 @@ void SharcMemory::map_2148x_5mbit_ram() {
   }
 }
 
+std::vector<SharcWordBank> SharcMemory::initialized_word_banks() {
+  if (active_ || window_) {
+    throw std::logic_error("SHARC word bank binding during a memory transaction");
+  }
+  std::vector<SharcWordBank> banks;
+  for (auto &region : regions_) {
+    const auto &mapping = region.mapping;
+    if (mapping.first_halfword % 2 != 0) { continue; }
+    std::size_t best_first = 0;
+    std::size_t best_count = 0;
+    std::size_t first = 0;
+    for (std::size_t word = 0; word < mapping.halfwords / 2; ++word) {
+      if (region.known[word] != word_mask) {
+        first = word + 1;
+        continue;
+      }
+      const auto count = word - first + 1;
+      if (count > best_count) {
+        best_first = first;
+        best_count = count;
+      }
+    }
+    if (best_count == 0) { continue; }
+    banks.push_back({.first = sharc_normal_ram_first + (mapping.bank * sharc_normal_bank_words) +
+                              (mapping.first_halfword / 2) + static_cast<std::uint32_t>(best_first),
+                     .words = std::span(region.words).subspan(best_first, best_count),
+                     .writable = mapping.writable});
+  }
+  return banks;
+}
+
 void SharcMemory::map_io(SharcIoMapping mapping, MemoryDevice &device) {
   const auto [first_word, words] = mapping;
   if (active_ || window_ || words == 0 || first_word >= long_base ||
@@ -191,10 +222,6 @@ SharcMemory::Located SharcMemory::locate(PhysicalCell position) const {
 }
 
 SharcCell SharcMemory::cell(Located location) const {
-  for (std::size_t pending = write_count_; pending > 0; --pending) {
-    const auto &entry = writes_[pending - 1];
-    if (entry.region == location.region && entry.cell == location.cell) { return entry.value; }
-  }
   return regions_[location.region].cell(location.cell);
 }
 
@@ -212,7 +239,7 @@ std::uint64_t SharcMemory::read(SharcAccess access, AccessKind kind) const try {
     return value;
   }
   const auto view = sharc_memory_view(access);
-  if (access.width == SharcWidth::normal32 && write_count_ == 0) {
+  if (access.width == SharcWidth::normal32) {
     const auto location = locate({.bank = view.bank, .index = view.cell});
     const auto &region = regions_[location.region];
     if (region.has_word(location.cell)) {
@@ -268,7 +295,7 @@ void SharcMemory::write(SharcAccess access, std::uint64_t value) try {
   std::array<Write, 4> next{};
   const auto bits = value << view.shift;
   const auto selected = mask(access.width) << view.shift;
-  if (active_ && view.cells > writes_.size() - write_count_) {
+  if (active_ && view.cells > packet_undo_.size() - write_count_) {
     throw std::runtime_error("SHARC instruction write journal full");
   }
   if (window_ && view.cells > window_->maximum_writes - undo_.size() - write_count_) {
@@ -289,14 +316,7 @@ void SharcMemory::write(SharcAccess access, std::uint64_t value) try {
     }
     next[index] = {.region = location.region, .cell = location.cell, .value = part};
   }
-  for (unsigned int index = 0; index < view.cells; ++index) {
-    const auto &entry = next[index];
-    if (active_) {
-      writes_[write_count_++] = entry;
-    } else {
-      write_cell(entry);
-    }
-  }
+  for (unsigned int index = 0; index < view.cells; ++index) { write_cell(next[index]); }
 } catch (const std::exception &error) {
 
   throw std::runtime_error(context(pc_, access, AccessKind::write, error.what()));
@@ -310,7 +330,6 @@ void SharcMemory::begin_instruction() {
 
 void SharcMemory::commit_instruction() {
   if (!active_) { throw std::logic_error("Missing SHARC memory transaction"); }
-  for (std::size_t index = 0; index < write_count_; ++index) { write_cell(writes_[index]); }
   if (io_joined_) {
     for (auto &entry : io_) {
       if (entry.joined) {
@@ -320,12 +339,19 @@ void SharcMemory::commit_instruction() {
     }
     io_joined_ = false;
   }
+  if (window_) {
+    const auto previous = std::span(packet_undo_).first(write_count_);
+    undo_.append_range(previous);
+  }
   write_count_ = 0;
   active_ = false;
 }
 
 void SharcMemory::abort_instruction() noexcept {
   if (!active_) { return; }
+  for (const auto &entry : std::span(packet_undo_).first(write_count_) | std::views::reverse) {
+    regions_[entry.region].set_cell(entry.cell, entry.value);
+  }
   if (io_joined_) {
     for (auto &entry : io_) {
       if (entry.joined) {
@@ -341,9 +367,17 @@ void SharcMemory::abort_instruction() noexcept {
 
 void SharcMemory::write_cell(const Write &entry) {
   auto &region = regions_[entry.region];
-  if (window_) {
-    undo_.push_back({.region = entry.region, .cell = entry.cell, .value = region.cell(entry.cell)});
+  if (active_ || window_) {
+    const Write previous{
+        .region = entry.region, .cell = entry.cell, .value = region.cell(entry.cell)};
+    if (active_) {
+      packet_undo_[write_count_++] = previous;
+    } else {
+      undo_.push_back(previous);
+    }
   }
+  // Native reads and callback reads observe the same ordered packet effects.
+  // The owner retains this bank until the instruction or window publishes.
   region.set_cell(entry.cell, entry.value);
 }
 

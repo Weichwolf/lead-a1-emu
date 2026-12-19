@@ -10,11 +10,11 @@ namespace lead_a1 {
 
 SharcMemoryView sharc_memory_view(SharcAccess access) {
   constexpr std::uint32_t short_base = 0x100000;
-  constexpr std::uint32_t normal_base = 0x80000;
+  constexpr std::uint32_t normal_base = sharc_normal_ram_first;
   constexpr std::uint32_t long_base = 0x40000;
   constexpr std::uint32_t memory_end = 0x200000;
   constexpr std::uint32_t bank_cells = 0x40000;
-  constexpr std::uint32_t normal_words = 0x20000;
+  constexpr std::uint32_t normal_words = sharc_normal_bank_words;
   constexpr std::uint32_t long_words = 0x10000;
   const auto address = access.address;
   const bool normal_area = address >= normal_base && address < short_base;

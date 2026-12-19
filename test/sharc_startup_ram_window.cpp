@@ -192,6 +192,61 @@ struct PairedRamGrantFixture {
     return {.variants = {std::move(variant)}, .transitions = {}};
   }
 
+  static void verify_native_sram() {
+    constexpr std::array native_words{load_indexed, store_indexed | 1, load_indexed | 1, nop};
+    constexpr unsigned raw_word_shift = 8;
+    McuStartupIo board(PllResetCause::power_on);
+    auto &dsp = board.dsp_devices_.front();
+    auto &startup = dsp.startup;
+    startup.stage_ = SharcStartup::Stage::application;
+    dsp.memory.write({.address = ram}, first_word);
+    dsp.memory.write({.address = ram + 1}, 0);
+    startup.native_banks_ = dsp.memory.initialized_word_banks();
+    require(startup.native_banks_.size() == 1 && startup.native_banks_.front().first == ram &&
+                startup.native_banks_.front().words.size() == 2,
+            "The native word bank includes SRAM with unknown bits");
+    auto image = program(native_words);
+    auto &layout = image.variants.front().layout;
+    auto pm = layout.regions.back();
+    pm.space = sharc::MemorySpace::program;
+    layout.regions.push_back(pm);
+    startup.add_application_sram(layout);
+    require(layout.regions[1].storage_id == layout.regions[2].storage_id &&
+                layout.regions[1].write_via_io && layout.regions[2].write_via_io,
+            "PM and DM need the same physical bank with journaled writes");
+    const auto native = sharc::Core::compile(image, {.callbacks = {}, .owner_io_boundaries = true});
+    for (std::size_t offset = 0; offset < native_words.size(); ++offset) {
+      startup.bind_word(
+          {.address = entry + static_cast<std::uint32_t>(offset), .value = native_words[offset]});
+    }
+    sharc::Core core;
+    startup.bind_memory(core);
+    core.reset(entry);
+    static_cast<void>(core.install(native, 0));
+    auto registers = core.registers();
+    registers.dag[0][0].index = ram;
+    core.set_registers(registers);
+
+    give_dma_input(dsp.memory);
+    const auto initial = core.save();
+    const auto run = [&] {
+      const auto result = startup.run_application_window(core, prefix_clocks);
+      require(result.instructions == prefix_clocks && result.ram_packets == 1 &&
+                  startup.native_banks_.front().words[1] == dma_word &&
+                  core.registers().pe[0].data[0][0] == (std::uint64_t{dma_word} << raw_word_shift),
+              "Native reads did not observe the DMA and the preceding journaled RAM store");
+    };
+    run();
+    startup.abort_application_window();
+    core.restore(initial);
+    require(startup.native_banks_.front().words[1] == 0,
+            "An aborted grant changed the native word bank");
+    run();
+    startup.commit_application_window();
+    require(dsp.memory.read({.address = ram + 1}) == dma_word,
+            "The committed store was not visible through the physical bank");
+  }
+
   static void verify_wait_boundaries() {
     McuStartupIo board(PllResetCause::power_on);
     for (unsigned int transport = 0; transport < sport_vectors.size(); ++transport) {
@@ -798,6 +853,7 @@ int main(int argc, char **argv) try {
   if (argc != 1) {
     throw std::invalid_argument("Expected --calendar-only, --refill-only or no arguments");
   }
+  lead_a1::PairedRamGrantFixture::verify_native_sram();
   lead_a1::PairedRamGrantFixture::verify();
   lead_a1::PairedRamGrantFixture::verify_installed_wait();
   lead_a1::PairedRamGrantFixture::verify_calendar_publication();

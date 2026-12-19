@@ -78,7 +78,8 @@ DMA, audio and timer crossings before granting further foreground work.
 The Lead A1 board submits up to 32 foreground CCLKs to each DSP owner
 and uses the earlier confirmed retirement boundary. The calendar fences
 visible FLAG, DMA and SPORT effects as well as the next ARM-visible event.
-Each owner executes against its own SRAM. The board journals eligible writes
+The VM owns the ARMv5 RAM backing used by the CPU, PRUs and McASP EDMA. Each
+SHARC owner executes against separate SRAM shared with its local DMA. The board journals eligible writes
 until it can commit both grants. An ARM exit before the last included event
 or a shorter DSP retirement boundary restores both core snapshots and rolls
 back their uncommitted SRAM writes. Serial clocks keep their fractional phase.
@@ -98,6 +99,12 @@ independent ranges. This lets native code pair independent PM and DM operands
 while the VM preserves alias visibility and DMA bank priority. Use normal
 32-bit SRAM words for the common path. Short, packed instruction, extended
 and long views retain their part of the same physical word data.
+At application handoff, the native PM and DM read views bind the largest
+fully known normal-word range of each physical mapping. They share the
+owner's SRAM bytes with DMA and the other views. Owner callbacks retain
+writes for code-alias checks and rollback. Stores update the owner-local
+backing in issue order, and the journal restores previous words if the grant
+is discarded. Changing the width of a bound bank requires a new layout.
 
 The bounded offline trace fixture can run the scalar and paired schedules
 against the same local OS and factory EEPROM inputs. It compares the same
