@@ -16,7 +16,7 @@ int main() { return 0; }" LEAD_A1_USE_LIBSTDCXX)
 
 add_library(lead_a1_hardening INTERFACE)
 target_compile_options(lead_a1_hardening INTERFACE
-  -fstack-protector-strong -fstack-clash-protection
+  -fstack-protector-strong
   -Wformat=2 -Werror=format-security $<$<CONFIG:Debug>:-O1>)
 target_compile_definitions(lead_a1_hardening INTERFACE _FORTIFY_SOURCE=3)
 if(LEAD_A1_USE_LIBSTDCXX)
@@ -29,8 +29,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND
   set(LEAD_A1_CF_PROTECTION ON)
   target_compile_options(lead_a1_hardening INTERFACE -fcf-protection=full)
 endif()
-target_link_options(lead_a1_hardening INTERFACE
-  -Wl,-z,relro -Wl,-z,now -Wl,-z,noexecstack)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  target_compile_options(lead_a1_hardening INTERFACE -fstack-clash-protection)
+  target_link_options(lead_a1_hardening INTERFACE
+    -Wl,-z,relro -Wl,-z,now -Wl,-z,noexecstack)
+endif()
 
 # Static dependencies keep their upstream exports independent of project targets.
 function(lead_a1_harden_native target)

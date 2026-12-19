@@ -23,7 +23,7 @@ ARM uploader transfers both SHARC programs over SPI and releases both DSPs
 through GPIO. OS readiness, host MIDI and audio remain open. See
 doc/coverage.txt.
 
-Build and checks (Linux, regular user)
+Build and checks (regular user)
 
 Requires Git, LLVM 19 development libraries and tools (clang++, clang-tidy,
 clang-format, llvm-nm, llvm-readelf and sanitizer runtimes), CMake >= 3.25,
@@ -47,6 +47,23 @@ Configure, build and tests run offline after dependency preparation. The release
 preset keeps diagnostics, analysis and hardening. The thread preset is available
 for separate TSan checks when concurrent code is integrated. See
 doc/development.txt for repository ownership and the regression plan.
+
+On macOS ARM64, select Homebrew LLVM 19 and the installed macOS SDK.
+Use Python 3.11 or newer from Homebrew for the reference tools.
+
+  lead_a1_llvm="$(brew --prefix llvm@19)"
+  export PATH="$(brew --prefix)/bin:$PATH"
+  python3 tools/dependencies.py --fetch
+  cmake --preset release -DCMAKE_C_COMPILER="$lead_a1_llvm/bin/clang" \
+    -DCMAKE_CXX_COMPILER="$lead_a1_llvm/bin/clang++" \
+    -DLLVM_DIR="$lead_a1_llvm/lib/cmake/llvm" \
+    -DCMAKE_OSX_SYSROOT="$(xcrun --show-sdk-path)" \
+    -DCMAKE_OSX_DEPLOYMENT_TARGET="$(sw_vers -productVersion)"
+  cmake --build --preset release --target quality original-offline-ram
+  build/release/lead-a1-emu --check-cores
+
+The macOS build exposes the headless firmware VM and offline PCM fixture.
+The live JACK target uses the Linux backend.
 
 Local official references (never published)
 Reuse the verified bundle already prepared by the reconstruction project:

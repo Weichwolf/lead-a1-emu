@@ -2380,6 +2380,11 @@ ID  State    Current evidence / remaining work
              ASan/UBSan gates cover the current build. The local suite covers
              synthetic execution, component transitions, parser and snapshot
              behavior, and optional original image identities and ARM0 startup.
+             On macOS ARM64 the Release build verifies Mach-O hardening,
+             native execution on all three processors, ARM object reuse,
+             EEPROM persistence, paired scheduling and the original image
+             identities. Original firmware execution and live audio on this
+             host remain separate qualification. See Lead A1 #15.
              Scoped board and native checks include ASan/UBSan and separate
              TSan. SHARC 78a664c passed 27 affected core checks across Release,
              ASan/UBSan and TSan. The original JACK note and restart regression

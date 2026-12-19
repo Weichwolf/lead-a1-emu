@@ -4,7 +4,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <fcntl.h>
 #include <filesystem>
 #include <limits>
 #include <llvm/ADT/ArrayRef.h>
@@ -17,12 +16,16 @@
 #include <llvm/Support/SHA256.h>
 #include <llvm/Support/raw_ostream.h>
 #include <memory>
-#include <sys/file.h>
-#include <sys/stat.h>
 #include <system_error>
 #include <unistd.h>
 #include <utility>
 #include <vector>
+#if defined(__APPLE__)
+#include <sys/fcntl.h>
+#else
+#include <fcntl.h>
+#include <sys/file.h>
+#endif
 
 namespace lead_a1::detail {
 namespace {
@@ -31,6 +34,8 @@ using Key = NativeObjectCache::Key;
 constexpr std::uintmax_t cache_limit = std::uintmax_t{2} << 30U;
 constexpr std::uintmax_t object_limit = std::uintmax_t{1} << 28U;
 constexpr auto record_header = 2 * Key{}.size();
+constexpr unsigned lock_permissions =
+    unsigned{llvm::sys::fs::owner_read} | unsigned{llvm::sys::fs::owner_write};
 
 llvm::StringRef as_text(const Key &key) {
   return {reinterpret_cast<const char *>(key.data()), key.size()};
@@ -47,7 +52,7 @@ std::filesystem::path record_path(const std::filesystem::path &root, const Key &
 class Lock {
 public:
   explicit Lock(const std::filesystem::path &root)
-      : fd_(::open((root / ".lock").c_str(), O_RDWR | O_CREAT | O_CLOEXEC, S_IRUSR | S_IWUSR)) {}
+      : fd_(::open((root / ".lock").c_str(), O_RDWR | O_CREAT | O_CLOEXEC, lock_permissions)) {}
 
   ~Lock() {
     if (fd_ >= 0) { static_cast<void>(::close(fd_)); }

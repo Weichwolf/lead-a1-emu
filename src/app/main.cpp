@@ -12,6 +12,7 @@
 #include <charconv>
 #include <cstdint>
 #include <system_error>
+#include <utility>
 #endif
 
 #include <array>
@@ -25,7 +26,6 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 namespace {
