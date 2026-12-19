@@ -5,6 +5,7 @@
 #include "vi/memory.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cstdint>
 #include <limits>
 #include <optional>
@@ -20,6 +21,7 @@ constexpr unsigned int selector_mask = 63;
 constexpr unsigned int low_source = 62;
 constexpr unsigned int earliest_effect = 4;
 constexpr unsigned int guaranteed_effect = 6;
+constexpr auto destination_mask = (std::uint64_t{1} << sharc_dai_data_destinations) - 1;
 
 bool dynamic_source(unsigned int encoding) {
   constexpr unsigned int dir_data = 0x28;
@@ -88,6 +90,24 @@ routed(const SharcDaiDataState &state, std::uint32_t word, unsigned int destinat
 SharcDaiData::SharcDaiData(SharcPower &power, SharcDaiDataState initial)
     : power_(power), current_(initial) {
   validate(current_);
+  rebuild_source_masks();
+}
+
+void SharcDaiData::rebuild_source_masks() noexcept {
+  source_masks_.fill(0);
+  const auto connect = [&](unsigned int encoding, std::uint64_t output) {
+    if (encoding < source_masks_.size()) { source_masks_[encoding] |= output; }
+  };
+  for (unsigned int destination = 0; destination < sharc_dai_data_destinations; ++destination) {
+    const auto index = destination / fields;
+    const auto output = std::uint64_t{1} << destination;
+    connect(selector(current_.routes[index], destination), output);
+    const auto &pending = current_.pending[index];
+    if (pending && pending->half_periods >= earliest_effect) {
+      connect(selector(pending->target, destination), output);
+    }
+  }
+  unresolved_ = destination_mask;
 }
 
 SharcDaiDataState SharcDaiData::state() const {
@@ -111,17 +131,21 @@ void SharcDaiData::outputs(std::span<std::optional<bool>> result) const {
     throw std::out_of_range("Invalid SHARC DAI data output span");
   }
   const auto count = static_cast<unsigned int>(result.size());
-  for (auto destination = resolved_count_; destination < count; ++destination) {
+  const auto requested = (std::uint64_t{1} << count) - 1;
+  auto changed = unresolved_ & requested;
+  unresolved_ &= ~requested;
+  while (changed != 0) {
+    const auto destination = static_cast<unsigned int>(std::countr_zero(changed));
+    changed &= changed - 1;
     const auto index = destination / fields;
     auto value = routed(current_, current_.routes[index], destination);
-    const auto pending = current_.pending[index];
+    const auto &pending = current_.pending[index];
     if (pending && pending->half_periods >= earliest_effect) {
       const auto target = routed(current_, pending->target, destination);
       if (value != target) { value.reset(); }
     }
     resolved_[destination] = value;
   }
-  resolved_count_ = std::max(resolved_count_, count);
   std::copy_n(resolved_.begin(), count, result.begin());
 }
 
@@ -132,24 +156,28 @@ void SharcDaiData::source(unsigned int encoding, std::optional<bool> value) {
   }
   if (current_.sources[encoding] != value) {
     current_.sources[encoding] = value;
-    resolved_count_ = 0;
+    unresolved_ |= source_masks_[encoding];
   }
 }
 
 void SharcDaiData::advance(std::uint64_t half_periods) {
   if (staged_) { throw std::logic_error("SHARC DAI data clock event during active instruction"); }
   require_clock();
+  bool reconfigure{};
   for (unsigned int index = 0; index < current_.pending.size(); ++index) {
     auto &pending = current_.pending[index];
     if (!pending) { continue; }
-    resolved_count_ = 0;
     if (half_periods >= guaranteed_effect - pending->half_periods) {
       current_.routes[index] = pending->target;
       pending.reset();
+      reconfigure = true;
     } else {
+      const bool was_unsettled = pending->half_periods >= earliest_effect;
       pending->half_periods += static_cast<unsigned int>(half_periods);
+      reconfigure |= !was_unsettled && pending->half_periods >= earliest_effect;
     }
   }
+  if (reconfigure) { rebuild_source_masks(); }
 }
 
 void SharcDaiData::advance_pclk(std::uint32_t clocks) {

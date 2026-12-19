@@ -201,6 +201,21 @@ void output_prefix_tracks_later_destinations() {
   require(!router.outputs()[destination]);
   router.advance_half_pclk(2);
   require(router.outputs()[destination] == false);
+
+  constexpr auto dynamic_target = (low_word & ~63U) | 1U;
+  router.source(0, false);
+  router.source(1, true);
+  store(router, {.index = route_word, .value = dynamic_target});
+  router.advance_half_pclk(4);
+  require(!router.outputs()[destination]);
+  router.source(1, false);
+  router.outputs(prefix);
+  require(prefix.front() == false && router.outputs()[destination] == false);
+  router.advance_half_pclk(2);
+  router.source(0, true);
+  require(router.outputs()[destination] == false);
+  router.source(1, true);
+  require(router.outputs()[destination] == true);
 }
 
 void final_word_fields_and_reserved_bits() {

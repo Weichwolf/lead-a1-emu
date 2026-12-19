@@ -54,12 +54,14 @@ public:
 private:
   void require_clock() const;
   void advance(std::uint64_t half_periods);
+  void rebuild_source_masks() noexcept;
   [[nodiscard]] SharcDaiDataState &working();
   [[nodiscard]] const SharcDaiDataState &working() const;
   SharcPower &power_;
   SharcDaiDataState current_;
   mutable SharcDaiDataOutputs resolved_{};
-  mutable unsigned int resolved_count_{};
+  std::array<std::uint64_t, sharc_dai_data_source_slots> source_masks_{};
+  mutable std::uint64_t unresolved_{};
   std::optional<SharcDaiDataState> staged_;
 };
 

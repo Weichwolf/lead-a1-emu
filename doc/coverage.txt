@@ -683,6 +683,14 @@ ID  State    Current evidence / remaining work
              and TSan. The worker mailbox uses an independent futex key for
              each owner on Linux. Owned jobs verify
              thread identity, completion and recovery after a reported fault.
+             The DAI data router keeps cached samples for unaffected
+             selectors and tracks both candidates during an unsettled route
+             interval. The routing and serial checks preserve grouped
+             clocks, DMA and SPORT transitions and 155 authored stereo
+             frames. The linked processors and paired-board tests pass in
+             Release, ASan/UBSan and TSan. Ten Release pairs measure a
+             median of 837.509 ms CPU time, down from 852.581 ms, for the
+             complete serial fixture.
              The ARM interrupt controller visits pending enabled sources in
              source order and stops at the lowest eligible channel. The
              owned MMIO and nesting checks cover all sources, host routing,
