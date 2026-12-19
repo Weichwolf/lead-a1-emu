@@ -151,6 +151,25 @@ void SharcPdap::observe(SharcPdapPort port, SharcPdapInput input) {
   current_ = next;
 }
 
+void SharcPdap::receive_dai_byte(std::uint8_t value) {
+  idle();
+  require_clock();
+  auto next = current_;
+  if (!detail::pdap_active(next) || detail::pdap_mode(next) != 0 ||
+      (next.control[1] & (detail::pdap_select | detail::pdap_edge)) != 0 || next.flush_cclk != 0) {
+    throw std::runtime_error("CS3 byte requires active 8-bit PDAP with rising sampling on DAI");
+  }
+  constexpr unsigned int data_offset = 12;
+  constexpr std::uint32_t known = 0xffU << data_offset;
+  const SharcPdapInput input{
+      .clock = true, .hold = false, .data = std::uint32_t{value} << data_offset, .known = known};
+  next.startup_sclk = 0;
+  next.inputs[input_index(SharcPdapPort::dai)] = input;
+  detail::pdap_sample(next, input);
+  current_ = next;
+  if (current_.overflow) { throw std::runtime_error("The CS3 transfer overflowed PDAP"); }
+}
+
 void SharcPdap::require_fifo(const SharcPdapState &state) {
   if (state.flush_cclk != 0) { throw std::runtime_error("PDAP disable flush still pending"); }
   if (!core_fifo_enabled(state)) {

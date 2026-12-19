@@ -43,6 +43,7 @@ public:
   [[nodiscard]] SharcDaiTimingState state() const;
   [[nodiscard]] SharcDaiTimingState snapshot() const;
   [[nodiscard]] std::optional<bool> output(SharcDaiTimingTap tap) const;
+  [[nodiscard]] bool routes_from(SharcDaiTimingTap tap, unsigned int source) const;
   void source(unsigned int encoding, std::optional<bool> value);
   void advance_pclk(std::uint32_t clocks);
   void advance_half_pclk(std::uint32_t half_periods);

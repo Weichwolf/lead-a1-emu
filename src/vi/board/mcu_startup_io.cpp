@@ -451,7 +451,7 @@ void McuStartupIo::dispatch_cs3(BoardEvent event) {
     if (!application.has_serial_dma()) {
       throw std::runtime_error("CS3 transfer precedes startup of the SHARC application DMA");
     }
-    application.sample_cs3_strobe(strobe->value);
+    application.receive_cs3_byte(strobe->value);
     cs3_command_.complete_byte();
     const auto next = cs3_command_.remaining_bytes() != 0
                           ? std::optional{event.timestamp + cs3_strobe_cycles}
