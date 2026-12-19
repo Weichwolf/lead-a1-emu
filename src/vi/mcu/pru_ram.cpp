@@ -5,6 +5,7 @@
 #include "vi/mcu/psc.hpp"
 #include "vi/memory.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -14,6 +15,8 @@ namespace lead_a1 {
 namespace {
 
 constexpr unsigned int word_bytes = 4;
+constexpr unsigned int byte_bits = 8;
+constexpr unsigned int transfer_bytes = sizeof(std::uint64_t);
 
 }
 
@@ -75,8 +78,20 @@ std::uint32_t PruRam::fetch_word(std::uint32_t address) const {
 void PruRam::load(std::uint32_t address, std::span<std::uint8_t> bytes) {
   require_enabled();
   check_range(address, bytes.size());
-  for (auto &value : bytes) {
-    value = static_cast<std::uint8_t>(memory_.read({.address = address++}));
+  while (!bytes.empty()) {
+    const auto count =
+        static_cast<unsigned int>(std::min<std::size_t>(transfer_bytes, bytes.size()));
+    const auto data = memory_.read_ram({.address = address, .size = count});
+    for (unsigned int index = 0; index < count; ++index) {
+      // Keep the scalar fault address and the bytes delivered before it.
+      if ((data.known & (std::uint32_t{1} << index)) == 0) {
+        bytes[index] = static_cast<std::uint8_t>(memory_.read({.address = address + index}));
+      } else {
+        bytes[index] = static_cast<std::uint8_t>(data.value >> (index * byte_bits));
+      }
+    }
+    bytes = bytes.subspan(count);
+    address += count;
   }
 }
 
@@ -85,7 +100,17 @@ void PruRam::store(std::uint32_t address, std::span<const std::uint8_t> bytes) {
   check_range(address, bytes.size());
   memory_.begin_instruction();
   try {
-    for (auto value : bytes) { memory_.write({.address = address++}, value); }
+    while (!bytes.empty()) {
+      const auto count =
+          static_cast<unsigned int>(std::min<std::size_t>(transfer_bytes, bytes.size()));
+      std::uint64_t value{};
+      for (unsigned int index = 0; index < count; ++index) {
+        value |= static_cast<std::uint64_t>(bytes[index]) << (index * byte_bits);
+      }
+      memory_.write({.address = address, .size = count}, value);
+      bytes = bytes.subspan(count);
+      address += count;
+    }
   } catch (...) {
     memory_.abort_instruction();
     throw;

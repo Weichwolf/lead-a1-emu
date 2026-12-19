@@ -679,6 +679,14 @@ ID  State    Current evidence / remaining work
              An owned fixture observes the timed interrupt, PRU acknowledgement,
              little-endian sample and next selector. The port requires supplied
              raw samples. Contact polarity and wiring remain open.
+             PRU RAM bursts group up to eight bytes per memory access.
+             The regression checks the first uninitialized byte, the prefix
+             already delivered and the rollback of staged ARM writes.
+             An isolated 16-byte store and load benchmark takes 109.239 ms
+             before grouping and 30.939 ms after grouping, using the median
+             of 11 alternating trials. The original PRU1 replay matches
+             its independently prepared instruction, local RAM and output
+             ring observations.
              The calendar groups PRU polling instructions after ARM
              publishes its horizon. The owned fixtures preserve the odd
              branch phase, an ARM host-event write, the Timer0 compare

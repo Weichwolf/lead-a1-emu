@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "vi/mcu/pru_core.hpp"
+#include "vi/mcu/pru_ram.hpp"
+#include "vi/mcu/psc.hpp"
+#include "vi/memory.hpp"
 
 #include <algorithm>
 #include <array>
@@ -9,6 +12,7 @@
 #include <iostream>
 #include <span>
 #include <stdexcept>
+#include <string_view>
 
 namespace {
 
@@ -123,11 +127,47 @@ void quiet_branch_loops() {
           "A fixed-point branch changed its PC or data");
 }
 
+void ram_burst_bounds() {
+  constexpr auto ram_size = 32;
+  constexpr std::uint32_t start = 2;
+  constexpr std::uint8_t unknown = 0xff;
+  constexpr std::array<std::uint8_t, 9> prefix{1, 2, 3, 4, 5, 6, 7, 8, 9};
+  const lead_a1::Psc psc(lead_a1::PscInstance::psc0, {}, {.pru = lead_a1::ModuleState::enabled});
+  lead_a1::PruRam ram(psc, ram_size);
+  ram.store(start, prefix);
+  std::array<std::uint8_t, 16> observed{};
+  observed.fill(unknown);
+  try {
+    ram.load(start, observed);
+    throw std::logic_error("A PRU RAM burst read uninitialized data");
+  } catch (const lead_a1::MemoryFault &fault) {
+    require(std::string_view(fault.what()).contains("address=0xb pc=0x0 width=1"),
+            "The PRU RAM burst lost its first invalid byte address");
+  }
+  const auto leading = std::span(observed).first(prefix.size());
+  const auto suffix = std::span(observed).subspan(prefix.size());
+  require(std::ranges::equal(leading, prefix) &&
+              std::ranges::all_of(suffix, [](auto value) { return value == unknown; }),
+          "A PRU RAM fault changed the delivered prefix or untouched suffix");
+
+  constexpr std::uint32_t pending = 0x44332211;
+  constexpr std::array<std::uint8_t, 4> forwarded{0x11, 0x22, 0x33, 0x44};
+  ram.begin_instruction();
+  ram.write({.address = 4, .size = 4}, pending);
+  ram.load(start, leading);
+  require(std::ranges::equal(leading.subspan(2, forwarded.size()), forwarded),
+          "A PRU RAM burst did not see a staged ARM word");
+  ram.abort_instruction();
+  ram.load(start, leading);
+  require(std::ranges::equal(leading, prefix), "Aborting the ARM access changed PRU RAM");
+}
+
 }
 
 int main() try {
   register_fields_and_host_wait();
   quiet_branch_loops();
+  ram_burst_bounds();
   return 0;
 } catch (const std::exception &error) {
 
