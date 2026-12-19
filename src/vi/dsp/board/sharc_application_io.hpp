@@ -75,6 +75,9 @@ public:
   // The caller bounds this interval by all other board events.
   [[nodiscard]] std::uint32_t
   advance_quiet_serial_with(SharcApplicationIo &peer, SerialPeer external, std::uint32_t limit);
+  [[nodiscard]] bool advance_exact_quiet_serial_with(SharcApplicationIo &peer,
+                                                     SerialPeer external,
+                                                     std::uint32_t clocks);
   [[nodiscard]] std::uint32_t quiet_serial_clocks(const SharcApplicationIo &peer,
                                                   SerialPeer external,
                                                   std::uint32_t limit) const;
@@ -116,6 +119,7 @@ private:
   [[nodiscard]] SharcSportLines external_serial_lines() const;
   [[nodiscard]] DacSerialPins dac_pins() const;
   [[nodiscard]] bool can_repeat_serial() const;
+  void age_quiet_serial(SharcApplicationIo &peer, std::uint32_t clocks);
   [[nodiscard]] bool pads_unchanged(const SharcApplicationIo &peer,
                                     std::optional<bool> external_data) const;
 

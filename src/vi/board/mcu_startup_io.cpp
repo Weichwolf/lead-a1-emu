@@ -1037,16 +1037,14 @@ void McuStartupIo::publish_sharc_pair(const PendingSharcPair &pair) {
   const auto prus =
       due.first(count - static_cast<std::size_t>(has_timer)).subspan(sharc_pair_sources.size());
   const auto timer = scheduler_.state().sources[auxclk_event].next;
-  if (first.application.quiet_serial_clocks(peer.application, serial, clocks) != clocks ||
-      (has_timer && (!timer || quiet_auxclk_before(*timer, before) != before)) ||
-      std::ranges::any_of(prus, [this](const auto &window) {
-        return !prus_[window.source - first_pru_event].polling();
-      })) {
+  if ((has_timer && (!timer || quiet_auxclk_before(*timer, before) != before)) ||
+      std::ranges::any_of(prus,
+                          [this](const auto &window) {
+                            return !prus_[window.source - first_pru_event].polling();
+                          }) ||
+      !first.application.advance_exact_quiet_serial_with(peer.application, serial, clocks)) {
     abort_sharc_pair(pair);
     throw std::logic_error("A device left its quiet interval before SHARC publication");
-  }
-  if (first.application.advance_quiet_serial_with(peer.application, serial, clocks) != clocks) {
-    throw std::logic_error("SHARC serial deadline changed during publication");
   }
   first.startup.age_application_foreground(pair.progress[0].clocks);
   peer.startup.age_application_foreground(pair.progress[1].clocks);

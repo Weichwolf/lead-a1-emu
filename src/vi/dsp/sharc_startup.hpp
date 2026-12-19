@@ -118,8 +118,7 @@ private:
   std::exception_ptr device_fault_;
   RamWindow *ram_window_{};
   std::optional<sharc::DeferredArithmeticLoop> foreground_loop_;
-  std::uint32_t application_entry_{};
-  std::uint32_t application_end_{};
+  std::optional<unsigned int> application_transport_;
   std::uint32_t sport_entry_{};
   Stage stage_{Stage::reset};
   bool clock_access_{};
