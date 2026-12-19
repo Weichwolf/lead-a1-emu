@@ -396,7 +396,16 @@ ID  State    Current evidence / remaining work
              owners, rollback, tied publication and the existing PRU polls.
              Paired publication admits and commits the complete quiet serial
              interval once. A rejected shorter candidate leaves both
-             serial clocks and DMA untouched. The SHARC write guard resolves
+             serial clocks and DMA untouched. In a complete original replay,
+             all 1,118,460 post-readiness application DMA completions use
+             bank 0 of their own DSP. Of these, 237,000 share a recorded SPORT
+             pad transition timestamp. At each other completion, the nearer
+             transition is four or five board ticks away and the farther one
+             is eight or nine. Independent hardware fixtures verify that
+             DMA can delay a program fetch by two CCLKs when the fetch
+             shares its bank, even with a separate data-bank access.
+             See Lead A1 #2, comment 7862467664.
+             The SHARC write guard resolves
              prepared instructions to physical bank intervals once per
              startup layout. Six layouts match 18,874,368 address and width
              decisions from the prior guard. Scalar wire, paired board and
@@ -2090,6 +2099,13 @@ ID  State    Current evidence / remaining work
              Post-readiness rendering takes 2,373.48 s under varying host
              load, or 0.00007191x real time. See Lead A1 #2, comment
              7861100252 for the held-note ARM and DSP owner samples.
+             A local LLVM build with machine-code
+             optimization disabled reproduces both DSP readiness records,
+             all 27 MIDI bytes, 8,192 stamped DAC frames and 22,506,739
+             board events. The nonzero stereo PCM spans 5,908 frames,
+             including 3,273 after the last Note-off. Rendering after
+             readiness takes 1,092.87 s, or 0.000156x real time. See
+             Lead A1 #2, comment 7862327010.
              The first JACK launch of the paired candidate consumes all nine
              MIDI bytes and delivers 2,419 exact nonzero stereo frames,
              including 2,096 at or after Note-off, from 4,759 stamped DAC
