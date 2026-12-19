@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Verify native execution with cold, reused and repaired ARM objects."""
+"""Verify native execution with cold, reused and repaired objects."""
 from hashlib import file_digest, sha256
 from os import environ, utime
 from pathlib import Path
@@ -8,10 +8,8 @@ from sys import argv
 from tempfile import TemporaryDirectory
 
 
-def execute(binary, env):
-    result = run([binary], env=env, check=True, text=True, capture_output=True)
-    if "ARM pair-transfer profiles passed" not in result.stdout:
-        raise AssertionError(result.stdout)
+def execute(command, env):
+    result = run(command, env=env, check=True, text=True, capture_output=True)
     return result.stdout
 
 
@@ -24,25 +22,32 @@ def record(directory):
     return result
 
 
-def verify(binary, temporary):
+def verify(command, expected_records, temporary):
     env = dict(environ, LEAD_A1_NATIVE_CACHE=str(temporary))
-    cold = execute(binary, env)
+    cold = execute(command, env)
     directory = temporary / "lead-a1-native-v2"
     initial = record(directory)
-    if len(initial) != 2:
-        raise AssertionError("The two ARM pair-transfer profiles did not publish separate native units")
+    if len(initial) != expected_records:
+        raise AssertionError(f"Expected {expected_records} native units, found {len(initial)}")
     for path, (_, written) in initial.items():
         # Mark cold writes so a warm rewrite is observable on coarse timestamp file systems.
         utime(path, ns=(written, written - 1_000_000_000))
     baseline = record(directory)
-    if execute(binary, env) != cold or record(directory) != baseline:
+    if execute(command, env) != cold or record(directory) != baseline:
         raise AssertionError("Warm execution changed the result or rewrote cached objects")
 
-    broken = min(baseline)
+    for broken in baseline:
+        repair(command, env, directory, broken, cold)
+
+    print(f"Cold, warm and repaired execution agreed across {len(initial)} native units")
+
+
+def repair(command, env, directory, broken, expected):
+    baseline = record(directory)
     data = bytearray(broken.read_bytes())
     data[-1] ^= 1
     broken.write_bytes(data)
-    if execute(binary, env) != cold:
+    if execute(command, env) != expected:
         raise AssertionError("Repairing a cache record changed native execution")
     repaired = record(directory)
     if repaired[broken][0] != baseline[broken][0]:
@@ -51,15 +56,12 @@ def verify(binary, temporary):
         p: v for p, v in baseline.items() if p != broken
     }:
         raise AssertionError("Repair changed an unrelated cache record")
-    other = next(path for path in initial if path != broken)
+    other = next(path for path in baseline if path != broken)
     digest_size = sha256().digest_size
     other_object = other.read_bytes()[2 * digest_size:]
     broken.write_bytes(bytes.fromhex(broken.stem) + sha256(other_object).digest() + other_object)
-    if execute(binary, env) != cold or record(directory)[broken][0] != baseline[broken][0]:
+    if execute(command, env) != expected or record(directory)[broken][0] != baseline[broken][0]:
         raise AssertionError("The object with a different native export was not replaced")
-    print(f"Cold, warm and repaired ARM execution agreed across {len(initial)} native units")
-
-
 if __name__ == "__main__":
     with TemporaryDirectory(prefix="lead-a1-native-execution-") as directory:
-        verify(Path(argv[1]).resolve(), Path(directory))
+        verify([Path(argv[2]).resolve(), *argv[3:]], int(argv[1]), Path(directory))

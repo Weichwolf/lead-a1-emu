@@ -148,11 +148,11 @@ The original OS reaches the foreground MIDI listener with both SHARCs
 running. The Slot A JACK regression verifies the resulting stereo PCM at the
 modeled 48 kHz cadence. The current VM runs below real-time speed.
 
-Optional native ARM object cache
+Optional native object cache
 
 Set LEAD_A1_NATIVE_CACHE to a local directory before launching the VM.
-The cache stores relocatable ARM objects under lead-a1-native-v2. Matching
-objects skip IR generation at startup. Cache identity includes the core,
+The cache stores relocatable ARM and SHARC SPORT objects under
+lead-a1-native-v2. Matching objects skip IR generation. Cache identity includes the core,
 native target, compiler pipeline and prepared code. The cache validates each
 object before loading it and replaces invalid records during preparation.
 The directory retains up to 2 GiB of object records, removing older records
