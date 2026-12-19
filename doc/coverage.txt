@@ -368,16 +368,19 @@ ID  State    Current evidence / remaining work
 2   partial  The executable prepares and runs owned programs using armv5::core
              and two independent sharc::core instances. Board calendar, panel,
              SPI links, DMA, memory and peripheral models have component checks.
-             SHARC throughput parity remains open in Weichwolf/sharc#29.
-             Lead A1 #14 verifies the gate and retains the original four-note
-             PCM and ordered-event replay. Lead A1 #2 resumes VM integration
-             after the gate.
-             Standalone SHARC 3bc930f on Linux measures 236.896 ns per K1
-             output and 280.384 ns per matched K6 output with LLVM 19 Release.
-             DSP56300 Exact with native regions measures 70.841 ns in matched
-             K6. Both runs check every output and retain 65,536 output bounds,
-             4,095 accepted interrupts, and zero guest-cycle IRQ delay.
-             See Lead A1 #14, comment 7869291245.
+             Standalone SHARC 98b09fe passes the Strict/Exact gate in
+             Weichwolf/sharc#29 and Lead A1 #14. Paired LLVM 19 Release
+             medians on Linux are 11.361, 33.567 and 49.789 ns/output for
+             K1, K2 and Matched K6. DSP56300 73c9925 Exact native regions
+             measures 58.554, 36.401 and 69.665 ns/output respectively.
+             Each workload checks all output. Matched K6 retains 65,536
+             output bounds, 4,095 IRQ admissions and zero guest-cycle
+             IRQ delay. See Lead A1 #14, comment 7873322348.
+             The VM pin passes 11 installed LLVM 19 checks in each of
+             Release, ASan/UBSan and TSan. The original ARM0 four-note
+             replay with ARMv5 786b48b and SHARC 98b09fe repeats both
+             readiness records at board tick 88,564,249, consumes all 27
+             UART1 bytes and matches all 8,192 stamped DAC frames.
              Word- and frame-level serial progress and owner-local DMA
              windows still need original-workload qualification against the
              detailed reference.
@@ -2006,7 +2009,14 @@ ID  State    Current evidence / remaining work
              readiness for 0.170646 s of 48 kHz audio with detailed board
              tracing disabled, or 0.000243488x real time. A matched speed
              comparison and sustained JACK qualification remain open.
-             The same pinned Linux executable repeats the Slot A note
+             The SHARC 98b09fe replay renders the same stamped audio in
+             694.785 s after readiness, or 0.000245610x real time with
+             detailed board tracing disabled. In a 12.062 s held-note
+             sample, ARM and both SHARC owners use 9.465, 2.400 and 2.461 s
+             of scheduled CPU. Samples in generated code account for
+             2.470, 0.611 and 0.617 s of user CPU respectively. Sampled
+             synchronization accounts for 0.430, 0.215 and 0.315 s.
+             The preceding pinned Linux executable repeats the Slot A note
              and release after restart. JACK matches 2,420 and 2,421
              nonzero stereo DAC frames at 48 kHz. The last periodic
              reports show 24,267 and 19,170 underfilled periods, and 61
