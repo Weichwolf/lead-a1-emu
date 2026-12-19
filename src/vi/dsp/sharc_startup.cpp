@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -46,9 +47,9 @@ constexpr std::array sport_interrupts{
     sharc::InterruptRequest{.source = 14, .vector = code_base + 0x38},
     sharc::InterruptRequest{.source = 17, .vector = code_base + 0x44}};
 constexpr std::uint32_t pmctl = 0x2000;
-constexpr std::uint32_t normal_ram_first = 0x80000;
+constexpr std::uint32_t normal_ram_first = sharc_normal_ram_first;
 constexpr std::uint32_t normal_ram_end = 0x100000;
-constexpr std::uint32_t ram_bank_size = 0x20000;
+constexpr std::uint32_t ram_bank_size = sharc_normal_bank_words;
 constexpr std::uint32_t short_ram_end = 0x200000;
 constexpr std::uint32_t pll_bypass = 1U << 15;
 constexpr std::uint32_t boot_mode1 = 1U << 12;
@@ -57,6 +58,7 @@ constexpr unsigned int bits_per_byte = 8;
 constexpr std::uint32_t code_storage = 0;
 constexpr std::uint32_t io_storage = 1;
 constexpr std::uint32_t visa_storage = 2;
+constexpr std::uint32_t first_sram_storage = 3;
 constexpr MemoryAccess clock_register{.address = 0, .size = 4};
 constexpr std::uint32_t visa_second_call = 0x1c47d4;
 constexpr std::uint32_t visa_application_foreground = 0x1c47d7;
@@ -556,6 +558,38 @@ void SharcStartup::bind_word(InstructionWord word) {
   }
 }
 
+void SharcStartup::add_application_sram(sharc::VariantLayout &layout) const {
+  for (std::uint32_t index = 0; index < native_banks_.size(); ++index) {
+    const auto &bank = native_banks_[index];
+    const auto count = bank.words.size();
+    const auto end = bank.first + count;
+    for (const auto space : {sharc::MemorySpace::data, sharc::MemorySpace::program}) {
+      auto region = std::ranges::find_if(layout.regions, [&](const auto &candidate) {
+        return candidate.space == space && candidate.view == sharc::MemoryView::normal_word &&
+               bank.first >= candidate.first && end <= candidate.first + candidate.count;
+      });
+      if (region == layout.regions.end()) {
+        throw std::logic_error("SHARC word bank lacks an application view");
+      }
+      auto before = *region;
+      auto after = before;
+      before.count = bank.first - before.first;
+      after.first = static_cast<std::uint32_t>(end);
+      after.count = region->first + region->count - end;
+      *region = {.space = space,
+                 .first = bank.first,
+                 .count = count,
+                 .storage_id = first_sram_storage + index,
+                 .byte_stride = sizeof(std::uint32_t),
+                 .writable = bank.writable,
+                 .initialized = true,
+                 .write_via_io = bank.writable};
+      if (before.count != 0) { layout.regions.push_back(before); }
+      if (after.count != 0) { layout.regions.push_back(after); }
+    }
+  }
+}
+
 void SharcStartup::bind_memory(sharc::Core &core) {
   const sharc::Io io{.owner = this,
                      .read = read,
@@ -568,9 +602,14 @@ void SharcStartup::bind_memory(sharc::Core &core) {
                        const auto access = startup_access(dsp.application_, space, view, address);
                        return access && dsp.write(space, *access, value);
                      }};
-  core.set_memory({.regions = {{.storage_id = code_storage, .bytes = code_},
-                               {.storage_id = visa_storage, .bytes = visa_code_}},
-                   .io = io});
+  sharc::Memory memory{.regions = {{.storage_id = code_storage, .bytes = code_},
+                                   {.storage_id = visa_storage, .bytes = visa_code_}},
+                       .io = io};
+  for (std::uint32_t index = 0; index < native_banks_.size(); ++index) {
+    memory.regions.push_back({.storage_id = first_sram_storage + index,
+                              .bytes = std::as_writable_bytes(native_banks_[index].words)});
+  }
+  core.set_memory(std::move(memory));
 }
 
 void SharcStartup::start(sharc::Core &core) {
@@ -744,6 +783,13 @@ void SharcStartup::prepare_visa(sharc::Core &core, unsigned int transport) {
   std::vector<std::byte> parcels;
   std::vector contexts{core.state().registers.mode1};
   if (application) {
+    if constexpr (std::endian::native == std::endian::little) {
+      native_banks_ = memory_.initialized_word_banks();
+      std::erase_if(native_banks_, [&](const auto &bank) {
+        return control_.data_width(bank.first) != SharcWidth::normal32;
+      });
+    }
+    add_application_sram(variant.layout);
     variant.entries.push_back(visa_application_foreground);
     application_.add_layout(variant.layout, io_storage);
     prepare_dai_handler(variant, parcels);
@@ -788,6 +834,7 @@ void SharcStartup::prepare_sport_handler(sharc::Core &core,
                              .interrupt_vectors = {},
                              .layout = foreground_layout(code_.size() / bytes_per_word, control_),
                              .owner_boundaries = {}};
+  add_application_sram(variant.layout);
   application_.add_layout(variant.layout, io_storage);
   std::vector<std::byte> parcels;
   const auto mode = core.state().registers.mode1;
@@ -1145,11 +1192,24 @@ bool SharcStartup::write(sharc::MemorySpace space,
       check_code_alias(access, stage_ == Stage::visa, application_transport_, sport_entry_ != 0);
     }
     check_bound_data_width(access);
+    if (space == sharc::MemorySpace::data && access.address == sharc_sysctl_word) {
+      check_sram_width_change(static_cast<std::uint32_t>(value));
+    }
     memory_.write(access, value);
     return true;
   } catch (...) {
     device_fault_ = std::current_exception();
     return false;
+  }
+}
+
+void SharcStartup::check_sram_width_change(std::uint32_t sysctl) const {
+  constexpr unsigned first_width_bit = 9;
+  for (const auto &bank : native_banks_) {
+    const auto index = (bank.first - normal_ram_first) / ram_bank_size;
+    if ((sysctl & (std::uint32_t{1} << (first_width_bit + index))) != 0) {
+      throw std::runtime_error("SHARC SYSCTL write changes an installed native SRAM word width");
+    }
   }
 }
 

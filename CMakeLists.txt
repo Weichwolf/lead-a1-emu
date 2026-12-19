@@ -227,11 +227,15 @@ if(BUILD_TESTING)
   target_include_directories(lead-a1-arm-cache-test PRIVATE src)
   target_link_libraries(lead-a1-arm-cache-test PRIVATE lead_a1_quality lead_a1_vm LLVM lead_a1_board)
   add_test(NAME arm_native_object_reuse COMMAND "${Python3_EXECUTABLE}"
-    "${CMAKE_CURRENT_SOURCE_DIR}/test/arm_native_cache_test.py" $<TARGET_FILE:lead-a1-arm-cache-test>)
+    "${CMAKE_CURRENT_SOURCE_DIR}/test/native_object_reuse_test.py" 2
+    $<TARGET_FILE:lead-a1-arm-cache-test>)
   list(APPEND hardware_tests lead-a1-arm-cache-test)
   lead_a1_test(lead-a1-firmware-test test/firmware_test.cpp firmware_structure lead_a1_core)
   lead_a1_test(lead-a1-image-test test/image_test.cpp image_sections lead_a1_core)
   add_test(NAME native_processors COMMAND lead-a1-emu --check-cores)
+  add_test(NAME vm_native_object_reuse COMMAND "${Python3_EXECUTABLE}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/test/native_object_reuse_test.py" 5
+    $<TARGET_FILE:lead-a1-emu> --check-cores)
   lead_a1_test(lead-a1-sharc-paired-board-test test/sharc_startup_ram_window.cpp sharc_paired_board lead_a1_vm)
   target_link_libraries(lead-a1-sharc-paired-board-test PRIVATE LLVM lead_a1_board)
   add_test(NAME sharc_paired_calendar COMMAND lead-a1-sharc-paired-board-test --calendar-only)

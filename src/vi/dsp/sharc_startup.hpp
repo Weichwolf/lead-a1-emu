@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 
+#include "vi/dsp/memory/sharc_memory.hpp"
 #include "vi/dsp/peripherals/sharc_clock.hpp"
 #include "vi/dsp/sport_image_cache.hpp"
 
@@ -15,10 +16,8 @@
 
 namespace lead_a1 {
 
-struct SharcAccess;
 class SharcApplicationIo;
 class SharcControl;
-class SharcMemory;
 
 class SharcStartup {
 public:
@@ -77,6 +76,8 @@ private:
                               unsigned int transport,
                               std::optional<std::uint32_t> sport_entry) const;
   void bind_memory(sharc::Core &core);
+  void add_application_sram(sharc::VariantLayout &layout) const;
+  void check_sram_width_change(std::uint32_t sysctl) const;
   [[nodiscard]] std::uint64_t enter_spi_interrupt(sharc::Core &core, unsigned int transport);
   [[nodiscard]] std::uint64_t advance_finalizer_foreground(sharc::Core &core, Window window);
   [[nodiscard]] std::uint64_t service_interrupt(sharc::Core &core, unsigned int transport);
@@ -114,6 +115,7 @@ private:
   std::array<std::byte, kernel_bytes> code_{};
   std::vector<std::byte> visa_code_;
   SportImageCache sport_images_;
+  std::vector<SharcWordBank> native_banks_;
   SharcClock clock_{{.configuration = 0, .input_stable = true, .reset_settled = true}};
   std::exception_ptr device_fault_;
   RamWindow *ram_window_{};

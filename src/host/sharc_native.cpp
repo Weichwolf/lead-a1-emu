@@ -2,6 +2,8 @@
 #include "host/sharc_native.hpp"
 
 #include "host/compiler_heap.hpp"
+#include "host/native_object_cache.hpp"
+#include "host/native_object_key.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -17,15 +19,16 @@
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Module.h>
 #include <llvm/IR/PassManager.h>
+#include <llvm/Object/ObjectFile.h>
+#include <llvm/Object/SymbolicFile.h>
 #include <llvm/Passes/OptimizationLevel.h>
 #include <llvm/Passes/PassBuilder.h>
 #include <llvm/Support/CodeGen.h>
 #include <llvm/Support/Error.h>
+#include <llvm/Support/MemoryBuffer.h>
 #include <llvm/Support/MemoryBufferRef.h>
 #include <llvm/Support/TargetSelect.h>
-#include <llvm/Transforms/InstCombine/InstCombine.h>
-#include <llvm/Transforms/Scalar/EarlyCSE.h>
-#include <llvm/Transforms/Scalar/SROA.h>
+#include <llvm/TargetParser/Triple.h>
 #include <memory>
 #include <sharc/core.hpp>
 #include <span>
@@ -47,7 +50,7 @@ template <class T> T unwrap(llvm::Expected<T> result) {
   return std::move(*result);
 }
 
-void simplify(llvm::Module &module, llvm::TargetMachine &machine) {
+void optimize(llvm::Module &module, llvm::TargetMachine &machine) {
   llvm::LoopAnalysisManager loops;
   llvm::FunctionAnalysisManager functions;
   llvm::CGSCCAnalysisManager calls;
@@ -58,32 +61,76 @@ void simplify(llvm::Module &module, llvm::TargetMachine &machine) {
   passes.registerFunctionAnalyses(functions);
   passes.registerLoopAnalyses(loops);
   passes.crossRegisterProxies(loops, functions, calls, modules);
-  auto pipeline = passes.buildO0DefaultPipeline(llvm::OptimizationLevel::O0);
-  llvm::FunctionPassManager scalars;
-  scalars.addPass(llvm::SROAPass(llvm::SROAOptions::PreserveCFG));
-  scalars.addPass(llvm::InstCombinePass());
-  scalars.addPass(llvm::EarlyCSEPass());
-  pipeline.addPass(llvm::createModuleToFunctionPassAdaptor(std::move(scalars)));
+  auto pipeline = passes.buildPerModuleDefaultPipeline(llvm::OptimizationLevel::O3);
   pipeline.run(module, modules);
+}
+
+llvm::orc::JITTargetMachineBuilder configure_target() {
+  static const bool native_ready =
+      !llvm::InitializeNativeTarget() && !llvm::InitializeNativeTargetAsmPrinter();
+  if (!native_ready) { throw std::runtime_error("LLVM native target initialization failed"); }
+  auto target = unwrap(llvm::orc::JITTargetMachineBuilder::detectHost());
+  target.setCodeGenOptLevel(llvm::CodeGenOptLevel::Aggressive);
+  return target;
+}
+
+bool has_text_export(const llvm::MemoryBuffer &buffer,
+                     llvm::Triple::ArchType architecture,
+                     llvm::StringRef expected) {
+  auto object = llvm::object::ObjectFile::createObjectFile(buffer.getMemBufferRef());
+  if (!object) {
+    llvm::consumeError(object.takeError());
+    return false;
+  }
+  if ((*object)->getArch() != architecture) { return false; }
+  for (const auto &symbol : (*object)->symbols()) {
+    auto name = symbol.getName();
+    if (!name) {
+      llvm::consumeError(name.takeError());
+      return false;
+    }
+    if (*name != expected) { continue; }
+    auto section = symbol.getSection();
+    if (!section) {
+      llvm::consumeError(section.takeError());
+      return false;
+    }
+    return *section != (*object)->section_end() && (*section)->isText();
+  }
+  return false;
 }
 
 class SharcObjects {
 public:
-  SharcObjects() {
-    static const bool native_ready =
-        !llvm::InitializeNativeTarget() && !llvm::InitializeNativeTargetAsmPrinter();
-    if (!native_ready) { throw std::runtime_error("LLVM native target initialization failed"); }
-    auto target = unwrap(llvm::orc::JITTargetMachineBuilder::detectHost());
-    target.setCodeGenOptLevel(llvm::CodeGenOptLevel::None);
-    machine_ = unwrap(target.createTargetMachine());
-    jit_ = unwrap(llvm::orc::LLJITBuilder().setJITTargetMachineBuilder(std::move(target)).create());
-  }
-
   sharc::NativeBuilder builder() noexcept {
-    return {.owner = this, .emit = emit, .finish = finish};
+    return {.owner = this, .emit = emit, .finish = finish, .reuse = reuse};
   }
 
 private:
+  [[nodiscard]] detail::NativeObjectCache::Key key(std::string_view name) const {
+    return detail::native_object_key(
+        {.core = sharc::Core::compiler_identity(), .pipeline = "sharc-exact-streamed-o3-v1"},
+        target_,
+        name);
+  }
+
+  static bool reuse(void *owner, std::string_view name) {
+    auto &self = *static_cast<SharcObjects *>(owner);
+    const auto &cache = detail::native_object_cache();
+    if (!cache.enabled()) { return false; }
+    auto object = cache.load(self.key(name));
+    if (!object || !has_text_export(*object,
+                                    self.target_.getTargetTriple().getArch(),
+                                    self.jit_->mangle(name))) {
+      return false;
+    }
+    if (auto error = self.jit_->addObjectFile(std::move(object))) {
+      llvm::consumeError(std::move(error));
+      return false;
+    }
+    return true;
+  }
+
   static void emit(void *owner, std::string_view name, std::span<const std::byte> bitcode) {
     auto &self = *static_cast<SharcObjects *>(owner);
     llvm::LLVMContext context;
@@ -95,9 +142,13 @@ private:
     if (entry == nullptr || entry->isDeclaration() || !entry->hasPrefixData()) {
       throw std::runtime_error("Missing native SHARC entry or prefix: " + std::string(name));
     }
-    simplify(*module, *self.machine_);
+    optimize(*module, *self.machine_);
     auto &compile = self.jit_->getIRCompileLayer().getCompiler();
-    check(self.jit_->addObjectFile(unwrap(compile(*module))));
+    auto object = unwrap(compile(*module));
+    const auto &cache = detail::native_object_cache();
+    if (cache.enabled()) { cache.store(self.key(name), *object); }
+    check(self.jit_->addObjectFile(std::move(object)));
+    detail::release_compiler_heap();
   }
 
   static sharc::NativeSymbols finish(void *owner, std::span<const std::string> exports) {
@@ -112,8 +163,10 @@ private:
     return {.entries = std::move(symbols), .lifetime = std::move(self.jit_)};
   }
 
-  std::unique_ptr<llvm::TargetMachine> machine_;
-  std::shared_ptr<llvm::orc::LLJIT> jit_;
+  llvm::orc::JITTargetMachineBuilder target_{configure_target()};
+  std::unique_ptr<llvm::TargetMachine> machine_{unwrap(target_.createTargetMachine())};
+  std::shared_ptr<llvm::orc::LLJIT> jit_{
+      unwrap(llvm::orc::LLJITBuilder().setJITTargetMachineBuilder(target_).create())};
 };
 
 }

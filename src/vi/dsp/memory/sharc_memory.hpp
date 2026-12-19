@@ -46,6 +46,12 @@ struct SharcCell {
   bool operator==(const SharcCell &) const = default;
 };
 
+struct SharcWordBank {
+  std::uint32_t first{};
+  std::span<std::uint32_t> words;
+  bool writable{};
+};
+
 // Logical PM/DM/IOP addresses are words. RAM views share physical 16-bit cells.
 class SharcMemory {
 public:
@@ -58,6 +64,9 @@ public:
   void map(SharcRegion region, std::span<const SharcCell> initial = {});
   // Explicit candidate geometry, not physical Nord identification or reset.
   void map_2148x_5mbit_ram();
+  // Stable backing for the longest fully initialized normal-word range of each
+  // physical mapping. The caller must keep this RAM alive and exclusively owned.
+  [[nodiscard]] std::vector<SharcWordBank> initialized_word_banks();
   void map_io(SharcIoMapping mapping, MemoryDevice &device);
   void rebind_io(SharcIoMapping mapping, const MemoryDevice *current, MemoryDevice &replacement);
   [[nodiscard]] std::uint64_t read(SharcAccess access, AccessKind kind = AccessKind::read) const;
@@ -84,7 +93,12 @@ private:
 
   struct Region {
     SharcRegion mapping;
-    std::vector<SharcCell> cells;
+    std::vector<std::uint32_t> words;
+    std::vector<std::uint32_t> known;
+
+    [[nodiscard]] bool has_word(std::size_t halfword) const;
+    [[nodiscard]] SharcCell cell(std::size_t halfword) const;
+    void set_cell(std::size_t halfword, SharcCell value);
   };
 
   struct IoRegion {
@@ -122,7 +136,7 @@ private:
   void write_cell(const Write &entry);
   std::vector<Region> regions_;
   std::vector<IoRegion> io_;
-  std::array<Write, 32> writes_{};
+  std::array<Write, 32> packet_undo_{};
   std::vector<Write> undo_;
   std::optional<RamWindow> window_;
   std::size_t write_count_{};

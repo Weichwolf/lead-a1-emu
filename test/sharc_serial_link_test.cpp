@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <exception>
 #include <iostream>
@@ -163,14 +164,15 @@ struct Capture {
   bool wrong_dma{};
   std::uint64_t dma_words{};
   std::vector<lead_a1::BoardTraceEvent> trace;
+  std::size_t trace_size{};
 
   static void record(void *owner, const lead_a1::BoardTraceEvent &event) noexcept {
     auto &capture = *static_cast<Capture *>(owner);
-    if (capture.trace.size() == capture.trace.capacity()) {
+    if (capture.trace_size == capture.trace.size()) {
       capture.trace_overflow = true;
       return;
     }
-    capture.trace.push_back(event);
+    capture.trace[capture.trace_size++] = event;
   }
 
   static void dma(void *owner,
@@ -236,7 +238,7 @@ struct Capture {
             .observe = observe,
             .observe_dac = sample,
             .held_input = hold,
-            .trace = {.owner = this, .observe = trace.capacity() == 0 ? nullptr : record}};
+            .trace = {.owner = this, .observe = trace.empty() ? nullptr : record}};
   }
 };
 
@@ -352,7 +354,7 @@ SerialReplay replay_with_posted_route(ApplicationClockRun mode) {
   Transport peer;
   SerialReplay result;
   result.capture.fixed_input = true;
-  result.capture.trace.reserve(clocks);
+  result.capture.trace.resize(clocks);
   configure_links(source, peer, {.owner = &result.capture, .observe = Capture::dma});
   constexpr std::uint32_t pin_register = 0x2461;
   constexpr unsigned int low = 126;
@@ -379,6 +381,7 @@ SerialReplay replay_with_posted_route(ApplicationClockRun mode) {
       ++clock;
     }
   }
+  result.capture.trace.resize(result.capture.trace_size);
   return result;
 }
 

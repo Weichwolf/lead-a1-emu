@@ -38,6 +38,13 @@
   verification (#14) before expanding VM integration. Retain the original
   four-note replay and limit integration changes during this work to
   reproducible blockers of the comparison or replay.
+- Use Blofeld's native execution and timestamped I/O model for production
+  throughput. Advance the production VM by firmware-visible events. Use
+  elapsed guest time to update clock phases at those events. Let CPUs and
+  DMA share their owner's canonical RAM. Schedule
+  serial work at word and frame boundaries, with earlier deadlines for
+  firmware-visible status, interrupts, contention and routing changes.
+  Keep the pin and clock path as a reference and for unqualified cases.
 - Separate CPU/DSP cores, board/scheduler, host MIDI/audio and UI. Future audio
   callbacks must not allocate or throw. Run as a regular user.
 - SIMD acceleration and multiple host cores are optional design choices; the

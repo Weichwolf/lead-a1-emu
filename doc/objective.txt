@@ -12,6 +12,11 @@ device documentation as evidence. Model software-visible effects and timing
 where they affect the guest. Physical board models provide reference evidence.
 Advance the production VM at firmware-visible boundaries and use coarser
 device operations wherever they preserve the same guest and host observations.
+Use timestamped serial words and frames for settled routes. Each owner keeps
+its core and DMA effects against one canonical RAM backing and publishes
+effects before a peer can observe them. Preserve earlier deadlines for
+memory conflicts, status changes, interrupts and routing changes. Derive
+elapsed guest clocks from event timestamps.
 Diagnose unsupported accesses with address, operation, PC and execution
 context. Preserve failures explicitly, including missing inputs and device
 behaviors that are still under investigation.
@@ -23,7 +28,10 @@ and K2 four-biquad workloads first, then K6 with matched run-bound and IRQ
 request density per output. Run pinned revisions on the same host with
 Clang/LLVM 19 Release and check complete output and guest-visible order.
 Retain the original 48 kHz four-note PCM and ordered events as the VM
-reference. See Weichwolf/sharc#29 and Lead A1 #14.
+reference. On macOS, the complete checked offline replay must produce at
+least four seconds of firmware PCM per second of measured render time after
+readiness. Report preparation and startup separately. The Blofeld firmware
+VM is the architectural reference. See Weichwolf/sharc#29 and Lead A1 #14.
 
 1. Pin the official firmware and applicable manual and factory data by
    origin, size and SHA-256. Decode the original images and document the
