@@ -2210,8 +2210,19 @@ ID  State    Current evidence / remaining work
              bytes into the 155-byte response. A separate original UART1
              owner replay matches another 153 PCs and eight AINTC accesses
              during enqueue, a busy return and descriptor completion.
-             The full coupled reply remains open. The previous stop is
-             recorded in Lead A1 #3, comment 7858065170.
+             The next normal ARM0 restart repeats both DSP readiness
+             states and all 11 Read bytes. ARM stops on the original
+             transmit return at 0xc0162550 in variant 1073. The EEPROM
+             remains byte-identical. An isolated original ARM926 trace
+             uses supplied UART states to write all 155 bytes to THR
+             in order and drain the descriptor. It identifies the
+             first-byte return and the continuation at 0xc0162750.
+             The runtime profile declares both cross-owner returns.
+             The prepared service matches all 9,087 ARM926 PCs and
+             311 UART accesses across 157 calls, with registers, CPSR
+             and full captured RAM, in all three build configurations.
+             See Lead A1 #3, comment 7859208279. The coupled reply
+             remains under test.
              Installed loader selection, cold update and recovery are
              reference work.
 8   partial  LLVM 19/C++23, mandatory clang-format and clang-tidy, hardening and
