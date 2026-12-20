@@ -118,20 +118,25 @@ def verify_capture(workload, dac, log):
 
 
 def run_case(args, workload, case, eeprom):
+    firmware = args.run[0]
+    inputs = dict(case, firmware_sha256=hashlib.sha256(firmware.read_bytes()).hexdigest(),
+                  eeprom_sha256=hashlib.sha256(eeprom.read_bytes()).hexdigest())
+    reference = None
+    if args.reference:
+        reference = json.loads((args.reference / workload.name / "result.json").read_text())
+        for field in ("firmware_sha256", "eeprom_sha256", "lead_schedule_sha256", "pcm_frames"):
+            if inputs[field] != reference[field]:
+                raise ValueError(f"{workload.name}: reference differs in {field}")
     directory = args.output / workload.name
     directory.mkdir()
     dac, log = directory / "render.dac", directory / "render.log"
-    firmware = args.run[0]
     with log.open("x") as stream:
         subprocess.run([args.binary, "--workload", workload.name, firmware, eeprom, dac],
                        check=True, stdout=stream, stderr=subprocess.STDOUT)
     result = verify_capture(workload, dac, log)
-    result.update(case, firmware_sha256=hashlib.sha256(firmware.read_bytes()).hexdigest(),
-                  eeprom_sha256=hashlib.sha256(eeprom.read_bytes()).hexdigest())
-    if args.reference:
-        reference = json.loads((args.reference / workload.name / "result.json").read_text())
-        for field in ("firmware_sha256", "eeprom_sha256", "lead_schedule_sha256",
-                      "dac_sha256", "ready_tick"):
+    result.update(inputs)
+    if reference is not None:
+        for field in ("dac_sha256", "ready_tick"):
             if result[field] != reference[field]:
                 raise ValueError(f"{workload.name}: reference differs in {field}")
         result["matches_reference"] = True
