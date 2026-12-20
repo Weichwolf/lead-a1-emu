@@ -117,6 +117,40 @@ memory with the local bundle.
   ctest --preset release -V -R '^original_arm0_start$'
   ctest --preset strict -V -R '^original_arm0_start$'
 
+Offline MIDI workloads
+
+Build original-offline-ram to replay the following authored inputs through
+the original firmware at 48 kHz. The timestamps, event order and duration
+can be printed without starting the VM.
+
+  build/release/original-offline-ram --describe-workload midi-stress
+
+  Workload         Requested load                            PCM frames
+  four-note        Original four-note reference                 8,192
+  single           Three separate notes                         8,192
+  chords-pedal     Six-note chord, sustain and release          12,288
+  multi-four       Six notes on each of four MIDI channels      12,288
+  voice-pressure   32 held keys on one channel                  12,288
+  midi-stress      12 held keys, 512 controls/s and retrigger   49,152
+
+The multi-four case needs a local EEPROM fixture with one enabled slot per
+MIDI channel from 1 to 4. The other cases select Slot A. Input counts are
+requested keys and messages. Verify actual voice allocation, slot routing
+and effects against an independent instrument or qualified reference run.
+
+  build/release/original-offline-ram --workload single \
+    doc/local/reference/firmware.bin doc/local/references/vm-eeprom.bin \
+    build/single.dac
+
+The default workload remains four-note. Use new output paths for every
+run. Compare the complete stamped DAC capture and original UART reads for
+the same workload, firmware and EEPROM. Provide a board trace path for a
+separate diagnostic run when comparing ordered guest effects. Measure with
+tracing disabled and report startup and post-readiness throughput. Record
+whether the native object cache was cold or warm.
+
+  ctest --preset release -R '^offline_midi_workloads$'
+
 The Linux JACK option uses the existing JACK session at the selected rate:
 
   build/release/lead-a1-emu --jack 48000 doc/local/reference/firmware.bin

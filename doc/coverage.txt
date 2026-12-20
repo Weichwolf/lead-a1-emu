@@ -2026,6 +2026,12 @@ ID  State    Current evidence / remaining work
              default-device smoke check drains silent PCM on the MacBook
              Neo built-in stereo output. Live firmware playback and host
              MIDI qualification remain open.
+             The offline fixture retains the original four-note schedule
+             and adds fixed single-note, sustain, four-channel, held-key
+             pressure, and high-rate MIDI control and retrigger cases.
+             An owned test checks their clock positions, requested keys,
+             channel counts, and MIDI wire completion. Original firmware
+             qualification of the added workloads remains open.
              The verified Linux four-note run took 700.840 s after
              readiness for 0.170646 s of 48 kHz audio with detailed board
              tracing disabled, or 0.000243488x real time. A matched speed
