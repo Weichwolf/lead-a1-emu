@@ -2042,8 +2042,6 @@ ID  State    Current evidence / remaining work
              SPORT2 with PCG A timing. The owned comparison checks complete
              sample values and delivery ticks against the pin reference from
              several attachment phases and rejects a conflicting route.
-             The original four-note reference and the word-route replay
-             still need a complete comparison on macOS.
              On macOS, ORC links the prepared SHARC objects through one
              materialization worker. The link-only check resolves all 423
              objects from the image that exhausted the SHARC worker's stack
@@ -2056,8 +2054,14 @@ ID  State    Current evidence / remaining work
              preparation took 4,095.97 s. The timed bounded SHARC objects
              account for 1,072.996 s of IR work and 346.007 s of code
              generation before readiness. Rendering took 298.633 s for
-             0.170667 s of PCM, or 0.000571493x real time. Direct word-route
-             correctness and the 4x requirement remain open.
+             0.170667 s of PCM, or 0.000571493x real time. In a separate
+             prepared-cache run, direct DAC word delivery matches all
+             8,192 stamped frames, readiness and all 27 UART1 bytes.
+             Startup took 329.375 s and rendering took 404.385 s, or
+             0.000422040x real time. The shared SHARC serial path still
+             dispatched 12,236,239 times during startup and 28,797,015
+             times during rendering. Zero reference dispatches and the
+             4x requirement remain open.
              The verified Linux four-note run took 700.840 s after
              readiness for 0.170646 s of 48 kHz audio with detailed board
              tracing disabled, or 0.000243488x real time. A matched speed
