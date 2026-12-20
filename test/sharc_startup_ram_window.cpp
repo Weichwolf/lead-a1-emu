@@ -12,6 +12,8 @@
 #include "vi/memory.hpp"
 
 #include <algorithm>
+#include <armv5/core.hpp>
+#include <armv5/memory.hpp>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -727,7 +729,8 @@ struct PairedRamGrantFixture {
     const auto calendar = board.scheduler_.state();
 
     constexpr unsigned int proposed_clocks = 5;
-    auto trial = board.run_application_grants(plan(proposed_clocks));
+    auto trial = board.snapshot_sharc_pair(plan(proposed_clocks));
+    board.execute_application_grants(trial, {true, true});
     require(board.sharc_pair_cut(trial) == io_deadline &&
                 trial.progress[0].clocks == prefix_clocks &&
                 trial.progress[1].clocks == prefix_clocks && trial.progress[0].ram_packets == 2 &&
@@ -748,7 +751,8 @@ struct PairedRamGrantFixture {
             "An early ARM observer did not restore both RAM owners and their PC positions");
 
     give_dma_input(first.memory);
-    const auto admitted = board.run_application_grants(plan(prefix_clocks));
+    auto admitted = board.snapshot_sharc_pair(plan(prefix_clocks));
+    board.execute_application_grants(admitted, {true, true});
     require(admitted.progress[0].clocks == prefix_clocks &&
                 admitted.progress[1].clocks == prefix_clocks,
             "The owner could not replay the exact shortened native prefix");
@@ -777,7 +781,8 @@ struct PairedRamGrantFixture {
     if (!proposed) {
       throw std::runtime_error("The asymmetric native fixture did not open a grant");
     }
-    auto pair = board.run_application_grants(*proposed);
+    auto pair = board.snapshot_sharc_pair(*proposed);
+    board.execute_application_grants(pair, {true, true});
     require(pair.progress[0].clocks == prefix_clocks && pair.progress[1].clocks > prefix_clocks &&
                 board.sharc_pair_cut(pair) == io_deadline,
             "The first SHARC did not establish the earlier IOP deadline");
@@ -972,6 +977,97 @@ struct PairedRamGrantFixture {
             "Opening the interrupt mask lost the queued owner event");
   }
 
+  static void verify_arm_runs_during_sharc_windows(bool shared_read) {
+    constexpr std::array dsp_code{nop, nop, nop, nop, read_absolute | dai_pin, nop};
+    constexpr std::uint32_t arm_entry = 0x1000;
+    constexpr std::uint32_t read_address = 0x5000;
+    constexpr std::uint32_t read_value = 0xabc123;
+    constexpr std::uint32_t reset_status = 0x01c110e4;
+    constexpr std::array arm_code{
+        std::byte{0x00}, std::byte{0x00}, std::byte{0x91}, std::byte{0xe5}, // LDR r0, [r1]
+        std::byte{0x00}, std::byte{0x00}, std::byte{0xa0}, std::byte{0xe1}, // NOP
+        std::byte{0x00}, std::byte{0x00}, std::byte{0xa0}, std::byte{0xe1}, // NOP
+        std::byte{0x00}, std::byte{0x00}, std::byte{0xa0}, std::byte{0xe1}, // NOP
+        std::byte{0x00}, std::byte{0x00}, std::byte{0xa0}, std::byte{0xe1}, // NOP
+        std::byte{0x00}, std::byte{0x00}, std::byte{0xa0}, std::byte{0xe1}, // NOP
+    };
+    McuStartupIo board(PllResetCause::power_on);
+    std::array<sharc::Core, 2> cores;
+    board.bind_dsps(cores);
+    const auto native = prepare(board, dsp_code, iop_pc);
+    bind(board, native, dsp_code);
+    couple(board);
+    board.scheduler_.park(serial_event);
+    board.scheduler_.rearm(serial_event, io_deadline);
+    queue_midi(board, io_deadline);
+
+    const std::array entries{arm_entry};
+    const std::array spans{
+        armv5::CodeSpan{.address = arm_entry, .bytes = arm_code, .processor_modes = {}}};
+    const std::array variants{armv5::CodeVariant{.spans = spans, .entries = entries}};
+    const std::array layout{
+        armv5::RegionLayout{.address = arm_entry, .size = arm_code.size(), .executable = true}};
+    const std::array layouts{armv5::VariantLayout{.regions = layout}};
+    const auto arm_native = armv5::Core::compile({.identity = "independent-firmware-owners",
+                                                  .variants = variants,
+                                                  .layouts = layouts,
+                                                  .transitions = {},
+                                                  .interrupt_vectors = {}});
+    auto arm_bytes = arm_code;
+    const std::array arm_memory{armv5::Memory::Region{
+        .address = arm_entry, .bytes = arm_bytes, .writable = false, .executable = true}};
+    const armv5::Io arm_io{.owner = &board,
+                           .read = [](void *owner,
+                                      std::uint32_t address,
+                                      unsigned int /*width*/,
+                                      std::uint32_t &value) noexcept {
+                             auto &vm = *static_cast<McuStartupIo *>(owner);
+                             if (!vm.pending_sharc_pair_ ||
+                                 vm.pending_sharc_pair_->running != std::array{true, true}) {
+                               return false;
+                             }
+                             if (address == reset_status) {
+                               const auto io = vm.callbacks();
+                               return io.read(io.owner, address, sizeof(value), value);
+                             }
+                             if (address != read_address) { return false; }
+                             value = read_value;
+                             return true;
+                           }};
+    armv5::Core arm({.regions = arm_memory}, arm_io);
+    static_cast<void>(arm.install(arm_native, 0));
+    arm.reset(arm_entry);
+    auto registers = arm.registers();
+    registers.r[1] = shared_read ? reset_status : read_address;
+    arm.set_registers(registers);
+    board.bind_core(arm);
+    board.arm_cycles_ = first_tick;
+    const auto initial = board.scheduler_.state();
+    require(board.next_arm_event_cycle() == io_deadline && board.arm_sharc_window_,
+            "The authored common frontier was not eligible for overlapping execution");
+    constexpr auto clocks = io_deadline - first_tick;
+    board.publish_arm_grant(0, clocks);
+    const auto result = board.run_arm_until(clocks, {});
+    if (shared_read) {
+      require(result.execution == armv5::ExecutionState::yielded && arm.registers().r[0] == 1 &&
+                  !board.pending_sharc_pair_ && board.scheduler_.state().frontier < io_deadline &&
+                  cores.front().state().registers.pc < iop_pc &&
+                  cores.back().state().registers.pc < iop_pc,
+              "An early shared read kept SHARC work beyond its visibility boundary");
+      return;
+    }
+    require(result.execution == armv5::ExecutionState::ready &&
+                result.progress.base_cycles == clocks && arm.registers().r[0] == read_value &&
+                board.pending_sharc_pair_ && board.scheduler_.state() == initial,
+            "ARM did not complete its read while both SHARC results were outstanding");
+    board.settle_sharc_pair(io_deadline);
+    require(board.paired_native_clocks_ ==
+                    std::array<std::uint64_t, 2>{prefix_clocks, prefix_clocks} &&
+                cores.front().state().registers.pc == iop_pc &&
+                cores.back().state().registers.pc == iop_pc,
+            "The SHARC owners did not publish at the shared boundary");
+  }
+
   static void verify_single_native_owner(bool parked) {
     McuStartupIo board(PllResetCause::power_on);
     std::array<sharc::Core, 2> cores;
@@ -1158,6 +1254,11 @@ struct PairedRamGrantFixture {
 } // namespace lead_a1
 
 int main(int argc, char **argv) try {
+  if (argc == 2 && std::string_view(argv[1]) == "--parallel-arm-only") {
+    lead_a1::PairedRamGrantFixture::verify_arm_runs_during_sharc_windows(false);
+    lead_a1::PairedRamGrantFixture::verify_arm_runs_during_sharc_windows(true);
+    return 0;
+  }
   if (argc == 2 && std::string_view(argv[1]) == "--refill-only") {
     lead_a1::PairedRamGrantFixture::verify_refill_publication();
     return 0;
@@ -1180,9 +1281,12 @@ int main(int argc, char **argv) try {
   lead_a1::PairedRamGrantFixture::verify_masked_interrupt_window();
   if (argc == 2 && std::string_view(argv[1]) == "--calendar-only") { return 0; }
   if (argc != 1) {
-    throw std::invalid_argument("Expected --calendar-only, --refill-only or no arguments");
+    throw std::invalid_argument(
+        "Expected --calendar-only, --parallel-arm-only, --refill-only or no arguments");
   }
   lead_a1::PairedRamGrantFixture::verify_native_sram();
+  lead_a1::PairedRamGrantFixture::verify_arm_runs_during_sharc_windows(false);
+  lead_a1::PairedRamGrantFixture::verify_arm_runs_during_sharc_windows(true);
   lead_a1::PairedRamGrantFixture::verify();
   lead_a1::PairedRamGrantFixture::verify_installed_wait();
   lead_a1::PairedRamGrantFixture::verify_retained_native_prefix();

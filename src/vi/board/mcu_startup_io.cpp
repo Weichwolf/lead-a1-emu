@@ -326,9 +326,16 @@ std::optional<std::uint64_t> McuStartupIo::next_arm_event_cycle() {
   }
   const auto lookahead = first + sharc_lookahead;
   if (mcu_ != nullptr) {
-    pending_sharc_pair_ = speculate_sharc_pair(lookahead);
-    if (pending_sharc_pair_) {
-      const auto before = pending_sharc_pair_->window.before;
+    if (const auto plan = plan_sharc_application_pair(lookahead)) {
+      if (can_run_with_arm(*plan)) {
+        arm_sharc_window_ = *plan;
+      } else {
+        pending_sharc_pair_ = speculate_sharc_pair(*plan);
+      }
+    }
+    if (arm_sharc_window_ || pending_sharc_pair_) {
+      const auto before =
+          arm_sharc_window_ ? arm_sharc_window_->before : pending_sharc_pair_->window.before;
       quiet_sharc_cut_ = before;
       if (std::has_single_bit(++sharc_arm_grants_)) {
         std::clog << "ARM SHARC-bounded grants " << sharc_arm_grants_ << " at board clock " << first
@@ -974,16 +981,9 @@ bool McuStartupIo::advance_quiet_sharc_serial(BoardEvent event, std::uint64_t be
   return true;
 }
 
-struct McuStartupIo::Dsp::ApplicationGrant {
-  sharc::Core &core;
-  SharcStartup &startup;
-  std::uint32_t clocks;
-  SharcStartup::ApplicationProgress result{};
-};
-
 void McuStartupIo::Dsp::execute_application_grant(void *job) {
   auto &grant = *static_cast<ApplicationGrant *>(job);
-  grant.result = grant.startup.run_application_window(grant.core, grant.clocks);
+  grant.result = grant.startup->run_application_window(*grant.core, grant.clocks);
 }
 
 std::uint32_t McuStartupIo::application_grant_prefix(unsigned int transport,
@@ -1222,8 +1222,14 @@ std::optional<McuStartupIo::PendingSharcPair>
 McuStartupIo::speculate_sharc_pair(std::uint64_t before) {
   const auto plan = plan_sharc_application_pair(before);
   if (!plan) { return {}; }
-  auto pair = run_application_grants(*plan);
+  return speculate_sharc_pair(*plan);
+}
+
+std::optional<McuStartupIo::PendingSharcPair>
+McuStartupIo::speculate_sharc_pair(SharcPairWindow window) {
+  auto pair = snapshot_sharc_pair(window);
   try {
+    execute_application_grants(pair, {true, true});
     const auto cut = sharc_pair_cut(pair);
     if (cut != pair.window.before) {
       const auto retry = prepare_sharc_pair_retry(pair, cut);
@@ -1246,6 +1252,8 @@ McuStartupIo::speculate_sharc_pair(std::uint64_t before) {
 }
 
 void McuStartupIo::settle_sharc_pair(std::optional<std::uint64_t> through) {
+  arm_sharc_window_.reset();
+  finish_arm_sharc_window();
   const auto candidate = std::exchange(pending_sharc_pair_, {});
   if (!candidate) { return; }
   const auto &window = candidate->window;
@@ -1315,56 +1323,118 @@ void McuStartupIo::abort_sharc_pair(const PendingSharcPair &pair) {
   }
 }
 
-McuStartupIo::PendingSharcPair McuStartupIo::run_application_grants(SharcPairWindow window) {
+bool McuStartupIo::can_run_with_arm(const SharcPairWindow &window) const {
+  bool native = false;
+  for (std::size_t owner = 0; owner < window.held_reads.size(); ++owner) {
+    const auto clocks = window.advances[owner].events;
+    if (clocks == 0 || window.held_reads[owner]) { continue; }
+    const auto &core = dsps_->at(owner);
+    if (clocks > core.foreground_prefix() && core.fixed_point_branch_cycles() == 0) {
+      return false;
+    }
+    native = true;
+  }
+  return native;
+}
+
+McuStartupIo::PendingSharcPair McuStartupIo::snapshot_sharc_pair(SharcPairWindow window) {
   PendingSharcPair pair{.window = window, .initial = {}, .progress = {}};
   for (std::size_t owner = 0; owner < window.held_reads.size(); ++owner) {
     if (!window.held_reads[owner] && window.advances[owner].events != 0) {
       pair.initial[owner] = dsps_->at(owner).save();
     }
   }
-  try {
-    execute_application_grants(pair, {true, true});
-  } catch (...) {
-    abort_sharc_pair(pair);
-    throw;
-  }
   return pair;
 }
 
-void McuStartupIo::execute_application_grants(PendingSharcPair &pair,
-                                              const std::array<bool, 2> &selected) {
+void McuStartupIo::start_application_grants(PendingSharcPair &pair,
+                                            const std::array<bool, 2> &selected) {
   const auto &advances = pair.window.advances;
-  std::array jobs{Dsp::ApplicationGrant{.core = dsps_->front(),
-                                        .startup = dsp_devices_.front().startup,
-                                        .clocks = static_cast<std::uint32_t>(advances[0].events)},
-                  Dsp::ApplicationGrant{.core = dsps_->back(),
-                                        .startup = dsp_devices_.back().startup,
-                                        .clocks = static_cast<std::uint32_t>(advances[1].events)}};
-  std::array<bool, 2> submitted{};
-  std::exception_ptr fault;
-  for (std::size_t owner = 0; owner < jobs.size(); ++owner) {
-    if (!selected[owner] || pair.window.held_reads[owner] || advances[owner].events == 0) {
-      continue;
-    }
-    try {
+  try {
+    for (std::size_t owner = 0; owner < pair.jobs.size(); ++owner) {
+      if (!selected[owner] || pair.window.held_reads[owner] || advances[owner].events == 0) {
+        continue;
+      }
+      auto &job = pair.jobs[owner];
+      job = {.core = &dsps_->at(owner),
+             .startup = &dsp_devices_[owner].startup,
+             .clocks = static_cast<std::uint32_t>(advances[owner].events)};
       dsp_devices_[owner].execution_owner().submit(
-          {.context = &jobs[owner], .execute = Dsp::execute_application_grant});
-      submitted[owner] = true;
-    } catch (...) {
-      fault = std::current_exception();
-      break;
+          {.context = &job, .execute = Dsp::execute_application_grant});
+      pair.running[owner] = true;
     }
+  } catch (...) {
+    std::rethrow_exception(finish_application_grants(pair, std::current_exception()));
   }
-  for (std::size_t owner = 0; owner < jobs.size(); ++owner) {
-    if (!submitted[owner]) { continue; }
+}
+
+std::exception_ptr McuStartupIo::finish_application_grants(PendingSharcPair &pair,
+                                                           std::exception_ptr fault) noexcept {
+  for (std::size_t owner = 0; owner < pair.jobs.size(); ++owner) {
+    if (!std::exchange(pair.running[owner], false)) { continue; }
     try {
       dsp_devices_[owner].execution_owner().complete();
-      pair.progress[owner] = jobs[owner].result;
+      pair.progress[owner] = pair.jobs[owner].result;
     } catch (...) {
       if (!fault) { fault = std::current_exception(); }
     }
   }
-  if (fault) { std::rethrow_exception(fault); }
+  return fault;
+}
+
+void McuStartupIo::execute_application_grants(PendingSharcPair &pair,
+                                              const std::array<bool, 2> &selected) {
+  start_application_grants(pair, selected);
+  if (const auto fault = finish_application_grants(pair)) { std::rethrow_exception(fault); }
+}
+
+void McuStartupIo::finish_arm_sharc_window() {
+  if (!pending_sharc_pair_ || !std::ranges::contains(pending_sharc_pair_->running, true)) {
+    return;
+  }
+  auto &pair = *pending_sharc_pair_;
+  try {
+    if (const auto fault = finish_application_grants(pair)) { std::rethrow_exception(fault); }
+    if (sharc_pair_cut(pair) != pair.window.before) {
+      throw std::logic_error("An overlapping SHARC run left its certified ARM window");
+    }
+    stamp_sharc_pair(pair);
+    if (std::has_single_bit(++overlapping_arm_windows_)) {
+      std::clog << "Overlapping ARM and SHARC windows " << overlapping_arm_windows_
+                << " before board clock " << pair.window.before << '\n';
+    }
+  } catch (...) {
+    abort_sharc_pair(pair);
+    pending_sharc_pair_.reset();
+    throw;
+  }
+}
+
+armv5::RunResult McuStartupIo::run_arm_until(std::uint64_t deadline, armv5::InterruptLines lines) {
+  if (mcu_ == nullptr) { throw std::logic_error("An ARM owner must be bound before execution"); }
+  const auto planned = std::exchange(arm_sharc_window_, {});
+  if (!planned) { return mcu_->run_until(deadline, lines); }
+  if (deadline != arm_grant_.end || deadline > planned->before ||
+      planned->before - deadline != arm_grant_.bus_wait) {
+    throw std::logic_error("An overlapping ARM run needs the published SHARC boundary");
+  }
+  // The DSPs can change only their own registers and SRAM before this cut.
+  // A shared ARM access collects their results before it touches the board.
+  auto &pair = pending_sharc_pair_.emplace(snapshot_sharc_pair(*planned));
+  try {
+    start_application_grants(pair, {true, true});
+    auto result = mcu_->run_until(deadline, lines);
+    finish_arm_sharc_window();
+    return result;
+  } catch (...) {
+    auto fault = std::current_exception();
+    if (pending_sharc_pair_) {
+      fault = finish_application_grants(*pending_sharc_pair_, fault);
+      abort_sharc_pair(*pending_sharc_pair_);
+      pending_sharc_pair_.reset();
+    }
+    std::rethrow_exception(fault);
+  }
 }
 
 SharcApplicationIo::SerialPeer McuStartupIo::serial_peer() noexcept {

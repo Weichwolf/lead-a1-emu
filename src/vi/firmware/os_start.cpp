@@ -305,7 +305,7 @@ void run_os(std::span<const char> bundle, std::optional<OsHostIo> host, EepromIn
     // The calendar bounds new device events. MMIO that changes interrupt
     // delivery yields so the next grant can sample the lines again.
     const auto result =
-        deadline || lines.irq || lines.fiq ? mcu.run_until(grant, lines) : mcu.run(quantum);
+        deadline || lines.irq || lines.fiq ? io.run_arm_until(grant, lines) : mcu.run(quantum);
     if (result.execution == armv5::ExecutionState::transfer) {
       variant = mcu.state().transition.destination_variant;
       static_cast<void>(mcu.install(image, variant));

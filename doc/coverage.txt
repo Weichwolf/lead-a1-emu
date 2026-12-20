@@ -2366,6 +2366,22 @@ ID  State    Current evidence / remaining work
              tracing enabled, startup takes 153.035 s and rendering takes
              183.881 s for 0.170667 s of audio. The render still records
              42,003,429 SHARC and 1,009,825 serial dispatches.
+             The separate trace-free replay verifies the same PCM and MIDI
+             with a warm cache. Startup takes 164.538 s and rendering takes
+             276.679 s (0.00061684x real time). Local builds also use the Mac
+             during this run. The two measurements use different host load.
+             ARM can run native code while either or both SHARC owners run
+             certified private register or fixed-point branch work. The
+             caller admits these intervals before issuing either owner.
+             It collects results at the deadline or at an earlier shared
+             ARM access before publishing board or DMA effects. An authored
+             LLVM 19 fixture checks a native ARM read with both
+             SHARC grants outstanding, a still-unpublished calendar and
+             both exact three-instruction SHARC prefixes at publication.
+             A second run reaches a shared MMIO read early, collects both
+             workers and discards their work beyond the access timestamp.
+             Both cases pass in Release, ASan/UBSan and TSan.
+             Original replay and throughput of the overlap are open.
              Two fresh normal JACK launches repeat that readiness and
              process nine MIDI bytes each. In both runs, 2,424 nonzero
              original stereo DAC frames match JACK exactly, and the

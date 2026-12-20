@@ -129,6 +129,7 @@ public:
   void bind_uart1_transmit(void *owner, Uart1TransmitSink sink) noexcept;
   void arm_boundary(std::uint64_t cycles);
   void publish_arm_grant(std::uint64_t core_start, std::uint64_t core_end) noexcept;
+  [[nodiscard]] armv5::RunResult run_arm_until(std::uint64_t deadline, armv5::InterruptLines lines);
   [[nodiscard]] std::optional<std::uint64_t> next_event_cycle() const;
   [[nodiscard]] std::optional<std::uint64_t> next_arm_event_cycle();
   [[nodiscard]] std::optional<std::uint64_t> cs3_write_completion() const;
@@ -167,7 +168,14 @@ private:
     Dsp();
 
     struct Grant;
-    struct ApplicationGrant;
+
+    struct ApplicationGrant {
+      sharc::Core *core{};
+      SharcStartup *startup{};
+      std::uint32_t clocks{};
+      SharcStartup::ApplicationProgress result{};
+    };
+
     static void execute_application_grant(void *job);
     static void execute_grant(void *job);
     [[nodiscard]] SharcWorker &execution_owner();
@@ -261,6 +269,8 @@ private:
     SharcPairWindow window;
     std::array<std::optional<sharc::Snapshot>, 2> initial;
     std::array<SharcStartup::ApplicationProgress, 2> progress;
+    std::array<Dsp::ApplicationGrant, 2> jobs{};
+    std::array<bool, 2> running{};
   };
 
   [[nodiscard]] bool advance_sharc_application_pair(std::uint64_t horizon);
@@ -269,7 +279,13 @@ private:
   [[nodiscard]] std::uint64_t sharc_grant_access_cycle(std::uint64_t before) const;
   [[nodiscard]] bool stable_sharc_gpio_input(MemoryAccess access, std::uint64_t before) const;
   [[nodiscard]] std::optional<PendingSharcPair> speculate_sharc_pair(std::uint64_t before);
-  [[nodiscard]] PendingSharcPair run_application_grants(SharcPairWindow window);
+  [[nodiscard]] std::optional<PendingSharcPair> speculate_sharc_pair(SharcPairWindow window);
+  [[nodiscard]] bool can_run_with_arm(const SharcPairWindow &window) const;
+  [[nodiscard]] PendingSharcPair snapshot_sharc_pair(SharcPairWindow window);
+  void start_application_grants(PendingSharcPair &pair, const std::array<bool, 2> &selected);
+  [[nodiscard]] std::exception_ptr
+  finish_application_grants(PendingSharcPair &pair, std::exception_ptr fault = {}) noexcept;
+  void finish_arm_sharc_window();
   void execute_application_grants(PendingSharcPair &pair, const std::array<bool, 2> &selected);
   [[nodiscard]] std::optional<std::array<bool, 2>> prepare_sharc_pair_retry(PendingSharcPair &pair,
                                                                             std::uint64_t before);
@@ -497,10 +513,12 @@ private:
   ArmGrant arm_grant_{};
   std::optional<std::uint64_t> next_auxclk_;
   std::optional<std::uint64_t> quiet_sharc_cut_;
+  std::optional<SharcPairWindow> arm_sharc_window_;
   std::optional<PendingSharcPair> pending_sharc_pair_;
   std::array<std::uint64_t, 2> paired_ram_packets_{};
   std::uint64_t sharc_arm_grants_{};
   std::uint64_t sharc_arm_accesses_{};
+  std::uint64_t overlapping_arm_windows_{};
 };
 
 }
