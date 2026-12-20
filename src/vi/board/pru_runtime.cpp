@@ -48,22 +48,49 @@ std::uint32_t PruRuntime::host_input() const {
          (std::uint32_t{devices_.interrupts.host_asserted(1)} << host1_input);
 }
 
-bool PruRuntime::polling() try {
-  return !devices_.control.reset_pending() && devices_.control.instruction_enabled() &&
-         core_.polling(*this, host_input());
+void PruRuntime::reset() noexcept {
+  core_.reset();
+  poll_.reset();
+}
+
+std::optional<std::uint16_t> PruRuntime::running_pc(std::uint64_t through) const noexcept {
+  if (poll_ && through >= poll_->first && ((through - poll_->first) & 1U) == 0) {
+    return poll_->alternate;
+  }
+  return devices_.control.running_pc();
+}
+
+bool PruRuntime::park_poll(std::uint64_t first) try {
+  if (!devices_.control.running() || !devices_.control.instruction_enabled()) { return false; }
+  auto probe = core_;
+  const auto input = host_input();
+  if (!probe.advance_poll(*this, {.input = input, .clocks = 1})) { return false; }
+  poll_ = Poll{.first = first, .input = input, .alternate = probe.state().pc};
+  return true;
 } catch (const std::exception &) {
 
-  // The scalar event reports an invalid fetch or branch at its actual clock.
+  // The next instruction reports an invalid fetch or branch at its issue time.
   return false;
 }
 
-bool PruRuntime::advance_poll(std::uint64_t clocks) {
-  if (devices_.control.reset_pending() || !devices_.control.instruction_enabled() ||
-      !core_.advance_poll(*this, {.input = host_input(), .clocks = clocks})) {
-    return false;
+void PruRuntime::settle_poll(std::uint64_t through) {
+  if (!poll_ || through < poll_->first) { return; }
+  const auto previous = core_.state().pc;
+  const auto clocks = 1 + (through - poll_->first);
+  if (!core_.advance_poll(*this, {.input = poll_->input, .clocks = clocks})) {
+    throw std::logic_error("PRU changed an admitted idle loop before publication");
   }
-  if (clocks != 0) { devices_.control.retire(core_.state().pc, false); }
-  return true;
+  if ((clocks & 1U) != 0) { poll_->alternate = previous; }
+  poll_->first = through + 1;
+  devices_.control.retire(core_.state().pc, false);
+}
+
+std::optional<std::uint64_t> PruRuntime::wake_poll(std::uint64_t through) {
+  if (!poll_ || poll_->input == host_input()) { return {}; }
+  settle_poll(through);
+  const auto first = poll_->first;
+  poll_.reset();
+  return first;
 }
 
 void PruRuntime::tick() {

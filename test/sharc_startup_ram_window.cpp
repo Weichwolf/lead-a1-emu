@@ -361,7 +361,7 @@ struct PairedRamGrantFixture {
     const auto original = board.scheduler_.state();
     const auto planned = board.plan_sharc_application_pair(match + auxclk_period);
     if (!planned) { throw std::runtime_error("The timer compare blocked early DSP work"); }
-    require(planned->before == match && planned->count == 3 && timer_counter(board) == 0 &&
+    require(planned->before == match && timer_counter(board) == 0 &&
                 board.scheduler_.state() == original,
             "The DSPs crossed the compare or took ownership of quiet timer time");
 
@@ -516,7 +516,7 @@ struct PairedRamGrantFixture {
     const auto original = board.scheduler_.state();
     const auto plan = board.plan_sharc_application_pair(proposed_deadline);
     if (!plan) { throw std::runtime_error("The published FLAG1 did not release the calendar"); }
-    require(plan->before == midi_deadline && plan->count == 3,
+    require(plan->before == midi_deadline && plan->advances[2].events != 0,
             "The paired calendar crossed the exact UART cutoff");
     constexpr std::array sources{first_dsp_event, peer_dsp_event, serial_event};
     constexpr std::array<std::uint64_t, 3> integral_last{104, 105, 104};
@@ -639,7 +639,6 @@ struct PairedRamGrantFixture {
                  .last = peer_tick + limit - 2,
                  .next = peer_tick + limit},
             }},
-            .count = 2,
             .cadences = {cadence, cadence, cadence}};
   }
 

@@ -148,7 +148,7 @@ public:
   [[nodiscard]] std::uint64_t completed() const noexcept { return completed_; }
 
   [[nodiscard]] std::array<std::optional<std::uint16_t>, 2> pru_running_pcs() const noexcept {
-    return {pru_controls_.front().running_pc(), pru_controls_.back().running_pc()};
+    return {prus_.front().running_pc(arm_cycles_), prus_.back().running_pc(arm_cycles_)};
   }
 
 private:
@@ -217,29 +217,23 @@ private:
   void dispatch_psc1(BoardEvent event);
   void synchronize_pwm(std::uint64_t cycles);
   void dispatch_pru(BoardEvent event);
-  [[nodiscard]] bool advance_quiet_prus(std::uint64_t horizon);
+  void publish_pru_inputs(std::uint64_t timestamp, unsigned int source);
   void dispatch_sharc(BoardEvent event);
   void dispatch_sharc_serial(BoardEvent event);
   [[nodiscard]] bool advance_quiet_sharc_serial(BoardEvent event, std::uint64_t horizon);
 
-  struct SharcPairLimit {
-    std::uint64_t before;
-    std::array<bool, 2> quiet_prus;
-  };
-
-  [[nodiscard]] SharcPairLimit limit_sharc_pair_on_calendar(std::uint64_t before);
+  [[nodiscard]] std::uint64_t limit_sharc_pair_on_calendar(std::uint64_t before) const;
 
   struct SharcPairWindow {
     std::uint64_t before;
-    std::array<BoardIdleAdvance, 5> advances;
-    std::size_t count;
+    std::array<BoardIdleAdvance, 3> advances;
     std::array<DspCadence, 3> cadences;
     std::array<bool, 2> held_reads{};
   };
 
   [[nodiscard]] std::optional<SharcPairWindow> plan_sharc_application_pair(std::uint64_t before);
   [[nodiscard]] std::optional<SharcPairWindow>
-  quiet_sharc_pair_schedule(std::uint64_t before, const std::array<bool, 2> &quiet_prus) const;
+  quiet_sharc_pair_schedule(std::uint64_t before) const;
 
   struct PendingSharcPair {
     SharcPairWindow window;
@@ -302,7 +296,8 @@ private:
   void schedule_timer_match();
   void age_timers_through(std::uint64_t timestamp);
   void dispatch_timer_match(BoardEvent event);
-  void synchronize_timer_access(std::uint32_t base);
+  [[nodiscard]] std::uint64_t arm_access_cycle() const noexcept;
+  void synchronize_time_access(std::uint32_t base);
 
   static constexpr std::uint32_t pll_base = 0x01c11000;
   static constexpr std::uint32_t edma_base = 0x01c00000;

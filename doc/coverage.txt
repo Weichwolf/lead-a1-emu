@@ -456,7 +456,7 @@ ID  State    Current evidence / remaining work
              DAC frames without detailed board tracing. See Lead A1 #14,
              comment 7866374272.
              Local Release, ASan/UBSan and TSan checks cover the installed
-             owners, rollback, tied publication and the existing PRU polls.
+             owners, rollback and tied publication.
              Paired publication admits and commits the complete quiet serial
              interval once. A rejected shorter candidate leaves both
              serial clocks and DMA untouched. In a complete original replay,
@@ -859,10 +859,13 @@ ID  State    Current evidence / remaining work
              of 11 alternating trials. The original PRU1 replay matches
              its independently prepared instruction, local RAM and output
              ring observations.
-             The calendar groups PRU polling instructions after ARM
-             publishes its horizon. The owned fixtures preserve the odd
-             branch phase over a million clocks, an ARM host-event write, the Timer0 compare
-             route and final shared RAM output. A local original PRU1
+             A proven one- or two-instruction PRU poll parks its calendar
+             source. Reads recover its exact branch phase from elapsed time.
+             ARM, Timer0 and the peer PRU can change the input and wake the
+             waiting owner at its next instruction boundary. Owned fixtures
+             check a million clocks without a poll dispatch, a tied Timer0
+             match, an ARM host-event write and the final RAM output.
+             A local original PRU1
              replay folds 257 wait clocks and preserves the complete
              local RAM and output ring against the independent simulator.
              The AM1705 EDMA3CC binds region access, queue selections,

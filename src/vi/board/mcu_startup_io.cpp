@@ -67,10 +67,6 @@ bool pru_source(unsigned int source) {
   return source >= first_pru_event && source < midi_receive_event;
 }
 
-bool paired_source(unsigned int source) {
-  return std::ranges::contains(sharc_pair_sources, source) || pru_source(source);
-}
-
 constexpr unsigned int i2c0_event = 13;
 constexpr unsigned int i2c1_event = 14;
 constexpr unsigned int cs3_event = 15;
@@ -308,7 +304,8 @@ std::optional<std::uint64_t> McuStartupIo::next_arm_event_cycle() {
   if (!event) { return {}; }
   const auto first = event->timestamp;
   constexpr std::uint64_t sharc_lookahead = 64;
-  if (group_sharc_application_ && mcu_ != nullptr && paired_source(event->source) &&
+  if (group_sharc_application_ && mcu_ != nullptr &&
+      std::ranges::contains(sharc_pair_sources, event->source) &&
       first < future_sharc_counter_limit - sharc_lookahead) {
     pending_sharc_pair_ = speculate_sharc_pair(first + sharc_lookahead);
     if (pending_sharc_pair_) {
@@ -378,11 +375,8 @@ void McuStartupIo::dispatch_due_events(std::uint64_t horizon) {
   while (!event_faulted()) {
     const auto next = scheduler_.next();
     if (!next || next->timestamp > horizon) { return; }
-    if (group_sharc_application_ && paired_source(next->source) &&
+    if (group_sharc_application_ && std::ranges::contains(sharc_pair_sources, next->source) &&
         advance_sharc_application_pair(horizon)) {
-      continue;
-    }
-    if (pru_source(next->source) && next->timestamp < horizon && advance_quiet_prus(horizon)) {
       continue;
     }
     if (group_sharc_application_ && next->source == sharc_serial_event &&
@@ -427,7 +421,7 @@ void McuStartupIo::dispatch(BoardEvent event) {
     usb0_.complete_reset();
   } else if (event.source == usb_phy_lock_event) {
     syscfg_.complete_usb_phy_lock();
-  } else if (event.source >= first_pru_event) {
+  } else if (pru_source(event.source)) {
     dispatch_pru(event);
     return;
   } else if (event.source == sharc_serial_event) {
@@ -587,9 +581,16 @@ void McuStartupIo::publish_uart_access(bool was_pending, bool was_transmitting) 
 }
 
 void McuStartupIo::dispatch_psc(BoardEvent event) {
+  const auto previous = psc_.pru_state();
   psc_.complete_transition();
   const auto pru = psc_.pru_state();
   if (!pru) { throw std::logic_error("PSC0 lacks its PRU module"); }
+  if (pru != previous) {
+    for (auto &runtime : prus_) {
+      runtime.settle_poll(event.timestamp - 1);
+      runtime.cancel_poll();
+    }
+  }
   pruss_.set_module_state(*pru);
   for (auto &control : pru_controls_) { control.set_module_state(*pru); }
   if (*pru == ModuleState::sync_reset || *pru == ModuleState::reset_disabled) {
@@ -621,41 +622,6 @@ void McuStartupIo::synchronize_pwm(std::uint64_t cycles) {
   ehrpwm_clocks_ = clocks;
 }
 
-bool McuStartupIo::advance_quiet_prus(std::uint64_t horizon) {
-  const auto &schedule = scheduler_.state();
-  if (schedule.active || horizon == std::numeric_limits<std::uint64_t>::max()) { return false; }
-  auto before = horizon + 1;
-  std::array<bool, 2> polling{};
-  for (unsigned int source = 0; source < schedule.sources.size(); ++source) {
-    const auto next = schedule.sources[source].next;
-    if (!next || *next >= before) { continue; }
-    if (source >= first_pru_event && source < midi_receive_event &&
-        prus_[source - first_pru_event].polling()) {
-      polling[source - first_pru_event] = true;
-    } else {
-      before = *next;
-    }
-  }
-  std::array<BoardIdleAdvance, 2> advances{};
-  std::size_t count{};
-  for (unsigned int index = 0; index < polling.size(); ++index) {
-    const auto source = first_pru_event + index;
-    const auto next = schedule.sources[source].next;
-    if (!polling[index] || !next || *next >= before) { continue; }
-    const auto events = before - *next;
-    advances[count++] = {.source = source, .events = events, .last = before - 1, .next = before};
-  }
-  if (count == 0 || (count == 1 && advances[0].events == 1)) { return false; }
-  const auto due = std::span(advances).first(count);
-  for (const auto &window : due) {
-    if (!prus_[window.source - first_pru_event].advance_poll(window.events)) {
-      throw std::logic_error("PRU left its poll before batch publication");
-    }
-  }
-  scheduler_.advance_idle_sources(before, due);
-  return true;
-}
-
 void McuStartupIo::dispatch_pru(BoardEvent event) {
   ++periodic_.pru;
   const auto index = event.source - first_pru_event;
@@ -670,15 +636,26 @@ void McuStartupIo::dispatch_pru(BoardEvent event) {
     return;
   }
   std::optional<std::uint64_t> following;
-  if (pru.needs_clock()) { following = event.timestamp + 1; }
+  const auto first = event.timestamp + 1;
+  if (pru.needs_clock() && !pru.park_poll(first)) { following = first; }
   complete_event(event, following);
+  publish_pru_inputs(event.timestamp, event.source);
+}
+
+void McuStartupIo::publish_pru_inputs(std::uint64_t timestamp, unsigned int source) {
+  for (unsigned int index = 0; index < prus_.size(); ++index) {
+    const auto target = first_pru_event + index;
+    // A lower-numbered PRU samples its old input if it precedes the producer.
+    const auto through = target <= source || timestamp == 0 ? timestamp : timestamp - 1;
+    if (const auto next = prus_[index].wake_poll(through)) { scheduler_.rearm(target, *next); }
+  }
 }
 
 void McuStartupIo::schedule_prus(std::uint64_t cycles) {
   for (unsigned int index = 0; index < prus_.size(); ++index) {
     const auto source = first_pru_event + index;
     const bool scheduled = scheduler_.state().sources[source].next.has_value();
-    if (prus_[index].needs_clock()) {
+    if (prus_[index].needs_clock() && !prus_[index].parked()) {
       // The VM advances PRU instruction boundaries in ARM base cycles.
       if (!scheduled) { scheduler_.rearm(source, cycles + 1); }
     } else if (scheduled) {
@@ -879,19 +856,14 @@ std::uint32_t McuStartupIo::application_grant_prefix(unsigned int transport,
   return dsp.startup.application_window_limit(core, {.transport = transport, .cycles = limit});
 }
 
-McuStartupIo::SharcPairLimit McuStartupIo::limit_sharc_pair_on_calendar(std::uint64_t before) {
+std::uint64_t McuStartupIo::limit_sharc_pair_on_calendar(std::uint64_t before) const {
   const auto &sources = scheduler_.state().sources;
-  std::array<bool, 2> quiet_prus{};
   for (unsigned int index = 0; index < sources.size(); ++index) {
-    const auto next = sources[index].next;
-    if (!next || *next >= before || std::ranges::contains(sharc_pair_sources, index)) { continue; }
-    if (pru_source(index) && prus_[index - first_pru_event].polling()) {
-      quiet_prus[index - first_pru_event] = true;
-    } else {
-      before = *next;
+    if (!std::ranges::contains(sharc_pair_sources, index)) {
+      before = std::min(before, sources[index].next.value_or(before));
     }
   }
-  return {.before = before, .quiet_prus = quiet_prus};
+  return before;
 }
 
 std::optional<McuStartupIo::SharcPairWindow>
@@ -904,9 +876,7 @@ McuStartupIo::plan_sharc_application_pair(std::uint64_t before) {
       before >= future_sharc_counter_limit) {
     return {};
   }
-  const auto calendar = limit_sharc_pair_on_calendar(before);
-  before = calendar.before;
-  const auto &quiet_prus = calendar.quiet_prus;
+  before = limit_sharc_pair_on_calendar(before);
   const auto &sources = scheduler_.state().sources;
   const auto &[first, peer] = dsp_devices_;
   if (!first.cadence || !peer.cadence) { return {}; }
@@ -926,7 +896,7 @@ McuStartupIo::plan_sharc_application_pair(std::uint64_t before) {
     const auto elapsed = limit >= 2 ? cadence.advance(limit) : 0;
     before = *start + std::min(before - *start, elapsed);
   }
-  auto window = quiet_sharc_pair_schedule(before, quiet_prus);
+  auto window = quiet_sharc_pair_schedule(before);
   if (!window) { return {}; }
   for (std::size_t owner = 0; owner < window->held_reads.size(); ++owner) {
     window->held_reads[owner] =
@@ -937,14 +907,12 @@ McuStartupIo::plan_sharc_application_pair(std::uint64_t before) {
 }
 
 std::optional<McuStartupIo::SharcPairWindow>
-McuStartupIo::quiet_sharc_pair_schedule(std::uint64_t before,
-                                        const std::array<bool, 2> &quiet_prus) const {
+McuStartupIo::quiet_sharc_pair_schedule(std::uint64_t before) const {
   const auto &[first, peer] = dsp_devices_;
   if (!first.cadence || !peer.cadence || !serial_cadence_) { return {}; }
   const auto &sources = scheduler_.state().sources;
   const std::array cadences{*first.cadence, *peer.cadence, *serial_cadence_};
-  SharcPairWindow plan{
-      .before = before, .advances = {}, .count = sharc_pair_sources.size(), .cadences = cadences};
+  SharcPairWindow plan{.before = before, .advances = {}, .cadences = cadences};
   for (std::size_t index = 0; index < sharc_pair_sources.size(); ++index) {
     const auto start = sources[sharc_pair_sources[index]].next;
     if (!start || *start >= before) { continue; }
@@ -957,13 +925,6 @@ McuStartupIo::quiet_sharc_pair_schedule(std::uint64_t before,
                             .next = last + plan.cadences[index].advance(1)};
   }
   if (plan.advances[0].events == 0 && plan.advances[1].events == 0) { return {}; }
-  for (unsigned int index = 0; index < quiet_prus.size(); ++index) {
-    const auto source = first_pru_event + index;
-    const auto next = sources[source].next;
-    if (!quiet_prus[index] || !next || *next >= before) { continue; }
-    plan.advances[plan.count++] = {
-        .source = source, .events = before - *next, .last = before - 1, .next = before};
-  }
   return plan;
 }
 
@@ -1026,8 +987,7 @@ std::optional<std::array<bool, 2>> McuStartupIo::prepare_sharc_pair_retry(Pendin
                                                                           std::uint64_t before) {
   // The earlier admission covers this shorter interval. Only its retirement
   // cursors need to change. Native work has not published outside either owner.
-  const auto calendar = limit_sharc_pair_on_calendar(before);
-  auto shortened = quiet_sharc_pair_schedule(calendar.before, calendar.quiet_prus);
+  auto shortened = quiet_sharc_pair_schedule(limit_sharc_pair_on_calendar(before));
   if (!shortened) { return {}; }
   shortened->held_reads = pair.window.held_reads;
   const auto &[first, peer] = dsp_devices_;
@@ -1083,7 +1043,7 @@ void McuStartupIo::settle_sharc_pair(std::optional<std::uint64_t> through) {
   const auto candidate = std::exchange(pending_sharc_pair_, {});
   if (!candidate) { return; }
   const auto &window = candidate->window;
-  const auto due = std::span(window.advances).first(window.count);
+  const auto &due = window.advances;
   const auto last = std::ranges::max(due, {}, &BoardIdleAdvance::last).last;
   if (through && *through >= last) {
     publish_sharc_pair(*candidate);
@@ -1093,18 +1053,12 @@ void McuStartupIo::settle_sharc_pair(std::optional<std::uint64_t> through) {
 }
 
 void McuStartupIo::publish_sharc_pair(const PendingSharcPair &pair) {
-  const auto &[before, advances, count, cadences, held_reads] = pair.window;
+  const auto &[before, advances, cadences, held_reads] = pair.window;
   auto &[first, peer] = dsp_devices_;
   const auto clocks = static_cast<std::uint32_t>(advances[2].events);
   const auto serial = serial_peer();
-  const auto due = std::span(advances).first(count);
-  const auto prus = due.subspan(sharc_pair_sources.size());
-  if (std::ranges::any_of(prus,
-                          [this](const auto &window) {
-                            return !prus_[window.source - first_pru_event].polling();
-                          }) ||
-      (clocks != 0 &&
-       !first.application.advance_exact_quiet_serial_with(peer.application, serial, clocks))) {
+  if (clocks != 0 &&
+      !first.application.advance_exact_quiet_serial_with(peer.application, serial, clocks)) {
     abort_sharc_pair(pair);
     throw std::logic_error("A device left its quiet interval before SHARC publication");
   }
@@ -1113,14 +1067,9 @@ void McuStartupIo::publish_sharc_pair(const PendingSharcPair &pair) {
                                            : pair.progress[owner].clocks;
     if (elapsed != 0) { dsp_devices_[owner].startup.age_application_foreground(elapsed); }
   }
-  for (const auto &window : prus) {
-    if (!prus_[window.source - first_pru_event].advance_poll(window.events)) {
-      throw std::logic_error("PRU left its poll before paired SHARC publication");
-    }
-  }
   auto published = advances;
   const auto accepted = std::ranges::copy_if(
-      due, published.begin(), [](const auto &advance) { return advance.events != 0; });
+      advances, published.begin(), [](const auto &advance) { return advance.events != 0; });
   scheduler_.advance_idle_sources(before, std::span(published.begin(), accepted.out));
   for (std::size_t owner = 0; owner < held_reads.size(); ++owner) {
     if (!held_reads[owner] && advances[owner].events != 0) {
@@ -1544,6 +1493,11 @@ void McuStartupIo::publish_device_access(std::uint32_t base, bool writing) {
   spi_schedule_pending_ |= base == spi0_base || (writing && base == gpio_base);
   mcasp_service_due_ |= writing && (base == mcasp1_base || base == edma_base);
   if (writing && (base == timer0_base || base == timer1_base)) { schedule_timer_match(); }
+  if (writing && base == pruss_base) { publish_pru_inputs(arm_access_cycle(), midi_receive_event); }
+  if (writing && (base == pru0_control_base || base == pru1_control_base)) {
+    const auto index = base == pru0_control_base ? 0U : 1U;
+    if (!pru_controls_[index].instruction_enabled()) { prus_[index].cancel_poll(); }
+  }
 }
 
 bool McuStartupIo::advance_spi_dma(unsigned int transport) try {
@@ -1642,14 +1596,20 @@ void McuStartupIo::dispatch_timer_match(BoardEvent event) {
   pulse_timer(timer1_.clock(), timer1_source12);
   next_auxclk_ = auxclk_after(event.timestamp);
   complete_event(event, timer_match_deadline());
+  if (timer0_matches.timer12) { publish_pru_inputs(event.timestamp, event.source); }
 }
 
-void McuStartupIo::synchronize_timer_access(std::uint32_t base) {
-  if (base != timer0_base && base != timer1_base) { return; }
-  const auto issue = mcu_ == nullptr || arm_grant_.end <= arm_grant_.begin
-                         ? arm_cycles_
-                         : mcu_->state().progress.base_cycles + arm_grant_.bus_wait;
-  age_timers_through(issue);
+std::uint64_t McuStartupIo::arm_access_cycle() const noexcept {
+  return mcu_ == nullptr || arm_grant_.end <= arm_grant_.begin
+             ? arm_cycles_
+             : mcu_->state().progress.base_cycles + arm_grant_.bus_wait;
+}
+
+void McuStartupIo::synchronize_time_access(std::uint32_t base) {
+  if (base == timer0_base || base == timer1_base) { age_timers_through(arm_access_cycle()); }
+  if (base == pru0_control_base || base == pru1_control_base) {
+    prus_[base == pru0_control_base ? 0 : 1].settle_poll(arm_access_cycle());
+  }
 }
 
 void McuStartupIo::synchronize_sharc_access() {
@@ -1833,7 +1793,7 @@ bool McuStartupIo::access_device(MemoryAccess access, bool writing, std::uint32_
     fault_ = McuIoFault{.operation = operation, .access = access, .cause = {}};
     return false;
   }
-  synchronize_timer_access(device->base);
+  synchronize_time_access(device->base);
   publish_mcasp_clock_for_access(device->base);
   auto &registers = *device->registers;
   const bool uart_access = device->base == uart1_base;

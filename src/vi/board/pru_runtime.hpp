@@ -39,11 +39,19 @@ public:
 
   void bind_system_ram(PruSystemRam ram) noexcept { system_ram_ = ram; }
 
-  void reset() noexcept { core_.reset(); }
+  void reset() noexcept;
+  [[nodiscard]] std::optional<std::uint16_t> running_pc(std::uint64_t through) const noexcept;
 
   [[nodiscard]] bool needs_clock() const noexcept;
-  [[nodiscard]] bool polling();
-  [[nodiscard]] bool advance_poll(std::uint64_t clocks);
+  [[nodiscard]] bool park_poll(std::uint64_t first);
+
+  [[nodiscard]] bool parked() const noexcept { return poll_.has_value(); }
+
+  void settle_poll(std::uint64_t through);
+
+  void cancel_poll() noexcept { poll_.reset(); }
+
+  [[nodiscard]] std::optional<std::uint64_t> wake_poll(std::uint64_t through);
   void tick();
 
 private:
@@ -61,9 +69,16 @@ private:
   [[nodiscard]] std::optional<RamPort> local_ram(std::uint32_t address) const;
   [[nodiscard]] std::span<std::byte> system_ram_range(MemoryAccess access) const;
 
+  struct Poll {
+    std::uint64_t first;
+    std::uint32_t input;
+    std::uint16_t alternate;
+  };
+
   PruDevices devices_;
   PruSystemRam system_ram_{};
   PruCore core_;
+  std::optional<Poll> poll_;
 };
 
 }

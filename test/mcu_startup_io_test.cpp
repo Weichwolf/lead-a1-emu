@@ -1821,10 +1821,13 @@ void check_pru_clocked_host_event() {
   board.arm_boundary(4);
   require(read(pru1_status) == 0, "PRU1 did not return to its wait instruction");
   constexpr std::uint64_t wake_after = 1'000'261;
+  const auto active_dispatches = board.periodic_dispatches().pru;
   board.arm_boundary(wake_after);
-  require(read(pru1_status) == 1 && board.next_event_cycle() == wake_after + 1 &&
+  require(read(pru1_status) == 1 && !board.next_event_cycle() &&
+              board.periodic_dispatches().pru == active_dispatches &&
               io.write(io.owner, set_event, word_bytes, 7),
           "PRU1 changed its wait phase or refused event publication");
+  require(board.next_event_cycle() == wake_after + 1, "PRU1 wake missed its next issue clock");
   board.arm_boundary(wake_after + 1);
   require(read(pru1_status) == 0 && read(hipir1) == 7,
           "The event reached the PRU before its next input test");
@@ -1970,11 +1973,13 @@ void check_clocked_contact_scan() {
   wr(pru0_control, 3);
   board.arm_boundary(2);
   board.arm_boundary(first_match - 1);
-  require(io.read(io.owner, priority, word_bytes, result) && result == no_pending,
-          "Contact PRU event arrived before the Timer0 compare");
+  require(io.read(io.owner, priority, word_bytes, result) && result == no_pending &&
+              board.pru_running_pcs().front() == 1 && board.next_event_cycle() == first_match,
+          "Contact PRU did not preserve its wait phase before the Timer0 compare");
   board.arm_boundary(first_match);
-  require(io.read(io.owner, priority, word_bytes, result) && result == 3,
-          "Timer0 match did not route to contact PRU event 3");
+  require(io.read(io.owner, priority, word_bytes, result) && result == 3 &&
+              board.pru_running_pcs().front() == 0,
+          "The Timer0 compare did not wake the PRU at the tied instruction clock");
   board.arm_boundary(first_match + 12);
   require(!board.pru_running_pcs().front() && io.read(io.owner, priority, word_bytes, result) &&
               result == no_pending && io.read(io.owner, sample_slot, word_bytes, result) &&
