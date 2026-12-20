@@ -414,7 +414,16 @@ ID  State    Current evidence / remaining work
              with concurrent compilation during part of the interval.
              SPI rechecks its idle schedule after committed ARM changes
              or a PSC transition. Prepared SHARC SPORT units use optimized
-             native generation and the shared optional object cache.
+             native generation and the per-user object cache. Apple
+             Silicon uses scalar IR cleanup and fast instruction selection
+             on oversized SHARC units. The cache accepts matching objects
+             from the earlier O3 and O1 pipelines. A cold owned fixture
+             emits one large object with the expected semantic identity.
+             The next launch emits none. In three alternating Mac trials,
+             storing 64 checked objects among 3,500 existing records takes
+             a median 43 ms with batched retention and 1,492 ms with
+             individual retention checks. Full cold firmware preparation
+             and render qualification are open.
              SHARC pin 78a664c exposes the last proved instruction issue
              clock within an owner-local grant. Timed control instructions
              bound such grants, and active timers or unsettled control effects

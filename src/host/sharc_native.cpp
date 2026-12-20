@@ -58,16 +58,14 @@ std::atomic<std::uint64_t> compiled_objects{};
 
 constexpr std::string_view optimized_pipeline = "sharc-exact-streamed-o3-v1";
 constexpr std::string_view scalar_pipeline = "sharc-exact-streamed-scalar-v1";
-constexpr std::string_view bounded_darwin_pipeline = "sharc-preparation-pilot-o1-fastisel-v1";
+constexpr std::string_view bounded_darwin_pipeline = "sharc-exact-streamed-darwin-scalar-v1";
+constexpr std::string_view previous_darwin_pipeline = "sharc-preparation-pilot-o1-fastisel-v1";
 
 bool uses_scalar_pipeline(const llvm::Triple &target) {
   return target.isOSLinux() && target.getArch() == llvm::Triple::x86_64;
 }
 
-void optimize(llvm::Module &module,
-              llvm::TargetMachine &machine,
-              bool use_scalar_pipeline,
-              llvm::OptimizationLevel level) {
+void optimize(llvm::Module &module, llvm::TargetMachine &machine, bool use_scalar_pipeline) {
   llvm::LoopAnalysisManager loops;
   llvm::FunctionAnalysisManager functions;
   llvm::CGSCCAnalysisManager calls;
@@ -78,8 +76,9 @@ void optimize(llvm::Module &module,
   passes.registerFunctionAnalyses(functions);
   passes.registerLoopAnalyses(loops);
   passes.crossRegisterProxies(loops, functions, calls, modules);
-  auto pipeline = use_scalar_pipeline ? passes.buildO0DefaultPipeline(llvm::OptimizationLevel::O0)
-                                      : passes.buildPerModuleDefaultPipeline(level);
+  auto pipeline = use_scalar_pipeline
+                      ? passes.buildO0DefaultPipeline(llvm::OptimizationLevel::O0)
+                      : passes.buildPerModuleDefaultPipeline(llvm::OptimizationLevel::O3);
   if (use_scalar_pipeline) {
     llvm::FunctionPassManager scalars;
     scalars.addPass(llvm::SROAPass(llvm::SROAOptions::PreserveCFG));
@@ -155,7 +154,8 @@ private:
     const auto &cache = detail::native_object_cache(detail::NativeObjectCore::sharc);
     if (!cache.enabled()) { return false; }
     return self.reuse_cached(cache, name, optimized_pipeline) ||
-           (self.darwin_aarch64_ && self.reuse_cached(cache, name, bounded_darwin_pipeline)) ||
+           (self.darwin_aarch64_ && (self.reuse_cached(cache, name, previous_darwin_pipeline) ||
+                                     self.reuse_cached(cache, name, bounded_darwin_pipeline))) ||
            (self.use_scalar_pipeline_ && self.reuse_cached(cache, name, scalar_pipeline));
   }
 
@@ -185,17 +185,14 @@ private:
     if (entry == nullptr || entry->isDeclaration() || !entry->hasPrefixData()) {
       throw std::runtime_error("Missing native SHARC entry or prefix: " + std::string(name));
     }
-    // Oversized Mach-O units make aggressive register allocation dominate
-    // firmware startup. Keep O3 for the ordinary units and reuse its cached
-    // output first when a previous run already generated it.
+    // Large Mach-O units spend startup time in the general IR pipeline and
+    // register allocator. Apply only the scalar cleanup needed by fast
+    // instruction selection. Use O3 for the ordinary units.
     constexpr auto bounded_bitcode_bytes = std::size_t{256} << 10U;
     constexpr std::size_t bounded_block_count = 1'024;
     const bool bounded = self.darwin_aarch64_ && (bitcode.size() >= bounded_bitcode_bytes ||
                                                   entry->size() >= bounded_block_count);
-    optimize(*module,
-             *self.machine_,
-             self.use_scalar_pipeline_,
-             bounded ? llvm::OptimizationLevel::O1 : llvm::OptimizationLevel::O3);
+    optimize(*module, *self.machine_, self.use_scalar_pipeline_ || bounded);
     if (bounded && !self.bounded_compiler_) {
       self.bounded_compiler_ = configure_bounded_darwin_compiler(self.target_);
     }
