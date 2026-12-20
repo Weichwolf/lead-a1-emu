@@ -15,7 +15,7 @@ def execute(command, env):
 
 def record(directory):
     result = {}
-    for path in directory.glob("*.object"):
+    for path in directory.glob("*/*.object"):
         with path.open("rb") as stream:
             digest = file_digest(stream, "sha256").hexdigest()
         result[path] = (digest, path.stat().st_mtime_ns)
@@ -27,8 +27,9 @@ def verify(command, expected_records, temporary):
     cold = execute(command, env)
     directory = temporary / "lead-a1-native-v2"
     initial = record(directory)
-    if len(initial) != expected_records:
-        raise AssertionError(f"Expected {expected_records} native units, found {len(initial)}")
+    counts = tuple(sum(path.parent.name == core for path in initial) for core in ("armv5", "sharc"))
+    if counts != expected_records or sum(counts) != len(initial):
+        raise AssertionError(f"Expected ARM and SHARC units {expected_records}, found {counts}")
     for path, (_, written) in initial.items():
         # Mark cold writes so a warm rewrite is observable on coarse timestamp file systems.
         utime(path, ns=(written, written - 1_000_000_000))
@@ -64,4 +65,4 @@ def repair(command, env, directory, broken, expected):
         raise AssertionError("The object with a different native export was not replaced")
 if __name__ == "__main__":
     with TemporaryDirectory(prefix="lead-a1-native-execution-") as directory:
-        verify([Path(argv[2]).resolve(), *argv[3:]], int(argv[1]), Path(directory))
+        verify([Path(argv[3]).resolve(), *argv[4:]], (int(argv[1]), int(argv[2])), Path(directory))

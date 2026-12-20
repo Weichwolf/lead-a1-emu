@@ -137,17 +137,22 @@ bool admit(const std::filesystem::path &target, std::uintmax_t incoming) {
 
 }
 
-NativeObjectCache::NativeObjectCache(std::filesystem::path root) {
+NativeObjectCache::NativeObjectCache(std::filesystem::path root, NativeObjectCore core) {
   if (root.empty()) { return; }
   root /= "lead-a1-native-v2";
+  auto scoped = root / (core == NativeObjectCore::armv5 ? "armv5" : "sharc");
   std::error_code error;
-  std::filesystem::create_directories(root, error);
-  if (!error) { root_ = std::move(root); }
+  std::filesystem::create_directories(scoped, error);
+  if (!error) {
+    root_ = std::move(scoped);
+    legacy_root_ = std::move(root);
+  }
 }
 
-std::unique_ptr<llvm::MemoryBuffer> NativeObjectCache::load(const Key &key) const {
-  if (!enabled()) { return {}; }
-  const auto path = record_path(root_, key);
+namespace {
+
+std::unique_ptr<llvm::MemoryBuffer> load_record(const std::filesystem::path &root, const Key &key) {
+  const auto path = record_path(root, key);
   std::error_code error;
   const auto size = std::filesystem::file_size(path, error);
   if (error || size > object_limit || size <= record_header) { return {}; }
@@ -158,6 +163,15 @@ std::unique_ptr<llvm::MemoryBuffer> NativeObjectCache::load(const Key &key) cons
   const auto bytes = record.drop_front(record_header);
   if (record.substr(key.size(), key.size()) != as_text(digest(bytes))) { return {}; }
   return llvm::MemoryBuffer::getMemBufferCopy(bytes, path.string());
+}
+
+}
+
+std::unique_ptr<llvm::MemoryBuffer> NativeObjectCache::load(const Key &key) const {
+  if (!enabled()) { return {}; }
+  auto object = load_record(root_, key);
+  if (object) { return object; }
+  return load_record(legacy_root_, key);
 }
 
 void NativeObjectCache::store(const Key &key, const llvm::MemoryBuffer &object) const {
@@ -185,10 +199,14 @@ void NativeObjectCache::store(const Key &key, const llvm::MemoryBuffer &object) 
   llvm::consumeError(file->keep(path));
 }
 
-const NativeObjectCache &native_object_cache() {
-  static const NativeObjectCache cache(
-      llvm::sys::Process::GetEnv("LEAD_A1_NATIVE_CACHE").value_or(""));
-  return cache;
+const NativeObjectCache &native_object_cache(NativeObjectCore core) {
+  static const auto root = llvm::sys::Process::GetEnv("LEAD_A1_NATIVE_CACHE").value_or("");
+  if (core == NativeObjectCore::armv5) {
+    static const NativeObjectCache arm(root, NativeObjectCore::armv5);
+    return arm;
+  }
+  static const NativeObjectCache sharc(root, NativeObjectCore::sharc);
+  return sharc;
 }
 
 }

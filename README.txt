@@ -195,12 +195,13 @@ modeled 48 kHz cadence. The current VM runs below real-time speed.
 Optional native object cache
 
 Set LEAD_A1_NATIVE_CACHE to a local directory before launching the VM.
-The cache stores relocatable ARM and SHARC SPORT objects under
-lead-a1-native-v2. Matching objects skip IR generation. Cache identity includes the core,
-native target, compiler pipeline and prepared code. The cache validates each
-object before loading it and replaces invalid records during preparation.
-The directory retains up to 2 GiB of object records, removing older records
-when it needs room for a new write.
+The cache stores relocatable objects in armv5 and sharc subdirectories of
+lead-a1-native-v2. Matching objects skip IR generation. Cache identity includes
+the core, native target, compiler pipeline and prepared code. The cache validates
+each object before loading it and replaces invalid records during preparation.
+Each processor family retains up to 2 GiB of records and evicts only its own
+older objects. The VM also reads matching records from the earlier shared
+directory. New writes go into the family subdirectories.
 
 Optional local JACK regression
 
