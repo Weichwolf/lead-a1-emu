@@ -1005,6 +1005,23 @@ struct PairedRamGrantFixture {
             "Independent execution changed a peer deadline or published incorrect owner effects");
   }
 
+  static void verify_register_prefix_owner_grant() {
+    McuStartupIo board(PllResetCause::power_on);
+    std::array<sharc::Core, 2> cores;
+    board.bind_dsps(cores);
+    const auto native = prepare(board, variable_words, variable_iop_pc);
+    bind_owner(board, 0, native, variable_words);
+    couple(board);
+    auto &owner = board.dsp_devices_.front().startup;
+    auto &core = cores.front();
+    constexpr std::uint64_t before_peer = 2;
+    require(owner.advance(core, {.transport = 0, .cycles = before_peer}) == before_peer &&
+                core.state().progress.instructions == before_peer &&
+                core.state().progress.base_cycles == before_peer &&
+                core.state().registers.pc == entry + before_peer,
+            "The SHARC owner did not retire its native register prefix to the peer deadline");
+  }
+
   static void verify_calendar_publication() {
     McuStartupIo board(PllResetCause::power_on);
     std::array<sharc::Core, 2> cores;
@@ -1189,6 +1206,7 @@ int main(int argc, char **argv) try {
   lead_a1::PairedRamGrantFixture::verify_held_read_publication();
   lead_a1::PairedRamGrantFixture::verify_single_native_owner(true);
   lead_a1::PairedRamGrantFixture::verify_single_native_owner(false);
+  lead_a1::PairedRamGrantFixture::verify_register_prefix_owner_grant();
   lead_a1::PairedRamGrantFixture::verify_calendar_publication();
   lead_a1::PairedRamGrantFixture::verify_variable_publication();
   lead_a1::PairedRamGrantFixture::verify_refill_publication();

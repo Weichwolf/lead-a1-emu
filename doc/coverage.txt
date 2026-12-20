@@ -2346,6 +2346,13 @@ ID  State    Current evidence / remaining work
              serial calendar dispatches. This single run shares the Mac
              with local builds. Cold preparation, zero periodic dispatch
              and the 4x requirement remain open.
+             VM f7613de projects direct serial work to the next word,
+             transfer or control boundary. The warm Mac replay matches
+             the same PCM, MIDI and readiness, with zero native object
+             emissions. Its serial calendar dispatches fall to 572,591
+             during startup and 1,009,825 during rendering. Rendering
+             takes 281.772 s and still issues 42,003,429 SHARC dispatches.
+             This is a single replay with concurrent local builds.
              Two fresh normal JACK launches repeat that readiness and
              process nine MIDI bytes each. In both runs, 2,424 nonzero
              original stereo DAC frames match JACK exactly, and the

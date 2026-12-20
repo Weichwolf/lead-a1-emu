@@ -963,10 +963,15 @@ std::uint64_t SharcStartup::enter_application_interrupt(sharc::Core &core,
   return clocks;
 }
 
-std::uint64_t SharcStartup::advance_finalizer_foreground(sharc::Core &core, Window window) {
-  if (stage_ != Stage::finalizer || window.cycles < 2 || application_.has_serial_dma()) {
-    return 0;
+std::uint32_t SharcStartup::advance_owner_prefix(sharc::Core &core, Window window) {
+  if (window.delivered_read_response || window.cycles < 2) { return 0; }
+  if (stage_ == Stage::application) {
+    window.cycles = application_window_limit(core, window);
+    const auto elapsed = retire_register_prefix(core, window);
+    if (elapsed != 0) { age_application_foreground(elapsed); }
+    return elapsed;
   }
+  if (stage_ != Stage::finalizer || application_.has_serial_dma()) { return 0; }
   const auto clock = clock_.state();
   if ((clock.control & pll_bypass) != 0 || clock.divider_remaining != 0 ||
       clock.pll_remaining != 0 || clock.bypass_reentry_remaining != 0) {
@@ -978,6 +983,15 @@ std::uint64_t SharcStartup::advance_finalizer_foreground(sharc::Core &core, Wind
       })) {
     return 0;
   }
+  const auto elapsed = retire_register_prefix(core, window);
+  if (elapsed != 0) {
+    clock_.advance({.core_cycles = elapsed});
+    control_.advance_half_pclk(elapsed);
+  }
+  return elapsed;
+}
+
+std::uint32_t SharcStartup::retire_register_prefix(sharc::Core &core, Window window) {
   const auto admitted = std::min({window.cycles,
                                   core.foreground_prefix(),
                                   std::uint64_t{std::numeric_limits<std::uint32_t>::max()}});
@@ -989,10 +1003,7 @@ std::uint64_t SharcStartup::advance_finalizer_foreground(sharc::Core &core, Wind
       result.progress.instructions != admitted) {
     fail_execution(window.transport, core.state(), result.fault.detail, device_fault_);
   }
-  const auto elapsed = static_cast<std::uint32_t>(admitted);
-  clock_.advance({.core_cycles = elapsed});
-  control_.advance_half_pclk(elapsed);
-  return admitted;
+  return static_cast<std::uint32_t>(admitted);
 }
 
 bool SharcStartup::settled_application_core(const sharc::Core &core, unsigned int transport) const {
@@ -1134,9 +1145,7 @@ std::uint64_t SharcStartup::advance(sharc::Core &core, Window window) try {
   const bool bypassed = (clock_.state().control & pll_bypass) != 0;
   clock_access_ = false;
   device_fault_ = {};
-  if (const auto elapsed = advance_finalizer_foreground(core, window); elapsed != 0) {
-    return elapsed;
-  }
+  if (const auto elapsed = advance_owner_prefix(core, window); elapsed != 0) { return elapsed; }
   const auto pc = core.state().registers.pc;
   memory_.set_pc(pc);
   const auto arm_cycles_per_dsp_cycle = bypassed ? arm_cycles_per_clkin : 1U;

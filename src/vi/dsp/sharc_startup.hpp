@@ -86,7 +86,8 @@ private:
   void add_application_sram(sharc::VariantLayout &layout) const;
   void check_sram_width_change(std::uint32_t sysctl) const;
   [[nodiscard]] std::uint64_t enter_spi_interrupt(sharc::Core &core, unsigned int transport);
-  [[nodiscard]] std::uint64_t advance_finalizer_foreground(sharc::Core &core, Window window);
+  [[nodiscard]] std::uint32_t advance_owner_prefix(sharc::Core &core, Window window);
+  [[nodiscard]] std::uint32_t retire_register_prefix(sharc::Core &core, Window window);
   [[nodiscard]] std::uint64_t service_interrupt(sharc::Core &core, unsigned int transport);
   [[nodiscard]] std::uint64_t enter_application_interrupt(sharc::Core &core,
                                                           unsigned int transport,
