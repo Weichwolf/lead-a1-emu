@@ -2048,11 +2048,16 @@ ID  State    Current evidence / remaining work
              frames with no UART bytes, in 396.555 s after readiness
              (0.000430373x). It still dispatches the shared SHARC
              reference exchange 24,938,137 times during rendering. The
-             original single-note replay reached readiness and stopped at
-             ARM target 0xc0045a8c from variant 1030. The chord and sustain
-             replay reached readiness and stopped at undeclared ARM
-             target 0xc0163ea4 from variant 1068. Both note workload
-             measurements await completed replays.
+             single-note replay admits the observed ARM transfer from
+             variant 1030 to 0xc0045a8c. It delivers all 21 UART bytes
+             and 8,192 stamped frames at the original 48 kHz cadence.
+             The main stereo pair has 5,908 active frames and first
+             becomes active at frame 2,284. Rendering takes 490.095 s
+             (0.000348232x) with 25,832,796 reference serial dispatches.
+             Startup takes 1,466.16 s including ARM object preparation.
+             The chord and sustain replay reaches readiness and stops at
+             undeclared ARM target 0xc0163ea4 from variant 1068. Its
+             throughput and independent audio qualification remain open.
              The DAC word route takes both 32-bit words from transport 0
              SPORT2 with PCG A timing. The owned comparison checks complete
              sample values and delivery ticks against the pin reference from
