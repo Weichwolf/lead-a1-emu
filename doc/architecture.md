@@ -59,34 +59,26 @@ Isolated replays use the two original OS SPI streams with supplied timing. They 
 
 The startup profile uses ARM base cycles for the shared timeline. It models one ARM cycle per nominal DSP core cycle, eight per DSP input clock during PLL bypass, and a three-cycle interval between eligible SPI DMA grants. The application PCG receives CLKIN from the settled PLL ratio and PCLK at half the DSP core rate. The VM starts their logical phases low at the application handoff. In the isolated transport 0 replay, the original release path enables PCG A and B and produces clock/frame periods of 72/4,608 and 12/4,608 DSP core clocks, respectively. [SHARC startup adapter](../src/vi/dsp/sharc_startup.cpp) · [MCU board I/O](../src/vi/board/mcu_startup_io.cpp)
 
-In the scalar reference, after both DSP events at a shared clock boundary, the board resolves DAI PB03/04 for PCG B timing and PB01/02 and PB09/10 for bidirectional SPORT data. The programmed SRU routes select the inputs. Transmit lanes publish before receive lanes sample at that boundary. The DMA fabric then services actual SPORT, SPI and PDAP requests on each DSP's RAM bus. The VM starts the rotating order at the SPORT0/1 group. The shared serial event advances the running PCG source clocks one CCLK at a time. Edge-framed SPORTs require a known initial frame level and sample SCLK while establishing that baseline. The VM supplies a quiet external low level to transport 1 PB06 while the pin is an input. Transport 0's left-justified SPORT2 path uses PCG A. [Serial link](../src/vi/dsp/board/sharc_serial_link.cpp) · [Processor links](processor-links.txt) · [SPORT](sharc-sport.txt)
+The original SRU configuration establishes the routes between the DSP DMA
+buffers, ARM EDMA and the DAC. The VM projects whole-word completion from
+that configuration. Bit-edge processing for the authored link comparison is
+compiled into the serial regression test only. [Word transport](../src/vi/dsp/board/sharc_serial_link.cpp) · [Processor links](processor-links.txt)
 
 Transport 1's SPORT0 DMA request follows the programmed PICR route to P6. At a DSP boundary the core latches the request, enters the uploaded native vector and preserves the interrupted VISA PC. The adapter prepares the foreground loop and the current interrupt-handler ranges with their MODE1 contexts. The handler switches banks and compares the producer index from IDP with its consumer cursor in `I0`. The original initializer establishes that cursor by writing `B0`, which also loads `I0` in the same bank. If the SPORT0 A chain-pointer read arrives during a TCB load, the VM holds the response until the DMA installs the next pointer. [SHARC startup adapter](../src/vi/dsp/sharc_startup.cpp) · [VM execution coverage](coverage.txt)
 
-Keep the single-owner board schedule as the exact reference. Map processor clocks and host input onto one emulated timeline. Order simultaneous events deterministically and retire a guest action once before publishing its effects. An unresolved input or failed publication retains the affected event at its boundary. Restore the processor, device and input states at the same frontier when replaying. Per-source sequence and reset state must prevent stale events or acknowledgements from affecting a later dispatch. [Board scheduler](board-scheduler.txt)
+Use one emulated timeline for firmware effects and host input. Order tied
+publications deterministically. Each core owns its prepared native execution
+loop and private state. A pending peer effect can bound execution only where
+it can change the owner's result. Park an owner until its next eligible
+interrupt, input or read response when it cannot make progress.
 
-The VM caller owns ARM execution and the board calendar. Each SHARC has a
-separate host execution thread. The calendar supplies the sampled release line
-and limits each grant to the committed ARM time and the next peer event. In a
-settled boot finalizer, a certified native register prefix can retire several
-clocks in one grant. Completion publishes readiness and makes the local DSP
-state available to the calendar before it services shared SPI and SPORT edges.
-JACK handles MIDI intake and PCM delivery on its own callback thread.
-
-Blofeld's `Coupling` and `PeerPort` are the reference for extending these
-windows. Blofeld publishes a timestamped prefix of effects, tests whether peer
-inputs remain valid, and rolls back an invalidated MCU window. Its DSP checks
-DMA, audio and timer crossings before granting further foreground work.
-The Lead A1 board caps each foreground grant at 512 CCLKs on the direct
-serial schedule and 32 CCLKs on the bit-level reference schedule. The
-calendar fences visible FLAG, DMA, SPORT and ARM events and uses the earlier
-confirmed retirement boundary from the two DSP owners.
-The VM owns the ARMv5 RAM backing used by the CPU, PRUs and McASP EDMA. Each
-SHARC owner executes against separate SRAM shared with its local DMA. The board journals eligible writes
-until it can commit both grants. An ARM exit before the last included event
-or a shorter DSP retirement boundary restores both core snapshots and rolls
-back their uncommitted SRAM writes. Serial clocks keep their fractional phase.
-[Blofeld coupling](https://github.com/Weichwolf/blofeld-emu/blob/3317ffa3e7ce77ffafc198466adc6e056aa23306/src/vi/io/coupling.cpp) · [Lead A1 board](../src/vi/board/mcu_startup_io.cpp)
+Blofeld's DSP native loop and `Coupling` are the runtime reference. The caller
+admits work through the exclusive published peer boundary and delivers changed
+effects with their timestamps. The current Lead A1 VM has two SHARC worker
+threads and concurrent certified ARM and private SHARC intervals. It still
+uses central grants for other paths. Those grants are being replaced with
+independent owner execution. The original replay remains the authority for
+PCM and publication order. [Blofeld owner loop](https://github.com/Weichwolf/blofeld-emu/blob/92f699f27aabe1c1b034c7702e7319c12d699e62/src/vi/dsp/execute.cpp#L127-L222) · [Blofeld peer publication](https://github.com/Weichwolf/blofeld-emu/blob/92f699f27aabe1c1b034c7702e7319c12d699e62/src/vi/io/coupling.cpp#L302-L348)
 
 The direct serial schedule projects word starts and final samples from the
 configured PCG edges and DAI routes. Each SPORT transmitter takes its word
@@ -112,16 +104,14 @@ writes for code-alias checks and rollback. Stores update the owner-local
 backing in issue order, and the journal restores previous words if the grant
 is discarded. Changing the width of a bound bank requires a new layout.
 
-The bounded offline trace fixture can run the scalar and paired schedules
-against the same local OS and factory EEPROM inputs. It compares the same
-four-note timeline at 48 kHz. Capture names must be fresh.
+Compare the four-note capture against the recorded original PCM and effect
+trace. Use identical local OS and EEPROM inputs. Capture names must be fresh.
 
 ```sh
 cmake --build build/release --target original-offline-ram
-build/release/original-offline-ram "$firmware" "$eeprom" "$scalar_pcm" "$scalar_trace" scalar
-build/release/original-offline-ram "$firmware" "$eeprom" "$paired_pcm" "$paired_trace" paired
-cmp "$scalar_pcm" "$paired_pcm"
-cmp "$scalar_trace" "$paired_trace"
+build/release/original-offline-ram --workload four-note "$firmware" "$eeprom" "$capture" "$trace"
+cmp "$expected_pcm" "$capture"
+cmp "$expected_trace" "$trace"
 ```
 
 For throughput, omit the optional trace path and use a fresh DAC capture name.
@@ -145,10 +135,9 @@ The two four-slot scores also require `--multi-eeprom` and
 The manifest records the requested cache setup. The capture records native
 object builds for ARM and SHARC separately before and after readiness. A
 warm render has zero object builds during the timed render interval.
-On Apple Silicon, SHARC units of at least 256 KiB of bitcode or 1,024 entry
-blocks use O1 and FastISel for new objects. Existing O3 objects remain the
-first cache choice. This limits cold preparation of the large SPORT units
-while preserving the core image and its exact arithmetic options.
+On Apple Silicon, new oversized SHARC units use the short scalar pipeline
+and FastISel. Matching O3 and earlier O1 objects are reusable. Record native
+objects emitted and elapsed time separately for readiness and playback.
 
 The production scheduler target follows Blofeld's owner publication model.
 ARM and the two SHARCs each execute to the earliest of their own visible
@@ -161,14 +150,14 @@ DMA accesses.
 
 Schedule UART and timer events, IOP deliveries, DMA memory effects, IRQs,
 serial words and PCM deliveries. Apply elapsed time in each owner at those
-boundaries. The previous calendar with recurring processor and peripheral
-dispatches supplies the exact reference during replacement. The production
-acceptance replay must have no recurring tick dispatch from ARM0 through the
-last PCM frame. The offline log counts the legacy SHARC, serial, PRU and
-AUXCLK dispatch paths separately before and after readiness. Timer64P
-publishes compare deadlines and derives counter and divider reads from
-elapsed time. Apply both scheduler checks when qualifying the four-note
-target.
+boundaries. Compare against the recorded PCM and effect trace during the
+rewrite. The production acceptance replay requires zero recurring tick
+dispatches from ARM0 through the last PCM frame. The offline log reports
+SHARC, serial, PRU and AUXCLK dispatch counts separately before and after
+readiness. Timer64P publishes compare deadlines and derives its counter and
+divider phase from elapsed time. Apply both scheduler checks when qualifying
+the four-note target. Use a minimum real-time factor of four on the Mac and
+two on Trixie.
 
 ```sh
 python3 test/original_four_note_reference.py "$capture" "$log" \
@@ -237,7 +226,7 @@ The SHARC startup adapter binds separate prepared images for the boot kernel, lo
 
 At the native-to-VISA jump the adapter reads the jump and the short-word code from executable SRAM. The prepared image binds the native instruction and the VISA parcels as separate executable views. The core selects the instruction set from the branch target and preserves the short-word return PC across the clock routine. The VM clock device receives the routine's original PMCTL accesses. [SHARC startup adapter](../src/vi/dsp/sharc_startup.cpp) · [Original clock routine reference](sharc-visa-execution.txt)
 
-The application stage binds PMCTL1, routing registers, IDP/PDAP, SPORT 0 through 3, PICR and PCG through the control-register bridge. It moves SPI to the same posted bridge while retaining the receiver, registers and DMA cursor used by the boot loader. The prepared SHARC image provides the absolute DM addresses and directions. The board issues matching transfers for mapped devices and holds the guest PC while a read drains prior writes and awaits its response. The startup profile supplies five CCLKs for posted writes and eight CCLKs for reads once they start. The owner advances PCLK once per two CCLKs and ages existing effects before delivering writes. Each DSP has its own bridge, clock gates, routes and pending effects. SPORT samples controls from actual wire-clock events. [Application I/O](../src/vi/dsp/board/sharc_application_io.cpp) · [IOP bridge](sharc-iop-bridge.txt) · [SPORT](sharc-sport.txt)
+The application stage binds PMCTL1, routing registers, IDP/PDAP, SPORT 0 through 3, PICR and PCG through the control-register bridge. It moves SPI to the same posted bridge while retaining the receiver, registers and DMA cursor used by the boot loader. The prepared SHARC image provides the absolute DM addresses and directions. The board issues matching transfers for mapped devices and holds the guest PC while a read drains prior writes and awaits its response. The startup profile supplies five CCLKs for posted writes and eight CCLKs for reads once they start. The owner advances PCLK once per two CCLKs and ages existing effects before delivering writes. Each DSP has its own bridge, clock gates, routes and pending effects. The word transport derives the first effective control sample from the configured timing. [Application I/O](../src/vi/dsp/board/sharc_application_io.cpp) · [IOP bridge](sharc-iop-bridge.txt) · [SPORT](sharc-sport.txt)
 
 The application initializer temporarily switches MODE1 register banks and restores the saved mode. At each successor, the VM prepares the live short-word code for the architectural mode reported by that DSP. The core preserves processor state and the pending mode-effect clock across the binding. [SHARC startup adapter](../src/vi/dsp/sharc_startup.cpp) · [MODE1 timing reference](sharc-mode-holds.txt)
 

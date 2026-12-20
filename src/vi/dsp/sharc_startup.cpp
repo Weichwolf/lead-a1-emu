@@ -1001,15 +1001,16 @@ bool SharcStartup::settled_application_core(const sharc::Core &core, unsigned in
     return false;
   }
   const bool dai_latched = core.interrupt_latched(dai_interrupt.source);
+  const auto sport_request = sport_interrupts.at(transport);
   const bool sport_pending = application_.sport_frame_pending(transport);
   if ((application_.dai_low_p2_pending() && !dai_latched) ||
-      (sport_pending && !core.interrupt_latched(sport_interrupts.at(transport).source))) {
+      (sport_pending && !core.interrupt_latched(sport_request.source))) {
     return false;
   }
-  // The native image returns at MODE1, interrupt-mask and latch writes. Once
-  // sampled, a globally masked request cannot interrupt the intervening code.
-  constexpr std::uint32_t interrupt_enable = 1U << 12;
-  if ((dai_latched || sport_pending) && (core.state().registers.mode1 & interrupt_enable) != 0) {
+  // The native image returns at interrupt-control writes and interrupt
+  // returns. Sampled requests excluded by settled masks can wait until then.
+  if ((dai_latched && !core.interrupt_masked(dai_interrupt)) ||
+      (sport_pending && !core.interrupt_masked(sport_request))) {
     return false;
   }
   const auto clock = clock_.state();

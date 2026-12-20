@@ -94,8 +94,7 @@ public:
   [[nodiscard]] std::uint64_t longest_paired_native_grant() const noexcept;
 
   void select_audio_clock(std::uint32_t sample_rate);
-  void
-  select_sharc_execution(bool group_application, BoardTrace trace = {}, bool direct_serial = false);
+  void bind_board_trace(BoardTrace trace);
 
   [[nodiscard]] bool mcasp_streaming() const noexcept {
     return mcasp_rx_serviced_ && mcasp_tx_serviced_;
@@ -229,16 +228,11 @@ private:
   void dispatch_sharc(BoardEvent event);
   void dispatch_sharc_serial(BoardEvent event);
   [[nodiscard]] std::uint64_t limit_on_next_peer(std::uint64_t before) const;
-  [[nodiscard]] std::uint32_t quiet_serial_budget(BoardEvent event, std::uint64_t before) const;
-  [[nodiscard]] std::optional<std::uint64_t> quiet_serial_deadline(BoardEvent event,
-                                                                   std::uint64_t before);
   [[nodiscard]] bool advance_quiet_sharc_event(BoardEvent event, std::uint64_t horizon);
-  [[nodiscard]] bool sharc_window_source(unsigned int source) const noexcept;
   [[nodiscard]] bool word_serial_fence(unsigned int source) const noexcept;
   [[nodiscard]] std::uint64_t word_serial_deadline();
   void materialize_word_serial_before(std::uint64_t before);
   void schedule_word_serial();
-  [[nodiscard]] bool advance_quiet_sharc_serial(BoardEvent event, std::uint64_t before);
   [[nodiscard]] bool sharc_application_inputs_published(unsigned int transport) const;
   [[nodiscard]] std::uint32_t held_sharc_read_prefix(unsigned int transport,
                                                      std::uint64_t limit) const;
@@ -256,8 +250,8 @@ private:
 
   struct SharcPairWindow {
     std::uint64_t before;
-    std::array<BoardIdleAdvance, 3> advances;
-    std::array<DspCadence, 3> cadences;
+    std::array<BoardIdleAdvance, 2> advances;
+    std::array<DspCadence, 2> cadences;
     std::array<bool, 2> held_reads{};
   };
 
@@ -298,12 +292,8 @@ private:
   void settle_sharc_pair(std::optional<std::uint64_t> through);
   [[nodiscard]] std::uint32_t application_grant_prefix(unsigned int transport,
                                                        std::uint64_t limit) const;
-  [[nodiscard]] SharcApplicationIo::SerialPeer serial_peer() noexcept;
-  static std::optional<SharcApplicationIo::HeldSerialInput>
-  held_serial_input(const void *owner, SharcSportLines lines, DacSerialPins pins) noexcept;
+  [[nodiscard]] SharcApplicationIo::WordPeer serial_peer() noexcept;
   void service_mcasp();
-  static std::optional<bool> exchange_mcasp_serial(void *owner, SharcSportLines lines);
-  static void sample_dac(void *owner, DacSerialPins pins, std::uint64_t timestamp) noexcept;
   static void
   observe_dac_word(void *owner, const SharcStereoWordEvent &word, std::uint64_t timestamp) noexcept;
   void publish_dac(const DacSerialFrame &frame, std::uint64_t timestamp) const noexcept;
@@ -427,8 +417,6 @@ private:
   std::uint64_t longest_native_grant_{};
   std::array<std::uint64_t, 2> paired_native_clocks_{};
   BoardTrace board_trace_{};
-  bool group_sharc_application_{true};
-  bool direct_serial_{};
   bool direct_dac_phase_{};
   unsigned int mcasp_frame_words_{};
 

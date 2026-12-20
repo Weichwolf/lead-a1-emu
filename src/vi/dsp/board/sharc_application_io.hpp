@@ -59,6 +59,15 @@ public:
     bool (*mcasp_quiet)(const void *){};
   };
 
+  struct WordPeer {
+    void *owner;
+    void (*observe_dac_word)(void *, const SharcStereoWordEvent &, std::uint64_t) noexcept {};
+    void (*mcasp_clock)(void *, bool, bool, bool){};
+    std::optional<std::uint32_t> (*mcasp_word_start)(void *, bool, bool){};
+    void (*mcasp_word_finish)(void *, bool, std::optional<std::uint32_t>){};
+    bool (*mcasp_quiet)(const void *){};
+  };
+
   static constexpr std::uint32_t low_iop_zero_words = 2;
 
   SharcApplicationIo(SharcMemory &memory, SharcSpiPort &spi);
@@ -87,6 +96,14 @@ public:
                         SharcSpi &spi,
                         const SharcMemoryBusState &bus,
                         SharcMemoryBus::CompletionTrace trace = {});
+  void advance_word_serial(SharcApplicationIo &peer, WordPeer external, std::uint64_t timestamp);
+  [[nodiscard]] std::uint32_t quiet_word_serial_clocks(const SharcApplicationIo &peer,
+                                                       WordPeer external,
+                                                       std::uint32_t limit) const;
+  [[nodiscard]] bool
+  advance_quiet_words(SharcApplicationIo &peer, WordPeer external, std::uint32_t clocks);
+
+  // Reference paths linked only into the serial regression fixture.
   void advance_serial_with(SharcApplicationIo &peer, SerialPeer external, std::uint64_t timestamp);
   void advance_paired_dma(SharcApplicationIo &peer);
 
@@ -169,8 +186,7 @@ private:
   };
 
   void begin_dac_half(SharcPcgSignals live);
-  void advance_dac_half(SerialPeer external, std::uint64_t timestamp);
-  void advance_word_serial(SharcApplicationIo &peer, SerialPeer external, std::uint64_t timestamp);
+  void advance_dac_half(WordPeer external, std::uint64_t timestamp);
   void sample_word_control_clocks(SharcApplicationIo &peer,
                                   const std::array<SharcPcgSignals, 2> &live);
   [[nodiscard]] std::uint32_t quiet_word_control_prefix(const SharcApplicationIo &peer,
@@ -180,12 +196,9 @@ private:
   [[nodiscard]] std::optional<PairedTdmFrame> project_paired_tdm_frame() const;
   void begin_tdm_frame(SharcApplicationIo &peer, SharcPcgSignals live);
   void drive_tdm_words(SharcApplicationIo &peer);
-  void exchange_mcasp_word(SerialPeer external, SharcPcgSignals previous_timing);
+  void exchange_mcasp_word(WordPeer external, SharcPcgSignals previous_timing);
   [[nodiscard]] static bool mcasp_word_routes(const SharcApplicationIo &peer);
   void sample_tdm_words(SharcApplicationIo &peer);
-  [[nodiscard]] std::uint32_t quiet_word_serial_clocks(const SharcApplicationIo &peer,
-                                                       SerialPeer external,
-                                                       std::uint32_t limit) const;
   [[nodiscard]] std::uint32_t
   quiet_frame_prefix(unsigned int unit, bool rising_only, std::uint32_t limit) const;
   [[nodiscard]] std::uint32_t quiet_dac_word_prefix(std::uint32_t limit) const;

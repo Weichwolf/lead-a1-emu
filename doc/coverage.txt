@@ -2407,6 +2407,18 @@ ID  State    Current evidence / remaining work
              ARM and SHARC windows before readiness. Rendering issues
              42,002,712 SHARC and 1,009,825 serial dispatches and records
              zero reference SPORT dispatches. Native objects emitted: zero.
+             The playback trace contains 622,669 application DMA reads and
+             495,791 writes at 712,873 distinct timestamps. Both DMA fabrics
+             use physical SRAM bank 0. DSP0 touches 272 read and 448 write
+             word addresses. DSP1 touches 336 read and 544 write word
+             addresses. A bank-level conflict rule alone cannot separate
+             ranges that coexist in bank 0.
+             The production VM now uses the word transport directly. The
+             board no longer schedules a per-clock serial source alongside
+             the two SHARC grants. The pin reference links only into the
+             authored serial test. LLVM 19 Release checks the word transport,
+             RAM rollback, ARM/SHARC publication and offline MIDI inputs.
+             Original replay and throughput of this rewrite are open.
              Two fresh normal JACK launches repeat that readiness and
              process nine MIDI bytes each. In both runs, 2,424 nonzero
              original stereo DAC frames match JACK exactly, and the

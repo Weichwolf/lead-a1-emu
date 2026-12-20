@@ -260,19 +260,6 @@ bool SharcApplicationIo::advance_quiet_application(std::uint32_t clocks) {
   return true;
 }
 
-std::uint32_t SharcApplicationIo::advance_quiet_application_with(SharcApplicationIo &peer,
-                                                                 SerialPeer external,
-                                                                 std::uint32_t limit) {
-  // This combined operation ages both application owners as well as serial
-  // transport. Preserve their IOP delivery boundaries before committing any.
-  const auto before_owner = peer.quiet_application_clocks(quiet_application_clocks(limit));
-  const auto clocks = advance_quiet_serial_with(peer, external, before_owner);
-  if (!advance_quiet_application(clocks) || !peer.advance_quiet_application(clocks)) {
-    throw std::logic_error("SHARC application clocks changed after serial admission");
-  }
-  return clocks;
-}
-
 void SharcApplicationIo::advance(std::uint32_t cycles) {
   while (cycles != 0) {
     auto elapsed = cycles;

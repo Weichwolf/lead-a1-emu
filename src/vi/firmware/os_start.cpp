@@ -144,16 +144,13 @@ class OsHostSession {
 public:
   OsHostSession(std::optional<OsHostIo> callbacks, McuStartupIo &board)
       : callbacks_(callbacks), board_(board) {
-    if (!callbacks_) {
-      board_.select_sharc_execution(true, {}, true);
-      return;
-    }
+    if (!callbacks_) { return; }
     if (callbacks_->start == nullptr || callbacks_->poll == nullptr ||
         callbacks_->frame == nullptr) {
       throw std::invalid_argument("Host I/O requires start, poll and frame callbacks");
     }
     board_.select_audio_clock(callbacks_->sample_rate);
-    board_.select_sharc_execution(true, callbacks_->board_trace, true);
+    board_.bind_board_trace(callbacks_->board_trace);
   }
 
   void poll(const OsRam &ram, const NativeProcessors &processors, std::uint64_t cycles) {

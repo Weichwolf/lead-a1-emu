@@ -43,7 +43,7 @@ struct PairedArmGrantFixture {
     board.pending_sharc_pair_ = McuStartupIo::PendingSharcPair{
         .window = {.before = before,
                    .advances = {{{.source = 0, .events = 1, .last = before - 1, .next = before}}},
-                   .cadences = {cadence, cadence, cadence}},
+                   .cadences = {cadence, cadence}},
         .initial = {dsps[0].save(), std::nullopt},
         .progress = {}};
     allow(board, before);
@@ -168,7 +168,6 @@ void check_mcasp_dma_publication() {
   std::array<std::byte, fifo_words * word_bytes> ram{};
   const std::array regions{armv5::Memory::Region{.address = ram_base, .bytes = ram}};
   McuStartupIo board(PllResetCause::power_on);
-  board.select_sharc_execution(true, {}, true);
   board.bind_mcasp_dma(regions);
   const auto io = board.callbacks();
   const auto write = [&io](std::uint32_t address, std::uint32_t value) {
