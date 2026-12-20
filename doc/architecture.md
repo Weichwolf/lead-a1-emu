@@ -197,8 +197,9 @@ serial interval can bound ARM execution even when neither SHARC has native
 work in that interval. The RAM that a core accesses is the same RAM its
 DMA accesses.
 
-The ARM owns buffered McASP words. It schedules FIFO service at the next
-cursor and publishes EDMA and interrupt effects in event order. Each SHARC
+The ARM owns buffered McASP words. At ARM boundaries and between events it
+moves a buffered word at the next FIFO deadline if all other inputs are
+later. EDMA and interrupt effects retain their publication order. Each SHARC
 can include the current DMA slot and issue through a simultaneous link
 transfer. A peer input cuts that interval before its timestamp. During
 private ARM execution the VM can submit a complete link interval to the
