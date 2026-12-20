@@ -255,18 +255,20 @@ void SharcIopBridge::advance_to_boundary(std::uint64_t elapsed,
   if (elapsed > std::numeric_limits<std::uint64_t>::max() - current_.clocks) {
     throw std::overflow_error("SHARC IOP core-clock overflow");
   }
+  // The DMA owner guarantees a continuous hold through this interval.
+  if (busy_read_word && current_.write_count == 0 && current_.read && current_.request &&
+      current_.request->address == busy_read_word && pending && *pending <= elapsed) {
+    if (current_.clocks + elapsed == std::numeric_limits<std::uint64_t>::max()) {
+      throw std::overflow_error("SHARC IOP read hold deadline overflow");
+    }
+    current_.read->held_cycles += elapsed - *pending + 1;
+    current_.clocks += elapsed;
+    return;
+  }
   if (pending && *pending < elapsed) {
     throw std::runtime_error("SHARC IOP advance crossed an earlier delivery");
   }
   current_.clocks += elapsed;
-  if (busy_read_word && current_.write_count == 0 && current_.read && current_.request &&
-      current_.request->address == busy_read_word && pending == elapsed) {
-    if (current_.clocks == std::numeric_limits<std::uint64_t>::max()) {
-      throw std::overflow_error("SHARC IOP read hold deadline overflow");
-    }
-    ++current_.read->held_cycles;
-    return;
-  }
   if (pending == elapsed) { deliver_due(); }
 }
 

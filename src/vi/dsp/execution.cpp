@@ -63,7 +63,7 @@ std::uint32_t SharcExecution::local_limit(const Interval &interval) const {
   if (needs_effect_ || !cadence_ || !application_.has_serial_dma() ||
       spi_.state().interrupt_pending ||
       ((application_.instruction_pending() || application_.timed_instruction(pc)) &&
-       !application_.waiting_read_at(pc))) {
+       !application_.waiting_read_at(pc) && !application_.local_chain_read(pc))) {
     return 0;
   }
   return startup_.owner_window_limit(core,
@@ -252,7 +252,8 @@ void SharcExecution::execute(void *context) {
   const auto flags = core.flag_outputs();
   auto deadline = interval.clocks;
   while (interval.clocks != 0) {
-    if (owner.application_.waiting_read_at(core.state().registers.pc)) {
+    if (owner.application_.waiting_read_at(core.state().registers.pc) &&
+        !owner.application_.local_chain_read(core.state().registers.pc)) {
       owner.startup_.age_application_foreground(interval.clocks);
       elapsed += interval.clocks;
       return;

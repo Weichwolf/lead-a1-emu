@@ -258,7 +258,11 @@ void jump_between_deliveries() {
   iop.advance_to_boundary(write_latency);
   require(iop.snapshot().clocks == idle + write_latency && iop.delivery_in() == read_latency);
   require(fixture.target.current.writes == 1 && fixture.target.current.reads == 0);
-  iop.advance_to_boundary(read_latency, address);
+  constexpr unsigned int held = 37;
+  rejected([&] { iop.advance_to_boundary(read_latency + held, address + 1); }, "earlier delivery");
+  iop.advance_to_boundary(read_latency + held, address);
+  const auto delayed = iop.snapshot();
+  require(delayed.read && delayed.read->held_cycles == held + 1);
   require(iop.delivery_in() == 1 && fixture.target.current.reads == 0);
   iop.advance_to_boundary(1);
   require(!iop.delivery_in() && iop.ready() && fixture.target.current.reads == 1);

@@ -150,6 +150,8 @@ public:
   [[nodiscard]] bool dai_low_p2_pending() const;
   [[nodiscard]] bool sport_frame_pending(unsigned int transport) const;
   [[nodiscard]] bool instruction_pending() const;
+  [[nodiscard]] bool local_chain_read(std::uint32_t pc) const;
+  [[nodiscard]] std::uint32_t advance_chain_read(std::uint32_t limit);
   [[nodiscard]] bool waiting_read_at(std::uint32_t pc) const;
   [[nodiscard]] bool read_pending_delivery(std::uint32_t pc) const;
   void acknowledge_sport_frame(unsigned int transport);
@@ -230,6 +232,7 @@ private:
 
   [[nodiscard]] const sharc::AbsoluteDataAccess *access_at(std::uint32_t pc) const noexcept;
   [[nodiscard]] std::optional<AccessKind> issue(std::uint32_t pc);
+  [[nodiscard]] bool routes_settled() const;
   void advance_peripheral_span(std::uint32_t elapsed);
   void advance_source_clock(bool enabled);
   void route_pcg_outputs();

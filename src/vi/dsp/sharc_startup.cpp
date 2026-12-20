@@ -1110,6 +1110,12 @@ bool SharcStartup::stable_application_io() const {
 }
 
 std::uint32_t SharcStartup::owner_window_limit(const sharc::Core &core, Window window) const {
+  if (application_.local_chain_read(core.state().registers.pc)) {
+    return settled_application_core(core, window.transport, false) &&
+                   std::in_range<std::uint32_t>(window.cycles)
+               ? static_cast<std::uint32_t>(window.cycles)
+               : 0;
+  }
   if (!application_.sport_frame_pending(window.transport) || application_.instruction_pending()) {
     return application_window_limit(core, window);
   }
@@ -1159,6 +1165,23 @@ bool SharcStartup::section_transfer(std::uint32_t pc, unsigned transport) const 
 SharcStartup::ApplicationProgress SharcStartup::execute_private_interval(sharc::Core &core,
                                                                          Window grant) {
   const auto pc = core.state().registers.pc;
+  if (application_.local_chain_read(pc)) {
+    if (!application_.instruction_pending()) {
+      return {.clocks = static_cast<std::uint32_t>(advance(core, grant))};
+    }
+    const auto elapsed = application_.advance_chain_read(static_cast<std::uint32_t>(grant.cycles));
+    const bool ready = !application_.read_pending_delivery(pc);
+    const auto prefix = elapsed - static_cast<unsigned int>(ready);
+    clock_.advance({.core_cycles = prefix});
+    if (!ready) { return {.clocks = elapsed}; }
+    grant.cycles -= prefix;
+    grant.delivered_read_response = true;
+    const auto issued = core.state().progress.instructions;
+    const auto clocks = advance(core, grant);
+    return {.clocks = static_cast<std::uint32_t>(prefix + clocks),
+            .instructions =
+                static_cast<std::uint32_t>(core.state().progress.instructions - issued)};
+  }
   const bool check_interrupt =
       application_.sport_frame_pending(grant.transport) &&
       (!interrupt_window_clear(core, grant.transport, true) ||
@@ -1170,7 +1193,8 @@ SharcStartup::ApplicationProgress SharcStartup::execute_private_interval(sharc::
       // A processor control fence requires a fresh interrupt and I/O check
       // on this owner. Only a mapped I/O instruction needs a shared deadline.
       if (progress.needs_effect && !application_.instruction_pending() &&
-          !application_.timed_instruction(core.state().registers.pc)) {
+          (!application_.timed_instruction(core.state().registers.pc) ||
+           application_.local_chain_read(core.state().registers.pc))) {
         progress.needs_effect = false;
       }
       return progress;

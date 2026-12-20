@@ -105,6 +105,29 @@ bool SharcApplicationIo::instruction_pending() const {
   return iop_.request().has_value();
 }
 
+bool SharcApplicationIo::local_chain_read(std::uint32_t pc) const {
+  const auto pending = iop_.request();
+  if (pending) {
+    return pending->address == sport0a_chain_pointer && read_pending_delivery(pc) &&
+           iop_.state().write_count == 0 && routes_settled();
+  }
+  const auto *access = access_at(pc);
+  return access != nullptr && !access->write && access->address == sport0a_chain_pointer &&
+         !iop_.delivery_in() && routes_settled();
+}
+
+std::uint32_t SharcApplicationIo::advance_chain_read(std::uint32_t limit) {
+  const auto delivery = iop_.delivery_in();
+  if (!delivery || *delivery == 0) { throw std::logic_error("Missing SHARC chain read deadline"); }
+  auto &sport = sports_.front();
+  const bool held = sport.clock_enabled() && sport.dma(SharcSportChannel::a).locks_iop_buses();
+  const auto elapsed =
+      held ? limit : static_cast<std::uint32_t>(std::min<std::uint64_t>(limit, *delivery));
+  advance_peripheral_span(elapsed);
+  iop_.advance_to_boundary(elapsed, held ? std::optional{sport0a_chain_pointer} : std::nullopt);
+  return elapsed;
+}
+
 bool SharcApplicationIo::waiting_read_at(std::uint32_t pc) const {
   const auto request = iop_.request();
   return request && request->pc == pc && request->operation == AccessKind::read &&
@@ -226,20 +249,20 @@ SharcApplicationIo::Cycle SharcApplicationIo::before_instruction(std::uint32_t p
 
 std::uint32_t SharcApplicationIo::quiet_application_clocks(std::uint32_t limit) const {
   const auto clocks = static_cast<std::uint32_t>(iop_.quiet_prefix(limit));
-  if (clocks == 0 || !serial_dma_ || power_.state().remaining_pclk != 0 ||
-      pdap_.state().flush_cclk != 0) {
-    return 0;
+  return clocks != 0 && routes_settled() ? clocks : 0;
+}
+
+bool SharcApplicationIo::routes_settled() const {
+  if (!serial_dma_ || power_.state().remaining_pclk != 0 || pdap_.state().flush_cclk != 0) {
+    return false;
   }
   const auto settled = [](const auto &device) {
     return std::ranges::none_of(device.pending,
                                 [](const auto &effect) { return effect.has_value(); });
   };
   return settled(dai_data_.state()) && settled(dai_enable_.state()) && settled(dai_pin_.state()) &&
-                 settled(dai_clock_.state()) && settled(dai_frame_.state()) &&
-                 settled(dpi_pin_.state()) && settled(dpi_enable_.state()) &&
-                 std::ranges::none_of(sports_, &SharcSport::flush_pending)
-             ? clocks
-             : 0;
+         settled(dai_clock_.state()) && settled(dai_frame_.state()) && settled(dpi_pin_.state()) &&
+         settled(dpi_enable_.state()) && std::ranges::none_of(sports_, &SharcSport::flush_pending);
 }
 
 bool SharcApplicationIo::can_age_with_quiet_serial(std::uint32_t clocks) const {

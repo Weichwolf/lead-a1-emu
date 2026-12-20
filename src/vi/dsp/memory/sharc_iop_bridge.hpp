@@ -65,8 +65,8 @@ public:
   [[nodiscard]] bool waiting() const;
   [[nodiscard]] bool bound_to(const SharcMemory &core, std::uint32_t address) const;
   [[nodiscard]] std::optional<std::uint64_t> delivery_in() const;
-  // Advance through at most the first delivery. Conflicting DMA can defer a
-  // read at that timestamp. A failed transfer remains due for retry_due.
+  // Stop at the first delivery unless DMA holds the named read for the
+  // entire span. A failed transfer remains due for retry_due.
   void advance_to_boundary(std::uint64_t elapsed,
                            std::optional<std::uint32_t> busy_read_word = std::nullopt);
   void tick(std::optional<std::uint32_t> busy_read_word = std::nullopt);
