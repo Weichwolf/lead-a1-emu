@@ -76,9 +76,11 @@ interrupt, input or read response when it cannot make progress.
 Blofeld's DSP native loop and `Coupling` are the runtime reference. The caller
 admits work through the exclusive published peer boundary and delivers changed
 effects with their timestamps. Each SHARC execution owner publishes its
-private progress separately. During a scheduled TDM word ARM can run up to
-the next McASP publication. An earlier ARM MMIO operation observes the
-other owners at the operation's issue time.
+private progress separately. At equal timestamps both SHARCs commit their
+SRAM stores before serial DMA reads the words. During a scheduled TDM word
+ARM can run up to the next McASP publication. After MIDI readiness, private
+ARM code transfers retain the current deadline across native image installs.
+An earlier ARM MMIO operation observes the other owners at its issue time.
 Validate PCM and publication order with the original replay. [Blofeld owner loop](https://github.com/Weichwolf/blofeld-emu/blob/92f699f27aabe1c1b034c7702e7319c12d699e62/src/vi/dsp/execute.cpp#L127-L222) · [Blofeld peer publication](https://github.com/Weichwolf/blofeld-emu/blob/92f699f27aabe1c1b034c7702e7319c12d699e62/src/vi/io/coupling.cpp#L302-L348)
 
 The direct serial schedule projects word starts and final samples from the

@@ -153,6 +153,10 @@ public:
     board_.bind_board_trace(callbacks_->board_trace);
   }
 
+  [[nodiscard]] bool needs_poll(std::uint64_t cycles) const noexcept {
+    return callbacks_ && (!started_ || cycles >= next_poll_);
+  }
+
   void poll(const OsRam &ram, const NativeProcessors &processors, std::uint64_t cycles) {
     if (!callbacks_) { return; }
     const auto &registers = processors.mcu.state().registers;
@@ -242,6 +246,42 @@ fail(const NativeProcessors &processors, std::uint32_t variant, const McuStartup
   throw std::runtime_error(message.str());
 }
 
+struct ArmInterval {
+  std::uint64_t grant;
+  std::uint64_t bus_wait;
+  armv5::InterruptLines lines;
+};
+
+void execute_arm_interval(NativeProcessors &processors,
+                          McuStartupIo &io,
+                          const OsHostSession &host_session,
+                          const armv5::NativeImage &image,
+                          std::uint32_t &variant,
+                          ArmInterval interval) {
+  auto &mcu = processors.mcu;
+  const auto [grant, arm_bus_wait, lines] = interval;
+  // Changing native code partitions is local to the ARM owner. Keep the
+  // published interval across transfers until a peer can observe an effect.
+  const auto accesses = io.completed();
+  while (true) {
+    const auto result = mcu.run_until(grant, lines);
+    if (result.execution != armv5::ExecutionState::transfer) {
+      if (!arm_interval_can_continue(result, io, lines)) {
+        io.drain_sharc_owners();
+        fail(processors, variant, io);
+      }
+      break;
+    }
+    variant = mcu.state().transition.destination_variant;
+    static_cast<void>(mcu.install(image, variant));
+    const auto now = mcu.state().progress.base_cycles;
+    if (now >= grant || result.progress.instructions == 0 || lines.irq || lines.fiq ||
+        io.completed() != accesses || io.fault() || host_session.needs_poll(now + arm_bus_wait)) {
+      break;
+    }
+  }
+}
+
 }
 
 void run_os(std::span<const char> bundle, std::optional<OsHostIo> host, EepromInput eeprom) {
@@ -299,16 +339,12 @@ void run_os(std::span<const char> bundle, std::optional<OsHostIo> host, EepromIn
       const auto grant = deadline ? *deadline - arm_bus_wait
                                   : std::numeric_limits<std::uint64_t>::max() - arm_bus_wait;
       io.publish_arm_interval(arm_now, grant);
-      // The calendar bounds new device events. MMIO that changes interrupt
-      // delivery yields so the next grant can sample the lines again.
-      const auto result = mcu.run_until(grant, lines);
-      if (result.execution == armv5::ExecutionState::transfer) {
-        variant = mcu.state().transition.destination_variant;
-        static_cast<void>(mcu.install(image, variant));
-      } else if (!arm_interval_can_continue(result, io, lines)) {
-        io.drain_sharc_owners();
-        fail(processors, variant, io);
-      }
+      execute_arm_interval(processors,
+                           io,
+                           host_session,
+                           image,
+                           variant,
+                           {.grant = grant, .bus_wait = arm_bus_wait, .lines = lines});
     }
   } catch (...) {
     io.drain_sharc_owners();

@@ -45,6 +45,7 @@ constexpr std::uint32_t peer_word = 0x87654321;
 constexpr std::uint32_t dma_word = 0xabcdef01;
 constexpr unsigned int first_dsp_event = 7;
 constexpr unsigned int peer_dsp_event = 8;
+constexpr unsigned int serial_event = 9;
 constexpr unsigned int midi_event = 12;
 constexpr std::uint64_t first_tick = 100;
 constexpr std::uint64_t peer_tick = 101;
@@ -249,7 +250,7 @@ struct SharcOwnerFixture {
     const auto state = core.state();
     core.restore(initial);
     for (std::uint64_t count = 0; count < branches; ++count) {
-      const auto stepped = core.run(1);
+      const auto stepped = core.run_until((count + 1) * branch_period);
       require(stepped.progress.instructions == 1 && stepped.progress.base_cycles == branch_period,
               "Ordinary VISA wait timing differs from the documented branch period");
     }
@@ -313,7 +314,9 @@ struct SharcOwnerFixture {
     dsp.memory().write({.address = ram + 1}, 0);
     dsp.cadence().emplace(SharcClockRatio{.numerator = 2});
     dsp.application().bind_accesses(native.absolute_data_accesses());
-    require(core.run(1).progress.instructions == 1 && core.registers().pc == entry + 1,
+    const auto first_issue = core.state().progress.base_cycles + 1;
+    require(core.run_until(first_issue).progress.instructions == 1 &&
+                core.registers().pc == entry + 1,
             "The authored entry NOP did not reach the application continuation");
   }
 
@@ -428,6 +431,28 @@ struct SharcOwnerFixture {
                 vm.scheduler_.state().sources[midi_event].next == io_deadline,
             "An SRAM publication changed the other owner or the MIDI effect");
   }
+
+  static void verify_serial_order() {
+    McuStartupIo vm(PllResetCause::power_on);
+    std::array<sharc::Core, 2> cores;
+    vm.bind_dsps(cores);
+    const auto native = prepare(vm, words, iop_pc);
+    bind(vm, native, words);
+    couple(vm);
+    // Both stores are the third private issue, at 104 and 105 respectively.
+    constexpr auto publication = first_tick + 4;
+    vm.scheduler_.rearm(serial_event, publication);
+    require(vm.run_sharc_owners(publication, true) && !vm.sharc_owners_running(),
+            "The serial observer must join both owners at its publication");
+    const auto &sources = vm.scheduler_.state().sources;
+    require(sources[serial_event].next == publication &&
+                sources[first_dsp_event].next == io_deadline &&
+                sources[peer_dsp_event].next == publication + 1,
+            "A serial publication moved the native issue boundary");
+    require(vm.dsp_devices_.front().memory().read({.address = ram + 1}) == first_word &&
+                vm.dsp_devices_.back().memory().read({.address = ram + 1}) == 0,
+            "DMA must observe the simultaneous store and exclude the later peer store");
+  }
 };
 
 } // namespace lead_a1
@@ -440,6 +465,7 @@ int main() try {
   lead_a1::SharcOwnerFixture::verify_sampled_requests_during_owner_window();
   lead_a1::SharcOwnerFixture::verify_installed_wait();
   lead_a1::SharcOwnerFixture::verify_owner_publication();
+  lead_a1::SharcOwnerFixture::verify_serial_order();
 } catch (const std::exception &error) {
 
   std::cerr << error.what() << '\n';
