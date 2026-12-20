@@ -319,9 +319,13 @@ std::optional<std::uint64_t> McuStartupIo::next_arm_event_cycle() {
   if (mcu_ != nullptr) {
     if (const auto plan = plan_sharc_application_pair(peer_deadline)) {
       arm_sharc_window_ = certify_arm_sharc_window(*plan);
+      // The completed native prefix can supply a deadline for indexed SRAM
+      // work. Its journal stays reversible until ARM reaches that boundary.
+      if (!arm_sharc_window_) { pending_sharc_pair_ = speculate_sharc_pair(*plan); }
     }
-    if (arm_sharc_window_) {
-      const auto before = arm_sharc_window_->before;
+    if (arm_sharc_window_ || pending_sharc_pair_) {
+      const auto before =
+          arm_sharc_window_ ? arm_sharc_window_->before : pending_sharc_pair_->window.before;
       quiet_sharc_cut_ = before;
       if (std::has_single_bit(++sharc_arm_grants_)) {
         std::clog << "ARM SHARC-bounded grants " << sharc_arm_grants_ << " at board clock " << first
