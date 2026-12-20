@@ -306,6 +306,23 @@ bool McuStartupIo::sharc_window_source(unsigned int source) const noexcept {
   return sharc_core_source(source) || (source == sharc_serial_event && !word_serial_cursor_);
 }
 
+bool McuStartupIo::word_serial_fence(unsigned int source) const {
+  if (!word_serial_cursor_) { return false; }
+  if (!sharc_core_source(source)) {
+    return source == sharc_serial_event || source == psc_event || source == spi_event ||
+           (source >= first_spi_dma_event && source < first_sharc_event);
+  }
+  const auto transport = source - first_sharc_event;
+  const auto &core = dsps_->at(transport);
+  const auto &dsp = dsp_devices_.at(transport);
+  constexpr auto settled = std::numeric_limits<std::uint32_t>::max();
+  // Register-only native code and fixed-point branches leave the transport
+  // projection intact while the owner's pending device state is settled.
+  return dsp.startup.application_window_limit(core, {.transport = transport, .cycles = settled}) !=
+             settled ||
+         (core.foreground_prefix() == 0 && core.fixed_point_branch_cycles() == 0);
+}
+
 std::optional<std::uint64_t> McuStartupIo::next_arm_event_cycle() {
   settle_sharc_pair({});
   quiet_sharc_cut_.reset();
@@ -399,7 +416,8 @@ void McuStartupIo::dispatch_due_events(std::uint64_t horizon) {
         (advance_sharc_application_pair(horizon) || advance_quiet_sharc_event(*next, horizon))) {
       continue;
     }
-    if (word_serial_cursor_) {
+    const bool word_visibility = word_serial_fence(next->source);
+    if (word_visibility) {
       const auto &sources = scheduler_.state().sources;
       const auto priority = sources[next->source].priority;
       const auto serial_priority = sources[sharc_serial_event].priority;
@@ -413,7 +431,9 @@ void McuStartupIo::dispatch_due_events(std::uint64_t horizon) {
     const auto pending = scheduler_.claim();
     if (!pending) { throw std::logic_error("Board event disappeared"); }
     dispatch(pending->event);
-    if (!event_faulted() && next->source != sharc_serial_event) { schedule_word_serial(); }
+    if (!event_faulted() && word_visibility && next->source != sharc_serial_event) {
+      schedule_word_serial();
+    }
   }
 }
 

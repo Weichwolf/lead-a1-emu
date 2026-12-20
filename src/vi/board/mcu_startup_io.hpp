@@ -226,6 +226,7 @@ private:
                                                                    std::uint64_t before);
   [[nodiscard]] bool advance_quiet_sharc_event(BoardEvent event, std::uint64_t horizon);
   [[nodiscard]] bool sharc_window_source(unsigned int source) const noexcept;
+  [[nodiscard]] bool word_serial_fence(unsigned int source) const;
   [[nodiscard]] std::uint64_t word_serial_deadline();
   void materialize_word_serial_before(std::uint64_t before);
   void schedule_word_serial();

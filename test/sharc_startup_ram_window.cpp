@@ -936,6 +936,15 @@ struct PairedRamGrantFixture {
                 plan->advances[1].events == 0 && plan->advances[2].events == 0 &&
                 board.word_serial_cursor_ == first_tick,
             "The projected word deadline did not bound the independent native grant");
+
+    board.scheduler_.park(first_dsp_event);
+    constexpr auto midi_deadline = first_tick + 2;
+    queue_midi(board, midi_deadline);
+    board.arm_boundary(midi_deadline);
+    require(!board.event_faulted() && board.word_serial_cursor_ == first_tick &&
+                board.scheduler_.state().sources[serial_event].next == io_deadline &&
+                !board.scheduler_.state().sources[midi_event].next,
+            "The MIDI delivery changed an independent serial projection");
   }
 
   static void verify_masked_interrupt_window() {
