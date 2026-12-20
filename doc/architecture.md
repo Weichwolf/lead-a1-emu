@@ -156,7 +156,9 @@ boundaries. The previous calendar with recurring processor and peripheral
 dispatches supplies the exact reference during replacement. The production
 acceptance replay must have no recurring tick dispatch from ARM0 through the
 last PCM frame. The offline log counts the legacy SHARC, serial, PRU and
-AUXCLK dispatch paths separately before and after readiness. Apply both
+AUXCLK dispatch paths separately before and after readiness. Timer64P
+publishes compare deadlines and derives counter and divider reads from
+elapsed time. Apply both
 scheduler checks when qualifying the four-note target.
 
 ```sh

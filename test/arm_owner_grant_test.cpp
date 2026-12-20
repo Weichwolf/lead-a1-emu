@@ -480,16 +480,12 @@ void compare_timer_grants(bool change_period) {
               registers[3] == 3 && registers[4] == (change_period ? 4U : 11U) &&
               registers[5] == (change_period ? 5U : 0U) &&
               registers[9] == (change_period ? note_on : 0U),
-          "AUXCLK grouping changed ARM state, simultaneous readback or counter wrap");
-  std::cout << scalar.grants << " scalar grants and " << grouped.grants
-            << " grouped grants produce identical native ARM state and timer reads\n";
-  constexpr unsigned int scalar_periodic_grants = 33;
-  constexpr unsigned int grouped_periodic_grants = 10;
-  constexpr unsigned int scalar_rewritten_grants = 35;
-  constexpr unsigned int grouped_rewritten_grants = 11;
-  require(grouped.grants == (change_period ? grouped_rewritten_grants : grouped_periodic_grants) &&
-              scalar.grants == (change_period ? scalar_rewritten_grants : scalar_periodic_grants),
-          "The native grant count must reflect the quiet clocks, reads and UART deadline");
+          "Timer deadlines changed ARM state, simultaneous readback or counter wrap");
+  constexpr unsigned int compare_grants = 3;
+  constexpr unsigned int reprogrammed_grants = 7;
+  require(grouped.grants == scalar.grants &&
+              grouped.grants == (change_period ? reprogrammed_grants : compare_grants),
+          "ARM grants must end at compare, UART, write or requested execution boundaries");
 }
 
 }

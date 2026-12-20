@@ -16,8 +16,7 @@ namespace lead_a1 {
 
 struct PairedArmGrantFixture {
   static void allow(McuStartupIo &board, std::uint64_t before) {
-    // Supply the exclusive cut that the two DSPs would publish. Use one
-    // real timer event to validate the ARM side independently of both cores.
+    // Supply the exclusive cut that the two DSPs would publish.
     board.quiet_sharc_cut_ = before;
   }
 
@@ -40,7 +39,8 @@ constexpr std::uint32_t timer_counter = 0x01c20014;
 constexpr std::uint32_t timer34_continuous = 1U << 23;
 constexpr std::size_t word_bytes = sizeof(std::uint32_t);
 constexpr std::uint64_t timer_edge = 19;
-constexpr std::uint64_t next_timer_edge = 38;
+constexpr std::uint64_t timer_limit = 1000;
+constexpr std::uint64_t timer_match = timer_edge * timer_limit;
 constexpr std::uint64_t callback_offset = 2;
 constexpr std::uint64_t arm_cut = 31;
 constexpr std::uint32_t next_value = 5;
@@ -100,7 +100,6 @@ void check_early_access(const armv5::NativeImage &native,
   core.set_registers(registers);
 
   constexpr auto timer_release = 6;
-  constexpr auto timer_limit = 1000;
   require(io.write(io.owner, timer_global, word_bytes, timer_release) &&
               io.write(io.owner, timer_period, word_bytes, timer_limit) &&
               io.write(io.owner, timer_control, word_bytes, timer34_continuous),
@@ -108,7 +107,7 @@ void check_early_access(const armv5::NativeImage &native,
   board.bind_core(core);
   const auto bus_wait = issue - callback_offset;
   board.arm_boundary(bus_wait);
-  require(board.next_event_cycle() == timer_edge, "First timer event changed phase");
+  require(board.next_event_cycle() == timer_match, "First compare changed phase");
   PairedArmGrantFixture::allow(board, arm_cut);
   board.publish_arm_grant(0, arm_cut - bus_wait);
 
@@ -119,8 +118,8 @@ void check_early_access(const armv5::NativeImage &native,
   require(core.registers().r[0] == expected && !board.fault() &&
               PairedArmGrantFixture::stopped_at(board, issue),
           "The ARM callback did not see the board at its issue timestamp");
-  require(board.next_event_cycle() == (expected != 0 ? next_timer_edge : timer_edge),
-          "The early callback retired the wrong board event");
+  require(board.next_event_cycle() == timer_match && board.periodic_dispatches().auxclk == 0,
+          "The early callback moved the scheduled compare or dispatched a timer tick");
 
   board.arm_boundary(result.progress.base_cycles + bus_wait);
   const auto resumed = core.run(1);

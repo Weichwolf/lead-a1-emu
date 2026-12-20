@@ -1993,6 +1993,9 @@ void check_timer_edges() {
   constexpr std::uint32_t timer0_interrupt34 = 1U << 22;
   constexpr std::uint64_t first_edge = 19;
   constexpr std::uint64_t second_edge = 38;
+  constexpr std::uint64_t next_compare = 95;
+  constexpr std::uint64_t rewritten_compare = 114;
+  constexpr std::uint32_t unsupported_global_bits = 0xffff;
   lead_a1::McuStartupIo board(lead_a1::PllResetCause::power_on);
   const auto io = board.callbacks();
   std::uint32_t value = 0;
@@ -2001,7 +2004,7 @@ void check_timer_edges() {
               io.write(io.owner, timer0_control, word_bytes, timer34_continuous),
           "Timer channel did not start");
   board.arm_boundary(2);
-  require(board.next_event_cycle() == first_edge, "Timer AUXCLK phase changed");
+  require(board.next_event_cycle() == second_edge, "The calendar must start at the first compare");
   board.arm_boundary(first_edge - 1);
   require(io.read(io.owner, timer0_counter34, word_bytes, value) && value == 0,
           "Timer advanced before its first edge");
@@ -2011,8 +2014,20 @@ void check_timer_edges() {
           "Timer matched before reaching its period");
   board.arm_boundary(second_edge);
   require(io.read(io.owner, timer0_counter34, word_bytes, value) && value == 2 &&
-              io.read(io.owner, aintc_pending, word_bytes, value) && value == timer0_interrupt34,
-          "Timer match did not pulse its AINTC source");
+              io.read(io.owner, aintc_pending, word_bytes, value) && value == timer0_interrupt34 &&
+              board.next_event_cycle() == next_compare && board.periodic_dispatches().auxclk == 0,
+          "Timer compare did not deliver the IRQ and rearm at the next match");
+  require(!io.write(io.owner, timer0_global, word_bytes, unsupported_global_bits) &&
+              board.next_event_cycle() == next_compare,
+          "An unsupported timer change moved the compare deadline");
+  require(io.write(io.owner, timer0_counter34, word_bytes, 0) &&
+              io.write(io.owner, timer0_period34, word_bytes, 0) && !board.next_event_cycle(),
+          "A zero-period timer left periodic work in the calendar");
+  board.arm_boundary(second_edge + first_edge);
+  require(io.read(io.owner, timer0_counter34, word_bytes, value) && value == 0 &&
+              io.write(io.owner, timer0_period34, word_bytes, 3) &&
+              board.next_event_cycle() == rewritten_compare,
+          "A rewritten period did not rearm from the current timer phase");
 }
 
 void check_a1r_inputs(lead_a1::PanelStartupInput panel, std::uint32_t panel_bits) {

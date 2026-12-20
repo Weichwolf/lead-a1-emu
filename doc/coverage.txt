@@ -952,15 +952,13 @@ ID  State    Current evidence / remaining work
              both DSP readiness records at cycle 88,564,249. The fresh
              process opens the byte-identical written EEPROM and receives
              the original Read request. See item 7 for the response boundary.
-             The VM schedules AUXCLK at 19 ARM base cycles per edge,
-             using the nominal 456 MHz to 24 MHz startup ratio. Native
-             ARM grants can group AUXCLK edges before the next timer
-             match or peer event. Timer reads and writes synchronize that
-             prefix first. In two owned schedules, analytical and scalar
-             clocks produce identical ARM state and timer readbacks with
-             10 versus 33 grants, and 11 versus 35 during a period change
-             and a UART receive event. Timer matches still pulse their
-             AINTC sources at the reference clock. The IRQ variant
+             Timer64P projects its next compare from the nominal 456 MHz
+             to 24 MHz ratio. The calendar stores only the compare timestamp.
+             Counter reload, divider phase and output status are derived from
+             elapsed time at MMIO accesses and compares. A committed timer
+             write replaces its deadline. Owned tests check the IRQ clock,
+             zero-period idle, period changes, ARM reads and a compare tied
+             with SHARC I/O. The IRQ variant
              is prepared at the first eligible interrupt, using the vector
              written by the guest and the original callback code in shared
              SRAM.

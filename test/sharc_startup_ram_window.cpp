@@ -50,7 +50,7 @@ constexpr unsigned int first_dsp_event = 7;
 constexpr unsigned int peer_dsp_event = 8;
 constexpr unsigned int serial_event = 9;
 constexpr unsigned int midi_event = 12;
-constexpr unsigned int auxclk_event = 1;
+constexpr unsigned int timer_match_event = 1;
 constexpr std::uint64_t first_auxclk = 104;
 constexpr std::uint64_t auxclk_period = 19;
 constexpr std::uint64_t first_tick = 100;
@@ -324,7 +324,12 @@ struct PairedRamGrantFixture {
     board.queue_uart1_receive({.start = deadline - clocks, .cycles_per_byte = clocks}, midi);
   }
 
-  static void start_timer(McuStartupIo &board, std::uint32_t period) {
+  struct TimerSetup {
+    std::uint32_t period;
+    std::uint64_t first_edge{first_auxclk};
+  };
+
+  static void start_timer(McuStartupIo &board, TimerSetup timer) {
     constexpr std::uint32_t timer_period = 0x01c2001c;
     constexpr std::uint32_t timer_control = 0x01c20020;
     constexpr std::uint32_t timer_global = 0x01c20024;
@@ -333,10 +338,11 @@ struct PairedRamGrantFixture {
     constexpr auto bytes = sizeof(std::uint32_t);
     const auto io = board.callbacks();
     require(io.write(io.owner, timer_global, bytes, release_unchained_timer34) &&
-                io.write(io.owner, timer_period, bytes, period) &&
+                io.write(io.owner, timer_period, bytes, timer.period) &&
                 io.write(io.owner, timer_control, bytes, timer34_continuous),
             "The board could not start the Timer64P fixture");
-    board.scheduler_.rearm(auxclk_event, first_auxclk);
+    board.next_auxclk_ = timer.first_edge;
+    board.schedule_timer_match();
   }
 
   static std::uint64_t timer_counter(McuStartupIo &board) {
@@ -350,21 +356,15 @@ struct PairedRamGrantFixture {
     board.bind_dsps(cores);
     for (auto &core : cores) { core.reset(entry); }
     couple(board);
-    start_timer(board, 2);
+    start_timer(board, {.period = 2});
     const auto match = first_auxclk + auxclk_period;
     const auto original = board.scheduler_.state();
     const auto planned = board.plan_sharc_application_pair(match + auxclk_period);
-    if (!planned) { throw std::runtime_error("The quiet AUXCLK edge blocked the DSPs"); }
-    require(planned->before == match && planned->count == 4,
-            "The paired DSPs crossed the Timer64P match or stopped at the first quiet edge");
-    const auto &timer = planned->advances[planned->count - 1];
-    require(timer.source == auxclk_event && timer.events == 1 && timer.last == first_auxclk &&
-                timer.next == match && timer_counter(board) == 0 &&
+    if (!planned) { throw std::runtime_error("The timer compare blocked early DSP work"); }
+    require(planned->before == match && planned->count == 3 && timer_counter(board) == 0 &&
                 board.scheduler_.state() == original,
-            "The AUXCLK proof consumed time or lost the tied timer event");
+            "The DSPs crossed the compare or took ownership of quiet timer time");
 
-    // Exercise board publication with certified quiet owners. Guest execution
-    // over the same timer source is covered by the longer native window fixture.
     for (auto &dsp : board.dsp_devices_) { dsp.memory.begin_ram_window(0); }
     const McuStartupIo::PendingSharcPair quiet{
         .window = *planned,
@@ -374,14 +374,15 @@ struct PairedRamGrantFixture {
     board.publish_sharc_pair(quiet);
     const auto next = board.scheduler_.claim();
     if (!next) { throw std::runtime_error("The paired grant lost the next timer event"); }
-    require(next->event.source == auxclk_event && next->event.timestamp == match &&
-                timer_counter(board) == 1 && board.periodic_dispatches().auxclk == 0,
-            "The quiet publication aged the Timer64P match or moved its tied event");
+    require(next->event.source == timer_match_event && next->event.timestamp == match &&
+                timer_counter(board) == 0 && board.periodic_dispatches().auxclk == 0,
+            "DSP publication aged the timer or moved its tied match");
     board.dispatch(next->event);
     require(timer_counter(board) == 2 &&
-                board.scheduler_.state().sources[auxclk_event].next == match + auxclk_period &&
-                board.periodic_dispatches().auxclk == 1 && !board.fault(),
-            "The ordinary dispatch did not retire the first Timer64P match at its own clock");
+                board.scheduler_.state().sources[timer_match_event].next ==
+                    match + (3 * auxclk_period) &&
+                board.periodic_dispatches().auxclk == 0 && !board.fault(),
+            "Timer64P did not publish its two compare deadlines without periodic dispatch");
   }
 
   static void verify_variable_calendar(bool fractional) {
@@ -885,7 +886,7 @@ struct PairedRamGrantFixture {
     const auto native = prepare(board, longer_words, owner_pc);
     bind(board, native, longer_words);
     couple(board);
-    start_timer(board, 4);
+    start_timer(board, {.period = 4});
     constexpr auto midi_deadline = fence + 2;
     queue_midi(board, midi_deadline);
 
@@ -908,10 +909,10 @@ struct PairedRamGrantFixture {
                 sources[midi_event].next == midi_deadline,
             "Paired publication moved an IOP, serial or external event from its exact clock");
     constexpr auto timer_edges = 3;
-    require(sources[auxclk_event].sequence == timer_edges &&
-                sources[auxclk_event].next == first_auxclk + (timer_edges * auxclk_period) &&
-                timer_counter(board) == timer_edges,
-            "The paired DSP publication did not advance the quiet timer edges exactly once");
+    require(sources[timer_match_event].sequence == 0 &&
+                sources[timer_match_event].next == first_auxclk + (timer_edges * auxclk_period) &&
+                timer_counter(board) == 0,
+            "The paired DSP publication consumed timer state before the compare");
     constexpr std::array<std::uint64_t, 2> published_clocks{long_prefix_clocks, long_prefix_clocks};
     require(board.paired_grants_ == 1 && sources[serial_event].sequence == long_prefix_clocks &&
                 board.paired_native_clocks_ == published_clocks &&
@@ -930,9 +931,7 @@ struct PairedRamGrantFixture {
     const auto native = prepare(board, variable_words, variable_iop_pc);
     bind(board, native, variable_words);
     couple(board);
-    start_timer(board, 1);
-    board.scheduler_.park(auxclk_event);
-    board.scheduler_.rearm(auxclk_event, grouped_boundary);
+    start_timer(board, {.period = 1, .first_edge = grouped_boundary});
     const auto initial = board.scheduler_.state();
     const std::array initial_owners{cores[0].state(), cores[1].state()};
     board.pending_sharc_pair_ = board.speculate_sharc_pair(grouped_boundary + 3);
@@ -961,7 +960,7 @@ struct PairedRamGrantFixture {
             "A multi-cycle native branch changed the DSP event count or device ordering");
     const auto tied = board.scheduler_.claim();
     if (!tied) { throw std::runtime_error("The native publication lost the next board event"); }
-    require(tied->event.source == auxclk_event && tied->event.timestamp == grouped_boundary &&
+    require(tied->event.source == timer_match_event && tied->event.timestamp == grouped_boundary &&
                 timer_counter(board) == 0,
             "The native publication took the tied timer edge before the board could dispatch it");
     board.dispatch(tied->event);
@@ -975,9 +974,7 @@ struct PairedRamGrantFixture {
     bind(board, native, refill_words);
     couple(board);
     board.audio_clock_ = SharcClockRatio{.numerator = 2};
-    start_timer(board, 1);
-    board.scheduler_.park(auxclk_event);
-    board.scheduler_.rearm(auxclk_event, refill_boundary);
+    start_timer(board, {.period = 1, .first_edge = refill_boundary});
     board.arm_cycles_ = refill_boundary - 1;
   }
 
@@ -1023,7 +1020,7 @@ struct PairedRamGrantFixture {
                 board.dsp_devices_[1].memory.read({.address = ram + 1}) == peer_word,
             "The grouped refill diverged from ordinary board dispatch");
     const auto tied = board.scheduler_.next();
-    require(tied && tied->source == auxclk_event && tied->timestamp == refill_boundary &&
+    require(tied && tied->source == timer_match_event && tied->timestamp == refill_boundary &&
                 timer_counter(board) == 0,
             "The grouped refill displaced the Timer64P edge tied with SPORT");
   }

@@ -231,7 +231,7 @@ private:
 
   struct SharcPairWindow {
     std::uint64_t before;
-    std::array<BoardIdleAdvance, 6> advances;
+    std::array<BoardIdleAdvance, 5> advances;
     std::size_t count;
     std::array<DspCadence, 3> cadences;
     std::array<bool, 2> held_reads{};
@@ -287,7 +287,7 @@ private:
   void acknowledge_i2c(const I2c &controller, std::uint32_t prior, bool vector_read);
   void schedule_usb(std::uint64_t cycles);
   void schedule_spi(std::uint64_t cycles);
-  void publish_device_access(std::uint32_t base, bool writing) noexcept;
+  void publish_device_access(std::uint32_t base, bool writing);
   void publish_spi_events(DspBoundary boundary);
   [[nodiscard]] bool advance_spi_dma(unsigned int transport);
   [[nodiscard]] bool sharc_release_level(unsigned int transport) const;
@@ -298,12 +298,11 @@ private:
   stable_arm_read(void *owner, armv5::StableWordRead request, std::uint32_t &value) noexcept;
   [[nodiscard]] bool event_faulted() const noexcept;
   [[nodiscard]] bool timer_clock_enabled() const noexcept;
-  [[nodiscard]] std::uint64_t quiet_auxclk_before(std::uint64_t first,
-                                                  std::uint64_t before) const noexcept;
-  [[nodiscard]] std::optional<BoardIdleAdvance> auxclk_advance(std::uint64_t before) const;
-  void age_quiet_timers(std::uint64_t clocks);
-  void advance_quiet_auxclk(std::uint64_t before);
-  void synchronize_auxclk_access(std::uint32_t base);
+  [[nodiscard]] std::optional<std::uint64_t> timer_match_deadline() const noexcept;
+  void schedule_timer_match();
+  void age_timers_through(std::uint64_t timestamp);
+  void dispatch_timer_match(BoardEvent event);
+  void synchronize_timer_access(std::uint32_t base);
 
   static constexpr std::uint32_t pll_base = 0x01c11000;
   static constexpr std::uint32_t edma_base = 0x01c00000;
@@ -476,7 +475,7 @@ private:
   };
 
   ArmGrant arm_grant_{};
-  std::optional<std::uint64_t> quiet_auxclk_cut_;
+  std::optional<std::uint64_t> next_auxclk_;
   std::optional<std::uint64_t> quiet_sharc_cut_;
   std::optional<PendingSharcPair> pending_sharc_pair_;
   std::array<std::uint64_t, 2> paired_ram_packets_{};
