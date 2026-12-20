@@ -736,7 +736,6 @@ void McuStartupIo::Dsp::execute_grant(void *job) {
       if (owner.spi.state().interrupt_pending || owner.spi.dma_word_request()) { cycles = 1; }
     } catch (const std::exception &) { cycles = 1; }
   }
-  if (owner.cadence) { cycles = std::max<std::uint64_t>(1, owner.cadence->cycles_fitting(cycles)); }
   slice.elapsed = owner.startup.advance(core,
                                         {.transport = slice.transport,
                                          .cycles = cycles,
