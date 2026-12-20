@@ -1014,11 +1014,12 @@ struct PairedRamGrantFixture {
     couple(board);
     auto &owner = board.dsp_devices_.front().startup;
     auto &core = cores.front();
+    const auto initial = core.state();
     constexpr std::uint64_t before_peer = 2;
     require(owner.advance(core, {.transport = 0, .cycles = before_peer}) == before_peer &&
-                core.state().progress.instructions == before_peer &&
-                core.state().progress.base_cycles == before_peer &&
-                core.state().registers.pc == entry + before_peer,
+                core.state().progress.instructions == initial.progress.instructions + before_peer &&
+                core.state().progress.base_cycles == initial.progress.base_cycles + before_peer &&
+                core.state().registers.pc == initial.registers.pc + before_peer,
             "The SHARC owner did not retire its native register prefix to the peer deadline");
   }
 
