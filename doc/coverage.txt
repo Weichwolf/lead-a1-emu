@@ -69,6 +69,13 @@ Each item records the current evidence and the remaining acceptance work.
    587.742 s after readiness for 0.170667 s of PCM (0.000290377x).
    Two Linux JACK launches at VM 2b9092d reproduce 2,425 and 2,418 nonzero
    stereo frames, with 15,750 and 15,319 underfilled playback periods.
+   LLVM 19 Release on Trixie at VM a1e048e with SHARC f504c12
+   matches the same stamped PCM and complete effect trace. With prepared
+   objects, startup takes 382.541 s and the trace-free render takes
+   495.718 s (0.000344282x) with zero native object generation. The
+   initial JACK launch and fresh-process restart each consume 9 MIDI bytes
+   and match 2,424 nonzero DAC stereo frames. They report 13,467 and
+   13,269 underfilled playback periods and 0 and 2 callback xruns.
    CoreAudio checks cover stereo order, bounded prefill, variable callback
    sizes, wraparound and underrun recovery. The device smoke test covers
    the MacBook Neo stereo output. The matched workload matrix provides
