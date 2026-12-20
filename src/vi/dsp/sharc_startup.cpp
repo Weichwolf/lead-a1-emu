@@ -1326,7 +1326,12 @@ bool SharcStartup::read(void *owner,
     return true;
   }
   if (dsp.ram_packet_ != nullptr && address < normal_ram_first) { return false; }
-  if (dsp.effect_core_ != nullptr) { dsp.effect_core_->request_yield(); }
+  // The loader polls the read-only status of the SPI DMA channel. The
+  // next serial input or DMA grant already bounds this native interval.
+  constexpr auto spi_dma_status = sharc_spi_first_word + sharc_spi_word_count - 1;
+  const bool stable_status = dsp.stage_ == Stage::loader && space == sharc::MemorySpace::data &&
+                             view == sharc::MemoryView::normal_word && address == spi_dma_status;
+  if (dsp.effect_core_ != nullptr && !stable_status) { dsp.effect_core_->request_yield(); }
   const auto access = startup_access(dsp.application_, space, view, address);
   if (!access) { return false; }
   try {
