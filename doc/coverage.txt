@@ -2044,8 +2044,11 @@ ID  State    Current evidence / remaining work
              and verifies complete DAC cadence and committed UART bytes
              independently of the reported render time. It can check exact
              stamped output against a captured reference for the same
-             inputs. Original firmware and independent audio qualification
-             of the added workloads remain open.
+             inputs. The separated single-note replay reached the original
+             readiness point on macOS and then stopped at undeclared ARM
+             target 0xc0045a8c from variant 1030. Its throughput is pending
+             completion of the replay. Independent audio qualification of
+             the added workloads remains open.
              The DAC word route takes both 32-bit words from transport 0
              SPORT2 with PCG A timing. The owned comparison checks complete
              sample values and delivery ticks against the pin reference from

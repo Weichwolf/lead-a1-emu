@@ -161,6 +161,8 @@ counts per stereo pair and the remaining SHARC reference dispatches.
 Add --reference DIRECTORY to compare full stamped
 captures against an earlier matrix with matching firmware, EEPROM and MIDI
 schedule. Supply --multi-eeprom PATH when selecting either four-slot case.
+Each load starts a fresh VM. Failed loads retain their logs and cause a
+nonzero exit after the selected workloads have run.
 
   python3 test/offline_workload_matrix.py build/release/original-offline-ram \
     --output build/lead-a1-comparison --workload single --workload chords-pedal \

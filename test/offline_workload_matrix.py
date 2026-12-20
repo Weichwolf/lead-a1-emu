@@ -12,6 +12,7 @@ import platform
 import re
 import struct
 import subprocess
+import sys
 
 from original_four_note_reference import RATE, verify as verify_four_note
 
@@ -183,12 +184,20 @@ def main():
                         binary_sha256=hashlib.sha256(args.binary.read_bytes()).hexdigest())
     (args.output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     if args.run:
+        failures = []
         print("Workload          PCM (s)   Startup (s)   Render (s)   Real-time factor", flush=True)
         for workload, case in zip(workloads, cases):
             eeprom = args.multi_eeprom if workload.name in MULTI_CHANNEL else args.run[1]
-            row = run_case(args, workload, case, eeprom)
+            try:
+                row = run_case(args, workload, case, eeprom)
+            except (OSError, ValueError, subprocess.CalledProcessError) as error:
+                failures.append(workload.name)
+                print(f"{workload.name}: {error}", file=sys.stderr, flush=True)
+                continue
             print(f"{workload.name:16} {row['pcm_seconds']:8.6f} {row['startup_seconds']:13.3f} "
                   f"{row['render_seconds']:12.3f} {row['realtime_factor']:18.8f}", flush=True)
+        if failures:
+            parser.exit(1, f"Failed workloads: {', '.join(failures)}\n")
 
 
 if __name__ == "__main__":
