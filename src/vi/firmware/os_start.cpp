@@ -153,9 +153,7 @@ public:
       throw std::invalid_argument("Host I/O requires start, poll and frame callbacks");
     }
     board_.select_audio_clock(callbacks_->sample_rate);
-    board_.select_sharc_execution(callbacks_->group_sharc_application,
-                                  callbacks_->board_trace,
-                                  callbacks_->group_sharc_application);
+    board_.select_sharc_execution(true, callbacks_->board_trace, true);
   }
 
   void poll(const OsRam &ram, const NativeProcessors &processors, std::uint64_t cycles) {

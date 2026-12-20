@@ -113,13 +113,11 @@ class OfflinePcm {
 public:
   OfflinePcm(const std::filesystem::path &output,
              const std::optional<std::filesystem::path> &trace,
-             bool grouped,
              OfflineMidiWorkload workload)
       : capture_(output,
                  {.frames = static_cast<std::size_t>(workload.frames),
                   .midi_bytes = workload.messages.size() * midi_message_bytes}),
-        workload_(std::move(workload)),
-        grouped_(grouped) {
+        workload_(std::move(workload)) {
     if (trace) { trace_.emplace(*trace); }
   }
 
@@ -142,8 +140,7 @@ public:
                     }
                   }
                 },
-            .board_trace = trace_ ? trace_->observer() : BoardTrace{},
-            .group_sharc_application = grouped_};
+            .board_trace = trace_ ? trace_->observer() : BoardTrace{}};
   }
 
 private:
@@ -168,8 +165,7 @@ private:
         throw std::runtime_error("The MIDI sequence was incomplete");
       }
       const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - ready_time_;
-      if (grouped_ &&
-          (board.sharc_reference_serial_dispatches() != 0 || board.direct_serial_words() == 0)) {
+      if (board.sharc_reference_serial_dispatches() != 0 || board.direct_serial_words() == 0) {
         throw std::runtime_error("Original playback missed the direct serial calendar");
       }
       std::clog << "Direct serial TDM words " << board.direct_serial_words() << ", pin dispatches "
@@ -255,7 +251,6 @@ private:
   JackDacCapture capture_;
   std::optional<BoardTraceCapture> trace_;
   const OfflineMidiWorkload workload_;
-  bool grouped_;
   const std::chrono::steady_clock::time_point launch_time_{std::chrono::steady_clock::now()};
   std::chrono::steady_clock::time_point ready_time_;
   std::uint64_t startup_arm_objects_{};
@@ -328,18 +323,16 @@ int main(int argc, char **argv) try {
     name = inputs[1];
     inputs = inputs.subspan(2);
   }
-  if (inputs.size() < 3 || inputs.size() > 5) {
+  if (inputs.size() < 3 || inputs.size() > 4) {
     throw std::invalid_argument(
-        "Usage: original-offline-ram [--workload NAME] BUNDLE EEPROM DAC [TRACE [scalar|paired]]");
+        "Usage: original-offline-ram [--workload NAME] BUNDLE EEPROM DAC [TRACE]");
   }
-  const std::string_view mode = inputs.size() == 5 ? inputs[4] : "paired";
-  if (mode != "scalar" && mode != "paired") { throw std::invalid_argument("Invalid SHARC mode"); }
   auto workload = lead_a1::offline_midi_workload(name);
   const auto firmware = lead_a1::read_bundle(inputs[0]);
   const auto eeprom = lead_a1::read_eeprom_image(inputs[1]);
   const auto trace =
       inputs.size() >= 4 ? std::optional<std::filesystem::path>{inputs[3]} : std::nullopt;
-  lead_a1::OfflinePcm session(inputs[2], trace, mode == "paired", std::move(workload));
+  lead_a1::OfflinePcm session(inputs[2], trace, std::move(workload));
   lead_a1::run_os(firmware, session.callbacks(), {.bytes = eeprom});
   throw std::runtime_error("The VM returned before completing the fixed MIDI render");
 } catch (const lead_a1::CaptureFinished &) { return 0; } catch (const std::exception &error) {
