@@ -2027,8 +2027,11 @@ ID  State    Current evidence / remaining work
              reserve are pending qualification in Lead A1 #347.
              The normal macOS launch uses CoreAudio at 48 kHz for the main
              stereo pair on the default output. It prefills a bounded queue and
-             supplies silence during host underruns. The owned check verifies
-             DAC sample conversion, stereo order and underrun fill. The
+             supplies silence during host underruns. The authored tests
+             verify DAC conversion and stereo order at steady 64/128-frame
+             requests, variable 60/90-frame requests, queue backpressure,
+             wraparound and underrun recovery. A concurrent test passes
+             8,192 distinct stereo frames through the PCM queue. The
              default-device smoke check drains silent PCM on the MacBook
              Neo built-in stereo output. Live firmware playback and host
              MIDI qualification remain open.
