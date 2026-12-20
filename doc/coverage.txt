@@ -2259,9 +2259,20 @@ ID  State    Current evidence / remaining work
              Mean DSP0 CCLK per published paired window rises from 9.06
              to 14.44 during startup and from 17.55 to 18.89 during render.
              Two fresh JACK starts admit nine MIDI bytes each and match
-             2,418 and 2,424 nonzero stereo DAC frames. Note-on reaches
-             JACK after 7.936 and 9.579 s. The runs report 15,117 and
-             16,112 underfilled periods and zero and two VM callback xruns.
+             2,418 and 2,424 nonzero stereo DAC frames. The first JACK
+             signal follows Note-on by 7.936 and 9.579 s. The runs report
+             15,117 and 16,112 underfilled periods and zero and two VM
+             callback xruns.
+             SHARC 50ab4b2 retains the same ARM0 readiness, 27 UART1
+             bytes, 8,192 stamped DAC frames and 147,552 direct TDM slots.
+             The detailed capture matches all 60,250,448 typed trace bytes.
+             The trace-free render takes 587.742 s after readiness.
+             At 48 kHz, two fresh launch captures match 2,425 and
+             2,418 nonzero stereo DAC frames. They admit nine MIDI bytes
+             each and the first signal follows Note-on by 9.195 and
+             8.117 s. The runs report 15,750 and 15,319 underfilled
+             periods, zero VM callback xruns, and two and three driver
+             xruns.
              JACK starts PCM after four playback
              periods are queued and accepts MIDI during that prefill.
              An isolated JACK check verifies the first four ordered PCM
