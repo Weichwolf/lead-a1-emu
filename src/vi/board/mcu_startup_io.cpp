@@ -12,11 +12,9 @@
 #include "vi/board/serial_eeprom.hpp"
 #include "vi/board/spi_sharc_bus.hpp"
 #include "vi/board/spi_sharc_link.hpp"
-#include "vi/dsp/board/sharc_worker.hpp"
 #include "vi/dsp/memory/sharc_memory_bus.hpp"
 #include "vi/dsp/peripherals/sharc_clock.hpp"
 #include "vi/dsp/peripherals/sharc_sport.hpp"
-#include "vi/dsp/sharc_startup.hpp"
 #include "vi/mcu/edma.hpp"
 #include "vi/mcu/i2c.hpp"
 #include "vi/mcu/pll_reset_status.hpp"
@@ -223,6 +221,7 @@ void McuStartupIo::bind_pcm(void *owner, PcmSink sink) {
   if (sink != nullptr && arm_cycles_ != std::numeric_limits<std::uint64_t>::max()) {
     dispatch_due_events(arm_cycles_);
     materialize_word_serial_before(arm_cycles_ + 1);
+    flush_sharc_waits();
   }
   pcm_output_ = {};
   pcm_phase_known_ = false;
@@ -901,14 +900,18 @@ bool McuStartupIo::finish_sharc_owners() {
     const auto work = std::exchange(running, {});
     if (!work) { continue; }
     try {
-      const auto elapsed = work->dsp->finish();
-      ++handoffs_.native;
+      const auto [elapsed, parked] = work->dsp->finish();
+      if (parked) {
+        ++handoffs_.parked;
+      } else {
+        ++handoffs_.native;
+        if (elapsed == 1) { ++handoffs_.single; }
+        handoffs_.clocks += elapsed;
+      }
       if (elapsed == 0) {
         ++handoffs_.empty;
         continue;
       }
-      if (elapsed == 1) { ++handoffs_.single; }
-      handoffs_.clocks += elapsed;
       auto cadence = work->cadence;
       const auto timestamp = work->start + cadence.advance(elapsed);
       work->dsp->cadence() = cadence;
@@ -925,8 +928,17 @@ bool McuStartupIo::finish_sharc_owners() {
   return progressed;
 }
 
+void McuStartupIo::flush_sharc_waits() {
+  if (dsps_ != nullptr) {
+    for (unsigned int index = 0; index < dsp_devices_.size(); ++index) {
+      dsp_devices_[index].flush_wait(dsps_->at(index));
+    }
+  }
+}
+
 void McuStartupIo::drain_sharc_owners() noexcept try {
   static_cast<void>(finish_sharc_owners());
+  flush_sharc_waits();
 } catch (...) {
 
   if (!fault_) {
@@ -1177,22 +1189,10 @@ void McuStartupIo::publish_spi_events(DspBoundary boundary) {
   }
   const auto event = first_sharc_event + transport;
 
-  struct Interrupt {
-    sharc::Core &core;
-    bool parked;
-    bool wake{};
-  } interrupt{.core = dsps_->at(transport), .parked = !scheduler_.state().sources[event].next};
-
-  auto &owner = dsp.worker();
-  owner.submit({.context = &interrupt, .execute = [](void *context) {
-                  auto &input = *static_cast<Interrupt *>(context);
-                  constexpr auto source = SharcStartup::spi_interrupt_source;
-                  input.core.latch_interrupt(source);
-                  input.wake = input.parked && input.core.wake_delayed_idle(source);
-                }});
-  owner.complete();
+  const bool parked = !scheduler_.state().sources[event].next;
+  const bool wake = dsp.publish_spi(dsps_->at(transport), parked);
   ++handoffs_.spi;
-  if (interrupt.wake) { scheduler_.rearm(event, cycles + 1); }
+  if (wake) { scheduler_.rearm(event, cycles + 1); }
   dsp.spi().acknowledge_interrupt();
 }
 

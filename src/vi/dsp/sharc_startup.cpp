@@ -1050,7 +1050,14 @@ bool SharcStartup::settled_application_core(const sharc::Core &core,
 }
 
 std::uint32_t SharcStartup::application_window_limit(const sharc::Core &core, Window window) const {
-  const bool sample_requests = !application_.waiting_read_at(core.state().registers.pc);
+  const auto pc = core.state().registers.pc;
+  // The installed vector and each successor's first instruction are declared
+  // control boundaries. Route them directly to the owning control callback.
+  if (sport_entry_ != 0 && (pc == sport_vectors.at(window.transport).first ||
+                            sport_section_at(sport_bodies.at(window.transport), pc) != nullptr)) {
+    return 0;
+  }
+  const bool sample_requests = !application_.waiting_read_at(pc);
   if (window.cycles == 0 || window.cycles > std::numeric_limits<std::uint32_t>::max() ||
       !settled_application_core(core, window.transport, sample_requests)) {
     return 0;

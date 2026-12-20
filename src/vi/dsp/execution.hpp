@@ -41,9 +41,16 @@ public:
 
   void bind();
   [[nodiscard]] bool start(Interval interval);
-  [[nodiscard]] std::uint64_t finish();
+
+  struct Retirement {
+    std::uint64_t elapsed{};
+    bool parked{};
+  };
+
+  [[nodiscard]] Retirement finish();
+  void flush_wait(sharc::Core &core);
   void publish_effect(Effect &effect);
-  [[nodiscard]] SharcWorker &worker();
+  [[nodiscard]] bool publish_spi(sharc::Core &core, bool parked);
 
   [[nodiscard]] SharcSpi &spi() noexcept { return spi_; }
 
@@ -81,9 +88,13 @@ private:
   struct Work {
     SharcExecution &owner;
     Interval interval;
-    std::uint64_t elapsed{};
+    Retirement progress{};
   };
 
+  [[nodiscard]] SharcWorker &worker();
+  std::uint64_t wait_clocks_{};
+  [[nodiscard]] bool park(Work &work);
+  void retire_wait(sharc::Core &core);
   [[nodiscard]] std::uint32_t local_limit(const Interval &interval) const;
   static void execute(void *context);
   void execute_effect(Effect &effect);

@@ -249,6 +249,7 @@ private:
     const auto control = controls - startup_periodic_.sharc;
     std::clog << "SHARC worker handoffs render total=" << native + control + spi
               << " native=" << native << " control=" << control << " spi=" << spi
+              << " parked=" << total.parked - start.parked
               << " native_empty=" << total.empty - start.empty
               << " native_single=" << total.single - start.single
               << " native_clocks=" << total.clocks - start.clocks << '\n';

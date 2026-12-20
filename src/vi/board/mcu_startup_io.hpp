@@ -107,6 +107,7 @@ public:
 
   struct SharcHandoffs {
     std::uint64_t native{};
+    std::uint64_t parked{};
     std::uint64_t empty{};
     std::uint64_t single{};
     std::uint64_t clocks{};
@@ -219,6 +220,7 @@ private:
   [[nodiscard]] bool run_sharc_owners(std::uint64_t horizon, bool overlap_arm = false);
   [[nodiscard]] bool sharc_owners_running() const noexcept;
   [[nodiscard]] bool finish_sharc_owners();
+  void flush_sharc_waits();
   void synchronize_sharc_access();
   void publish_mcasp_clock_for_access(std::uint32_t base);
   [[nodiscard]] std::uint64_t arm_io_issue_cycle(std::uint64_t before) const;

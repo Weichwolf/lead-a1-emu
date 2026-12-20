@@ -9,8 +9,10 @@
 
 #include <cstdint>
 #include <exception>
+#include <limits>
 #include <sharc/core.hpp>
 #include <stdexcept>
+#include <utility>
 
 namespace lead_a1 {
 namespace {
@@ -66,6 +68,68 @@ std::uint32_t SharcExecution::local_limit(const Interval &interval) const {
       core, {.transport = interval.transport, .cycles = interval.clocks});
 }
 
+bool SharcExecution::park(Work &work) {
+  const auto &[core, transport, clocks] = work.interval;
+  const auto period = core.fixed_point_branch_cycles();
+  if (period == 0 || application_.instruction_pending() || application_.dai_low_p2_pending() ||
+      application_.sport_frame_pending(transport)) {
+    return false;
+  }
+  // The last branch issues before the event and completes after its refill.
+  const auto elapsed = (1 + (std::uint64_t{clocks} - 1) / period) * period;
+  const auto available =
+      std::numeric_limits<std::uint64_t>::max() - core.state().progress.base_cycles;
+  if (elapsed > std::numeric_limits<std::uint32_t>::max() || wait_clocks_ > available ||
+      elapsed > available - wait_clocks_ ||
+      !application_.can_age_with_quiet_serial(static_cast<std::uint32_t>(elapsed))) {
+    return false;
+  }
+  startup_.age_application_foreground(static_cast<std::uint32_t>(elapsed));
+  wait_clocks_ += elapsed;
+  work.progress = {.elapsed = elapsed, .parked = true};
+  return true;
+}
+
+void SharcExecution::retire_wait(sharc::Core &core) {
+  if (wait_clocks_ == 0) { return; }
+  const auto period = core.fixed_point_branch_cycles();
+  if (period == 0) { throw std::logic_error("SHARC wait lost its native continuation"); }
+  const auto elapsed = std::exchange(wait_clocks_, 0);
+  const auto result = core.run_until_before_io(core.state().progress.base_cycles + elapsed,
+                                               sharc::OwnerIoPolicy::local_callbacks);
+  if (result.has_fault || result.progress.base_cycles != elapsed ||
+      result.progress.instructions != elapsed / period ||
+      core.fixed_point_branch_cycles() != period) {
+    throw std::logic_error("SHARC wait retirement differs from its certified branch interval");
+  }
+}
+
+void SharcExecution::flush_wait(sharc::Core &core) {
+  if (wait_clocks_ == 0) { return; }
+  Work work{.owner = *this, .interval = {.core = core, .transport = 0, .clocks = 0}};
+  worker().submit({.context = &work, .execute = execute});
+  worker().complete();
+}
+
+bool SharcExecution::publish_spi(sharc::Core &core, bool parked) {
+  struct Interrupt {
+    SharcExecution &owner;
+    sharc::Core &core;
+    bool parked;
+    bool wake{};
+  } interrupt{.owner = *this, .core = core, .parked = parked};
+
+  worker().submit({.context = &interrupt, .execute = [](void *context) {
+                     auto &input = *static_cast<Interrupt *>(context);
+                     input.owner.retire_wait(input.core);
+                     constexpr auto source = SharcStartup::spi_interrupt_source;
+                     input.core.latch_interrupt(source);
+                     input.wake = input.parked && input.core.wake_delayed_idle(source);
+                   }});
+  worker().complete();
+  return interrupt.wake;
+}
+
 bool SharcExecution::start(Interval interval) {
   if (work_) { throw std::logic_error("SHARC owner has an unpublished interval"); }
   interval.clocks = local_limit(interval);
@@ -73,6 +137,7 @@ bool SharcExecution::start(Interval interval) {
   auto &owner = worker();
   auto &work = work_.emplace(Work{.owner = *this, .interval = interval});
   try {
+    if (park(work)) { return true; }
     owner.submit({.context = &work, .execute = execute});
   } catch (...) {
     work_.reset();
@@ -81,15 +146,15 @@ bool SharcExecution::start(Interval interval) {
   return true;
 }
 
-std::uint64_t SharcExecution::finish() {
+SharcExecution::Retirement SharcExecution::finish() {
   if (!work_) { throw std::logic_error("SHARC owner has no interval to publish"); }
   try {
-    worker().complete();
+    if (!work_->progress.parked) { worker().complete(); }
   } catch (...) {
     work_.reset();
     throw;
   }
-  const auto elapsed = work_->elapsed;
+  const auto elapsed = work_->progress;
   work_.reset();
   return elapsed;
 }
@@ -111,6 +176,7 @@ void SharcExecution::publish_effect(Effect &effect) {
 
 void SharcExecution::execute_effect(Effect &effect) {
   auto &core = effect.core;
+  retire_wait(core);
   if (effect.released != ((core.state().registers.flags & flag0_sample) != 0)) {
     auto registers = core.registers();
     registers.flags = (registers.flags & ~flag0_sample) | (effect.released ? flag0_sample : 0U);
@@ -152,23 +218,25 @@ void SharcExecution::execute(void *context) {
   auto &owner = work.owner;
   auto &interval = work.interval;
   auto &core = interval.core;
+  owner.retire_wait(core);
+  auto &elapsed = work.progress.elapsed;
   const auto flags = core.flag_outputs();
   const auto deadline = interval.clocks;
   while (interval.clocks != 0) {
     if (owner.application_.waiting_read_at(core.state().registers.pc)) {
       owner.startup_.age_application_foreground(interval.clocks);
-      work.elapsed += interval.clocks;
+      elapsed += interval.clocks;
       return;
     }
     const auto progress = owner.startup_.run_native_until(
         core, {.transport = interval.transport, .cycles = interval.clocks});
     if (progress.clocks == 0) { return; }
     owner.startup_.age_application_foreground(progress.clocks);
-    work.elapsed += progress.clocks;
-    if (work.elapsed >= deadline || core.flag_outputs() != flags) { return; }
+    elapsed += progress.clocks;
+    if (elapsed >= deadline || core.flag_outputs() != flags) { return; }
     // A prepared image can end inside the same private SRAM interval.
     // Recheck local interrupt and I/O admission before entering its successor.
-    interval.clocks = static_cast<std::uint32_t>(deadline - work.elapsed);
+    interval.clocks = static_cast<std::uint32_t>(deadline - elapsed);
     interval.clocks = owner.local_limit(interval);
   }
 }

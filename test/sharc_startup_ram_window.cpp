@@ -255,6 +255,27 @@ struct SharcOwnerFixture {
               "Ordinary VISA wait timing differs from the documented branch period");
     }
     require(core.state() == state, "Grouping the SPORT wait changed the DSP state");
+
+    couple(board);
+    auto &owner = board.dsp_devices_.front();
+    owner.bind();
+    const auto waiting = core.save();
+    constexpr std::uint32_t first_interval = 3;
+    constexpr std::uint32_t second_interval = 6;
+    for (const auto clocks : {first_interval, second_interval}) {
+      require(owner.start({.core = core, .transport = 0, .clocks = clocks}),
+              "The native wait was refused during a quiet interval");
+      const auto retired = owner.finish();
+      const auto expected = clocks == first_interval ? branch_period : 2 * branch_period;
+      require(retired.parked && retired.elapsed == expected && core.state() == state,
+              "The parked wait woke early or lost its final branch refill");
+    }
+    owner.flush_wait(core);
+    const auto resumed = core.state();
+    core.restore(waiting);
+    const auto end = state.progress.base_cycles + (branches * branch_period);
+    require(core.run_until(end).progress.instructions == branches && core.state() == resumed,
+            "The DSP owner did not retire the complete wait before publication");
   }
 
   static void couple(McuStartupIo &board) {
