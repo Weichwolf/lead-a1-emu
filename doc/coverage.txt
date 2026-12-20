@@ -2198,8 +2198,15 @@ ID  State    Current evidence / remaining work
              workload still needs qualification. The direct SPORT, McASP
              and DAC word fixture checks FIFO and stamped audio output,
              ordered RAM grants and a 371-CCLK quiet interval against the
-             bit-level reference. With the whole-word SRAM journal and
-             SHARC 96b0b76, the Linux VM reaches readiness at board tick
+             bit-level reference. The direct transport retains the last
+             divider phase for ARM ACLKX readback and samples pending serial
+             controls at their deadlines. The reference route owns PCG pin
+             propagation. Quiet windows stop at the earliest word boundary,
+             posted SPORT control sample or local DMA effect. The DMA fixture
+             checks descriptor progress through four reads, grant and
+             publication boundaries and the IOD1 carry.
+             With the whole-word SRAM journal and SHARC 96b0b76, the Linux
+             VM reaches readiness at board tick
              88,564,249, commits 27 UART1 bytes and matches 8,192 stamped
              DAC frames. It processes 147,552 direct TDM slots with zero
              legacy SPORT pad dispatches. The longest native DSP grant is

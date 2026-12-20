@@ -97,6 +97,11 @@ bool SharcApplicationIo::serial_clock_running() const {
   return source_clock_ && power_.enabled(SharcClockGate::dai) && pcg_.signals(1).clock.has_value();
 }
 
+std::optional<bool> SharcApplicationIo::published_mcasp_clock() const noexcept {
+  constexpr unsigned int pcg_b = 1;
+  return word_pcg_[pcg_b].clock;
+}
+
 void SharcApplicationIo::start_serial_dma(SharcControl &control,
                                           SharcSpi &spi,
                                           const SharcMemoryBusState &bus,
@@ -447,14 +452,15 @@ std::uint32_t SharcApplicationIo::quiet_serial_clocks(const SharcApplicationIo &
        (external.observe_dac != nullptr || !sports_[dac_sport].stereo32_settled()))) {
     return 0;
   }
-  const auto clocks =
+  const auto before_serial =
       std::min({limit,
                 quiet_dac_samples(),
                 quiet_tdm_samples(peer),
                 source_clock_->repeatable_samples(pcg_, dac_next_boundary_.has_value()),
                 peer.source_clock_->repeatable_samples(peer.pcg_)});
+  const auto first = serial_dma_->quiet_prefix(before_serial);
+  const auto clocks = static_cast<std::uint32_t>(peer.serial_dma_->quiet_prefix(first));
   if (clocks < 2 || !can_age_with_quiet_serial(clocks) || !peer.can_age_with_quiet_serial(clocks) ||
-      !serial_dma_->can_advance_idle(clocks) || !peer.serial_dma_->can_advance_idle(clocks) ||
       !can_repeat_serial() || !peer.can_repeat_serial()) {
     return 0;
   }
@@ -469,7 +475,7 @@ std::uint32_t SharcApplicationIo::advance_quiet_serial_with(SharcApplicationIo &
   const auto clocks = quiet_serial_clocks(peer, external, limit);
   if (clocks == 0) { return 0; }
   if (external.word_transport) {
-    age_quiet_word_serial(peer, external, clocks);
+    age_quiet_word_serial(peer, clocks);
   } else {
     age_quiet_serial(peer, clocks);
   }
@@ -481,7 +487,7 @@ bool SharcApplicationIo::advance_exact_quiet_serial_with(SharcApplicationIo &pee
                                                          std::uint32_t clocks) {
   if (clocks == 0 || quiet_serial_clocks(peer, external, clocks) != clocks) { return false; }
   if (external.word_transport) {
-    age_quiet_word_serial(peer, external, clocks);
+    age_quiet_word_serial(peer, clocks);
   } else {
     age_quiet_serial(peer, clocks);
   }
@@ -521,10 +527,9 @@ SharcApplicationIo::project_paired_tdm_frame() const {
   return plan;
 }
 
-void SharcApplicationIo::begin_tdm_frame(SharcApplicationIo &peer) {
+void SharcApplicationIo::begin_tdm_frame(SharcApplicationIo &peer, SharcPcgSignals live) {
   constexpr unsigned int pcg_b = 1;
-  const auto live = pcg_.signals(pcg_b);
-  if (routed_pcg_[pcg_b].frame != false || live.frame != true) { return; }
+  if (word_pcg_[pcg_b].frame != false || live.frame != true) { return; }
   if (paired_tdm_frame_) { throw std::runtime_error("A PCG B frame crossed an open SPORT word"); }
   validate_tdm_link_routes(peer);
   tdm_words_enabled_ = true;
@@ -584,12 +589,12 @@ void SharcApplicationIo::drive_tdm_words(SharcApplicationIo &peer) {
 
 void SharcApplicationIo::exchange_mcasp_word(SerialPeer external, SharcPcgSignals previous_timing) {
   constexpr unsigned int pcg_b = 1;
-  const auto timing = pcg_.signals(pcg_b);
+  const auto timing = word_pcg_[pcg_b];
   if (external.mcasp_clock == nullptr || external.mcasp_word_start == nullptr ||
-      external.mcasp_word_finish == nullptr) {
+      external.mcasp_word_finish == nullptr || external.mcasp_quiet == nullptr) {
     throw std::runtime_error("Missing McASP word or clock owner");
   }
-  if (timing.clock) {
+  if (timing.clock && !external.mcasp_quiet(external.owner)) {
     external.mcasp_clock(external.owner,
                          *timing.clock,
                          previous_timing.clock == false && *timing.clock,
@@ -644,21 +649,15 @@ std::uint32_t SharcApplicationIo::quiet_tdm_word_prefix(std::uint32_t limit) con
   return std::min(limit, *next - plan.clock);
 }
 
-bool SharcApplicationIo::can_age_word_serial(const SharcApplicationIo &peer,
-                                             std::uint32_t clocks) const {
-  return clocks >= 2 && serial_dma_ && peer.serial_dma_ && source_clock_ && peer.source_clock_ &&
-         !tdm_word_route_dirty_ && !peer.tdm_word_route_dirty_ &&
-         can_age_with_quiet_serial(clocks) && peer.can_age_with_quiet_serial(clocks) &&
-         serial_dma_->can_advance_idle(clocks) && peer.serial_dma_->can_advance_idle(clocks);
-}
-
 std::uint32_t SharcApplicationIo::quiet_word_serial_clocks(const SharcApplicationIo &peer,
                                                            SerialPeer external,
                                                            std::uint32_t limit) const {
   constexpr unsigned int unused_first_sport = 3;
-  if (external.trace.observe != nullptr || external.mcasp_quiet == nullptr ||
-      external.mcasp_clock == nullptr || !external.mcasp_quiet(external.owner) || !dac_half_plan_ ||
-      !mcasp_word_routes(peer) || !dac_word_routes() || !sports_[dac_sport].stereo32_settled() ||
+  if (!serial_dma_ || !peer.serial_dma_ || !source_clock_ || !peer.source_clock_ ||
+      tdm_word_route_dirty_ || peer.tdm_word_route_dirty_ || external.trace.observe != nullptr ||
+      external.mcasp_quiet == nullptr || external.mcasp_clock == nullptr ||
+      !external.mcasp_quiet(external.owner) || !dac_half_plan_ || !mcasp_word_routes(peer) ||
+      !dac_word_routes() || !sports_[dac_sport].stereo32_settled() ||
       !sports_[unused_first_sport].serial_disabled()) {
     return 0;
   }
@@ -667,13 +666,17 @@ std::uint32_t SharcApplicationIo::quiet_word_serial_clocks(const SharcApplicatio
   const auto *const next =
       std::ranges::find_if(deadlines, [&](auto deadline) { return deadline >= dac.clock; });
   if (next == deadlines.end()) { throw std::logic_error("Lost direct DAC quiet deadline"); }
-  const auto clocks = quiet_tdm_word_prefix(std::min(limit, *next - dac.clock));
-  return can_age_word_serial(peer, clocks) ? clocks : 0;
+  const auto before_serial = quiet_tdm_word_prefix(std::min(limit, *next - dac.clock));
+  const auto first = serial_dma_->quiet_prefix(before_serial);
+  const auto local_dma_prefix = static_cast<std::uint32_t>(peer.serial_dma_->quiet_prefix(first));
+  if (local_dma_prefix < 2) { return 0; }
+  const auto clocks = quiet_word_control_prefix(peer, local_dma_prefix);
+  return clocks >= 2 && can_age_with_quiet_serial(clocks) && peer.can_age_with_quiet_serial(clocks)
+             ? clocks
+             : 0;
 }
 
-void SharcApplicationIo::age_quiet_word_serial(SharcApplicationIo &peer,
-                                               SerialPeer external,
-                                               std::uint32_t clocks) {
+void SharcApplicationIo::age_quiet_word_serial(SharcApplicationIo &peer, std::uint32_t clocks) {
   if (!serial_dma_ || !peer.serial_dma_ || !source_clock_ || !peer.source_clock_ ||
       !paired_tdm_frame_) {
     throw std::logic_error("Lost direct TDM quiet owners");
@@ -682,17 +685,15 @@ void SharcApplicationIo::age_quiet_word_serial(SharcApplicationIo &peer,
       !peer.source_clock_->advance_internal(peer.pcg_, clocks)) {
     throw std::logic_error("The admitted TDM quiet interval changed before publication");
   }
-  if (!dac_half_plan_ || external.mcasp_clock == nullptr ||
-      !source_clock_->advance_internal(pcg_, clocks - 1)) {
+  if (!dac_half_plan_ || !source_clock_->advance_internal(pcg_, clocks - 1)) {
     throw std::logic_error("Lost the direct DAC or McASP quiet owner");
   }
+  constexpr unsigned int pcg_a = 0;
   constexpr unsigned int pcg_b = 1;
-  const auto timing = pcg_.signals(pcg_b);
-  route_pcg_outputs();
-  if (!timing.clock || !source_clock_->advance_internal(pcg_, 1)) {
+  word_pcg_ = {pcg_.signals(pcg_a), pcg_.signals(pcg_b)};
+  if (!word_pcg_[pcg_b].clock || !source_clock_->advance_internal(pcg_, 1)) {
     throw std::logic_error("Lost the last quiet McASP clock sample");
   }
-  external.mcasp_clock(external.owner, *timing.clock, false, timing.frame.has_value());
   dac_half_plan_->clock += clocks;
   paired_tdm_frame_->clock += clocks;
 }
@@ -726,10 +727,9 @@ std::optional<bool> SharcApplicationIo::dac_partial_phase() const noexcept {
   return dac_half_plan_->high;
 }
 
-void SharcApplicationIo::begin_dac_half() {
+void SharcApplicationIo::begin_dac_half(SharcPcgSignals live) {
   constexpr unsigned int pcg_a = 0;
-  const auto before = routed_pcg_[pcg_a];
-  const auto live = pcg_.signals(pcg_a);
+  const auto before = word_pcg_[pcg_a];
   if (!before.frame || !live.frame || before.frame == live.frame) { return; }
   if (dac_half_plan_ || !source_clock_ || !dac_word_routes() ||
       !sports_[dac_sport].stereo32_settled()) {
@@ -785,19 +785,40 @@ void SharcApplicationIo::advance_paired_dma(SharcApplicationIo &peer) {
   peer.serial_dma_->tick();
 }
 
-void SharcApplicationIo::sample_word_control_clocks(SharcApplicationIo &peer) {
+std::uint32_t SharcApplicationIo::quiet_word_control_prefix(const SharcApplicationIo &peer,
+                                                            std::uint32_t limit) const {
   constexpr unsigned int pcg_a = 0;
   constexpr unsigned int pcg_b = 1;
-  const auto now_a = pcg_.signals(pcg_a).clock;
-  const auto now_b = pcg_.signals(pcg_b).clock;
-  const bool edge_a = routed_pcg_[pcg_a].clock == false && now_a == true;
-  const bool edge_b = routed_pcg_[pcg_b].clock == false && now_b == true;
-  const auto clock_control = [](SharcSport &sport, bool rising) {
-    if (rising && sport.clock_enabled() && !sport.serial_disabled()) { sport.advance_sclk(1); }
+  const auto before_sample = [&](unsigned int unit) -> std::uint32_t {
+    const auto now = pcg_.signals(unit).clock;
+    if (word_pcg_[unit].clock == false && now == true) { return 0; }
+    const auto wave = pcg_.settled_edges(unit, false);
+    const auto next = wave ? source_clock_->sample_of(*wave, true, 0) : std::nullopt;
+    return next ? static_cast<std::uint32_t>(std::min<std::uint64_t>(limit, *next)) : 0;
+  };
+  if (sports_[dac_sport].word_control_sample_pending()) { limit = before_sample(pcg_a); }
+  for (unsigned int port = 0; port < sport_count; ++port) {
+    if ((port != dac_sport && sports_[port].word_control_sample_pending()) ||
+        peer.sports_[port].word_control_sample_pending()) {
+      return before_sample(pcg_b);
+    }
+  }
+  return limit;
+}
+
+void SharcApplicationIo::sample_word_control_clocks(SharcApplicationIo &peer,
+                                                    const std::array<SharcPcgSignals, 2> &live) {
+  constexpr unsigned int pcg_a = 0;
+  constexpr unsigned int pcg_b = 1;
+  const auto sample = [&](SharcSport &sport, unsigned int unit) {
+    if (sport.word_control_sample_pending() && word_pcg_[unit].clock == false &&
+        live[unit].clock == true) {
+      sport.advance_sclk(1);
+    }
   };
   for (unsigned int port = 0; port < sport_count; ++port) {
-    clock_control(sports_[port], port == dac_sport ? edge_a : edge_b);
-    clock_control(peer.sports_[port], edge_b);
+    sample(sports_[port], port == dac_sport ? pcg_a : pcg_b);
+    sample(peer.sports_[port], pcg_b);
   }
 }
 
@@ -813,12 +834,14 @@ void SharcApplicationIo::advance_word_serial(SharcApplicationIo &peer,
   if (!sports_[unconnected_sport].serial_disabled()) {
     throw std::runtime_error("DSP0 SPORT3 became active without a direct board route");
   }
+  constexpr unsigned int pcg_a = 0;
   constexpr unsigned int pcg_b = 1;
-  const auto previous = routed_pcg_[pcg_b];
-  sample_word_control_clocks(peer);
-  begin_tdm_frame(peer);
-  begin_dac_half();
-  route_pcg_outputs();
+  const auto previous = word_pcg_[pcg_b];
+  const std::array live{pcg_.signals(pcg_a), pcg_.signals(pcg_b)};
+  sample_word_control_clocks(peer, live);
+  begin_tdm_frame(peer, live[pcg_b]);
+  begin_dac_half(live[pcg_a]);
+  word_pcg_ = live;
   drive_tdm_words(peer);
   advance_dac_half(external, timestamp);
   exchange_mcasp_word(external, previous);

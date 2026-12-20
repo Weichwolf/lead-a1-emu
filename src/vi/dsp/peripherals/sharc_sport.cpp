@@ -200,21 +200,29 @@ void SharcSport::acknowledge_interrupt() {
   for (auto &channel : dma_) { channel.acknowledge_interrupt(); }
 }
 
-void SharcSport::advance_sclk(std::uint32_t periods) {
-  idle();
-  require_clock();
+bool SharcSport::enabled_sclk_settled() const {
   const auto at_control = [this](const auto &sample) { return sample == current_.control; };
   const auto at_select = [this](const auto &sample) { return sample == current_.select; };
   const auto at_compand = [this](const auto &sample) { return sample == current_.compand; };
-  // A settled enabled lane has no control change to commit. A rising edge
-  // still invalidates the held timing so observe() samples the new wire.
-  if (!dma_[0].staged_ && !dma_[1].staged_ &&
-      (sport_detail::enabled(current_.control, 0) || sport_detail::enabled(current_.control, 1)) &&
-      std::ranges::all_of(current_.sampled, at_control) &&
-      std::ranges::all_of(current_.sampled_select, at_select) &&
-      std::ranges::all_of(current_.sampled_compand, at_compand) &&
-      dma_[0].current_.mode == dma_mode(current_.control, 0) &&
-      dma_[1].current_.mode == dma_mode(current_.control, 1)) {
+  return !dma_[0].staged_ && !dma_[1].staged_ &&
+         (sport_detail::enabled(current_.control, 0) ||
+          sport_detail::enabled(current_.control, 1)) &&
+         std::ranges::all_of(current_.sampled, at_control) &&
+         std::ranges::all_of(current_.sampled_select, at_select) &&
+         std::ranges::all_of(current_.sampled_compand, at_compand) &&
+         dma_[0].current_.mode == dma_mode(current_.control, 0) &&
+         dma_[1].current_.mode == dma_mode(current_.control, 1);
+}
+
+bool SharcSport::word_control_sample_pending() const {
+  return clock_enabled() && !enabled_sclk_settled() && !serial_disabled();
+}
+
+void SharcSport::advance_sclk(std::uint32_t periods) {
+  idle();
+  require_clock();
+  // Pin reference samples invalidate the held timing even with settled controls.
+  if (enabled_sclk_settled()) {
     held_timing_ = false;
     return;
   }

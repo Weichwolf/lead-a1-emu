@@ -112,6 +112,7 @@ public:
   // Owner supplies elapsed SCLK periods separately from wire transitions.
   // No SCLK period, DMA grant or source clock follows from a register read.
   void advance_sclk(std::uint32_t periods);
+  [[nodiscard]] bool word_control_sample_pending() const;
   // Serial-side disable flush. The DMA fabric clocks selected TCB loads.
   void advance_cclk(std::uint32_t clocks);
   void advance_half_pclk(std::uint32_t half_periods);
@@ -134,6 +135,7 @@ public:
 private:
   void idle() const;
   [[nodiscard]] bool controls_settled() const;
+  [[nodiscard]] bool enabled_sclk_settled() const;
   void apply_serial_actions(SharcSportState &next,
                             std::span<const sport_detail::Action, 2> actions);
   void require_clock() const;

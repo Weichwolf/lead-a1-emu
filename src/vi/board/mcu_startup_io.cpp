@@ -1743,6 +1743,13 @@ bool McuStartupIo::access(MemoryAccess access, bool writing, std::uint32_t &valu
   return false;
 }
 
+void McuStartupIo::publish_mcasp_clock_for_access(std::uint32_t base) {
+  if (!direct_serial_ || base != mcasp1_base) { return; }
+  if (const auto clock = dsp_devices_.front().application.published_mcasp_clock()) {
+    mcasp1_.publish_aclkx_level(*clock);
+  }
+}
+
 bool McuStartupIo::access_device(MemoryAccess access, bool writing, std::uint32_t &value) {
   const std::string_view operation = writing ? "write" : "read";
   auto *const device = std::ranges::find_if(devices_, [access](const Device &mapping) {
@@ -1755,6 +1762,7 @@ bool McuStartupIo::access_device(MemoryAccess access, bool writing, std::uint32_
     return false;
   }
   synchronize_auxclk_access(device->base);
+  publish_mcasp_clock_for_access(device->base);
   auto &registers = *device->registers;
   const bool uart_access = device->base == uart1_base;
   const auto *i2c = device->i2c_controller;

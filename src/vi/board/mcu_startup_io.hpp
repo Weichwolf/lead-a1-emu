@@ -237,6 +237,7 @@ private:
 
   [[nodiscard]] bool advance_sharc_application_pair(std::uint64_t horizon);
   void synchronize_sharc_access();
+  void publish_mcasp_clock_for_access(std::uint32_t base);
   [[nodiscard]] std::optional<PendingSharcPair> speculate_sharc_pair(std::uint64_t before);
   [[nodiscard]] PendingSharcPair run_application_grants(SharcPairWindow window);
   [[nodiscard]] std::uint64_t sharc_pair_cut(const PendingSharcPair &pair) const;

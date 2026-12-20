@@ -126,23 +126,53 @@ struct Fixture {
 void raw_controls_effect_and_readiness() {
   Fixture f;
   require(f.load(0) == 0 && f.load(1) == 0 && f.load(2) == 0);
+  require(!f.first.word_control_sample_pending());
   f.store(0, late_rx8);
   require(f.load(0) == late_rx8);
+  require(f.first.word_control_sample_pending());
   f.first.advance_sclk(1);
   f.frame(true);
   f.edge(true, true);
   require(!f.first.snapshot().serial.word_active);
+  require(f.first.word_control_sample_pending());
   f.first.advance_sclk(1);
   f.edge(false);
   f.edge(true, true);
   require(!f.first.snapshot().serial.word_active);
+  require(f.first.word_control_sample_pending());
   f.first.advance_sclk(1);
   f.edge(false);
   f.edge(true, true);
   require(f.first.snapshot().serial.word_active && f.first.snapshot().serial.bit == 1);
+  require(!f.first.word_control_sample_pending());
   const auto before = f.first.snapshot();
   f.load(1); // Register reads supply no serial or peripheral clock.
   require(f.first.snapshot() == before);
+}
+
+void posted_selection_control_samples() {
+  Fixture f;
+  f.configure(late_tx8);
+  require(!f.first.word_control_sample_pending());
+
+  constexpr unsigned int selection_register = 4;
+  constexpr std::uint32_t slot_mask = 0x11;
+  f.first.begin_instruction();
+  f.store(selection_register, slot_mask);
+  f.first.abort_instruction();
+  require(!f.first.word_control_sample_pending());
+
+  f.first.begin_instruction();
+  f.store(selection_register, slot_mask);
+  f.first.commit_instruction();
+  require(f.first.word_control_sample_pending());
+  require(f.first.snapshot().serial.sampled_select[1][0] == 0);
+  f.first.advance_sclk(1);
+  require(f.first.word_control_sample_pending());
+  require(f.first.snapshot().serial.sampled_select[1][0] == 0);
+  f.first.advance_sclk(1);
+  require(!f.first.word_control_sample_pending());
+  require(f.first.snapshot().serial.sampled_select[1][0] == slot_mask);
 }
 
 void held_clock_retains_the_sampled_bit() {
@@ -827,6 +857,7 @@ void physical_pair_registers_and_clock_gate() {
 
 int main() try {
   check("raw_controls_effect_and_readiness", raw_controls_effect_and_readiness);
+  check("posted selection control samples", posted_selection_control_samples);
   check("held clock keeps its sampled bit", held_clock_retains_the_sampled_bit);
   check("dual_receive_readback_and_abort", dual_receive_readback_and_abort);
   check("independent_linear_formats", independent_linear_formats);

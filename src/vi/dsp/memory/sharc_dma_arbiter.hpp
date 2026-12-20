@@ -62,7 +62,7 @@ public:
   [[nodiscard]] SharcDmaArbiterState snapshot() const;
   [[nodiscard]] std::optional<SharcDmaCandidate>
   select(std::span<const SharcDmaCandidate> requests);
-  void advance_half_pclk(unsigned int half_periods);
+  void advance_half_pclk(std::uint64_t half_periods);
   void launch(SharcMemoryBus &bus);
   // Only after the selected real peripheral has consumed its exact IOD0 grant.
   void retire(SharcMemoryBus &bus);

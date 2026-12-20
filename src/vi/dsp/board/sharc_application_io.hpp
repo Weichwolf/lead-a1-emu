@@ -71,6 +71,7 @@ public:
   [[nodiscard]] Cycle before_instruction(std::uint32_t pc);
   void advance(std::uint32_t cycles);
   [[nodiscard]] bool serial_clock_running() const;
+  [[nodiscard]] std::optional<bool> published_mcasp_clock() const noexcept;
 
   [[nodiscard]] std::uint64_t scheduled_dac_boundaries() const noexcept {
     return scheduled_dac_boundaries_;
@@ -164,14 +165,17 @@ private:
     std::uint32_t clock{};
   };
 
-  void begin_dac_half();
+  void begin_dac_half(SharcPcgSignals live);
   void advance_dac_half(SerialPeer external, std::uint64_t timestamp);
   void advance_word_serial(SharcApplicationIo &peer, SerialPeer external, std::uint64_t timestamp);
-  void sample_word_control_clocks(SharcApplicationIo &peer);
+  void sample_word_control_clocks(SharcApplicationIo &peer,
+                                  const std::array<SharcPcgSignals, 2> &live);
+  [[nodiscard]] std::uint32_t quiet_word_control_prefix(const SharcApplicationIo &peer,
+                                                        std::uint32_t limit) const;
 
   [[nodiscard]] bool dac_word_routes() const;
   [[nodiscard]] std::optional<PairedTdmFrame> project_paired_tdm_frame() const;
-  void begin_tdm_frame(SharcApplicationIo &peer);
+  void begin_tdm_frame(SharcApplicationIo &peer, SharcPcgSignals live);
   void drive_tdm_words(SharcApplicationIo &peer);
   void exchange_mcasp_word(SerialPeer external, SharcPcgSignals previous_timing);
   [[nodiscard]] static bool mcasp_word_routes(const SharcApplicationIo &peer);
@@ -180,9 +184,7 @@ private:
                                                        SerialPeer external,
                                                        std::uint32_t limit) const;
   [[nodiscard]] std::uint32_t quiet_tdm_word_prefix(std::uint32_t limit) const;
-  [[nodiscard]] bool can_age_word_serial(const SharcApplicationIo &peer,
-                                         std::uint32_t clocks) const;
-  void age_quiet_word_serial(SharcApplicationIo &peer, SerialPeer external, std::uint32_t clocks);
+  void age_quiet_word_serial(SharcApplicationIo &peer, std::uint32_t clocks);
 
   [[nodiscard]] const sharc::AbsoluteDataAccess *access_at(std::uint32_t pc) const noexcept;
   [[nodiscard]] std::optional<AccessKind> issue(std::uint32_t pc);
@@ -266,6 +268,8 @@ private:
   // to routing registers do not change the incoming electrical levels.
   std::array<std::optional<bool>, sharc_dai_pins> pad_levels_{};
   std::array<SharcPcgSignals, 2> routed_pcg_{};
+  // Word transfers retain phase and the last ARM-visible McASP clock level.
+  std::array<SharcPcgSignals, 2> word_pcg_{};
   std::array<SharcSportSignals, sport_count> routed_sport_{};
   std::optional<SharcDmaFabric> serial_dma_;
   DacWordPhase dac_word_phase_{DacWordPhase::detached};
