@@ -86,11 +86,16 @@ private progress separately. At equal timestamps both SHARCs commit their
 SRAM stores before serial DMA reads the words. Within a quiet link interval,
 each SHARC advances its local DMA against its own SRAM and checks interrupt
 and I/O admission before continuing native execution. A bounded queue holds
-up to 16 DMA events per owner. The scheduler publishes their completion
-records in timestamp order, breaking ties by transport index.
-During a scheduled TDM word
-ARM can run up to the next McASP publication. After MIDI readiness, private
-ARM code transfers retain the current deadline across native image installs.
+up to 16 DMA events per owner. The scheduler merges both completion streams
+in timestamp order, breaking ties by transport index. It advances the link
+once per interval, bounded by the next instruction, word transfer, external
+event or SPI interrupt. Each SHARC installs successive audio handler sections
+within its native loop and checks the new access map before issuing the entry
+instruction. Timed I/O returns to the scheduler.
+
+During a scheduled TDM word ARM can run up to the next McASP publication.
+After MIDI readiness, private ARM code transfers retain the current deadline
+across native image installs.
 An earlier ARM MMIO operation observes the other owners at its issue time.
 Validate PCM and publication order with the original replay. [Blofeld owner loop](https://github.com/Weichwolf/blofeld-emu/blob/92f699f27aabe1c1b034c7702e7319c12d699e62/src/vi/dsp/execute.cpp#L127-L222) · [Blofeld peer publication](https://github.com/Weichwolf/blofeld-emu/blob/92f699f27aabe1c1b034c7702e7319c12d699e62/src/vi/io/coupling.cpp#L302-L348)
 
