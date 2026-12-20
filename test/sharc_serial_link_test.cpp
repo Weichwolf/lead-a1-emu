@@ -700,7 +700,6 @@ void configure_tdm_route(Transport &transport, bool first) {
   constexpr std::uint32_t frame_routes = 0x2736b4e3;
   constexpr unsigned int timing_bits = 5;
   constexpr unsigned int data_bits = 6;
-  constexpr auto all_data_low = 0x3efbefbeU;
   constexpr auto timing_mask = (1U << (2 * timing_bits)) - 1;
   const auto clock = first ? 29U : 2U;
   const auto frame = first ? 29U : 3U;
@@ -717,10 +716,12 @@ void configure_tdm_route(Transport &transport, bool first) {
   transport.store(enable + 3U, 0);
   transport.store(clock_register, (clock_routes & ~timing_mask) | clock | (clock << timing_bits));
   transport.store(frame_register, (frame_routes & ~timing_mask) | frame | (frame << timing_bits));
+  // The firmware also selects these pads as data inputs to transmitting or
+  // inactive ports. Only SPORT1 reads them in this configuration.
   transport.store(data,
-                  data_low | (data_low << data_bits) | (input_a << (2 * data_bits)) |
-                      (input_b << (3 * data_bits)) | (data_low << (4 * data_bits)));
-  transport.store(data + 1U, all_data_low);
+                  (1U << data_bits) | (input_a << (2 * data_bits)) | (input_b << (3 * data_bits)) |
+                      (8U << (4 * data_bits)));
+  transport.store(data + 1U, 9U | (data_low << data_bits) | (data_low << (2 * data_bits)));
   configure_tdm_ports(transport, first);
 }
 

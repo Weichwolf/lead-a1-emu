@@ -150,6 +150,21 @@ bool SharcSport::transmits() const {
   return (sport_detail::effective(current_)[0] & sport_detail::transmit_bit) != 0;
 }
 
+unsigned int SharcSport::receive_data_channels() const {
+  const auto receive_mask = [](auto control, const auto &previous) {
+    if ((control[0] & sport_detail::transmit_bit) != 0) { return 0U; }
+    control[2] =
+        (control[2] & ~sport_detail::tdm_enables) | (previous[2] & sport_detail::tdm_enables);
+    return static_cast<unsigned int>(sport_detail::enabled(control, 0)) |
+           (static_cast<unsigned int>(sport_detail::enabled(control, 1)) << 1);
+  };
+  // TDM lane enables take one more serial period to latch than direction.
+  const auto &sampled = current_.sampled;
+  return receive_mask(sampled[1], sampled[2]) | receive_mask(sampled[0], sampled[1]) |
+         receive_mask(current_.control, sampled[0]) |
+         receive_mask(current_.control, current_.control);
+}
+
 SharcSportSignals SharcSport::signals() const {
   require_clock();
   return sport_detail::outputs(current_);

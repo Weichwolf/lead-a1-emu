@@ -78,13 +78,17 @@ bool SharcApplicationIo::tdm_link_endpoint(bool supplies_clock) const {
   const auto frame = supplies_clock ? pcg_b_timing : frame_pad;
   const auto input_mask = (1U << inputs[0]) | (1U << inputs[1]);
   if (dai_pin_.drives(dai_enable_, input_mask).high_impedance != input_mask) { return false; }
-  constexpr auto sport_data_mask = (1U << (2 * sport_count)) - 1;
+  auto receive_data_mask = 0U;
+  for (const auto &sport : sports_) {
+    receive_data_mask |= sport.receive_data_channels() << (2 * sport.number());
+  }
   for (auto lane = 0U; lane < inputs.size(); ++lane) {
     const auto rx_destination = (2 * rx_port) + lane;
     if (!dai_data_.routes_from(rx_destination, inputs[lane]) ||
-        (dai_data_.routed_destinations(inputs[lane]) & sport_data_mask) != (1U << rx_destination) ||
-        (dai_data_.routed_destinations(outputs[lane]) & sport_data_mask) != 0 ||
-        (dai_data_.routed_destinations(tx_data_source + lane) & sport_data_mask) != 0 ||
+        (dai_data_.routed_destinations(inputs[lane]) & receive_data_mask) !=
+            (1U << rx_destination) ||
+        (dai_data_.routed_destinations(outputs[lane]) & receive_data_mask) != 0 ||
+        (dai_data_.routed_destinations(tx_data_source + lane) & receive_data_mask) != 0 ||
         !dai_pin_.routes_from({.pin = outputs[lane], .source = tx_data_source + lane}) ||
         (!dai_enable_.routes_from({.pin = outputs[lane], .source = tx_enable_source + lane}) &&
          !dai_enable_.routes_from({.pin = outputs[lane], .source = drive})) ||

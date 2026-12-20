@@ -99,6 +99,7 @@ public:
   [[nodiscard]] SharcSportSnapshot snapshot() const;
   [[nodiscard]] bool flush_pending() const;
   [[nodiscard]] bool transmits() const;
+  [[nodiscard]] unsigned int receive_data_channels() const;
 
   [[nodiscard]] std::optional<bool> serial_clock_level() const { return current_.lines.clock; }
 

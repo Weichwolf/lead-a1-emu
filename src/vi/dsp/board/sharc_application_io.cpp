@@ -194,7 +194,8 @@ std::optional<AccessKind> SharcApplicationIo::issue(std::uint32_t pc) {
     };
     const bool route_written = std::ranges::any_of(serial_routes, writes);
     dac_word_route_dirty_ |= route_written || writes(sport23_registers);
-    tdm_word_route_dirty_ |= route_written || writes(sport01_registers);
+    tdm_word_route_dirty_ |=
+        route_written || writes(sport01_registers) || writes(sport23_registers);
   }
   const auto operation = access->write ? AccessKind::write : AccessKind::read;
   iop_.issue({.pc = pc,
