@@ -152,6 +152,20 @@ render timer stops. Record whether the native object cache was cold or warm.
 
   ctest --preset release -R '^offline_midi_workloads$'
 
+Verify the reference four-note run with the pinned OS and EEPROM fixture using
+the complete stamped DAC capture and the runner's output. For the macOS
+throughput check, collect the log with detailed board tracing disabled.
+
+  build/release/original-offline-ram --workload four-note \
+    doc/local/reference/firmware.bin doc/local/references/vm-eeprom.bin \
+    build/four-note.dac >build/four-note.log 2>&1
+  python3 test/original_four_note_reference.py build/four-note.dac build/four-note.log \
+    --min-realtime-factor 4
+
+The capture fingerprint and readiness tick come from Lead A1 #14,
+comment 7866374272. Omitting the throughput threshold checks the full capture
+and reports the measured rate.
+
 The Linux JACK option uses the existing JACK session at the selected rate:
 
   build/release/lead-a1-emu --jack 48000 doc/local/reference/firmware.bin
