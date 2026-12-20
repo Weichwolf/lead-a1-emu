@@ -84,7 +84,9 @@ PCM and publication order. [Blofeld owner loop](https://github.com/Weichwolf/blo
 The direct serial schedule projects word starts and final samples from the
 configured PCG edges and DAI routes. Each SPORT transmitter takes its word
 from its own DMA buffer and each receiver commits the completed word through
-its own DMA fabric. The McASP path keeps FIFO and control deadlines. The DAC
+its own DMA fabric. A quiet interval applies a TDM receive start before the
+next register observation. Its completion keeps its own publication deadline.
+The McASP path keeps FIFO and control deadlines. The DAC
 receives timestamped stereo halves from SPORT2. A CS3 strobe resolves the
 shared pad enables from the sampled SPORT state before publishing a PDAP byte.
 Clock, routing, IRQ and RAM changes bound the open grant. Unsupported

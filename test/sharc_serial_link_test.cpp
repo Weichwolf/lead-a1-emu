@@ -1375,7 +1375,7 @@ FullSerialResult replay_full_serial(TdmProbeMode mode,
 void check_full_serial(unsigned int dac_phase) {
   const auto wire = replay_full_serial(TdmProbeMode::wire, {}, dac_phase);
   const auto words = replay_full_serial(TdmProbeMode::direct_windows, {}, dac_phase);
-  constexpr std::uint32_t word_interior = 371;
+  constexpr std::uint32_t word_interior = 374;
   constexpr std::uint32_t minimum_grouped_clocks = 12'900;
   require(wire.pin_dispatches != 0 && wire.pad_trace_events != 0 && words.pin_dispatches == 0 &&
               words.pad_trace_events == 0 && words.paired_words != 0 && words.mcasp_words != 0 &&
