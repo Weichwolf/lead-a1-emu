@@ -219,6 +219,31 @@ SharcCell SharcMemory::cell(Located location) const {
   return regions_[location.region].cell(location.cell);
 }
 
+void SharcMemory::fetch_visa(std::uint32_t first, std::span<std::uint16_t> parcels) const {
+  SharcAccess access{.address = first, .width = SharcWidth::short16};
+  try {
+    while (!parcels.empty()) {
+      const auto view = sharc_memory_view(access);
+      const auto location = locate({.bank = view.bank, .index = view.cell});
+      const auto &region = regions_[location.region];
+      if (!region.mapping.executable) {
+        throw std::runtime_error("Non-executable SHARC physical region");
+      }
+      const auto count =
+          std::min<std::size_t>(parcels.size(), region.mapping.halfwords - location.cell);
+      for (std::size_t index = 0; index < count; ++index) {
+        const auto part = region.cell(location.cell + index);
+        if (part.known != half_mask) { throw std::runtime_error("Unknown SHARC memory bits"); }
+        parcels[index] = part.value;
+        ++access.address;
+      }
+      parcels = parcels.subspan(count);
+    }
+  } catch (const std::exception &error) {
+    throw std::runtime_error(context(pc_, access, AccessKind::fetch, error.what()));
+  }
+}
+
 std::uint64_t SharcMemory::read(SharcAccess access, AccessKind kind) const try {
   static_cast<void>(width_bits(access.width));
   if (kind != AccessKind::read && kind != AccessKind::fetch) {

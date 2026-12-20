@@ -60,6 +60,9 @@ void golden_boot_packing() {
   // Forced LW discards address bit0; a future core must implement MODE2.U64MAE.
   require(read(memory, normal_base + 1, SharcWidth::long64) == first_long);
   constexpr std::array<std::uint16_t, 6> halfwords{0x5566, 0x3344, 0x1122, 0xccdd, 0xaabb, 0x7788};
+  std::array<std::uint16_t, halfwords.size()> parcels{};
+  memory.fetch_visa(short_base, parcels);
+  require(parcels == halfwords);
   for (std::uint32_t index = 0; index < halfwords.size(); ++index) {
     require(read(memory, short_base + index, SharcWidth::short16) == halfwords[index]);
   }
@@ -77,9 +80,15 @@ void words_crossing_physical_mappings() {
   constexpr std::uint16_t initial_low = 0x5566;
   constexpr std::uint16_t replacement_high = 0xccdd;
   memory.write({.address = short_word, .width = SharcWidth::short16}, initial_low);
+  std::array<std::uint16_t, 4> parcels{};
+  rejected([&] { memory.fetch_visa(short_word, parcels); },
+           "word-address=0x100001 bits=16: Unknown");
   rejected([&] { static_cast<void>(read(memory, normal, SharcWidth::normal32)); }, "Unknown");
   memory.write({.address = normal}, first_word);
   memory.write({.address = normal + 1}, second_word);
+  memory.fetch_visa(short_word, parcels);
+  constexpr std::array<std::uint16_t, 4> expected{0x5566, 0x3344, 0x1122, 0xccdd};
+  require(parcels == expected);
   require(read(memory, normal, SharcWidth::normal32) == first_word);
   require(read(memory, normal + 1, SharcWidth::normal32) == second_word);
   memory.begin_instruction();
@@ -295,6 +304,8 @@ void mapping_guards() {
   memory.map({.bank = 1, .first_halfword = 0, .halfwords = 2, .name = "data", .executable = false},
              initial);
   constexpr std::uint32_t data_address = 0xa0000;
+  std::array<std::uint16_t, 2> parcels{};
+  rejected([&] { memory.fetch_visa(data_address * 2, parcels); }, "Non-executable");
   rejected(
       [&] {
         static_cast<void>(memory.read({.address = data_address}, lead_a1::AccessKind::fetch));

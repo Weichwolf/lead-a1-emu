@@ -68,6 +68,7 @@ public:
   [[nodiscard]] std::vector<SharcWordBank> initialized_word_banks();
   void map_io(SharcIoMapping mapping, MemoryDevice &device);
   void rebind_io(SharcIoMapping mapping, const MemoryDevice *current, MemoryDevice &replacement);
+  void fetch_visa(std::uint32_t first, std::span<std::uint16_t> parcels) const;
   [[nodiscard]] std::uint64_t read(SharcAccess access, AccessKind kind = AccessKind::read) const;
   void write(SharcAccess access, std::uint64_t value);
 

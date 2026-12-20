@@ -13,7 +13,9 @@ Each item records the current evidence and the remaining acceptance work.
 2. Processor ownership and native scheduling — partial
    The pinned ARMv5 core and both independent SHARC cores execute prepared
    native code. Each SHARC has its own execution thread and canonical finite
-   SRAM. PM, DM and local DMA share its physical 32-bit words. ARMv5, PRU and
+   SRAM. PM, DM and local DMA share its physical 32-bit words. VISA fetches
+   resolve each contiguous mapping once and check execution rights and
+   known bits through the last requested parcel. ARMv5, PRU and
    EDMA use the same ARM RAM backing. The serial runtime publishes whole
    words and DMA effects. The authored serial test contains the pin oracle.
    The owner regressions cover independent SRAM publication at a MIDI

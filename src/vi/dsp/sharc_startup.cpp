@@ -300,12 +300,16 @@ void append_visa_span(const SharcMemory &memory,
                                     .byte_stride = sizeof(std::uint16_t),
                                     .writable = false,
                                     .initialized = true});
-  for (auto address = range.first; address < range.end; ++address) {
-    const auto parcel =
-        memory.read({.address = address, .width = SharcWidth::short16}, AccessKind::fetch);
-    span.parcels.push_back(static_cast<std::uint16_t>(parcel));
-    parcels.push_back(static_cast<std::byte>(parcel));
-    parcels.push_back(static_cast<std::byte>(parcel >> bits_per_byte));
+  span.parcels.resize(range.end - range.first);
+  memory.fetch_visa(range.first, span.parcels);
+  if constexpr (std::endian::native == std::endian::little) {
+    const auto bytes = std::as_bytes(std::span(span.parcels));
+    parcels.insert(parcels.end(), bytes.begin(), bytes.end());
+  } else {
+    for (const auto parcel : span.parcels) {
+      parcels.push_back(static_cast<std::byte>(parcel));
+      parcels.push_back(static_cast<std::byte>(parcel >> bits_per_byte));
+    }
   }
 }
 
