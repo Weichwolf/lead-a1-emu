@@ -199,7 +199,8 @@ armv5::Io McuStartupIo::callbacks() {
           .read = read,
           .write = write,
           .swap = swap,
-          .read_stable_word = stable_arm_read};
+          .read_stable_word = stable_arm_read<sizeof(std::uint32_t)>,
+          .read_stable_halfword = stable_arm_read<sizeof(std::uint16_t)>};
 }
 
 void McuStartupIo::bind_dsps(std::array<sharc::Core, 2> &dsps) {
@@ -1463,8 +1464,9 @@ void McuStartupIo::publish_arm_interval(std::uint64_t core_start, std::uint64_t 
   arm_interval_ = {.begin = core_start, .end = core_end, .bus_wait = arm_cycles_ - core_start};
 }
 
+template <unsigned int width>
 bool McuStartupIo::stable_arm_read(void *owner,
-                                   armv5::StableWordRead request,
+                                   armv5::StableRead request,
                                    std::uint32_t &value) noexcept {
   const auto &board = *static_cast<McuStartupIo *>(owner);
   const auto begin = board.arm_interval_.begin;
@@ -1474,8 +1476,7 @@ bool McuStartupIo::stable_arm_read(void *owner,
       request.turns > (end - request.first_cycle) / request.turn_cycles) {
     return false;
   }
-  const auto status =
-      board.stable_controller_status({.address = request.address, .size = sizeof(value)});
+  const auto status = board.stable_controller_status({.address = request.address, .size = width});
   if (!status) { return false; }
   value = *status;
   return true;

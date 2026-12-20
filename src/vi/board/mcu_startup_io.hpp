@@ -248,8 +248,9 @@ private:
   void publish_sharc_ready(unsigned int transport, bool ready);
   [[nodiscard]] std::optional<unsigned int> advance_spi();
   void pulse_timer(TimerMatches matches, unsigned int source12);
+  template <unsigned int width>
   static bool
-  stable_arm_read(void *owner, armv5::StableWordRead request, std::uint32_t &value) noexcept;
+  stable_arm_read(void *owner, armv5::StableRead request, std::uint32_t &value) noexcept;
   [[nodiscard]] bool event_faulted() const noexcept;
   [[nodiscard]] bool timer_clock_enabled() const noexcept;
   [[nodiscard]] std::optional<std::uint64_t> timer_match_deadline() const noexcept;

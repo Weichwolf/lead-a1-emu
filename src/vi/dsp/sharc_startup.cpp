@@ -309,30 +309,6 @@ void append_visa_span(const SharcMemory &memory,
   }
 }
 
-void append_visa_handoff(const SharcMemory &memory,
-                         std::uint32_t pc,
-                         sharc::CodeVariant &variant,
-                         std::vector<std::byte> &parcels) {
-  sharc::CodeImage probe{.variants = {sharc::CodeVariant{}}, .transitions = {}};
-  auto &candidate = probe.variants.front();
-  candidate.entries.push_back(pc);
-  auto &span =
-      candidate.spans.emplace_back(pc, sharc::InstructionSet::visa, std::vector<std::uint16_t>{});
-  for (std::uint32_t count = 0; count < bytes_per_word / sizeof(std::uint16_t); ++count) {
-    const auto parcel =
-        memory.read({.address = pc + count, .width = SharcWidth::short16}, AccessKind::fetch);
-    span.parcels.push_back(static_cast<std::uint16_t>(parcel));
-    try {
-      static_cast<void>(sharc::Core::absolute_data_accesses(probe));
-      append_visa_span(memory, {.first = pc, .end = pc + count + 1}, variant, parcels);
-      return;
-    } catch (const sharc::PreparationError &error) {
-      if (error.fault().reason != sharc::FaultReason::truncated_instruction) { throw; }
-    }
-  }
-  throw std::runtime_error("Incomplete VISA instruction at the native image handoff");
-}
-
 sharc::VariantLayout startup_layout(std::size_t word_count, bool finalizer = false) {
   sharc::VariantLayout layout{
       .regions = {{.space = sharc::MemorySpace::program,
@@ -644,15 +620,13 @@ void SharcStartup::start(sharc::Core &core) {
     bind_word({.address = address,
                .value = memory_.read({.address = address, .width = SharcWidth::wide48})});
   }
-  const sharc::CodeVariant boot{
-      .spans = {code_span(memory_, boot_spans[0]),
-                code_span(memory_, boot_spans[1]),
-                code_span(memory_, boot_spans[2]),
-                code_span(memory_, {.first = loader_entry, .end = loader_entry + 1})},
-      .entries = {boot_idle_successor},
-      .interrupt_vectors = {spi_interrupt},
-      .layout = startup_layout(code_.size() / bytes_per_word),
-      .owner_boundaries = {loader_entry}};
+  const sharc::CodeVariant boot{.spans = {code_span(memory_, boot_spans[0]),
+                                          code_span(memory_, boot_spans[1]),
+                                          code_span(memory_, boot_spans[2])},
+                                .entries = {boot_idle_successor},
+                                .interrupt_vectors = {spi_interrupt},
+                                .layout = startup_layout(code_.size() / bytes_per_word),
+                                .owner_boundaries = {loader_entry}};
   const auto image =
       prepare_sharc({.variants = {boot}, .transitions = {}},
                     {.callbacks = {}, .mode1_context = boot_mode1, .owner_io_boundaries = true});
@@ -690,10 +664,9 @@ void SharcStartup::enter_loader(sharc::Core &core) {
   for (const auto range : ranges) { loader.spans.push_back(code_span(memory_, range)); }
   if (next == Stage::finalizer) {
     loader.interrupt_vectors.push_back(spi_interrupt);
+    loader.owner_boundaries.push_back(foreground_entry);
   } else {
-    const auto handoff = next == Stage::loader_setup ? stream_entry : finalizer_entry;
-    loader.spans.push_back(code_span(memory_, {.first = handoff, .end = handoff + 1}));
-    loader.owner_boundaries.push_back(handoff);
+    loader.owner_boundaries.push_back(next == Stage::loader_setup ? stream_entry : finalizer_entry);
   }
   const auto image = prepare_sharc({.variants = {loader}, .transitions = {}},
                                    {.callbacks = {},
@@ -744,8 +717,7 @@ void SharcStartup::prepare_foreground(sharc::Core &core) {
                         .program_store_before_fetch = true};
   }
   const sharc::CodeVariant variant{
-      .spans = {code_span(memory_, {.first = foreground_entry, .end = foreground_end}),
-                code_span(memory_, visa_jump)},
+      .spans = {code_span(memory_, {.first = foreground_entry, .end = foreground_end})},
       .entries = {foreground_entry},
       .interrupt_vectors = {},
       .layout = foreground_layout(code_.size() / bytes_per_word, control_),
@@ -756,9 +728,6 @@ void SharcStartup::prepare_foreground(sharc::Core &core) {
       {.callbacks = {}, .mode1_context = registers.mode1, .owner_io_boundaries = true});
   bind_word({.address = foreground_entry, .value = start});
   bind_word({.address = last, .value = end});
-  bind_word({.address = foreground_end,
-             .value = memory_.read({.address = foreground_end, .width = SharcWidth::wide48},
-                                   AccessKind::fetch)});
   static_cast<void>(core.install(image, variant.id));
   stage_ = Stage::foreground;
 }
@@ -842,10 +811,7 @@ void SharcStartup::prepare_visa(sharc::Core &core, unsigned int transport) {
   }
   const auto ranges = application ? visa_application_spans(application_code) : visa_spans;
   for (const auto range : ranges) { append_visa_span(memory_, range, variant, parcels); }
-  if (!application) {
-    append_visa_handoff(memory_, visa_second_call, variant, parcels);
-    variant.owner_boundaries.push_back(visa_second_call);
-  }
+  if (!application) { variant.owner_boundaries.push_back(visa_second_call); }
   const auto variant_id = variant.id;
   sharc::CodeImage code{.variants = {std::move(variant)}, .transitions = {}};
   if (application) { application_boundaries(code, transport, {}); }
@@ -919,12 +885,11 @@ void SharcStartup::prepare_sport_handler(sharc::Core &core,
     }
   }
   const auto next = body_end.value_or(sport_handlers.at(transport).end);
-  if (const auto *successor = sport_section_at(sport_bodies.at(transport), next)) {
-    // Keep the real delay slots in the prepared image. The owner boundary
-    // returns at the successor before the native code can issue its entry.
-    append_visa_span(memory_, successor->code, variant, parcels);
-    if (successor->set_mode != 0) { contexts.push_back(mode | successor->set_mode); }
-    if (successor->clear_mode != 0) { contexts.push_back(mode & ~successor->clear_mode); }
+  if (sport_section_at(sport_bodies.at(transport), next) != nullptr) {
+    variant.owner_boundaries.push_back(next);
+  }
+  if (entry != visa_application_foreground) {
+    variant.owner_boundaries.push_back(visa_application_foreground);
   }
   const auto variant_id = variant.id;
   const auto image = sport_images_.get(

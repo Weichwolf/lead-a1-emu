@@ -21,6 +21,10 @@ Each item records the current evidence and the remaining acceptance work.
    controller status polling. The owner samples DAI and SPORT requests at
    native entry. The IDP fixture covers a masked request, an eligible
    request and a repeated request while its handler is in service.
+   SHARC 5d0f94d yields at declared transfers between prepared images.
+   ARMv5 78aba61 batches stable 16-bit and 32-bit controller polls within
+   the interval certified by the VM. Authored core fixtures cover both
+   paths on Mac ARM64 with LLVM 19.
    Standalone SHARC Strict/Exact parity passed on matched K1, K2 and K6
    workloads (#14 and Weichwolf/sharc#29). The Linux LLVM 19 Release medians
    were 11.361, 33.567 and 49.789 ns/output for SHARC 98b09fe and 58.554,
@@ -33,15 +37,15 @@ Each item records the current evidence and the remaining acceptance work.
    SHARCs, and reaches the foreground MIDI listener at tick 88,564,249.
    Fresh normal JACK processes reproduce that readiness and Slot A playback.
    Qualify slot routing, synthesis, effects, programs and performances in
-   the feature matrix (#10).
+   the feature matrix.
 
 4. MIDI and USB — partial
    Normal JACK launches deliver Note-on and Note-off through the original
    UART1 listener. The four-note fixture checks every admitted byte.
    The Store and Read paths exercise original program SysEx. Isolated
    original USB requests exercise OS and TP descriptor replies.
-   Qualify host MIDI, DIN, controller and program changes, clock and SysEx
-   under #7. Qualify full firmware USB-MIDI and Sound Manager under #9.
+   Qualify host MIDI, DIN, controller and program changes, clock and SysEx.
+   Qualify full firmware USB-MIDI and Sound Manager separately.
 
 5. Audio and performance — partial
    VM a1e048e with ARMv5 786b48b and SHARC f5e1b1a matches the Mac
@@ -57,10 +61,6 @@ Each item records the current evidence and the remaining acceptance work.
    completes 622,669 reads and 495,791 writes at 712,873 timestamps. The
    DMA ranges occupy bank 0 on both DSPs. DSP0 reads 272 distinct word
    addresses and writes 448. DSP1 reads 336 and writes 544.
-   The trace-free Trixie reference on VM 2b9092d and SHARC 50ab4b2 took
-   587.742 s after readiness for 0.170667 s of PCM (0.000290377x).
-   Two Linux JACK launches at VM 2b9092d reproduce 2,425 and 2,418 nonzero
-   stereo frames, with 15,750 and 15,319 underfilled playback periods.
    LLVM 19 Release on Trixie at VM a1e048e with SHARC f504c12
    matches the same stamped PCM and complete effect trace. With prepared
    objects, startup takes 382.541 s and the trace-free render takes
@@ -72,7 +72,7 @@ Each item records the current evidence and the remaining acceptance work.
    sizes, wraparound and underrun recovery. The device smoke test covers
    the MacBook Neo stereo output. The matched workload matrix provides
    idle, single-note, four-note, chord/pedal, repeated voice and MIDI load.
-   Qualify original output over both native backends (#8) and the portable
+   Qualify original output over both native backends and the portable
    VM throughput, live publication margin, latency and settled idle (#347).
    The portable workload gate is 1x on the Mac with zero periodic
    CPU/device or bit-edge dispatches in production. The host follow-ups
@@ -81,7 +81,7 @@ Each item records the current evidence and the remaining acceptance work.
 6. Native parameter viewer — optional
    The GTK table presents slot A–D data from versioned snapshots. Tests
    exercise unknown, missing and stale state. Qualify the live firmware
-   producer, restart and reconnection (#11, parameter-ui.txt).
+   producer, restart and reconnection (parameter-ui.txt).
 
 7. Storage — partial
    The I2C1 EEPROM owner commits page writes at their deadline and publishes
@@ -91,7 +91,8 @@ Each item records the current evidence and the remaining acceptance work.
    original 155-byte Program reply over JACK. The reply matches the
    independent ARM926 UART trace (#3, comment 7861642873).
    Qualify broader storage operations, required factory data and persistence
-   under #12. Installed update and recovery are separate reference work.
+   across VM restarts. Installed update and recovery are separate reference
+   work.
 
 8. Regression and quality gates — partial
    The build uses C++23, LLVM 19, warnings as errors, clang-format,
@@ -99,7 +100,7 @@ Each item records the current evidence and the remaining acceptance work.
    serial DMA/PCM, SRAM, the native owners, ARM/SHARC publication,
    the SHARC calendar and offline MIDI workloads. The concurrent runtime
    uses separate ASan/UBSan and TSan configurations. Qualify the complete
-   pinned runtime release under #15.
+   pinned runtime release for #347.
 
 9. Reconstruction equivalence — partial
    coordination.txt and reconstruction-equivalence.txt locate the private
@@ -108,4 +109,4 @@ Each item records the current evidence and the remaining acceptance work.
 
 10. Stock Lead A1R reference — optional
     a1r-hardware.txt records the A1R model and board evidence. Qualify
-    stock-instrument timing, audio and observable behavior under #13.
+    stock-instrument timing, audio and observable behavior.

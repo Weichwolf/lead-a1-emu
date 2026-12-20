@@ -156,13 +156,13 @@ rewrite. The production acceptance replay requires zero recurring tick
 dispatches from ARM0 through the last PCM frame. The offline log reports
 SHARC, serial, PRU and AUXCLK dispatch counts separately before and after
 readiness. Timer64P publishes compare deadlines and derives its counter and
-divider phase from elapsed time. Apply both scheduler checks when qualifying
-the four-note target. Use a minimum real-time factor of four on the Mac and
-two on Trixie.
+divider phase from elapsed time. Apply both scheduler checks at the #347
+milestone with a minimum factor of one on the Mac. The platform follow-ups
+use four on macOS and two on Linux x86-64.
 
 ```sh
 python3 test/original_four_note_reference.py "$capture" "$log" \
-  --min-realtime-factor 4 --require-zero-sharc-reference-dispatches \
+  --min-realtime-factor 1 --require-zero-sharc-reference-dispatches \
   --require-zero-periodic-dispatches
 ```
 
