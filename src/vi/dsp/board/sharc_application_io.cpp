@@ -105,6 +105,12 @@ bool SharcApplicationIo::instruction_pending() const {
   return iop_.request().has_value();
 }
 
+bool SharcApplicationIo::waiting_read_at(std::uint32_t pc) const {
+  const auto request = iop_.request();
+  return request && request->pc == pc && request->operation == AccessKind::read &&
+         iop_.quiet_prefix(1) == 1;
+}
+
 void SharcApplicationIo::acknowledge_sport_frame(unsigned int transport) {
   sports_.at(sport_frame_routes.at(transport).port).acknowledge_interrupt();
 }
@@ -213,23 +219,31 @@ SharcApplicationIo::Cycle SharcApplicationIo::before_instruction(std::uint32_t p
   return *operation == AccessKind::read && iop_.ready() ? Cycle::read_response : Cycle::waiting;
 }
 
-bool SharcApplicationIo::can_age_with_quiet_serial(std::uint32_t clocks) const {
-  if (!serial_dma_ || !iop_.can_advance_idle(clocks) || power_.state().remaining_pclk != 0 ||
+std::uint32_t SharcApplicationIo::quiet_application_clocks(std::uint32_t limit) const {
+  const auto clocks = static_cast<std::uint32_t>(iop_.quiet_prefix(limit));
+  if (clocks == 0 || !serial_dma_ || power_.state().remaining_pclk != 0 ||
       pdap_.state().flush_cclk != 0) {
-    return false;
+    return 0;
   }
   const auto settled = [](const auto &device) {
     return std::ranges::none_of(device.pending,
                                 [](const auto &effect) { return effect.has_value(); });
   };
   return settled(dai_data_.state()) && settled(dai_enable_.state()) && settled(dai_pin_.state()) &&
-         settled(dai_clock_.state()) && settled(dai_frame_.state()) && settled(dpi_pin_.state()) &&
-         settled(dpi_enable_.state()) && std::ranges::none_of(sports_, &SharcSport::flush_pending);
+                 settled(dai_clock_.state()) && settled(dai_frame_.state()) &&
+                 settled(dpi_pin_.state()) && settled(dpi_enable_.state()) &&
+                 std::ranges::none_of(sports_, &SharcSport::flush_pending)
+             ? clocks
+             : 0;
+}
+
+bool SharcApplicationIo::can_age_with_quiet_serial(std::uint32_t clocks) const {
+  return clocks != 0 && quiet_application_clocks(clocks) == clocks;
 }
 
 bool SharcApplicationIo::advance_quiet_application(std::uint32_t clocks) {
   if (clocks == 0) { return true; }
-  if (!can_age_with_quiet_serial(clocks) || !iop_.advance_idle(clocks)) { return false; }
+  if (!can_age_with_quiet_serial(clocks) || !iop_.advance_before_delivery(clocks)) { return false; }
   // Settled control routes and gates keep their values. SPORT still ages the
   // two-stage DMA status and applies its disabled-lane state on the first CCLK.
   for (auto &sport : sports_) {
@@ -244,9 +258,7 @@ bool SharcApplicationIo::advance_quiet_application(std::uint32_t clocks) {
 std::uint32_t SharcApplicationIo::advance_quiet_application_with(SharcApplicationIo &peer,
                                                                  SerialPeer external,
                                                                  std::uint32_t limit) {
-  if (limit < 2 || !can_age_with_quiet_serial(limit) || !peer.can_age_with_quiet_serial(limit)) {
-    return 0;
-  }
+  if (limit < 2) { return 0; }
   // With the bridges, routes and clock gates settled, the DSP-side clocks
   // cannot change a producer or wire in the admitted serial interval.
   const auto clocks = advance_quiet_serial_with(peer, external, limit);

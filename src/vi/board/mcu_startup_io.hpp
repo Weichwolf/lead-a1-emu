@@ -225,6 +225,7 @@ private:
     std::array<BoardIdleAdvance, 6> advances;
     std::size_t count;
     std::array<DspCadence, 3> cadences;
+    std::array<bool, 2> held_reads{};
   };
 
   [[nodiscard]] std::optional<SharcPairWindow> plan_sharc_application_pair(std::uint64_t before);

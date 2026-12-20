@@ -742,6 +742,63 @@ struct PairedRamGrantFixture {
             "The reused prefix changed RAM publication or the tied IOP boundary");
   }
 
+  static void verify_held_read_publication() {
+    McuStartupIo board(PllResetCause::power_on);
+    std::array<sharc::Core, 2> cores;
+    board.bind_dsps(cores);
+    constexpr auto read_pc = entry + long_prefix_clocks + 1;
+    const auto native = prepare(board, longer_words, read_pc);
+    bind(board, native, longer_words);
+    couple(board);
+    auto &[first, peer] = board.dsp_devices_;
+    auto registers = cores[0].registers();
+    registers.pc = read_pc;
+    cores[0].set_registers(registers);
+
+    constexpr std::uint64_t read_delay = 8;
+    constexpr std::uint64_t quiet_read_clocks = read_delay - 2;
+    constexpr std::uint64_t board_ticks_per_cclk = 2;
+    constexpr auto response_at = first_tick + (quiet_read_clocks * board_ticks_per_cclk);
+    require(first.application.before_instruction(read_pc) == SharcApplicationIo::Cycle::waiting,
+            "The original IOP contract did not hold the authored read");
+    const auto admitted = first.application.quiet_application_clocks(read_delay);
+    require(admitted == quiet_read_clocks, "The fixture lost the held read delivery deadline");
+    const auto calendar_before = board.scheduler_.state();
+    const std::array before{cores[0].state(), cores[1].state()};
+
+    const auto window = board.speculate_sharc_pair(response_at + board_ticks_per_cclk);
+    if (!window) { throw std::runtime_error("The waiting read blocked its independent peer"); }
+    require(window->window.held_reads == std::array{true, false} &&
+                window->window.before == response_at &&
+                window->window.advances[0].events == quiet_read_clocks &&
+                window->progress[0].instructions == 0 &&
+                window->progress[1].instructions == quiet_read_clocks &&
+                cores[0].state() == before[0] &&
+                peer.memory.read({.address = ram + 1}) == peer_word &&
+                first.application.quiet_application_clocks(read_delay) == admitted,
+            "A speculative read changed the core or captured data before delivery");
+    board.abort_sharc_pair(*window);
+    require(cores[0].state() == before[0] && cores[1].state() == before[1] &&
+                peer.memory.read({.address = ram + 1}) == 0 &&
+                first.application.quiet_application_clocks(read_delay) == admitted &&
+                board.scheduler_.state() == calendar_before,
+            "The earlier ARM observer did not restore the peer and preserve the pending read");
+
+    require(board.advance_sharc_application_pair(response_at - 1) && !board.event_faulted(),
+            "The paired waiting interval did not publish");
+    const auto &phase = board.scheduler_.state();
+    require(first.application.quiet_application_clocks(read_delay) == 0 &&
+                first.application.instruction_pending() && cores[0].state() == before[0] &&
+                peer.memory.read({.address = ram + 1}) == peer_word &&
+                phase.sources[first_dsp_event].next == response_at &&
+                phase.sources[serial_event].next == response_at &&
+                phase.sources[peer_dsp_event].next == response_at + 1,
+            "The held read aged past delivery or lost the next DSP and serial event");
+    require(first.application.before_instruction(read_pc) ==
+                SharcApplicationIo::Cycle::read_response,
+            "The held read did not capture its response on the following scalar clock");
+  }
+
   static void verify_calendar_publication() {
     McuStartupIo board(PllResetCause::power_on);
     std::array<sharc::Core, 2> cores;
@@ -920,6 +977,7 @@ int main(int argc, char **argv) try {
   lead_a1::PairedRamGrantFixture::verify();
   lead_a1::PairedRamGrantFixture::verify_installed_wait();
   lead_a1::PairedRamGrantFixture::verify_retained_native_prefix();
+  lead_a1::PairedRamGrantFixture::verify_held_read_publication();
   lead_a1::PairedRamGrantFixture::verify_calendar_publication();
   lead_a1::PairedRamGrantFixture::verify_variable_publication();
   lead_a1::PairedRamGrantFixture::verify_refill_publication();

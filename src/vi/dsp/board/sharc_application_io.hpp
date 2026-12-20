@@ -105,6 +105,7 @@ public:
   [[nodiscard]] std::uint32_t quiet_serial_clocks(const SharcApplicationIo &peer,
                                                   SerialPeer external,
                                                   std::uint32_t limit) const;
+  [[nodiscard]] std::uint32_t quiet_application_clocks(std::uint32_t limit) const;
   [[nodiscard]] bool can_age_with_quiet_serial(std::uint32_t clocks) const;
   // Advance owner-side CCLKs within an admitted quiet serial interval.
   [[nodiscard]] bool advance_quiet_application(std::uint32_t clocks);
@@ -115,6 +116,7 @@ public:
   [[nodiscard]] bool dai_low_p2_pending() const;
   [[nodiscard]] bool sport_frame_pending(unsigned int transport) const;
   [[nodiscard]] bool instruction_pending() const;
+  [[nodiscard]] bool waiting_read_at(std::uint32_t pc) const;
   void acknowledge_sport_frame(unsigned int transport);
 
 private:

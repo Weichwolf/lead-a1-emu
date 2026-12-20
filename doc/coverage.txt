@@ -421,6 +421,14 @@ ID  State    Current evidence / remaining work
              require ordinary dispatch. The application calendar can submit
              bounded native work to both owners and commit their SRAM packets
              at the confirmed board boundary.
+             Posted IOP writes end quiet advancement at their delivery.
+             An owner held by an IOP read keeps its core state until the
+             read or an earlier posted write is due. Its peer can execute
+             inside the admitted interval. The owned fixture checks peer
+             SRAM publication and an earlier ARM rollback. The original
+             held-read diagnostic matches readiness at 88,564,249, all
+             27 UART bytes and all 8,192 stamped four-note DAC frames.
+             The combined runtime still needs the original effect-trace check.
              A local paired-owner candidate groups prepared SHARC native
              clocks and records each owner's RAM publications. Its complete
              four-note replay publishes 6,797,271 and 6,782,992 native

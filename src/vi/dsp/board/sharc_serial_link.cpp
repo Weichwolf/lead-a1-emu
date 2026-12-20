@@ -459,11 +459,10 @@ std::uint32_t SharcApplicationIo::quiet_serial_clocks(const SharcApplicationIo &
                 source_clock_->repeatable_samples(pcg_, dac_next_boundary_.has_value()),
                 peer.source_clock_->repeatable_samples(peer.pcg_)});
   const auto first = serial_dma_->quiet_prefix(before_serial);
-  const auto clocks = static_cast<std::uint32_t>(peer.serial_dma_->quiet_prefix(first));
-  if (clocks < 2 || !can_age_with_quiet_serial(clocks) || !peer.can_age_with_quiet_serial(clocks) ||
-      !can_repeat_serial() || !peer.can_repeat_serial()) {
-    return 0;
-  }
+  auto clocks = static_cast<std::uint32_t>(peer.serial_dma_->quiet_prefix(first));
+  clocks = quiet_application_clocks(clocks);
+  clocks = peer.quiet_application_clocks(clocks);
+  if (clocks < 2 || !can_repeat_serial() || !peer.can_repeat_serial()) { return 0; }
   const auto pins = external.observe_dac != nullptr ? dac_pins() : DacSerialPins{};
   const auto held = external.held_input(external.owner, peer.external_serial_lines(), pins);
   return held && pads_unchanged(peer, held->data) ? clocks : 0;
@@ -667,14 +666,13 @@ std::uint32_t SharcApplicationIo::quiet_word_serial_clocks(const SharcApplicatio
   if (next == deadlines.end()) { throw std::logic_error("Lost direct DAC quiet deadline"); }
   const auto before_serial = quiet_tdm_word_prefix(std::min(limit, *next - dac.clock));
   const auto first = serial_dma_->quiet_prefix(before_serial);
-  // The trace records delivered effects. No word, DMA transfer or control
-  // sample can occur in the quiet interval being admitted here.
-  const auto local_dma_prefix = static_cast<std::uint32_t>(peer.serial_dma_->quiet_prefix(first));
-  if (local_dma_prefix < 2) { return 0; }
-  const auto clocks = quiet_word_control_prefix(peer, local_dma_prefix);
-  return clocks >= 2 && can_age_with_quiet_serial(clocks) && peer.can_age_with_quiet_serial(clocks)
-             ? clocks
-             : 0;
+  // The trace observes effects at the word, DMA and control deadlines.
+  auto clocks = static_cast<std::uint32_t>(peer.serial_dma_->quiet_prefix(first));
+  clocks = quiet_application_clocks(clocks);
+  clocks = peer.quiet_application_clocks(clocks);
+  if (clocks < 2) { return 0; }
+  const auto before_control = quiet_word_control_prefix(peer, clocks);
+  return before_control >= 2 ? before_control : 0;
 }
 
 void SharcApplicationIo::age_quiet_word_serial(SharcApplicationIo &peer, std::uint32_t clocks) {

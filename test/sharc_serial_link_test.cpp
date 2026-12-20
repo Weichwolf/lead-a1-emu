@@ -387,10 +387,7 @@ std::uint32_t advance_application(Transport &source,
     return source.application.advance_quiet_application_with(
         peer.application, capture.endpoint(), limit);
   }
-  if (mode == ApplicationClockRun::scalar || !source.application.can_age_with_quiet_serial(limit) ||
-      !peer.application.can_age_with_quiet_serial(limit)) {
-    return 0;
-  }
+  if (mode == ApplicationClockRun::scalar) { return 0; }
   const auto held =
       source.application.advance_quiet_serial_with(peer.application, capture.endpoint(), limit);
   source.application.advance(held);
