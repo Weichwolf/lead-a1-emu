@@ -341,7 +341,7 @@ void SharcMemory::commit_instruction() {
   }
   if (window_) {
     const auto previous = std::span(packet_undo_).first(write_count_);
-    undo_.append_range(previous);
+    undo_.insert(undo_.end(), previous.begin(), previous.end());
   }
   write_count_ = 0;
   active_ = false;
