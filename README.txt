@@ -126,17 +126,46 @@ can be printed without starting the VM.
   build/release/original-offline-ram --describe-workload midi-stress
 
   Workload         Requested load                            PCM frames
+  idle             No MIDI                                      8,192
   four-note        Original four-note reference                 8,192
   single           Three separate notes                         8,192
   chords-pedal     Six-note chord, sustain and release          12,288
   multi-four       Six notes on each of four MIDI channels      12,288
   voice-pressure   32 held keys on one channel                  12,288
   midi-stress      12 held keys, 512 controls/s and retrigger   49,152
+  multi-midi-stress 24 held keys, 512 controls/s and retrigger  49,152
 
-The multi-four case needs a local EEPROM fixture with one enabled slot per
-MIDI channel from 1 to 4. The other cases select Slot A. Input counts are
+The two four-slot cases need a local EEPROM fixture with one enabled slot per
+MIDI channel from 1 to 4. The other note cases select Slot A. Input counts are
 requested keys and messages. Verify actual voice allocation, slot routing
 and effects against an independent instrument or qualified reference run.
+
+Export the same authored timelines as Standard MIDI Files for Blofeld's
+offline renderer. The export omits the Nord Slot A command. On Blofeld select
+a single program on channel 1, or map four enabled parts to channels 1–4 for
+the four-slot cases. Use a zero-second tail because the files contain their
+own cutoff. Compare PCM seconds per render second at each instrument's native
+rate. The MIDI schedules match, while patches, message delivery and actual
+voice allocation depend on the instrument.
+
+  python3 test/offline_workload_matrix.py build/release/original-offline-ram \
+    --output build/blofeld-comparison-inputs
+  /path/to/blofeld-headless --profile /path/to/desktop.profile \
+    --midi build/blofeld-comparison-inputs/chords-pedal.mid \
+    --wav build/blofeld-chords-pedal.wav --tail 0
+
+Measure the Lead A1 loads sequentially with the original firmware. The
+matrix records the inputs and startup and render times, checks continuous
+48 kHz DAC timestamps and exact UART reads, and reports nonzero DAC frame
+counts per stereo pair and the remaining SHARC reference dispatches.
+Add --reference DIRECTORY to compare full stamped
+captures against an earlier matrix with matching firmware, EEPROM and MIDI
+schedule. Supply --multi-eeprom PATH when selecting either four-slot case.
+
+  python3 test/offline_workload_matrix.py build/release/original-offline-ram \
+    --output build/lead-a1-comparison --workload single --workload chords-pedal \
+    --cache-state warm --run doc/local/reference/firmware.bin \
+    doc/local/references/vm-eeprom.bin
 
   build/release/original-offline-ram --workload single \
     doc/local/reference/firmware.bin doc/local/references/vm-eeprom.bin \

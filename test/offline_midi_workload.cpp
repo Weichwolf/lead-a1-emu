@@ -50,6 +50,10 @@ OfflineMidiWorkload four_note() {
   return workload;
 }
 
+OfflineMidiWorkload idle() {
+  return {.name = "idle", .frames = short_capture, .messages = {}};
+}
+
 OfflineMidiWorkload single() {
   auto workload = single_slot("single", short_capture);
   constexpr std::array<std::uint8_t, 3> pitches{60, 67, 64};
@@ -75,10 +79,7 @@ OfflineMidiWorkload chords_pedal() {
   return workload;
 }
 
-OfflineMidiWorkload multi_four() {
-  constexpr std::uint64_t capture = 12'288;
-  constexpr std::uint64_t release = 6'144;
-  OfflineMidiWorkload workload{.name = "multi-four", .frames = capture, .messages = {}};
+void add_multi_notes(OfflineMidiWorkload &workload, std::uint64_t release) {
   // The supplied EEPROM must map the four slots individually to MIDI channels 1–4.
   constexpr std::array<std::uint8_t, 6> pitches{48, 52, 55, 60, 64, 67};
   for (std::uint8_t channel = 0; channel < 4; ++channel) {
@@ -86,6 +87,13 @@ OfflineMidiWorkload multi_four() {
       add_note(workload, first_note, release, static_cast<std::uint8_t>(pitch + channel), channel);
     }
   }
+}
+
+OfflineMidiWorkload multi_four() {
+  constexpr std::uint64_t capture = 12'288;
+  constexpr std::uint64_t release = 6'144;
+  OfflineMidiWorkload workload{.name = "multi-four", .frames = capture, .messages = {}};
+  add_multi_notes(workload, release);
   return workload;
 }
 
@@ -101,7 +109,7 @@ OfflineMidiWorkload voice_pressure() {
   return workload;
 }
 
-OfflineMidiWorkload midi_stress() {
+OfflineMidiWorkload midi_stress(bool multi) {
   constexpr std::uint64_t capture = 49'152;
   constexpr std::uint64_t controls_begin = 4'096;
   constexpr std::uint64_t controls_end = 20'480;
@@ -112,18 +120,28 @@ OfflineMidiWorkload midi_stress() {
   constexpr std::uint8_t low_pitch = 48;
   constexpr std::uint8_t high_pitch = 60;
   constexpr std::uint8_t middle_bend = 64;
-  auto workload = single_slot("midi-stress", capture);
-  for (auto pitch = low_pitch; pitch < high_pitch; ++pitch) {
-    add_note(workload, first_note, release, pitch);
+  constexpr std::uint8_t channels = 4;
+  auto workload =
+      multi ? OfflineMidiWorkload{.name = "multi-midi-stress", .frames = capture, .messages = {}}
+            : single_slot("midi-stress", capture);
+  if (multi) {
+    add_multi_notes(workload, release);
+  } else {
+    for (auto pitch = low_pitch; pitch < high_pitch; ++pitch) {
+      add_note(workload, first_note, release, pitch);
+    }
   }
   for (std::uint64_t index = 0;; ++index) {
     const auto at = controls_begin + (index * offline_pcm_rate / messages_per_second);
     if (at >= controls_end) { break; }
     const auto value = static_cast<std::uint8_t>((index * 7) & full);
+    const auto channel = static_cast<std::uint8_t>(multi ? (index / 2) % channels : 0);
     if (index % 2 == 0) {
-      workload.messages.push_back({.frame = at, .bytes = {control_change, modulation, value}});
+      const auto status = static_cast<std::uint8_t>(control_change | channel);
+      workload.messages.push_back({.frame = at, .bytes = {status, modulation, value}});
     } else {
-      workload.messages.push_back({.frame = at, .bytes = {pitch_bend, value, middle_bend}});
+      const auto status = static_cast<std::uint8_t>(pitch_bend | channel);
+      workload.messages.push_back({.frame = at, .bytes = {status, value, middle_bend}});
     }
   }
   workload.messages.push_back({.frame = release, .bytes = {pitch_bend, 0, middle_bend}});
@@ -139,12 +157,15 @@ OfflineMidiWorkload offline_midi_workload(std::string_view name) {
     OfflineMidiWorkload (*build)();
   };
 
-  constexpr std::array profiles{Profile{.name = "four-note", .build = four_note},
-                                Profile{.name = "single", .build = single},
-                                Profile{.name = "chords-pedal", .build = chords_pedal},
-                                Profile{.name = "multi-four", .build = multi_four},
-                                Profile{.name = "voice-pressure", .build = voice_pressure},
-                                Profile{.name = "midi-stress", .build = midi_stress}};
+  constexpr std::array profiles{
+      Profile{.name = "idle", .build = idle},
+      Profile{.name = "four-note", .build = four_note},
+      Profile{.name = "single", .build = single},
+      Profile{.name = "chords-pedal", .build = chords_pedal},
+      Profile{.name = "multi-four", .build = multi_four},
+      Profile{.name = "voice-pressure", .build = voice_pressure},
+      Profile{.name = "midi-stress", .build = [] { return midi_stress(false); }},
+      Profile{.name = "multi-midi-stress", .build = [] { return midi_stress(true); }}};
   const auto *const profile = std::ranges::find(profiles, name, &Profile::name);
   if (profile == profiles.end()) {
     throw std::invalid_argument("Unknown MIDI workload: " + std::string(name));

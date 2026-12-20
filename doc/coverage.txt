@@ -2035,9 +2035,17 @@ ID  State    Current evidence / remaining work
              The offline fixture retains the original four-note schedule
              and adds fixed single-note, sustain, four-channel, held-key
              pressure, and high-rate MIDI control and retrigger cases.
-             An owned test checks their clock positions, requested keys,
-             channel counts, and MIDI wire completion. Original firmware
-             qualification of the added workloads remains open.
+             It also includes a no-MIDI baseline and a four-slot case
+             driven by alternating CC1 and pitch bend on all four channels
+             at 512 messages per second in total. The authored tests
+             check clock positions, requested keys, channel counts, MIDI
+             wire completion and exact event times in the portable MIDI
+             export. The matrix runs the unchanged firmware sequentially
+             and verifies complete DAC cadence and committed UART bytes
+             independently of the reported render time. It can check exact
+             stamped output against a captured reference for the same
+             inputs. Original firmware and independent audio qualification
+             of the added workloads remain open.
              The DAC word route takes both 32-bit words from transport 0
              SPORT2 with PCG A timing. The owned comparison checks complete
              sample values and delivery ticks against the pin reference from
