@@ -27,16 +27,18 @@ public:
   void complete();
 
 private:
-  static constexpr std::uint32_t idle = 0;
+  static constexpr std::uint32_t retired = 0;
   static constexpr std::uint32_t published = 1;
-  static constexpr std::uint32_t retired = 2;
-  static constexpr std::uint32_t stopping = 3;
+  static constexpr std::uint32_t stopping = 2;
+  static constexpr std::uint32_t waiting = 4;
 
   void execute();
-  void wait_for_retirement() const noexcept;
+  void publish(std::uint32_t state) noexcept;
+  [[nodiscard]] std::uint32_t await_change(std::uint32_t current) noexcept;
+  bool submitted_{};
 
   // Use an independent futex key for each owner on Linux.
-  std::atomic<std::uint32_t> state_{idle};
+  std::atomic<std::uint32_t> state_{retired};
   Work work_{};
   std::exception_ptr fault_;
   std::jthread thread_;
