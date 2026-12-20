@@ -195,7 +195,8 @@ private:
   static bool
   swap(void *owner, std::uint32_t address, unsigned int width, std::uint32_t &value) noexcept;
   [[nodiscard]] bool access(MemoryAccess access, bool writing, std::uint32_t &value) noexcept;
-  [[nodiscard]] bool access_device(MemoryAccess access, bool writing, std::uint32_t &value);
+  [[nodiscard]] bool
+  access_device(const Device &device, MemoryAccess access, bool writing, std::uint32_t &value);
   [[nodiscard]] bool null_leaf_bus_cycle(MemoryAccess access, bool writing, std::uint32_t &value);
   void dispatch(BoardEvent event, std::uint64_t horizon);
   void dispatch_due_events(std::uint64_t horizon, bool overlap_arm = false);
@@ -225,7 +226,7 @@ private:
   [[nodiscard]] bool sharc_owners_running() const noexcept;
   [[nodiscard]] bool finish_sharc_owners();
   void flush_sharc_waits();
-  void synchronize_sharc_access();
+  void synchronize_arm_access(std::uint32_t base);
   void publish_mcasp_clock_for_access(std::uint32_t base);
   [[nodiscard]] std::uint64_t arm_io_issue_cycle(std::uint64_t before) const;
   [[nodiscard]] std::optional<std::uint32_t>

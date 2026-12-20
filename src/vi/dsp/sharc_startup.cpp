@@ -1084,27 +1084,29 @@ bool SharcStartup::section_transfer(std::uint32_t pc, unsigned transport) const 
 SharcStartup::ApplicationProgress SharcStartup::execute_private_interval(sharc::Core &core,
                                                                          Window grant) {
   const auto pc = core.state().registers.pc;
-  if (section_transfer(pc, grant.transport)) {
-    // The destination owns its first instruction. Install its access map
-    // before deciding whether that instruction needs shared I/O.
+  if (!section_transfer(pc, grant.transport)) {
+    auto progress = run_native_until(core, grant);
+    if (progress.clocks != 0) {
+      age_application_foreground(progress.clocks);
+      // A processor control fence requires a fresh interrupt and I/O check
+      // on this owner. Only a mapped I/O instruction needs a shared deadline.
+      if (progress.needs_effect && !application_.instruction_pending() &&
+          !application_.timed_instruction(core.state().registers.pc)) {
+        progress.needs_effect = false;
+      }
+      return progress;
+    }
+    if (!progress.needs_effect) { return progress; }
+  } else {
     prepare_at_pc(core, grant.transport);
-    if (application_.timed_instruction(pc) || application_.instruction_pending()) {
-      return {.needs_effect = true};
-    }
-    const auto issued = core.state().progress.instructions;
-    const auto elapsed = advance(core, grant);
-    return {.clocks = static_cast<std::uint32_t>(elapsed),
-            .instructions =
-                static_cast<std::uint32_t>(core.state().progress.instructions - issued)};
   }
-  auto progress = run_native_until(core, grant);
-  if (progress.clocks != 0) {
-    age_application_foreground(progress.clocks);
-    if (progress.needs_effect && section_transfer(core.state().registers.pc, grant.transport)) {
-      progress.needs_effect = false;
-    }
+  if (application_.timed_instruction(pc) || application_.instruction_pending()) {
+    return {.needs_effect = true};
   }
-  return progress;
+  const auto issued = core.state().progress.instructions;
+  const auto elapsed = advance(core, grant);
+  return {.clocks = static_cast<std::uint32_t>(elapsed),
+          .instructions = static_cast<std::uint32_t>(core.state().progress.instructions - issued)};
 }
 
 SharcStartup::ApplicationProgress SharcStartup::run_native_until(sharc::Core &core,

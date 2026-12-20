@@ -36,7 +36,6 @@
 #include <span>
 #include <sstream>
 #include <stdexcept>
-#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -380,6 +379,13 @@ void McuStartupIo::arm_boundary(std::uint64_t cycles) {
   }
   const auto next_arm_effect = arm_word_publication();
   const bool overlap_arm = next_arm_effect && *next_arm_effect < future_sharc_counter_limit;
+  // An ARM return inside a published word interval is private. Leave the
+  // SHARC cursors intact until a word, peer event or MMIO observer needs them.
+  const auto serial = scheduler_.state().sources[sharc_serial_event].next;
+  if (next_arm_effect && *next_arm_effect > cycles && serial && *serial > cycles &&
+      word_serial_cursor_ && !mcasp_service_due_) {
+    return;
+  }
   dispatch_due_events(cycles, overlap_arm);
 }
 
@@ -1450,14 +1456,16 @@ void McuStartupIo::synchronize_time_access(std::uint32_t base) {
   }
 }
 
-void McuStartupIo::synchronize_sharc_access() {
+void McuStartupIo::synchronize_arm_access(std::uint32_t base) {
   const auto before = std::exchange(arm_io_deadline_, {});
   if (!before) { return; }
   const auto issue = arm_io_issue_cycle(*before);
-  // Apply every earlier event, including a tied event, before changing the
-  // input or observing the device. A short grant may require scalar dispatch.
   arm_cycles_ = issue;
-  dispatch_due_events(issue);
+  // The ARM interval ends at the next timer, controller, interrupt or McASP
+  // publication. Local register accesses can retire independently within it.
+  const bool local = base == aintc_base || base == timer0_base || base == timer1_base ||
+                     base == i2c0_base || base == i2c1_base;
+  if (!local || !word_serial_cursor_ || mcasp_service_due_) { dispatch_due_events(issue); }
   mcu_->request_yield();
 }
 
@@ -1569,7 +1577,7 @@ bool McuStartupIo::swap(void *owner,
   auto &board = *static_cast<McuStartupIo *>(owner);
   const MemoryAccess access{.address = address, .size = width};
   try {
-    board.synchronize_sharc_access();
+    board.synchronize_arm_access(0);
     if (!board.event_faulted()) {
       board.fault_ = McuIoFault{.operation = "swap", .access = access, .cause = {}};
     }
@@ -1620,9 +1628,17 @@ bool McuStartupIo::access(MemoryAccess access, bool writing, std::uint32_t &valu
       ++completed_;
       return true;
     }
-    synchronize_sharc_access();
   }
-  return !event_faulted() && access_device(access, writing, value);
+  auto *const device = std::ranges::find_if(devices_, [access](const Device &mapping) {
+    return access.address >= mapping.base && access.address - mapping.base < mapping.size &&
+           access.size <= mapping.size - (access.address - mapping.base);
+  });
+  synchronize_arm_access(device == devices_.end() ? 0 : device->base);
+  if (event_faulted()) { return false; }
+  if (device != devices_.end()) { return access_device(*device, access, writing, value); }
+  if (null_leaf_bus_cycle(access, writing, value)) { return true; }
+  fault_ = McuIoFault{.operation = writing ? "write" : "read", .access = access, .cause = {}};
+  return false;
 } catch (...) {
 
   fault_ = McuIoFault{
@@ -1637,28 +1653,21 @@ void McuStartupIo::publish_mcasp_clock_for_access(std::uint32_t base) {
   }
 }
 
-bool McuStartupIo::access_device(MemoryAccess access, bool writing, std::uint32_t &value) {
-  const std::string_view operation = writing ? "write" : "read";
-  auto *const device = std::ranges::find_if(devices_, [access](const Device &mapping) {
-    return access.address >= mapping.base && access.address - mapping.base < mapping.size &&
-           access.size <= mapping.size - (access.address - mapping.base);
-  });
-  if (device == devices_.end()) {
-    if (null_leaf_bus_cycle(access, writing, value)) { return true; }
-    fault_ = McuIoFault{.operation = operation, .access = access, .cause = {}};
-    return false;
-  }
-  synchronize_time_access(device->base);
-  publish_mcasp_clock_for_access(device->base);
-  auto &registers = *device->registers;
-  const bool uart_access = device->base == uart1_base;
-  const auto *i2c = device->i2c_controller;
+bool McuStartupIo::access_device(const Device &device,
+                                 MemoryAccess access,
+                                 bool writing,
+                                 std::uint32_t &value) {
+  synchronize_time_access(device.base);
+  publish_mcasp_clock_for_access(device.base);
+  auto &registers = *device.registers;
+  const bool uart_access = device.base == uart1_base;
+  const auto *i2c = device.i2c_controller;
   const auto i2c_pending = i2c != nullptr ? i2c->pending_interrupts() : 0U;
   const bool uart_was_pending = uart_access && uart1_.receive_interrupt();
   const bool uart_was_transmitting = uart_access && uart1_.transmit_active();
-  const MemoryAccess offset{.address = access.address - device->base, .size = access.size};
-  const bool pwm = device->base == ehrpwm0_base;
-  if (pwm || (device->base == syscfg_base && offset.address == Syscfg::cfgchip1_offset)) {
+  const MemoryAccess offset{.address = access.address - device.base, .size = access.size};
+  const bool pwm = device.base == ehrpwm0_base;
+  if (pwm || (device.base == syscfg_base && offset.address == Syscfg::cfgchip1_offset)) {
     const auto cycles = mcu_ != nullptr ? mcu_->state().progress.base_cycles : arm_cycles_;
     synchronize_pwm(cycles);
   }
@@ -1670,7 +1679,7 @@ bool McuStartupIo::access_device(MemoryAccess access, bool writing, std::uint32_
   try {
     if (writing) {
       registers.write(offset, value);
-      if (mcu_ != nullptr && device->yield_after_write) { mcu_->request_yield(); }
+      if (mcu_ != nullptr && device.yield_after_write) { mcu_->request_yield(); }
     } else {
       value = static_cast<std::uint32_t>(registers.read(offset));
     }
@@ -1679,7 +1688,7 @@ bool McuStartupIo::access_device(MemoryAccess access, bool writing, std::uint32_
     throw;
   }
   registers.commit_instruction();
-  publish_device_access(device->base, writing);
+  publish_device_access(device.base, writing);
   if (i2c != nullptr) {
     constexpr std::uint32_t interrupt_vector = 0x28;
     acknowledge_i2c(
