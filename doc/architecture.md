@@ -51,9 +51,10 @@ The ARM drives the shared SPI bus through its original GPIO chip selects. Each t
 
 Readiness and release travel through GPIO and the SHARC FLAG pins. GPIO bank 3 pins 0 and 1 carry release and status for transport 0, and pins 2 and 3 carry the same signals for transport 1. The board samples release at the DSP scheduling boundary and publishes the effective FLAG1 level after the core's register effect becomes visible. Direction, output latch and sampled pad values have independent lifetimes. Known low, high impedance and unknown remain distinct. The wire mapping follows the original programs and the VM profile supplies low levels on undriven handshake inputs. [SHARC FLAG semantics](sharc-flags.txt) · [Processor links](processor-links.txt)
 
-The normal ARM0 launch sends the first boot block to transport 1. The original DSP boot interrupt and clock routine run, and the kernel clears its SRAM. The ARM observes FLAG1, exits its GPIO poll at `0xc0134954`, and reselects transport 1. During the short-word and normal-word upload the ARM services the timer callback at `0xc0159c68` within the interrupted code variant. Its exception return resumes the SPI receive poll at `0xc0175ae4`. Transport 1 executes the finalizer's backward DO, interrupt setup and cache flush. It wakes from IDLE on vector DMA completion, retires the retained second delay slot and enters the live SPI vector. The original RTI returns to `0x8c003`. Four foreground instructions restore the saved SPI vector and return SYSCTL to `0x4`. The DSP then jumps to the uploaded VISA code and calls its clock routine. The compact RTS returns to the second CALL at `0x1c47d4` after 5,361,146 SHARC instructions. [VM execution coverage](coverage.txt)
-
-The second CALL executes the original PMCTL1 write, eight DAG modifier assignments and thirteen read/modify/write groups across the DAI, DPI and PDAP devices. The firmware switches SPI from boot DMA to core receive and configures DAI pin and data routes, then writes SPORT control and DMA parameters. In the normal ARM0 launch, transport 1 runs through PICR, MODE1 bank transitions, IDP configuration and the LIRPTL mask write. It waits for release while the original ARM uploader sends the program to transport 0. The ARM releases both DSPs and runs through GPIO setup, the allocator and the PRU1 software reset. It enters the PRU1 client and writes the first two data words. Both DSPs are in their original foreground loop at `0x1c47d7` and sample FLAG0 low. [VM execution coverage](coverage.txt)
+The original ARM uploader drives both independent SHARC boot DMA endpoints.
+Each SHARC enters its prepared boot vector and runs the uploaded program.
+The VM publishes the effective FLAG state for the original ARM release and
+readiness handshake. [Startup evidence](coverage.txt) · [SHARC adapter](../src/vi/dsp/sharc_startup.cpp)
 
 Isolated replays use the two original OS SPI streams with supplied timing. They compare the 384 DMA vector words for each DSP and 51,755 SRAM cells from 599 ordinary records on transport 1 and 51,869 cells from 607 records on transport 0. They check the tagged P1I return above the deferred loop frame, the PM store that overwrites the loop endpoint, and the restored SPI vector after the second pass. Each replay verifies the VISA clock routine and runs through PMCTL1, DAG, SPORT, IDP and interrupt setup. Both programs drive FLAG1 low, take the wait branch with FLAG0 low and reach the original VISA foreground at `0x1c47d7` after the replay supplies FLAG0 high. [VM execution coverage](coverage.txt)
 
@@ -167,60 +168,16 @@ python3 test/original_four_note_reference.py "$capture" "$log" \
 
 ## Preparation and runtime cost
 
-The ARM and SHARC cores each emit a native unit through their `NativeBuilder`
-interface. The host compiles each unit's LLVM module to an object and releases
-its module before the next unit. The ARM provider materializes each object
-before accepting another unit. The SHARC provider registers the objects before
-symbol lookup resolves branches across units. The SPORT provider applies LLVM
-O3 and reuses matching relocatable objects from the optional native cache.
-Both cores bind their prepared entries before executing an image. On glibc
-the host returns free heap pages
-after preparation.
-The pinned core shares indirect target tables across the sites in each unit.
-The SPORT handler prefix prepares the interrupted MODE1 value and the
-handler's literal value. The VM prepares the straight-line SIMD portion from
-live SRAM in five spans as the guest reaches their entries. Each span uses
-the live MODE1 value. The first also prepares the value after the handler
-sets its SIMD, broadcast and SSE bits. The next image binds the original
-caller and both callable routines from SRAM. The SHARC computes indirect
-targets from its live DAG registers and retires both decoded delay slots.
-The prepared handler includes the mixed-width command-ring loop. A separate
-image binds the later counted phase loop and its three callback entries
-from live SRAM.
-On Linux x86-64 with glibc and LLVM 19, two normal Release launches reached the
-compact DM read in the SPORT P6 handler with peak RSS below 1,963 MiB. From two
-minutes into the first launch through its stop, sampled RSS was 439–748 MiB.
-Earlier ARM preparation paths reached 2,355–2,398 MiB after serial object
-partitioning and exceeded 14 GiB before partitioning.
+The ARM and SHARC cores emit native units through `NativeBuilder`. The host
+compiles each LLVM module to an object and releases the module. Prepared
+images keep their core revision, memory layout and binding identity. The
+ARM startup regression runs two normal launches and records peak RSS. Its
+limits are 3 GiB in Release and 5 GiB with sanitizer instrumentation.
 
 ```sh
 ctest --preset release -V -R '^original_arm0_start$'
 ctest --preset strict -V -R '^original_arm0_start$'
 ```
-
-The Linux startup regression runs the normal command twice and reports the
-peak resident memory. It stops a launch above 3 GiB in Release or 5 GiB with
-sanitizer instrumentation. The former whole-image ARM preparation took
-824 seconds and peaked at 15.5 GiB RSS in an isolated Release process using
-the expanded A1R profile and saved original memory. The normal launcher
-lowers, compiles and links one ARM unit at a time. Each unit keeps its original
-variant and mode in the native binding. The isolated A1R application profile
-first peaked at 3.5 GiB RSS with this path. Removing predicate joins from
-unconditional instructions brought the peak to 3,146,092 KiB in 706 seconds.
-The startup regression invokes the command without JACK and selects the
-reference profile. Its ARM0 entry preparation peaked at 293 MiB from the
-pinned bundle before compact predicate lowering. Its ARM runtime preparation
-with the current pin takes 41 seconds and peaks at 1.05 GiB from saved
-original memory. The regression also measures guest execution and SHARC
-preparation.
-
-In an isolated Linux x86-64 Release comparison, preparing two variants of one
-original SPORT section used 1,416,832 KiB peak RSS with unit emission and
-1,617,088 KiB with whole-image emission. Preparation took about 90 seconds in
-both cases and preserved 76 declared data accesses per variant.
-With the unit-emission prototype and dedicated SHARC threads, two Release
-ARM0 launches reproduced the startup regression boundary at a maximum
-of 2,919.1 MiB RSS.
 
 The SHARC startup adapter binds separate prepared images for the boot kernel, loader setup, record handling, finalizer and restored arithmetic loop. It checks the live P1I vector against the prepared word after DMA and executes the retained delay slot from the earlier image. After RTI it prepares the restored loop from executable SRAM with the live LADDR condition, MODE1 and effective SYSCTL width. The chosen VM response completes the conflicting fetch after the parallel PM write. The next pass uses the replacement word read from SRAM, and the core retains the buffered loop tail across the new binding. The delayed SYSCTL change takes effect through the following real instruction. [SHARC startup adapter](../src/vi/dsp/sharc_startup.cpp) · [Deferred memory response reference](sharc-fetch-memory.txt)
 
