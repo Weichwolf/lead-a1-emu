@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "host/eeprom_file.hpp"
+#include "mcasp_pin_reference.hpp"
 #include "vi/board/cs3_command_port.hpp"
 #include "vi/board/mcu_startup_io.hpp"
 #include "vi/board/serial_eeprom.hpp"
@@ -99,16 +100,18 @@ void configure_mcasp_tdm(lead_a1::Mcasp &device) {
   }
 }
 
-void release_mcasp_tdm(lead_a1::Mcasp &device) {
+void release_mcasp_tdm(lead_a1::Mcasp &device, lead_a1::McaspPinReference &pins) {
   constexpr lead_a1::MemoryAccess rx_control{.address = 0x60, .size = word_bytes};
   constexpr lead_a1::MemoryAccess tx_control{.address = 0xa0, .size = word_bytes};
   constexpr std::uint32_t release_receive = 0x1f;
   constexpr std::uint32_t release_transmit = 0x1f00;
-  static_cast<void>(device.observe({.clock = false, .frame = false, .receive = std::nullopt}));
+  static_cast<void>(
+      pins.observe(device, {.clock = false, .frame = false, .receive = std::nullopt}));
   device.write(rx_control, release_receive);
   device.write(tx_control, release_transmit);
   for (const auto clock : {true, false, true, false, false, false}) {
-    static_cast<void>(device.observe({.clock = clock, .frame = false, .receive = std::nullopt}));
+    static_cast<void>(
+        pins.observe(device, {.clock = clock, .frame = false, .receive = std::nullopt}));
   }
 }
 
@@ -136,34 +139,37 @@ void configure_mcasp_edma(lead_a1::Edma &edma) {
   edma.write(event_enable, 12);
 }
 
-std::uint32_t exchange_mcasp_word(lead_a1::Mcasp &device, std::uint32_t input, bool first_slot) {
+std::uint32_t exchange_mcasp_word(lead_a1::Mcasp &device,
+                                  lead_a1::McaspPinReference &pins,
+                                  std::uint32_t input,
+                                  bool first_slot) {
   std::uint32_t result{};
   constexpr unsigned int word_bits = 32;
   for (unsigned int bit = 0; bit < word_bits; ++bit) {
     const bool frame = first_slot && bit == 0;
     const bool receive = (input & (1U << (word_bits - 1 - bit))) != 0;
     lead_a1::McaspSerialLines lines{.clock = true, .frame = frame, .receive = receive};
-    const auto wire = device.observe(lines);
+    const auto wire = pins.observe(device, lines);
     if (!wire) { throw std::runtime_error("McASP transmitter did not drive the data pin"); }
     result = (result << 1) | static_cast<std::uint32_t>(*wire);
     // Data can change during a held clock. Its next falling edge samples the
     // supplied value exactly once.
     lines.receive = !receive;
     if (bit != 0) {
-      const auto held = device.stable_serial_output(lines);
+      const auto held = pins.stable_serial_output(device, lines);
       require(held && held->data == wire, "McASP refused a settled transmit bit");
     }
-    require(device.observe(lines) == wire, "Held clock changed the transmitted bit");
+    require(pins.observe(device, lines) == wire, "Held clock changed the transmitted bit");
     lines.clock = false;
     lines.receive = receive;
-    static_cast<void>(device.observe(lines));
+    static_cast<void>(pins.observe(device, lines));
     if (first_slot && bit + 1 == word_bits) {
       constexpr lead_a1::MemoryAccess receive_level{.address = 0x101c, .size = word_bytes};
       const auto before = device.read(receive_level);
       constexpr std::uint64_t capacity = 64;
       if (before < capacity) {
-        require(!device.stable_serial_output(lines), "McASP skipped a receive FIFO delivery");
-        static_cast<void>(device.observe(lines));
+        require(!pins.stable_serial_output(device, lines), "McASP skipped a receive FIFO delivery");
+        static_cast<void>(pins.observe(device, lines));
         require(device.read(receive_level) == before + 1, "Held clock lost a received word");
       }
     }
@@ -226,17 +232,25 @@ void check_mcasp_tdm_dma(bool word_events) {
               edma.transfer_fifo(transmit_channel, &bus, McaspDmaFixture::transfer) &&
               !device.dma_requested(true) && !device.dma_requested(false),
           "TX threshold, initial frame or linked frame lost");
-  release_mcasp_tdm(device);
+  lead_a1::McaspPinReference pins;
+  release_mcasp_tdm(device, pins);
   constexpr std::uint32_t input_pattern = 0xa5000041;
   constexpr unsigned int active_slots = 8;
   constexpr unsigned int frame_slots = 12;
   constexpr unsigned int frame_count = 4;
-  const auto exchange = word_events ? transfer_mcasp_word : exchange_mcasp_word;
   std::array<std::uint32_t, dma_frame_words> expected{};
   for (unsigned int frame = 0; frame < frame_count; ++frame) {
     for (unsigned int slot = 0; slot < frame_slots; ++slot) {
       const auto word = input_pattern ^ (frame << 24) ^ (slot << 8);
-      const auto observed = exchange(device, word, slot == 0);
+      const auto observed = word_events ? transfer_mcasp_word(device, word, slot == 0)
+                                        : exchange_mcasp_word(device, pins, word, slot == 0);
+      if (word_events && frame == 0 && slot == 0) {
+        require(device.private_tdm_words() == frame_slots - 1,
+                "FIFO capacity should admit the rest of the frame");
+      }
+      if (word_events && frame == frame_count - 1 && slot == active_slots - 3) {
+        require(device.private_tdm_words() == 0, "The next TX refill must publish a DMA request");
+      }
       if (slot < active_slots) {
         const auto index = (frame * active_slots) + slot;
         require(observed == bus.outgoing[index], "McASP transmit word or order mismatch");
@@ -259,10 +273,11 @@ void check_mcasp_tdm_dma(bool word_events) {
           "RX frame lost active slots, PaRAM progression or FIFO occupancy");
   const lead_a1::McaspSerialLines unresolved{.clock = false, .frame = {}, .receive = false};
   for (unsigned int sample = 0; sample < 2; ++sample) {
-    require(!device.stable_serial_output(unresolved), "McASP certified unresolved frame timing");
+    require(!pins.stable_serial_output(device, unresolved),
+            "McASP certified unresolved frame timing");
     bool refused = false;
     try {
-      static_cast<void>(device.observe(unresolved));
+      static_cast<void>(pins.observe(device, unresolved));
     } catch (const std::runtime_error &error) {
       refused = std::string_view(error.what()) == "Unresolved McASP TDM timing pins";
     }
@@ -273,16 +288,17 @@ void check_mcasp_tdm_dma(bool word_events) {
 void check_mcasp_held_sample_after_dma() {
   lead_a1::Mcasp device;
   configure_mcasp_tdm(device);
-  release_mcasp_tdm(device);
+  lead_a1::McaspPinReference pins;
+  release_mcasp_tdm(device, pins);
 
   constexpr lead_a1::McaspSerialLines held{.clock = false, .frame = false, .receive = {}};
-  require(device.observe(held) == false && device.stable_serial_output(held),
+  require(pins.observe(device, held) == false && pins.stable_serial_output(device, held),
           "McASP did not settle before a transmit DMA write");
   constexpr std::array<std::uint32_t, 1> outgoing{0x80000000U};
   constexpr lead_a1::MemoryAccess write_level{.address = 0x1014, .size = word_bytes};
   device.dma_write(outgoing);
-  require(device.read(write_level) == 1 && !device.stable_serial_output(held) &&
-              device.observe(held) == false && device.read(write_level) == 0,
+  require(device.read(write_level) == 1 && !pins.stable_serial_output(device, held) &&
+              pins.observe(device, held) == false && device.read(write_level) == 0,
           "Held serial output reused the state before a transmit DMA write");
 
   constexpr unsigned int frame_slots = 12;
@@ -290,19 +306,19 @@ void check_mcasp_held_sample_after_dma() {
   for (unsigned int frame = 0; frame < overflowing_frames; ++frame) {
     for (unsigned int slot = 0; slot < frame_slots; ++slot) {
       const auto word = outgoing.front() | (frame << 8) | slot;
-      static_cast<void>(exchange_mcasp_word(device, word, slot == 0));
+      static_cast<void>(exchange_mcasp_word(device, pins, word, slot == 0));
     }
   }
   constexpr lead_a1::MemoryAccess read_level{.address = 0x101c, .size = word_bytes};
   constexpr std::size_t capacity = 64;
-  require(device.read(read_level) == capacity && device.stable_serial_output(held),
+  require(device.read(read_level) == capacity && pins.stable_serial_output(device, held),
           "McASP receive FIFO must hold its pending word while full");
   std::array<std::uint32_t, 1> first{};
   device.dma_read(first);
   require(first.front() == outgoing.front() && device.read(read_level) == capacity - 1 &&
-              !device.stable_serial_output(held),
+              !pins.stable_serial_output(device, held),
           "McASP did not expose the receive FIFO space");
-  static_cast<void>(device.observe(held));
+  static_cast<void>(pins.observe(device, held));
   require(device.read(read_level) == capacity, "Held serial output skipped the pending RX word");
   std::array<std::uint32_t, capacity> remaining{};
   device.dma_read(remaining);
@@ -1393,9 +1409,9 @@ void check_mcasp_clock_gpio() {
                 "McASP pin sample requires the supplied ACLKX GPIO input",
             "McASP lost the reason for refusing the missing clock sample");
   }
-  port.sample_aclkx(false);
+  port.publish_aclkx_level(false);
   require(port.read(pin_input) == 0, "McASP did not expose the low ACLKX sample");
-  port.sample_aclkx(true);
+  port.publish_aclkx_level(true);
   require(port.read(pin_input) == aclkx_pin && port.read(pin_direction) == 0,
           "McASP did not expose the high ACLKX GPIO input");
 }
@@ -1456,12 +1472,14 @@ void check_mcasp_transaction() {
   constexpr std::uint32_t fifo_reset = 0x1004;
   constexpr std::uint32_t fifo_configuration = 0x0502;
   lead_a1::Mcasp device;
+  const lead_a1::McaspPinReference pins{};
   const lead_a1::McaspSerialLines reset_lines{};
-  const auto reset_output = device.stable_serial_output(reset_lines);
+  const auto reset_output = pins.stable_serial_output(device, reset_lines);
   require(reset_output && !reset_output->data, "Held reset pins should leave the output undriven");
   device.begin_instruction();
   device.write(receive_fifo, fifo_configuration);
-  require(!device.stable_serial_output(reset_lines), "McASP certified a staged CPU transaction");
+  require(!pins.stable_serial_output(device, reset_lines),
+          "McASP certified a staged CPU transaction");
   require(device.read(receive_fifo) == fifo_configuration, "McASP lost the staged settings");
   device.abort_instruction();
   require(device.read(receive_fifo) == fifo_reset, "Aborted McASP settings survived");
@@ -1551,15 +1569,19 @@ void check_mcasp_serializer_release() {
   device.write(data_port, 2);
   device.write(receive_status, status_bits);
   device.write(transmit_status, status_bits);
-  device.sample_aclkx(false);
+  lead_a1::McaspPinReference pins;
+  lead_a1::McaspPinReference::sample_aclkx(device, false);
   device.write(receive, release_receive);
   device.write(transmit, release_transmit);
   const lead_a1::McaspSerialLines held_low{.clock = false, .frame = {}, .receive = {}};
-  require(!device.stable_serial_output(held_low), "McASP skipped the control synchronization");
+  require(!pins.stable_serial_output(device, held_low),
+          "McASP skipped the control synchronization");
   require(device.read(receive) == release_receive && device.read(transmit) == release_transmit &&
               device.read(global) == 0,
           "McASP alias readback must precede the synchronized release");
-  for (const auto level : {true, false, true, true, false}) { device.sample_aclkx(level); }
+  for (const auto level : {true, false, true, true, false}) {
+    lead_a1::McaspPinReference::sample_aclkx(device, level);
+  }
   require(device.read(global) == (release_receive | release_transmit) &&
               device.read(transmit_status) == data_ready && device.read(receive_status) == 0 &&
               device.read(tx_serializer) == (serializer_transmit_idle_low | buffer_ready) &&
@@ -1572,9 +1594,9 @@ void check_mcasp_serializer_release() {
           "Clearing status must preserve the serializer buffer state");
   device.abort_instruction();
   require(device.read(transmit_status) == data_ready, "Aborted status clear survived");
-  require(!device.stable_serial_output(held_low), "McASP skipped a transmit FIFO refill");
-  static_cast<void>(device.observe(held_low));
-  device.sample_aclkx(true);
+  require(!pins.stable_serial_output(device, held_low), "McASP skipped a transmit FIFO refill");
+  static_cast<void>(pins.observe(device, held_low));
+  lead_a1::McaspPinReference::sample_aclkx(device, true);
   require(device.read(transmit_status) == 0 &&
               device.read(tx_serializer) == serializer_transmit_idle_low &&
               device.read(write_level) == 1,

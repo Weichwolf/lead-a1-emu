@@ -63,7 +63,6 @@ constexpr std::uint32_t status_dma_error = 1U << 7;
 constexpr std::uint32_t interrupt_aligned_status = 0x37;
 constexpr unsigned int dma_error_enable_shift = 4;
 constexpr unsigned int tdm_slots = 12;
-constexpr unsigned int tdm_word_bits = 32;
 constexpr std::uint32_t tdm_active_mask = 0xff;
 constexpr std::uint32_t serializer_base = 0x180;
 constexpr std::uint32_t serializer_limit = 0x1c0;
@@ -138,17 +137,12 @@ std::optional<std::uint32_t> Mcasp::receive_fifo_input() const noexcept {
                                                                 : std::nullopt;
 }
 
-std::optional<bool> Mcasp::serial_output() const noexcept {
-  return (latched_control_ & transmit_frame) != 0 ? std::optional{tdm_.output} : std::nullopt;
-}
-
 bool Mcasp::serial_fifo_service_pending() const noexcept {
   return transmit_refill_required() || receive_fifo_input().has_value();
 }
 
 void Mcasp::service_serial_fifos() {
   if (pending_) { throw std::logic_error("McASP FIFO service during an instruction"); }
-  held_output_.reset();
   if (transmit_refill_required()) {
     current_.transmit_buffer = current_.transmit_words[current_.transmit_head];
     current_.transmit_head = (current_.transmit_head + 1) % current_.transmit_words.size();
@@ -167,24 +161,6 @@ void Mcasp::service_serial_fifos() {
 
 void Mcasp::publish_aclkx_level(bool level) noexcept {
   clock_ = level;
-  held_output_.reset();
-}
-
-void Mcasp::sample_aclkx(std::optional<bool> input) {
-  const bool rising = clock_ == false && input == true;
-  if (!input) {
-    clock_.reset();
-    held_output_.reset();
-    return;
-  }
-  service_serial_fifos();
-  clock_ = input;
-  if (latched_control_ == current_.requested_control) { return; }
-  if (current_.sync_edges != 0) {
-    if (rising) { --current_.sync_edges; }
-    return;
-  }
-  if (--current_.sync_ticks == 0) { latch_serial_controls(); }
 }
 
 void Mcasp::latch_serial_controls() noexcept {
@@ -229,72 +205,21 @@ void Mcasp::advance_serial_controls(bool clock_level, SerialControlWait elapsed)
   if ((latched_control_ & (receive_frame | transmit_frame)) == 0) {
     tdm_.active = false;
     tdm_.word_started = false;
-    tdm_.output = false;
   }
   clock_ = clock_level;
-  held_output_.reset();
-}
-
-std::optional<Mcasp::StableSerialOutput>
-Mcasp::stable_serial_output(McaspSerialLines lines) const noexcept {
-  if (pending_ || lines.clock != clock_ || lines.frame != tdm_.frame ||
-      latched_control_ != current_.requested_control ||
-      (lines.clock && serial_fifo_service_pending())) {
-    return {};
-  }
-  if ((latched_control_ & (receive_frame | transmit_frame)) == 0) {
-    if (tdm_.active || tdm_.word_started || tdm_.output) { return {}; }
-  } else if (!lines.clock || !lines.frame) {
-    return {};
-  }
-  return StableSerialOutput{.data = serial_output()};
-}
-
-std::optional<bool> Mcasp::observe(McaspSerialLines lines) {
-  if (held_output_ && lines.clock == clock_ && lines.frame == tdm_.frame) {
-    return held_output_->data;
-  }
-  const auto previous_clock = clock_;
-  sample_aclkx(lines.clock);
-  const auto previous_frame = tdm_.frame;
-  tdm_.frame = lines.frame;
-  if ((latched_control_ & (receive_frame | transmit_frame)) == 0) {
-    tdm_.active = false;
-    tdm_.word_started = false;
-    tdm_.output = false;
-    held_output_ = stable_serial_output(lines);
-    return {};
-  }
-  if (!lines.clock || !lines.frame) {
-    throw std::runtime_error("Unresolved McASP TDM timing pins");
-  }
-  if (previous_frame == false && lines.frame == true) { start_serial_frame(); }
-  if (tdm_.active && previous_clock == true && lines.clock == false) {
-    if (receives_current_slot()) {
-      if (!lines.receive) { throw std::runtime_error("Unresolved McASP TDM receive bit"); }
-      tdm_.receive_word = (tdm_.receive_word << 1) | static_cast<std::uint32_t>(*lines.receive);
-    }
-    if (++tdm_.bit == tdm_word_bits) { finish_serial_word(tdm_.receive_word); }
-  } else if (tdm_.active && previous_clock == false && lines.clock == true) {
-    if (tdm_.bit == 0) { start_serial_word(); }
-    tdm_.output = ((tdm_.transmit_word >> (tdm_word_bits - 1 - tdm_.bit)) & 1U) != 0;
-  }
-  held_output_ = stable_serial_output(lines);
-  return serial_output();
 }
 
 std::optional<std::uint32_t> Mcasp::begin_tdm_word(bool frame_start) {
   const bool boundary = frame_start ? !tdm_.active : tdm_.active;
   if (pending_ || latched_control_ != current_.requested_control ||
       (latched_control_ & (receive_frame | transmit_frame)) == 0 || tdm_.word_started ||
-      tdm_.bit != 0 || !boundary) {
+      !boundary) {
     throw std::runtime_error("McASP TDM word start requires a settled frame boundary");
   }
   if (((latched_control_ & receive_frame) != 0 && !external_tdm(current_.receive_format)) ||
       ((latched_control_ & transmit_frame) != 0 && !external_tdm(current_.transmit_format))) {
     throw std::runtime_error("Unsupported McASP TDM word format");
   }
-  held_output_.reset();
   if (frame_start) {
     start_serial_frame();
   } else {
@@ -305,14 +230,12 @@ std::optional<std::uint32_t> Mcasp::begin_tdm_word(bool frame_start) {
 
 void Mcasp::complete_tdm_word(std::optional<std::uint32_t> received) {
   if (pending_ || latched_control_ != current_.requested_control || !tdm_.active ||
-      !tdm_.word_started || tdm_.bit != 0 ||
-      (latched_control_ & (receive_frame | transmit_frame)) == 0) {
+      !tdm_.word_started || (latched_control_ & (receive_frame | transmit_frame)) == 0) {
     throw std::runtime_error("McASP TDM word completion requires a settled open word");
   }
   if (receives_current_slot() && !received) {
     throw std::runtime_error("Unresolved McASP TDM receive word");
   }
-  held_output_.reset();
   finish_serial_word(received.value_or(0));
 }
 
@@ -323,7 +246,6 @@ bool Mcasp::receives_current_slot() const noexcept {
 void Mcasp::start_serial_frame() {
   if (tdm_.active) { throw std::runtime_error("McASP frame sync interrupted an active frame"); }
   tdm_.slot = 0;
-  tdm_.bit = 0;
   tdm_.active = true;
   tdm_.receiving = (latched_control_ & receive_frame) != 0;
   tdm_.transmitting = (latched_control_ & transmit_frame) != 0;
@@ -333,12 +255,8 @@ void Mcasp::start_serial_frame() {
 }
 
 void Mcasp::start_serial_word() {
-  if (tdm_.bit != 0) { return; }
   const bool selected = (tdm_active_mask & (1U << tdm_.slot)) != 0;
-  // A frame edge and the first rising clock may both qualify this word.
-  if (tdm_.word_started) { return; }
   tdm_.word_started = true;
-  tdm_.receive_word = 0;
   tdm_.transmit_word = 0;
   if (tdm_.transmitting && selected) {
     if (current_.transmit_buffer) {
@@ -349,7 +267,6 @@ void Mcasp::start_serial_word() {
       current_.transmit_status |= status_overrun_or_underrun;
     }
   }
-  tdm_.output = (tdm_.transmit_word >> (tdm_word_bits - 1)) != 0;
 }
 
 void Mcasp::finish_serial_word(std::uint32_t received) {
@@ -361,12 +278,8 @@ void Mcasp::finish_serial_word(std::uint32_t received) {
       current_.receive_status |= status_data_ready;
     }
   }
-  tdm_.bit = 0;
   tdm_.word_started = false;
-  if (++tdm_.slot == tdm_slots) {
-    tdm_.active = false;
-    tdm_.output = false;
-  }
+  if (++tdm_.slot == tdm_slots) { tdm_.active = false; }
 }
 
 std::uint64_t Mcasp::read(MemoryAccess access) {
@@ -471,7 +384,6 @@ void Mcasp::configure_fifo(State &state, bool transmitting, std::uint32_t value)
 
 void Mcasp::write(MemoryAccess access, std::uint64_t value) {
   if (access.size != word_bytes) { throw std::runtime_error("Invalid McASP register width"); }
-  held_output_.reset();
   auto &state = pending_ ? *pending_ : current_;
   if (const auto mask = control_mask(access.address); mask != 0) {
     request_reset(state,
@@ -583,7 +495,6 @@ void Mcasp::dma_read(std::span<std::uint32_t> words) {
       words.size() > current_.receive_level) {
     throw std::runtime_error("McASP receive FIFO cannot supply the DMA frame");
   }
-  held_output_.reset();
   for (auto &word : words) {
     word = current_.receive_words[current_.receive_head];
     current_.receive_head = (current_.receive_head + 1) % current_.receive_words.size();
@@ -594,7 +505,6 @@ void Mcasp::dma_read(std::span<std::uint32_t> words) {
 void Mcasp::begin_instruction() {
   if (pending_) { throw std::logic_error("Nested McASP transaction"); }
   pending_ = current_;
-  held_output_.reset();
 }
 
 void Mcasp::commit_instruction() noexcept {
