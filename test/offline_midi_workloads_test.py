@@ -110,6 +110,16 @@ def verify_fixture_capture():
         assert result["realtime_factor"] == 0.000625
         assert result["sharc_reference_serial_dispatches"] == {"startup": 11, "render": 22}
         assert result["scheduled_sharc_tdm_slots"] == {"startup": 33, "render": 44}
+        log.write_text(output.replace("startup=11 render=22", "startup=0 render=0"))
+        verify_capture(workload, dac, log, require_zero_sharc_reference_dispatches=True)
+        for dispatches in ("startup=11 render=0", "startup=0 render=22"):
+            log.write_text(output.replace("startup=11 render=22", dispatches))
+            try:
+                verify_capture(workload, dac, log, require_zero_sharc_reference_dispatches=True)
+            except ValueError as error:
+                assert "SHARC reference serial dispatches" in str(error)
+            else:
+                raise AssertionError("A reference serial dispatch was accepted")
         for data, text in ((records[:-1], output), (records[:24] * 3, output),
                            (records, output.replace("byte 60", "byte 61"))):
             dac.write_bytes(data)

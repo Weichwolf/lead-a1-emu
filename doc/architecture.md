@@ -128,6 +128,21 @@ For throughput, omit the optional trace path and use a fresh DAC capture name.
 The fixture reports elapsed time after readiness. Measure cold preparation and
 warm startup separately.
 
+Run the matched Lead A1 and Blofeld scores with a prepared cache for each
+engine. Select the same workload names and repeat count for comparisons.
+
+```sh
+python3 test/offline_workload_matrix.py build/release/original-offline-ram \
+  --output "$matrix" --run "$firmware" "$eeprom" --cache-state warm \
+  --blofeld "$blofeld" "$profile" --blofeld-cache-state warm \
+  --require-zero-sharc-reference-dispatches --repeat 3 \
+  --workload idle --workload single --workload four-note \
+  --workload chords-pedal --workload voice-pressure --workload midi-stress
+```
+
+The two four-slot scores also require `--multi-eeprom` and
+`--blofeld-multi-profile` with parts mapped to MIDI channels 1–4.
+
 ## Preparation and runtime cost
 
 The ARM and SHARC cores each emit a native unit through their `NativeBuilder`

@@ -2138,6 +2138,9 @@ ID  State    Current evidence / remaining work
              The shared matrix can run both renderers sequentially and
              report median and range for each repeated score. It checks full
              stamped DAC or WAV identity and readiness within each engine.
+             Use --require-zero-sharc-reference-dispatches for all current
+             Lead A1 loads. The matrix rejects any reference serial dispatch
+             from the original entry to readiness or during rendering.
              The Blofeld verifier passed all 30 recorded Desktop OS 1.25
              captures across six scores. Four-part Blofeld and four-slot
              Lead A1 profiles require separate qualification.
