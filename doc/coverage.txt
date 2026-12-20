@@ -2213,6 +2213,19 @@ ID  State    Current evidence / remaining work
              35 CCLK. Rendering takes 613.679 s, or 0.000278104x real time,
              with detailed tracing disabled. The earlier Linux reference
              takes 682.300 s.
+             A macOS comparison uses ARMv5 786b48b, SHARC 96b0b76 and
+             the same diagnostic LLVM 19 preparation for both revisions.
+             It streams the initial VISA image and uses an O1 IR pipeline
+             and unoptimized code generation for large SHARC units.
+             Both the direct-word baseline c3fccff and candidate e5e6f29
+             reach tick 88,564,249, consume 27 UART1 bytes and reproduce
+             all 8,192 stamped reference DAC frames and 147,552 TDM slots.
+             Both log zero legacy SPORT pad dispatches during startup and
+             rendering. The single post-readiness measurement is 219.972 s
+             for the baseline (0.000775856x) and 225.085 s for the candidate
+             (0.000758232x). Startup takes 466.789 s and 173.268 s with
+             different starting cache contents. Warm repeats and the
+             standard compiler configuration remain to be verified.
              The detailed journal run matches 147,551 complete four-lane
              TDM slots and 1,772,678 ordered FLAG, boot DMA, application
              DMA, UART and DAC effects through board tick 166,395,810.
