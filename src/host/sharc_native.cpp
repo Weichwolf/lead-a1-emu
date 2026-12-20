@@ -116,7 +116,7 @@ private:
 
   static bool reuse(void *owner, std::string_view name) {
     auto &self = *static_cast<SharcObjects *>(owner);
-    const auto &cache = detail::native_object_cache();
+    const auto &cache = detail::native_object_cache(detail::NativeObjectCore::sharc);
     if (!cache.enabled()) { return false; }
     auto object = cache.load(self.key(name));
     if (!object || !has_text_export(*object,
@@ -145,7 +145,7 @@ private:
     optimize(*module, *self.machine_);
     auto &compile = self.jit_->getIRCompileLayer().getCompiler();
     auto object = unwrap(compile(*module));
-    const auto &cache = detail::native_object_cache();
+    const auto &cache = detail::native_object_cache(detail::NativeObjectCore::sharc);
     if (cache.enabled()) { cache.store(self.key(name), *object); }
     check(self.jit_->addObjectFile(std::move(object)));
     detail::release_compiler_heap();

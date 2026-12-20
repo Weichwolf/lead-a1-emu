@@ -78,7 +78,7 @@ private:
   static void emit(void *owner, std::string_view name, std::span<const std::byte> bitcode) {
     auto &self = *static_cast<ArmObjects *>(owner);
     auto object = self.compile(name, bitcode);
-    const auto &cache = detail::native_object_cache();
+    const auto &cache = detail::native_object_cache(detail::NativeObjectCore::armv5);
     if (cache.enabled()) { cache.store(self.key(name), *object); }
     check(self.jit_->addObjectFile(std::move(object)));
     detail::release_compiler_heap();
@@ -87,7 +87,7 @@ private:
 
   static bool reuse(void *owner, std::string_view name) {
     auto &self = *static_cast<ArmObjects *>(owner);
-    const auto &cache = detail::native_object_cache();
+    const auto &cache = detail::native_object_cache(detail::NativeObjectCore::armv5);
     if (!cache.enabled()) { return false; }
     auto object = cache.load(self.key(name));
     if (!object) { return false; }
