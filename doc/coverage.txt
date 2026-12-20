@@ -2198,21 +2198,24 @@ ID  State    Current evidence / remaining work
              workload still needs qualification. The direct SPORT, McASP
              and DAC word fixture checks FIFO and stamped audio output,
              ordered RAM grants and a 371-CCLK quiet interval against the
-             bit-level reference. The Linux prototype with SHARC 96b0b76
-             reaches readiness at board tick 88,564,249, commits all 27
-             UART1 bytes and matches 8,192 stamped DAC frames. It processes
-             147,552 direct TDM slots with zero legacy SPORT pad dispatches.
-             The longest native DSP grant is 35 CCLK. Rendering takes
-             609.167 s, or 0.000280164x real time, with detailed tracing
-             disabled. The matched Linux reference takes 682.300 s.
-             The same direct-schedule prototype matches 147,551 complete
-             four-lane TDM slots and 1,772,678 ordered FLAG, boot DMA,
-             application DMA, UART and DAC effects through board tick
-             166,395,810. The trace stops before the final slot completes.
-             Two headless JACK launches match 2,417 nonzero stereo DAC
-             frames each. The first signal follows the host note by
-             14.155 s and 8.533 s. The VM reports 21,716 and 15,494
-             underfilled callbacks, respectively.
+             bit-level reference. With the whole-word SRAM journal and
+             SHARC 96b0b76, the Linux VM reaches readiness at board tick
+             88,564,249, commits 27 UART1 bytes and matches 8,192 stamped
+             DAC frames. It processes 147,552 direct TDM slots with zero
+             legacy SPORT pad dispatches. The longest native DSP grant is
+             35 CCLK. Rendering takes 613.679 s, or 0.000278104x real time,
+             with detailed tracing disabled. The earlier Linux reference
+             takes 682.300 s.
+             The detailed journal run matches 147,551 complete four-lane
+             TDM slots and 1,772,678 ordered FLAG, boot DMA, application
+             DMA, UART and DAC effects through board tick 166,395,810.
+             The trace stops before the final slot completes. In the
+             render phase the calendar publishes 729,499 paired native
+             windows and discards 2,347,066.
+             Two headless JACK launches of the direct-schedule prototype
+             match 2,417 nonzero stereo DAC frames each. The first signal
+             follows the host note by 14.155 s and 8.533 s. The VM reports
+             21,716 and 15,494 underfilled callbacks, respectively.
              VM 6d919ba repeats the Slot A E4 note and release after
              restart on isolated 48 kHz JACK dummy servers. Its two
              launches match 2,418 and 2,419 nonzero stereo DAC frames.
