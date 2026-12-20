@@ -52,22 +52,27 @@ bool same_variant(const sharc::CodeVariant &lhs, const sharc::CodeVariant &rhs) 
 }
 
 sharc::NativeImage SportImageCache::get(sharc::CodeVariant variant,
-                                        std::vector<std::uint32_t> contexts) {
+                                        std::vector<std::uint32_t> contexts,
+                                        const DeclareBoundaries &declare) {
   const auto address = variant.entries.at(0);
   const auto existing = entries_.find(address);
+  const bool derived_boundaries = static_cast<bool>(declare);
   if (existing != entries_.end() && existing->second.contexts == contexts &&
+      existing->second.derived_boundaries == derived_boundaries &&
       same_variant(existing->second.variant, variant)) {
     return existing->second.image;
   }
 
-  const bool owner_boundaries = !variant.owner_boundaries.empty();
+  sharc::CodeImage code{.variants = {variant}, .transitions = {}};
+  if (declare) { declare(code); }
+  const bool owner_boundaries = !code.variants.front().owner_boundaries.empty();
   auto image = prepare_sharc(
-      {.variants = {variant}, .transitions = {}},
-      {.callbacks = {}, .mode1_contexts = contexts, .owner_io_boundaries = owner_boundaries});
+      code, {.callbacks = {}, .mode1_contexts = contexts, .owner_io_boundaries = owner_boundaries});
   auto inserted = entries_.insert_or_assign(address,
                                             Entry{.variant = std::move(variant),
                                                   .contexts = std::move(contexts),
-                                                  .image = std::move(image)});
+                                                  .image = std::move(image),
+                                                  .derived_boundaries = derived_boundaries});
   return inserted.first->second.image;
 }
 

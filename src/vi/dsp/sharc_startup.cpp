@@ -874,9 +874,10 @@ void SharcStartup::prepare_sport_handler(sharc::Core &core,
     }
   }
   const auto variant_id = variant.id;
-  sharc::CodeImage code{.variants = {std::move(variant)}, .transitions = {}};
-  application_boundaries(code, transport, entry);
-  const auto image = sport_images_.get(std::move(code.variants.front()), std::move(contexts));
+  const auto image = sport_images_.get(
+      std::move(variant), std::move(contexts), [this, transport, entry](sharc::CodeImage &code) {
+        application_boundaries(code, transport, entry);
+      });
   if (!body_end) {
     bind_word({.address = sport_vector.first,
                .value = memory_.read({.address = sport_vector.first, .width = SharcWidth::wide48},

@@ -2335,6 +2335,17 @@ ID  State    Current evidence / remaining work
              166,395,810. Of the 2,347,066 discarded paired windows during
              playback, 2,037,287 have an earlier DSP retirement boundary
              and 309,779 cross an ARM boundary.
+             On Apple Silicon VM 5697d69 with the same core pins reaches
+             the same readiness and reproduces all 8,192 stamped stereo
+             frames and 27 UART1 bytes. With a partially populated cache,
+             readiness takes 194.945 s and builds 27 SHARC and zero ARM
+             objects. The trace-free replay takes 244.885 s for 0.170667 s
+             of PCM (0.000696925x), with no native object emissions during
+             rendering and no reference serial dispatches in either phase.
+             The render still records 42,190,506 SHARC and 23,781,613
+             serial calendar dispatches. This single run shares the Mac
+             with local builds. Cold preparation, zero periodic dispatch
+             and the 4x requirement remain open.
              Two fresh normal JACK launches repeat that readiness and
              process nine MIDI bytes each. In both runs, 2,424 nonzero
              original stereo DAC frames match JACK exactly, and the
