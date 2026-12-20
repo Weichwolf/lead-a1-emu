@@ -145,6 +145,10 @@ The two four-slot scores also require `--multi-eeprom` and
 The manifest records the requested cache setup. The capture records native
 object builds for ARM and SHARC separately before and after readiness. A
 warm render has zero object builds during the timed render interval.
+On Apple Silicon, SHARC units of at least 256 KiB of bitcode or 1,024 entry
+blocks use O1 and FastISel for new objects. Existing O3 objects remain the
+first cache choice. This limits cold preparation of the large SPORT units
+while preserving the core image and its exact arithmetic options.
 
 The production scheduler target follows Blofeld's owner publication model.
 ARM and the two SHARCs each execute to the earliest of their own visible

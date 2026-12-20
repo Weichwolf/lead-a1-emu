@@ -12,6 +12,7 @@
 #include <llvm/Analysis/CGSCCPassManager.h>
 #include <llvm/Analysis/LoopAnalysisManager.h>
 #include <llvm/Bitcode/BitcodeReader.h>
+#include <llvm/ExecutionEngine/Orc/CompileUtils.h>
 #include <llvm/ExecutionEngine/Orc/IRCompileLayer.h>
 #include <llvm/ExecutionEngine/Orc/JITTargetMachineBuilder.h>
 #include <llvm/ExecutionEngine/Orc/LLJIT.h>
@@ -57,12 +58,16 @@ std::atomic<std::uint64_t> compiled_objects{};
 
 constexpr std::string_view optimized_pipeline = "sharc-exact-streamed-o3-v1";
 constexpr std::string_view scalar_pipeline = "sharc-exact-streamed-scalar-v1";
+constexpr std::string_view bounded_darwin_pipeline = "sharc-preparation-pilot-o1-fastisel-v1";
 
 bool uses_scalar_pipeline(const llvm::Triple &target) {
   return target.isOSLinux() && target.getArch() == llvm::Triple::x86_64;
 }
 
-void optimize(llvm::Module &module, llvm::TargetMachine &machine, bool use_scalar_pipeline) {
+void optimize(llvm::Module &module,
+              llvm::TargetMachine &machine,
+              bool use_scalar_pipeline,
+              llvm::OptimizationLevel level) {
   llvm::LoopAnalysisManager loops;
   llvm::FunctionAnalysisManager functions;
   llvm::CGSCCAnalysisManager calls;
@@ -73,9 +78,8 @@ void optimize(llvm::Module &module, llvm::TargetMachine &machine, bool use_scala
   passes.registerFunctionAnalyses(functions);
   passes.registerLoopAnalyses(loops);
   passes.crossRegisterProxies(loops, functions, calls, modules);
-  auto pipeline = use_scalar_pipeline
-                      ? passes.buildO0DefaultPipeline(llvm::OptimizationLevel::O0)
-                      : passes.buildPerModuleDefaultPipeline(llvm::OptimizationLevel::O3);
+  auto pipeline = use_scalar_pipeline ? passes.buildO0DefaultPipeline(llvm::OptimizationLevel::O0)
+                                      : passes.buildPerModuleDefaultPipeline(level);
   if (use_scalar_pipeline) {
     llvm::FunctionPassManager scalars;
     scalars.addPass(llvm::SROAPass(llvm::SROAOptions::PreserveCFG));
@@ -97,6 +101,14 @@ llvm::orc::JITTargetMachineBuilder configure_target() {
                                 ? llvm::CodeGenOptLevel::None
                                 : llvm::CodeGenOptLevel::Aggressive);
   return target;
+}
+
+std::unique_ptr<llvm::orc::TMOwningSimpleCompiler>
+configure_bounded_darwin_compiler(llvm::orc::JITTargetMachineBuilder target) {
+  target.setCodeGenOptLevel(llvm::CodeGenOptLevel::None);
+  auto machine = unwrap(target.createTargetMachine());
+  machine->setGlobalISel(false);
+  return std::make_unique<llvm::orc::TMOwningSimpleCompiler>(std::move(machine));
 }
 
 bool has_text_export(const llvm::MemoryBuffer &buffer,
@@ -143,6 +155,7 @@ private:
     const auto &cache = detail::native_object_cache(detail::NativeObjectCore::sharc);
     if (!cache.enabled()) { return false; }
     return self.reuse_cached(cache, name, optimized_pipeline) ||
+           (self.darwin_aarch64_ && self.reuse_cached(cache, name, bounded_darwin_pipeline)) ||
            (self.use_scalar_pipeline_ && self.reuse_cached(cache, name, scalar_pipeline));
   }
 
@@ -172,13 +185,27 @@ private:
     if (entry == nullptr || entry->isDeclaration() || !entry->hasPrefixData()) {
       throw std::runtime_error("Missing native SHARC entry or prefix: " + std::string(name));
     }
-    optimize(*module, *self.machine_, self.use_scalar_pipeline_);
+    // Oversized Mach-O units make aggressive register allocation dominate
+    // firmware startup. Keep O3 for the ordinary units and reuse its cached
+    // output first when a previous run already generated it.
+    constexpr auto bounded_bitcode_bytes = std::size_t{256} << 10U;
+    constexpr std::size_t bounded_block_count = 1'024;
+    const bool bounded = self.darwin_aarch64_ && (bitcode.size() >= bounded_bitcode_bytes ||
+                                                  entry->size() >= bounded_block_count);
+    optimize(*module,
+             *self.machine_,
+             self.use_scalar_pipeline_,
+             bounded ? llvm::OptimizationLevel::O1 : llvm::OptimizationLevel::O3);
+    if (bounded && !self.bounded_compiler_) {
+      self.bounded_compiler_ = configure_bounded_darwin_compiler(self.target_);
+    }
     auto &compile = self.jit_->getIRCompileLayer().getCompiler();
-    auto object = unwrap(compile(*module));
+    auto object = bounded ? unwrap((*self.bounded_compiler_)(*module)) : unwrap(compile(*module));
     compiled_objects.fetch_add(1, std::memory_order_relaxed);
     const auto &cache = detail::native_object_cache(detail::NativeObjectCore::sharc);
     if (cache.enabled()) {
-      const auto pipeline = self.use_scalar_pipeline_ ? scalar_pipeline : optimized_pipeline;
+      auto pipeline = self.use_scalar_pipeline_ ? scalar_pipeline : optimized_pipeline;
+      if (bounded) { pipeline = bounded_darwin_pipeline; }
       cache.store(self.key(name, pipeline), *object);
     }
     check(self.jit_->addObjectFile(std::move(object)));
@@ -199,6 +226,9 @@ private:
 
   llvm::orc::JITTargetMachineBuilder target_{configure_target()};
   const bool use_scalar_pipeline_{uses_scalar_pipeline(target_.getTargetTriple())};
+  const bool darwin_aarch64_{target_.getTargetTriple().isMacOSX() &&
+                             target_.getTargetTriple().isAArch64()};
+  std::unique_ptr<llvm::orc::TMOwningSimpleCompiler> bounded_compiler_;
   std::unique_ptr<llvm::TargetMachine> machine_{unwrap(target_.createTargetMachine())};
   // Dispatch dependent Mach-O objects off the SHARC owner's stack. The
   // single materialization worker queues further dependencies during linking.
