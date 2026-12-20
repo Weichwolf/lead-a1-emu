@@ -234,7 +234,10 @@ std::uint32_t SharcExecution::continue_dma(Work &work) {
     if (offset >= window.link) { break; }
     application_.process_local_dma(offset);
     ++work.progress.dma_events;
-    if (spi_.state().interrupt_pending) { break; }
+    if (spi_.state().interrupt_pending) {
+      application_.mark_dma_interrupt();
+      break;
+    }
   }
   return 0;
 }

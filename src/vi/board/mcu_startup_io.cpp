@@ -294,9 +294,9 @@ std::optional<std::uint64_t> McuStartupIo::next_event_cycle() const {
 
 bool McuStartupIo::word_serial_fence(unsigned int source) const noexcept {
   // CS3 publishes directly into the SHARC PDAP queue serviced by serial DMA.
-  return word_serial_cursor_ &&
-         (source == psc_event || source == spi_event || source == cs3_event ||
-          (source >= first_spi_dma_event && source <= sharc_serial_event));
+  return word_serial_cursor_ && (source == psc_event || source == spi_event ||
+                                 source == cs3_event || source == midi_receive_event ||
+                                 (source >= first_spi_dma_event && source <= sharc_serial_event));
 }
 
 std::optional<std::uint64_t> McuStartupIo::arm_word_publication() const {
@@ -856,9 +856,29 @@ void McuStartupIo::materialize_word_serial_before(std::uint64_t before) {
   auto cadence = *serial_cadence_;
   const auto count = 1 + cadence.cycles_fitting(cut - *word_serial_cursor_ - 1);
   auto &[first, second] = dsp_devices_;
-  if (!std::in_range<std::uint32_t>(count) ||
-      !first.application().advance_quiet_words(
-          second.application(), serial_peer(), static_cast<std::uint32_t>(count))) {
+  if (board_trace_.observe != nullptr && std::in_range<std::uint32_t>(count) &&
+      (first.application().dma_publication_pending() ||
+       second.application().dma_publication_pending())) {
+    const auto clocks = static_cast<std::uint32_t>(count);
+    auto &left = first.application();
+    auto &right = second.application();
+    if (left.quiet_word_serial_clocks(right, serial_peer(), clocks) != clocks) {
+      throw std::logic_error("SHARC DMA trace crossed an outstanding transfer");
+    }
+    std::uint32_t elapsed{};
+    while (elapsed < clocks) {
+      elapsed += left.advance_dma_prefix(right, clocks - elapsed);
+      if (elapsed == clocks) { break; }
+      auto phase = cadence;
+      const auto at = *word_serial_cursor_ + phase.advance(elapsed);
+      for (auto &dma : dsp_dma_trace_) { dma.tick = at; }
+      left.advance_paired_dma(right);
+      ++elapsed;
+    }
+    left.advance_quiet_link(right, clocks);
+  } else if (!std::in_range<std::uint32_t>(count) ||
+             !first.application().advance_quiet_words(
+                 second.application(), serial_peer(), static_cast<std::uint32_t>(count))) {
     const auto peer_event = scheduler_.next();
     std::ostringstream detail;
     detail << "Direct serial projection from " << *word_serial_cursor_ << " to " << *deadline
@@ -984,6 +1004,7 @@ bool McuStartupIo::sharc_owners_running() const noexcept {
 
 bool McuStartupIo::finish_sharc_owners() {
   bool progressed = false;
+  bool reschedule_dma = false;
   std::exception_ptr fault;
   for (auto &running : running_sharc_) {
     const auto work = std::exchange(running, {});
@@ -991,6 +1012,7 @@ bool McuStartupIo::finish_sharc_owners() {
     try {
       const auto [elapsed, parked, dma_events] = work->dsp->finish();
       handoffs_.local_dma += dma_events;
+      reschedule_dma |= dma_events != 0;
       if (parked) {
         ++handoffs_.parked;
       } else {
@@ -1015,6 +1037,7 @@ bool McuStartupIo::finish_sharc_owners() {
     }
   }
   if (fault) { std::rethrow_exception(fault); }
+  if (reschedule_dma) { schedule_word_serial(); }
   return progressed;
 }
 

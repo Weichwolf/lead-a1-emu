@@ -102,12 +102,15 @@ public:
   [[nodiscard]] std::uint32_t
   quiet_link_clocks(const SharcApplicationIo &peer, WordPeer external, std::uint32_t limit) const;
 
-  [[nodiscard]] bool dma_publication_pending() const noexcept { return dma_count_ != 0; }
+  [[nodiscard]] bool dma_publication_pending() const noexcept { return dma_ahead_ != 0; }
 
   [[nodiscard]] bool dma_queue_full() const noexcept { return dma_count_ == dma_capacity; }
 
   [[nodiscard]] std::uint32_t next_local_dma(std::uint32_t limit) const;
   void process_local_dma(std::uint32_t offset);
+
+  void mark_dma_interrupt() noexcept { dma_interrupt_ = true; }
+
   [[nodiscard]] std::uint32_t quiet_word_serial_clocks(const SharcApplicationIo &peer,
                                                        WordPeer external,
                                                        std::uint32_t limit) const;
@@ -326,6 +329,9 @@ private:
   unsigned dma_head_{};
   unsigned dma_count_{};
   std::uint32_t dma_consumed_{};
+  // Distance from the shared word cursor to the next unprocessed DMA position.
+  std::uint32_t dma_ahead_{};
+  bool dma_interrupt_{};
   SharcMemoryBus::CompletionTrace dma_trace_{};
   DacWordPhase dac_word_phase_{DacWordPhase::detached};
   std::optional<unsigned int> dac_next_boundary_;

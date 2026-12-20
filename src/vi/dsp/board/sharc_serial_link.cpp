@@ -355,7 +355,7 @@ std::uint32_t SharcApplicationIo::quiet_word_serial_clocks(const SharcApplicatio
                                                            WordPeer external,
                                                            std::uint32_t limit) const {
   const auto link = quiet_link_clocks(peer, external, limit);
-  return link == 0 ? 0 : peer.dma_prefix(dma_prefix(link));
+  return link == 0 ? 0 : peer.next_local_dma(next_local_dma(link));
 }
 
 bool SharcApplicationIo::advance_quiet_words(SharcApplicationIo &peer,
@@ -489,36 +489,40 @@ void SharcApplicationIo::advance_paired_dma(SharcApplicationIo &peer) {
 
 std::uint32_t SharcApplicationIo::next_local_dma(std::uint32_t limit) const {
   if (!serial_dma_) { throw std::logic_error("SHARC DMA requires an active fabric"); }
-  const auto offset = dma_count_ == 0 ? 0U : dma_events_[dma_count_ - 1].offset + 1;
+  if (dma_interrupt_) { return std::min(limit, dma_ahead_ - 1); }
+  const auto offset = dma_ahead_;
   if (offset >= limit) { return limit; }
   return offset + static_cast<std::uint32_t>(serial_dma_->quiet_prefix(limit - offset));
 }
 
 void SharcApplicationIo::process_local_dma(std::uint32_t offset) {
   if (!serial_dma_) { throw std::logic_error("SHARC DMA requires an active fabric"); }
-  const auto first = dma_count_ == 0 ? 0U : dma_events_[dma_count_ - 1].offset + 1;
+  const auto first = dma_ahead_;
   if (dma_head_ != 0 || dma_count_ == dma_capacity || offset < first ||
       !serial_dma_->advance_idle(offset - first)) {
     throw std::logic_error("Invalid private SHARC DMA interval");
   }
+  dma_ahead_ = offset + 1;
+  if (dma_trace_.observe == nullptr) {
+    serial_dma_->tick();
+    return;
+  }
   auto &event = dma_events_[dma_count_];
   event = {.offset = offset};
   auto &bus = serial_dma_->memory_bus();
-  if (dma_trace_.observe != nullptr) {
-    bus.trace_completions({.owner = &event,
-                           .observe = [](void *context,
-                                         SharcMemoryMaster master,
-                                         const SharcMemoryRequest &request,
-                                         std::uint64_t value) noexcept {
-                             auto &record = *static_cast<DmaPublication *>(context);
-                             record.master = master;
-                             record.request = request;
-                             record.value = value;
-                           }});
-  }
+  bus.trace_completions({.owner = &event,
+                         .observe = [](void *context,
+                                       SharcMemoryMaster master,
+                                       const SharcMemoryRequest &request,
+                                       std::uint64_t value) noexcept {
+                           auto &record = *static_cast<DmaPublication *>(context);
+                           record.master = master;
+                           record.request = request;
+                           record.value = value;
+                         }});
   serial_dma_->tick();
   bus.trace_completions(dma_trace_);
-  ++dma_count_;
+  if (event.request) { ++dma_count_; }
 }
 
 std::uint32_t SharcApplicationIo::dma_prefix(std::uint32_t limit) const {
@@ -528,23 +532,29 @@ std::uint32_t SharcApplicationIo::dma_prefix(std::uint32_t limit) const {
 
 bool SharcApplicationIo::age_dma(std::uint32_t clocks) {
   if (!serial_dma_) { throw std::logic_error("SHARC DMA requires an active fabric"); }
-  if (dma_count_ == 0) { return serial_dma_->advance_idle(clocks); }
-  if (dma_prefix(clocks) != clocks) { return false; }
-  dma_consumed_ += clocks;
+  if (dma_count_ != 0 && dma_prefix(clocks) != clocks) { return false; }
+  const auto retired = std::min(clocks, dma_ahead_);
+  if (clocks > retired && !serial_dma_->advance_idle(clocks - retired)) { return false; }
+  dma_ahead_ -= retired;
+  if (dma_count_ != 0) { dma_consumed_ += retired; }
   return true;
 }
 
 void SharcApplicationIo::publish_dma() {
   if (!serial_dma_) { throw std::logic_error("SHARC DMA requires an active fabric"); }
-  if (dma_count_ == 0) {
+  if (dma_ahead_ == 0) {
     serial_dma_->tick();
     return;
   }
+  --dma_ahead_;
+  if (dma_ahead_ == 0) { dma_interrupt_ = false; }
+  if (dma_count_ == 0) { return; }
   const auto &event = dma_events_[dma_head_];
   if (dma_consumed_++ != event.offset) { return; }
-  if (event.request) {
-    dma_trace_.observe(dma_trace_.owner, event.master, *event.request, event.value);
+  if (!event.request || dma_trace_.observe == nullptr) {
+    throw std::logic_error("Missing SHARC DMA completion");
   }
+  dma_trace_.observe(dma_trace_.owner, event.master, *event.request, event.value);
   ++dma_head_;
   if (dma_head_ == dma_count_) {
     dma_head_ = 0;

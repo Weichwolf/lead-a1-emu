@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "pcm_pin_reference.hpp"
 #include "vi/board/board_trace.hpp"
-#include "vi/board/pcm_output.hpp"
 #include "vi/dsp/board/sharc_application_io.hpp"
 #include "vi/dsp/board/sharc_source_clock.hpp"
 #include "vi/dsp/peripherals/sharc_dai_pin.hpp"
