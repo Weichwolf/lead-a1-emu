@@ -1817,6 +1817,15 @@ bool McuStartupIo::stable_sharc_gpio_input(MemoryAccess access, std::uint64_t be
          gpio_.state().banks[dsp_handshake_bank].input.known == all_gpio_inputs;
 }
 
+std::optional<std::uint32_t> McuStartupIo::stable_i2c_status(MemoryAccess access) const noexcept {
+  if (access.size != sizeof(std::uint32_t)) { return {}; }
+  switch (access.address) {
+    case i2c0_base + I2c::status_offset: return i2c0_.stable_status();
+    case i2c1_base + I2c::status_offset: return i2c1_.stable_status();
+    default: return {};
+  }
+}
+
 bool McuStartupIo::event_faulted() const noexcept {
   return fault_ && fault_->access.size == 0;
 }
@@ -1870,14 +1879,7 @@ bool McuStartupIo::stable_arm_read(void *owner,
       request.turns > (end - request.first_cycle) / request.turn_cycles) {
     return false;
   }
-  const I2c *controller = nullptr;
-  if (request.address == i2c0_base + I2c::status_offset) {
-    controller = &board.i2c0_;
-  } else if (request.address == i2c1_base + I2c::status_offset) {
-    controller = &board.i2c1_;
-  }
-  if (controller == nullptr) { return false; }
-  const auto status = controller->stable_status();
+  const auto status = board.stable_i2c_status({.address = request.address, .size = sizeof(value)});
   if (!status) { return false; }
   value = *status;
   return true;
@@ -1950,7 +1952,8 @@ bool McuStartupIo::null_leaf_bus_cycle(MemoryAccess access, bool writing, std::u
 bool McuStartupIo::access(MemoryAccess access, bool writing, std::uint32_t &value) noexcept try {
   fault_.reset();
   if (const auto before = quiet_sharc_cut_) {
-    if (!writing && stable_sharc_gpio_input(access, *before)) {
+    // The calendar already bounds ARM at the next I2C status publication.
+    if (!writing && (stable_sharc_gpio_input(access, *before) || stable_i2c_status(access))) {
       static_cast<void>(sharc_grant_access_cycle(*before));
     } else {
       synchronize_sharc_access();

@@ -32,13 +32,9 @@ struct PairedArmGrantFixture {
 
   static void service_mcasp(McuStartupIo &board) { board.service_mcasp(); }
 
-  static void allow_gpio(McuStartupIo &board,
-                         std::array<sharc::Core, 2> &dsps,
-                         GpioSample sample,
-                         std::uint64_t before) {
-    constexpr unsigned int handshake_bank = 3;
+  static void
+  allow_paired(McuStartupIo &board, std::array<sharc::Core, 2> &dsps, std::uint64_t before) {
     board.bind_dsps(dsps);
-    board.gpio_.sample(handshake_bank, sample);
     const DspCadence cadence({.numerator = 1});
     board.pending_sharc_pair_ = McuStartupIo::PendingSharcPair{
         .window = {.before = before,
@@ -49,7 +45,16 @@ struct PairedArmGrantFixture {
     allow(board, before);
   }
 
-  static bool retains_gpio_grant(const McuStartupIo &board, std::uint64_t before) {
+  static void allow_gpio(McuStartupIo &board,
+                         std::array<sharc::Core, 2> &dsps,
+                         GpioSample sample,
+                         std::uint64_t before) {
+    constexpr unsigned int handshake_bank = 3;
+    allow_paired(board, dsps, before);
+    board.gpio_.sample(handshake_bank, sample);
+  }
+
+  static bool retains_sharc_grant(const McuStartupIo &board, std::uint64_t before) {
     return board.pending_sharc_pair_.has_value() && board.quiet_sharc_cut_ == before;
   }
 };
@@ -227,14 +232,39 @@ void check_gpio_input(const armv5::NativeImage &native, Code code, bool known) {
     require(result.execution == armv5::ExecutionState::ready &&
                 result.progress.instructions == instructions &&
                 core.registers().r[0] == ready_flags && core.registers().r[2] == next_value &&
-                !board.fault() && PairedArmGrantFixture::retains_gpio_grant(board, arm_cut),
+                !board.fault() && PairedArmGrantFixture::retains_sharc_grant(board, arm_cut),
             "The stable GPIO sample did not preserve the paired grant and ARM continuation");
   } else {
     require(result.execution == armv5::ExecutionState::fault && board.fault() &&
                 PairedArmGrantFixture::stopped_at(board, callback_offset) &&
-                !PairedArmGrantFixture::retains_gpio_grant(board, arm_cut),
+                !PairedArmGrantFixture::retains_sharc_grant(board, arm_cut),
             "Unknown GPIO input did not take the ordinary synchronized fault path");
   }
+}
+
+void check_i2c_status(const armv5::NativeImage &native, Code code, std::uint32_t address) {
+  constexpr std::uint32_t reset_status = 0x410;
+  constexpr std::uint64_t instructions = 4;
+  McuStartupIo board(PllResetCause::power_on);
+  std::array<sharc::Core, 2> dsps;
+  const std::array regions{armv5::Memory::Region{
+      .address = entry, .bytes = code, .writable = false, .executable = true}};
+  armv5::Core core({.regions = regions}, board.callbacks());
+  static_cast<void>(core.install(native, 0));
+  core.reset(entry);
+  auto registers = core.registers();
+  registers.r[1] = address;
+  core.set_registers(registers);
+  board.bind_core(core);
+  PairedArmGrantFixture::allow_paired(board, dsps, arm_cut);
+  board.publish_arm_grant(0, instructions);
+
+  const auto result = core.run(instructions);
+  require(result.execution == armv5::ExecutionState::ready &&
+              result.progress.instructions == instructions &&
+              core.registers().r[0] == reset_status && core.registers().r[2] == next_value &&
+              !board.fault() && PairedArmGrantFixture::retains_sharc_grant(board, arm_cut),
+          "The I2C status read ended the independent SHARC grant");
 }
 
 }
@@ -252,6 +282,8 @@ int main() try {
   const auto halfword_native = lead_a1::compile(halfword);
   lead_a1::check_gpio_input(halfword_native, halfword, true);
   lead_a1::check_gpio_input(halfword_native, halfword, false);
+  constexpr std::array<std::uint32_t, 2> i2c_status{0x01c22008, 0x01e28008};
+  for (const auto address : i2c_status) { lead_a1::check_i2c_status(native, bytes, address); }
 } catch (const std::exception &error) {
 
   std::cerr << error.what() << '\n';

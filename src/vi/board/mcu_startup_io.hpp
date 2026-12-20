@@ -272,6 +272,7 @@ private:
   void publish_mcasp_clock_for_access(std::uint32_t base);
   [[nodiscard]] std::uint64_t sharc_grant_access_cycle(std::uint64_t before) const;
   [[nodiscard]] bool stable_sharc_gpio_input(MemoryAccess access, std::uint64_t before) const;
+  [[nodiscard]] std::optional<std::uint32_t> stable_i2c_status(MemoryAccess access) const noexcept;
   [[nodiscard]] std::optional<PendingSharcPair> speculate_sharc_pair(std::uint64_t before);
   [[nodiscard]] std::optional<PendingSharcPair> speculate_sharc_pair(SharcPairWindow window);
   [[nodiscard]] std::optional<SharcPairWindow>
