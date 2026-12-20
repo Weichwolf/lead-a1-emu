@@ -8,6 +8,7 @@
 #include "vi/dsp/peripherals/sharc_clock.hpp"
 #include "vi/dsp/peripherals/sharc_control.hpp"
 #include "vi/dsp/peripherals/sharc_spi_port.hpp"
+#include "vi/dsp/sport_image_cache.hpp"
 #include "vi/memory.hpp"
 
 #include <algorithm>
@@ -595,7 +596,8 @@ void SharcStartup::add_application_sram(sharc::VariantLayout &layout) const {
   }
 }
 
-void SharcStartup::bind_memory(sharc::Core &core) {
+void SharcStartup::bind_memory(sharc::Core &core, std::span<std::byte> visa) {
+  if (visa.empty()) { visa = visa_code_; }
   const sharc::Io io{.owner = this,
                      .read = read,
                      .write = [](void *owner,
@@ -613,7 +615,7 @@ void SharcStartup::bind_memory(sharc::Core &core) {
                        return true;
                      }};
   sharc::Memory memory{.regions = {{.storage_id = code_storage, .bytes = code_},
-                                   {.storage_id = visa_storage, .bytes = visa_code_}},
+                                   {.storage_id = visa_storage, .bytes = visa}},
                        .io = io};
   for (std::uint32_t index = 0; index < native_banks_.size(); ++index) {
     memory.regions.push_back({.storage_id = first_sram_storage + index,
@@ -842,12 +844,56 @@ void SharcStartup::prepare_visa(sharc::Core &core, unsigned int transport) {
   stage_ = application ? Stage::application : Stage::visa;
 }
 
+bool SharcStartup::restore_sport_handler(sharc::Core &core, SportImageCache::Binding binding) {
+  if constexpr (std::endian::native != std::endian::little) { return false; }
+  const auto entry = core.state().registers.pc;
+  const auto found = sport_images_.entries_.find(entry);
+  if (found == sport_images_.entries_.end() || found->second.binding != binding) { return false; }
+  const auto &cached = found->second;
+  // Fetch from live PM on every transfer. The fixed section layout packs
+  // VISA spans in declaration order, while ISA vectors use the boot view.
+  std::size_t offset{};
+  for (const auto &span : cached.variant.spans) {
+    if (span.instruction_set == sharc::InstructionSet::visa) {
+      const auto count = span.parcels.size();
+      if (fetched_visa_.size() < offset + count) { fetched_visa_.resize(offset + count); }
+      auto target = std::span(fetched_visa_).subspan(offset, count);
+      memory_.fetch_visa(span.address, target);
+      if (!std::ranges::equal(target, span.parcels)) { return false; }
+      offset += count;
+      continue;
+    }
+    auto pc = span.address;
+    for (std::size_t index = 0; index < span.parcels.size(); index += 3, ++pc) {
+      const auto word =
+          memory_.read({.address = pc, .width = SharcWidth::wide48}, AccessKind::fetch);
+      const auto expected = (std::uint64_t{span.parcels[index]} << 32) |
+                            (std::uint64_t{span.parcels[index + 1]} << 16) |
+                            span.parcels[index + 2];
+      if (word != expected) { return false; }
+      bind_word({.address = pc, .value = word});
+    }
+  }
+  bind_memory(core, std::as_writable_bytes(std::span(fetched_visa_).first(offset)));
+  static_cast<void>(core.install(cached.image, cached.variant.id));
+  application_.bind_accesses(cached.image.absolute_data_accesses());
+  sport_entry_ = entry;
+  return true;
+}
+
 void SharcStartup::prepare_sport_handler(sharc::Core &core,
                                          unsigned int transport,
                                          std::optional<std::uint32_t> body_end) {
   const auto sport_vector = sport_vectors.at(transport);
   const auto entry = core.state().registers.pc;
   memory_.set_pc(entry);
+  const auto control = control_.snapshot();
+  const SportImageCache::Binding binding{.transport = transport,
+                                         .body_end = body_end,
+                                         .mode = core.state().registers.mode1,
+                                         .effective = control.effective,
+                                         .known = control.effective_known};
+  if (restore_sport_handler(core, binding)) { return; }
   sharc::CodeVariant variant{.spans = {},
                              .entries = {entry},
                              .interrupt_vectors = {},
@@ -912,6 +958,7 @@ void SharcStartup::prepare_sport_handler(sharc::Core &core,
   bind_memory(core);
   static_cast<void>(core.install(image, variant_id));
   application_.bind_accesses(image.absolute_data_accesses());
+  sport_images_.entries_.at(entry).binding = binding;
   sport_entry_ = entry;
 }
 

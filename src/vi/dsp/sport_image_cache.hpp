@@ -4,12 +4,13 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <optional>
 #include <sharc/core.hpp>
 #include <vector>
 
 namespace lead_a1 {
 
-// Owned by a single DSP. The caller supplies a fresh fetch and layout at each section entry.
+// Owned by one DSP with a fixed SRAM mapping and firmware I/O map.
 class SportImageCache {
 public:
   using DeclareBoundaries = std::function<void(sharc::CodeImage &)>;
@@ -20,11 +21,23 @@ public:
                                        const DeclareBoundaries &declare = {});
 
 private:
+  friend class SharcStartup;
+
+  struct Binding {
+    unsigned transport;
+    std::optional<std::uint32_t> body_end;
+    std::uint32_t mode;
+    std::uint32_t effective;
+    std::uint32_t known;
+    bool operator==(const Binding &) const = default;
+  };
+
   struct Entry {
     sharc::CodeVariant variant;
     std::vector<std::uint32_t> contexts;
     sharc::NativeImage image;
     bool derived_boundaries{};
+    std::optional<Binding> binding = std::nullopt;
   };
 
   std::map<std::uint32_t, Entry> entries_;

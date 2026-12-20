@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -231,6 +232,22 @@ void SharcMemory::fetch_visa(std::uint32_t first, std::span<std::uint16_t> parce
       }
       const auto count =
           std::min<std::size_t>(parcels.size(), region.mapping.halfwords - location.cell);
+      // Each little-endian word holds two consecutive VISA parcels. A
+      // partially known end word needs the exact halfword check below.
+      if constexpr (std::endian::native == std::endian::little) {
+        const auto first_word = location.cell / 2;
+        const auto past_word = (location.cell + count + 1) / 2;
+        const auto known = std::span(region.known).subspan(first_word, past_word - first_word);
+        if (std::ranges::all_of(known, [](auto bits) { return bits == word_mask; })) {
+          const auto source =
+              std::as_bytes(std::span(region.words))
+                  .subspan(location.cell * sizeof(std::uint16_t), count * sizeof(std::uint16_t));
+          std::ranges::copy(source, std::as_writable_bytes(parcels).begin());
+          access.address += static_cast<std::uint32_t>(count);
+          parcels = parcels.subspan(count);
+          continue;
+        }
+      }
       for (std::size_t index = 0; index < count; ++index) {
         const auto part = region.cell(location.cell + index);
         if (part.known != half_mask) { throw std::runtime_error("Unknown SHARC memory bits"); }

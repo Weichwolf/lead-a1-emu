@@ -12,6 +12,7 @@
 #include <optional>
 #include <sharc/core.hpp>
 #include <sharc/memory.hpp>
+#include <span>
 #include <vector>
 
 namespace lead_a1 {
@@ -87,7 +88,8 @@ private:
   void application_boundaries(sharc::CodeImage &image,
                               unsigned int transport,
                               std::optional<std::uint32_t> sport_entry) const;
-  void bind_memory(sharc::Core &core);
+  [[nodiscard]] bool restore_sport_handler(sharc::Core &core, SportImageCache::Binding binding);
+  void bind_memory(sharc::Core &core, std::span<std::byte> visa = {});
   void add_application_sram(sharc::VariantLayout &layout) const;
   void check_sram_width_change(std::uint32_t sysctl) const;
   [[nodiscard]] std::uint64_t enter_spi_interrupt(sharc::Core &core, unsigned int transport);
@@ -129,6 +131,7 @@ private:
   std::array<std::byte, kernel_bytes> code_{};
   std::vector<std::byte> visa_code_;
   SportImageCache sport_images_;
+  std::vector<std::uint16_t> fetched_visa_;
   std::vector<SharcWordBank> native_banks_;
   SharcClock clock_{{.configuration = 0, .input_stable = true, .reset_settled = true}};
   std::exception_ptr device_fault_;

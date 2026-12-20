@@ -67,6 +67,10 @@ void golden_boot_packing() {
     require(read(memory, short_base + index, SharcWidth::short16) == halfwords[index]);
   }
   memory.write({.address = short_base + 3, .width = SharcWidth::short16}, 0);
+  constexpr std::array<std::uint16_t, 4> interior{0x3344, 0x1122, 0, 0xaabb};
+  std::array<std::uint16_t, interior.size()> refreshed{};
+  memory.fetch_visa(short_base + 1, refreshed);
+  require(refreshed == interior);
   constexpr std::uint64_t changed_instruction = 0x7788aabb0000;
   require(read(memory, wide_base + 1, SharcWidth::wide48) == changed_instruction);
 }
