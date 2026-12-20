@@ -207,6 +207,13 @@ The replay counts each native job with a further ARM grant before collection
 once in `arm_continued`. This measures scheduling opportunities. Host CPU
 overlap requires a thread profile.
 
+When ARM waits for a SHARC readiness bit, the core offers complete loop
+iterations with a RAM comparison byte. The VM bounds the selected producer
+by the next input or link event and accepts only reads preceding its next
+possible status change. The other SHARC advances through the final read so
+the ARM receives the complete GPIO halfword. The first possible matching
+read executes normally.
+
 Schedule UART and timer events, IOP deliveries, DMA memory effects, IRQs,
 serial words and PCM deliveries. Apply elapsed time in each owner at those
 boundaries. Compare against the recorded PCM and effect trace during the
