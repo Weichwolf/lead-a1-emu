@@ -83,7 +83,12 @@ Blofeld's DSP native loop and `Coupling` are the runtime reference. The caller
 admits work through the exclusive published peer boundary and delivers changed
 effects with their timestamps. Each SHARC execution owner publishes its
 private progress separately. At equal timestamps both SHARCs commit their
-SRAM stores before serial DMA reads the words. During a scheduled TDM word
+SRAM stores before serial DMA reads the words. Within a quiet link interval,
+each SHARC advances its local DMA against its own SRAM and checks interrupt
+and I/O admission before continuing native execution. A bounded queue holds
+up to 16 DMA events per owner. The scheduler publishes their completion
+records in timestamp order, breaking ties by transport index.
+During a scheduled TDM word
 ARM can run up to the next McASP publication. After MIDI readiness, private
 ARM code transfers retain the current deadline across native image installs.
 An earlier ARM MMIO operation observes the other owners at its issue time.
