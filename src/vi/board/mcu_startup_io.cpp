@@ -1582,13 +1582,7 @@ void McuStartupIo::synchronize_auxclk_access(std::uint32_t base) {
 void McuStartupIo::synchronize_sharc_access() {
   const auto before = std::exchange(quiet_sharc_cut_, {});
   if (!before) { return; }
-  if (mcu_ == nullptr || arm_grant_.end <= arm_grant_.begin) {
-    throw std::logic_error("An ARM bus access needs a published SHARC-bounded grant");
-  }
-  const auto issue = mcu_->state().progress.base_cycles + arm_grant_.bus_wait;
-  if (issue >= *before || issue < arm_cycles_) {
-    throw std::logic_error("An ARM bus access escaped its SHARC-bounded interval");
-  }
+  const auto issue = sharc_grant_access_cycle(*before);
   // Apply every earlier event, including a tied event, before changing the
   // input or observing the device. A short grant may require scalar dispatch.
   arm_cycles_ = issue;
@@ -1599,6 +1593,25 @@ void McuStartupIo::synchronize_sharc_access() {
               << " at board clock " << issue << '\n';
   }
   mcu_->request_yield();
+}
+
+std::uint64_t McuStartupIo::sharc_grant_access_cycle(std::uint64_t before) const {
+  if (mcu_ == nullptr || arm_grant_.end <= arm_grant_.begin) {
+    throw std::logic_error("An ARM bus access needs a published SHARC-bounded grant");
+  }
+  const auto issue = mcu_->state().progress.base_cycles + arm_grant_.bus_wait;
+  if (issue >= before || issue < arm_cycles_) {
+    throw std::logic_error("An ARM bus access escaped its SHARC-bounded interval");
+  }
+  return issue;
+}
+
+bool McuStartupIo::stable_sharc_gpio_input(MemoryAccess access, std::uint64_t before) const {
+  constexpr auto handshake_input = gpio_base + 0x4a;
+  // The paired calendar certifies unchanged readiness levels before its cut.
+  return access.address == handshake_input && access.size == sizeof(std::uint16_t) &&
+         pending_sharc_pair_ && pending_sharc_pair_->window.before == before &&
+         gpio_.state().banks[dsp_handshake_bank].input.known == all_gpio_inputs;
 }
 
 bool McuStartupIo::event_faulted() const noexcept {
@@ -1734,7 +1747,13 @@ bool McuStartupIo::null_leaf_bus_cycle(MemoryAccess access, bool writing, std::u
 
 bool McuStartupIo::access(MemoryAccess access, bool writing, std::uint32_t &value) noexcept try {
   fault_.reset();
-  synchronize_sharc_access();
+  if (const auto before = quiet_sharc_cut_) {
+    if (!writing && stable_sharc_gpio_input(access, *before)) {
+      static_cast<void>(sharc_grant_access_cycle(*before));
+    } else {
+      synchronize_sharc_access();
+    }
+  }
   return !event_faulted() && access_device(access, writing, value);
 } catch (...) {
 
