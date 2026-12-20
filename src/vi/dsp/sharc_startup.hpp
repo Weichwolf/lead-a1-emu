@@ -38,6 +38,7 @@ public:
 
   [[nodiscard]] ReadDelivery advance_held_read(const sharc::Core &core, unsigned int transport);
   [[nodiscard]] std::uint64_t advance(sharc::Core &core, Window window);
+  [[nodiscard]] std::uint32_t owner_window_limit(const sharc::Core &core, Window window) const;
   [[nodiscard]] std::uint32_t application_window_limit(const sharc::Core &core,
                                                        Window window) const;
 
@@ -56,6 +57,9 @@ private:
   friend struct SharcOwnerFixture;
 
   [[nodiscard]] bool section_transfer(std::uint32_t pc, unsigned transport) const;
+  [[nodiscard]] bool stable_application_io() const;
+  [[nodiscard]] bool
+  interrupt_window_clear(const sharc::Core &core, unsigned transport, bool sample_requests) const;
   [[nodiscard]] bool settled_application_core(const sharc::Core &core,
                                               unsigned int transport,
                                               bool sample_requests) const;

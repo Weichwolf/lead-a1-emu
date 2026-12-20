@@ -1024,6 +1024,12 @@ bool SharcStartup::settled_application_core(const sharc::Core &core,
   const bool resumable =
       execution == sharc::ExecutionState::stopped || execution == sharc::ExecutionState::yielded;
   if (stage_ != Stage::application || !resumable || core.timer_expiry_in()) { return false; }
+  return interrupt_window_clear(core, transport, sample_requests) && stable_application_io();
+}
+
+bool SharcStartup::interrupt_window_clear(const sharc::Core &core,
+                                          unsigned transport,
+                                          bool sample_requests) const {
   const bool dai_latched = core.interrupt_latched(dai_interrupt.source);
   const auto sport_request = sport_interrupts.at(transport);
   const bool dai_pending = application_.dai_low_p2_pending();
@@ -1038,6 +1044,10 @@ bool SharcStartup::settled_application_core(const sharc::Core &core,
       (sport_pending && !core.interrupt_masked(sport_request))) {
     return false;
   }
+  return true;
+}
+
+bool SharcStartup::stable_application_io() const {
   const auto clock = clock_.state();
   if ((clock.control & pll_bypass) != 0 || clock.divider_remaining != 0 ||
       clock.pll_remaining != 0 || clock.bypass_reentry_remaining != 0) {
@@ -1047,6 +1057,21 @@ bool SharcStartup::settled_application_core(const sharc::Core &core,
   return !control.delayed && std::ranges::none_of(control.dma_commands, [](const auto &command) {
     return command.has_value();
   });
+}
+
+std::uint32_t SharcStartup::owner_window_limit(const sharc::Core &core, Window window) const {
+  if (!application_.sport_frame_pending(window.transport) || application_.instruction_pending()) {
+    return application_window_limit(core, window);
+  }
+  // The receiving owner samples and acknowledges its own frame interrupt.
+  // Keep the link deadline even when native entry needs an interrupt check.
+  const auto state = core.state().execution;
+  if (stage_ != Stage::application || core.timer_expiry_in() ||
+      (state != sharc::ExecutionState::stopped && state != sharc::ExecutionState::yielded) ||
+      !stable_application_io() || !std::in_range<std::uint32_t>(window.cycles)) {
+    return 0;
+  }
+  return application_.quiet_application_clocks(static_cast<std::uint32_t>(window.cycles));
 }
 
 std::uint32_t SharcStartup::application_window_limit(const sharc::Core &core, Window window) const {
@@ -1084,7 +1109,11 @@ bool SharcStartup::section_transfer(std::uint32_t pc, unsigned transport) const 
 SharcStartup::ApplicationProgress SharcStartup::execute_private_interval(sharc::Core &core,
                                                                          Window grant) {
   const auto pc = core.state().registers.pc;
-  if (!section_transfer(pc, grant.transport)) {
+  const bool check_interrupt =
+      application_.sport_frame_pending(grant.transport) &&
+      (!interrupt_window_clear(core, grant.transport, true) ||
+       (sport_entry_ != 0 && pc == sport_vectors.at(grant.transport).first));
+  if (!check_interrupt && !section_transfer(pc, grant.transport)) {
     auto progress = run_native_until(core, grant);
     if (progress.clocks != 0) {
       age_application_foreground(progress.clocks);

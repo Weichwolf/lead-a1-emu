@@ -66,8 +66,8 @@ std::uint32_t SharcExecution::local_limit(const Interval &interval) const {
        !application_.waiting_read_at(pc))) {
     return 0;
   }
-  return startup_.application_window_limit(
-      core, {.transport = interval.transport, .cycles = interval.clocks});
+  return startup_.owner_window_limit(core,
+                                     {.transport = interval.transport, .cycles = interval.clocks});
 }
 
 bool SharcExecution::park(Work &work) {
