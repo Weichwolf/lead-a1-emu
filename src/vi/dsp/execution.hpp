@@ -93,6 +93,7 @@ private:
 
   [[nodiscard]] SharcWorker &worker();
   std::uint64_t wait_clocks_{};
+  bool needs_effect_{};
   [[nodiscard]] bool park(Work &work);
   void retire_wait(sharc::Core &core);
   [[nodiscard]] std::uint32_t local_limit(const Interval &interval) const;

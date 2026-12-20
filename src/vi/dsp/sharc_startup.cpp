@@ -1104,7 +1104,7 @@ SharcStartup::ApplicationProgress SharcStartup::run_native_until(sharc::Core &co
   if (result.has_fault) {
     fail_execution(grant.transport, core.state(), result.fault.detail, device_fault_);
   }
-  if (instructions == 0) { return {}; }
+  if (instructions == 0) { return {.needs_effect = result.before_owner_io}; }
   if (instructions > elapsed || elapsed > std::numeric_limits<std::uint32_t>::max()) {
     throw std::logic_error("Invalid retirement progress in the SHARC owner loop");
   }
@@ -1115,7 +1115,9 @@ SharcStartup::ApplicationProgress SharcStartup::run_native_until(sharc::Core &co
   }
   return {.clocks = static_cast<std::uint32_t>(elapsed),
           .instructions = static_cast<std::uint32_t>(instructions),
-          .ram_packets = packet.packets};
+          .ram_packets = packet.packets,
+          .needs_effect =
+              result.before_owner_io && core.state().registers.pc != visa_application_foreground};
 } catch (...) {
 
   ram_packet_ = nullptr;

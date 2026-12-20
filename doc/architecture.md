@@ -73,6 +73,12 @@ loop and private state. A pending peer effect can bound execution only where
 it can change the owner's result. Park an owner until its next eligible
 interrupt, input or read response when it cannot make progress.
 
+For a certified unconditional SHARC self-branch, the VM accumulates complete
+branch periods across quiet intervals, including the final refill. The DSP
+thread retires the accumulated work through the native image before sampling
+new inputs or publishing core state. It checks the resulting branch count,
+elapsed clocks and continuation against the core's certificate.
+
 Blofeld's DSP native loop and `Coupling` are the runtime reference. The caller
 admits work through the exclusive published peer boundary and delivers changed
 effects with their timestamps. Each SHARC execution owner publishes its

@@ -45,6 +45,7 @@ public:
     std::uint32_t clocks{};
     std::uint32_t instructions{};
     std::uint32_t ram_packets{};
+    bool needs_effect{};
   };
 
   [[nodiscard]] ApplicationProgress run_native_until(sharc::Core &core, Window grant);

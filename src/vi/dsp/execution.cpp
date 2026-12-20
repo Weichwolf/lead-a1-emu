@@ -59,7 +59,8 @@ SharcWorker &SharcExecution::worker() {
 std::uint32_t SharcExecution::local_limit(const Interval &interval) const {
   const auto &core = interval.core;
   const auto pc = core.state().registers.pc;
-  if (!cadence_ || !application_.has_serial_dma() || spi_.state().interrupt_pending ||
+  if (needs_effect_ || !cadence_ || !application_.has_serial_dma() ||
+      spi_.state().interrupt_pending ||
       ((application_.instruction_pending() || application_.timed_instruction(pc)) &&
        !application_.waiting_read_at(pc))) {
     return 0;
@@ -177,6 +178,7 @@ void SharcExecution::publish_effect(Effect &effect) {
 void SharcExecution::execute_effect(Effect &effect) {
   auto &core = effect.core;
   retire_wait(core);
+  needs_effect_ = false;
   if (effect.released != ((core.state().registers.flags & flag0_sample) != 0)) {
     auto registers = core.registers();
     registers.flags = (registers.flags & ~flag0_sample) | (effect.released ? flag0_sample : 0U);
@@ -230,10 +232,12 @@ void SharcExecution::execute(void *context) {
     }
     const auto progress = owner.startup_.run_native_until(
         core, {.transport = interval.transport, .cycles = interval.clocks});
+    // Progress by the other DSP cannot clear this owner boundary.
+    owner.needs_effect_ = progress.needs_effect;
     if (progress.clocks == 0) { return; }
     owner.startup_.age_application_foreground(progress.clocks);
     elapsed += progress.clocks;
-    if (elapsed >= deadline || core.flag_outputs() != flags) { return; }
+    if (owner.needs_effect_ || elapsed >= deadline || core.flag_outputs() != flags) { return; }
     // A prepared image can end inside the same private SRAM interval.
     // Recheck local interrupt and I/O admission before entering its successor.
     interval.clocks = static_cast<std::uint32_t>(deadline - elapsed);
