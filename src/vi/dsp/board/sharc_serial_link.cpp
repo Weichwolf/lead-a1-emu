@@ -240,7 +240,7 @@ bool SharcApplicationIo::exclusive_dac_word_route() const {
 void SharcApplicationIo::schedule_dac_after_start() {
   const auto phase = pcg_.stereo_a_phase();
   using Phase = SharcStereoClockPhase;
-  if (phase && phase->position % Phase::source_cycles_per_word == 0 &&
+  if (phase && phase->position % Phase::source_cycles_per_word == phase->first_sample_offset &&
       sports_[dac_sport].stereo32_settled() && exclusive_dac_word_route()) {
     dac_next_boundary_ = phase->position + Phase::last_sample;
   }
@@ -254,13 +254,16 @@ void SharcApplicationIo::advance_dac_boundary(SerialPeer external, std::uint64_t
   using Phase = SharcStereoClockPhase;
   const auto offset = phase->position % Phase::source_cycles_per_word;
   const bool start = offset == 0;
+  const bool first_sample = offset == phase->first_sample_offset;
+  const bool complete = offset == phase->first_sample_offset + Phase::last_sample;
   const bool high = phase->position < Phase::source_cycles_per_word;
-  const auto event = sports_[dac_sport].advance_stereo32(high, start);
+  SharcStereoWordEvent event{.stage = SharcStereoWordEvent::Stage::start, .high = high};
+  if (start || complete) { event = sports_[dac_sport].advance_stereo32(high, start); }
   *dac_next_boundary_ =
-      start ? phase->position + Phase::last_sample
-            : (phase->position - offset + Phase::source_cycles_per_word) % Phase::period;
+      complete ? (phase->position - offset + Phase::source_cycles_per_word) % Phase::period
+               : phase->position + (first_sample ? Phase::last_sample : phase->first_sample_offset);
   ++scheduled_dac_boundaries_;
-  if (external.observe_dac_word != nullptr) {
+  if (external.observe_dac_word != nullptr && (first_sample || complete)) {
     external.observe_dac_word(external.owner, event, timestamp);
   }
 }

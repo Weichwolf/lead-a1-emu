@@ -59,6 +59,7 @@ struct SharcStereoClockPhase {
   static constexpr unsigned int last_sample = 124;
   static constexpr unsigned int period = 2 * source_cycles_per_word;
   unsigned int position;
+  unsigned int first_sample_offset;
 };
 
 // Source-edge reference for PCG A..D, HWR15/A-189..197. Native24c0..24cb.

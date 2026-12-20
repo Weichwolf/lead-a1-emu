@@ -2068,8 +2068,12 @@ ID  State    Current evidence / remaining work
              The authored regression crosses internal bit deadlines and
              matches complete PCM, delivery ticks and ordered SPORT DMA
              completions against a separate pin-reference instance from
-             four attachment phases. Fractional clock cuts also match
-             scalar PCG state. Original replay qualification is pending.
+             four attachment phases. With the original two-CLKIN phase,
+             SPORT2 takes the TX buffer at the frame change and publishes
+             the DAC boundary at the following first sample. The authored
+             checks cover both coincident and displaced deadlines.
+             Fractional clock cuts also match scalar PCG state. Original
+             replay qualification is pending.
              On macOS, ORC links the prepared SHARC objects through one
              materialization worker. The link-only check resolves all 423
              objects from the image that exhausted the SHARC worker's stack

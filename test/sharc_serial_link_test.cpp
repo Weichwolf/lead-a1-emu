@@ -113,7 +113,8 @@ void configure_stereo_transmitter(Transport &dsp, bool dac_uses_sport2) {
 void configure_links(Transport &source,
                      Transport &peer,
                      lead_a1::SharcMemoryBus::CompletionTrace dma_trace = {},
-                     bool dac_uses_sport2 = false) {
+                     bool dac_uses_sport2 = false,
+                     unsigned int dac_phase = 0) {
   constexpr unsigned int low = 126;
   constexpr unsigned int high = 127;
   constexpr unsigned int clock_b = 57;
@@ -168,7 +169,8 @@ void configure_links(Transport &source,
     constexpr std::uint32_t reset_frame_routes = 0x2736b4e3;
     source.store(clock_routes, (reset_clock_routes & ~timing_mask) | pcg_a_timing);
     source.store(frame_routes, (reset_frame_routes & ~timing_mask) | pcg_a_timing);
-    source.store(pcg_a_clock_control, 4);
+    constexpr unsigned int phase_shift = 20;
+    source.store(pcg_a_clock_control, (dac_phase << phase_shift) | 4U);
     source.store(pcg_a_frame_control, enable_clock_and_frame | 256U);
   }
   source.application.advance(4096);
@@ -559,15 +561,20 @@ void step_dac_serial(Transport &source,
   source.application.advance_serial_with(peer.application, sink, clock);
 }
 
-void compare_dac_word_delivery(std::uint64_t attach) {
+struct DacAttachment {
+  std::uint64_t clock;
+  unsigned int phase;
+};
+
+void compare_dac_word_delivery(DacAttachment attachment) {
   Transport source;
   Transport peer;
   Transport reference;
   Transport reference_peer;
   DacDmaCapture dma;
   DacDmaCapture reference_dma;
-  configure_links(source, peer, dma.sink(), true);
-  configure_links(reference, reference_peer, reference_dma.sink(), true);
+  configure_links(source, peer, dma.sink(), true, attachment.phase);
+  configure_links(reference, reference_peer, reference_dma.sink(), true, attachment.phase);
   DacComparison capture;
   constexpr std::uint64_t final_clock = 6'400;
   constexpr std::uint32_t max_batch = 32;
@@ -575,7 +582,7 @@ void compare_dac_word_delivery(std::uint64_t attach) {
   std::uint64_t frames{};
   bool crossed_bit{};
   for (std::uint64_t clock = 0; clock < final_clock;) {
-    const bool attached = clock >= attach;
+    const bool attached = clock >= attachment.clock;
     const lead_a1::SharcApplicationIo::SerialPeer words{
         .owner = &capture,
         .observe = DacComparison::peer,
@@ -643,7 +650,11 @@ int main() try {
           "The serial link changed the board clocks or PCM words");
   check_quiet_windows();
   check_paired_application_clocks();
-  for (const auto attach : {1'027U, 1'031U, 1'079U, 1'253U}) { compare_dac_word_delivery(attach); }
+  for (const auto phase : {0U, 2U}) {
+    for (const auto attach : {1'027U, 1'031U, 1'079U, 1'253U}) {
+      compare_dac_word_delivery({.clock = attach, .phase = phase});
+    }
+  }
   return 0;
 } catch (const std::exception &error) {
 

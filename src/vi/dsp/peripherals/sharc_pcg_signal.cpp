@@ -159,20 +159,22 @@ std::optional<SharcStereoClockPhase> SharcPcg::stereo_a_phase() const {
   require_clock();
   using namespace pcg_detail;
   constexpr unsigned int clock_divider = 4;
+  const auto frame_phase = phase(current_, 0);
   if (!current_.paired[0] || !enabled(current_, 0, 0) || !enabled(current_, 0, 1) ||
       source(current_, {.unit = 0, .lane = 0}) != 0 ||
       source(current_, {.unit = 0, .lane = 1}) != 0 || divider(current_, 0, 0) != clock_divider ||
-      divider(current_, 0, 1) != SharcStereoClockPhase::period || phase(current_, 0) != 0 ||
-      sync(current_, 0) != 0 ||
+      divider(current_, 0, 1) != SharcStereoClockPhase::period ||
+      frame_phase > SharcStereoClockPhase::period || sync(current_, 0) != 0 ||
       high_cycles(current_, 0, 1) != SharcStereoClockPhase::source_cycles_per_word) {
     return {};
   }
   const auto &[clock, frame] = current_.lanes[0];
+  const auto offset = frame_phase % clock_divider;
   if (!clock.positioned || !frame.positioned || !clock.full_frame || !frame.full_frame ||
-      clock.position != frame.position % clock_divider) {
+      (clock.position + offset) % clock_divider != frame.position % clock_divider) {
     return {};
   }
-  return SharcStereoClockPhase{.position = frame.position};
+  return SharcStereoClockPhase{.position = frame.position, .first_sample_offset = offset};
 }
 
 SharcPcg::SourceLimits SharcPcg::quiet_limits(bool stereo_a) const {
