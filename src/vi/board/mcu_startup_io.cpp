@@ -828,7 +828,9 @@ std::uint32_t McuStartupIo::quiet_serial_budget(BoardEvent event, std::uint64_t 
   constexpr std::uint32_t reference_serial_slice = 128;
   constexpr std::uint32_t maximum_word_slice = 512;
   constexpr auto end = std::numeric_limits<std::uint64_t>::max();
-  if (scheduler_.state().active || before <= event.timestamp || before - event.timestamp < 2) {
+  const auto minimum = direct_serial_ ? 1U : 2U;
+  if (scheduler_.state().active || before <= event.timestamp ||
+      before - event.timestamp < minimum) {
     return 0;
   }
   auto cadence = serial_cadence_.value_or(DspCadence({.numerator = 1}));
@@ -836,9 +838,9 @@ std::uint32_t McuStartupIo::quiet_serial_budget(BoardEvent event, std::uint64_t 
   const auto limit =
       std::min<std::uint64_t>(maximum, 1 + cadence.cycles_fitting(before - event.timestamp - 1));
   const auto &[first, second] = dsp_devices_;
-  if (limit < 2 || !first.application.has_serial_dma() || !second.application.has_serial_dma() ||
-      first.spi.state().interrupt_pending || second.spi.state().interrupt_pending ||
-      cadence.advance(limit) > end - event.timestamp) {
+  if (limit < minimum || !first.application.has_serial_dma() ||
+      !second.application.has_serial_dma() || first.spi.state().interrupt_pending ||
+      second.spi.state().interrupt_pending || cadence.advance(limit) > end - event.timestamp) {
     return 0;
   }
   return static_cast<std::uint32_t>(limit);
@@ -997,13 +999,15 @@ McuStartupIo::plan_sharc_application_pair(std::uint64_t before) {
     auto &cadence = cadences[index];
     const auto bound =
         std::min(maximum_application_slice, 1 + cadence.cycles_fitting(before - *start - 1));
-    const auto limit = index == dsp_devices_.size()
+    const bool serial = index == dsp_devices_.size();
+    const auto limit = serial
                            ? first.application.quiet_serial_clocks(
                                  peer.application, serial_peer(), static_cast<std::uint32_t>(bound))
                            : application_grant_prefix(static_cast<unsigned int>(index), bound);
     // An owner that cannot advance has its first possible effect at its own
     // scheduled timestamp. An earlier owner can still run up to that point.
-    const auto elapsed = limit >= 2 ? cadence.advance(limit) : 0;
+    const auto minimum = serial && direct_serial_ ? 1U : 2U;
+    const auto elapsed = limit >= minimum ? cadence.advance(limit) : 0;
     before = *start + std::min(before - *start, elapsed);
   }
   auto window = quiet_sharc_pair_schedule(before);
@@ -1027,7 +1031,8 @@ McuStartupIo::quiet_sharc_pair_schedule(std::uint64_t before) const {
     const auto start = sources[sharc_pair_sources[index]].next;
     if (!start || *start >= before) { continue; }
     const auto count = 1 + cadences[index].cycles_fitting(before - *start - 1);
-    if (count < 2) { return {}; }
+    const auto minimum = index == dsp_devices_.size() && direct_serial_ ? 1U : 2U;
+    if (count < minimum) { return {}; }
     const auto last = *start + plan.cadences[index].advance(count - 1);
     plan.advances[index] = {.source = sharc_pair_sources[index],
                             .events = count,

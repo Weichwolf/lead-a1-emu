@@ -690,9 +690,7 @@ std::uint32_t SharcApplicationIo::quiet_word_serial_clocks(const SharcApplicatio
   auto clocks = static_cast<std::uint32_t>(peer.serial_dma_->quiet_prefix(first));
   clocks = quiet_application_clocks(clocks);
   clocks = peer.quiet_application_clocks(clocks);
-  if (clocks < 2) { return 0; }
-  const auto before_control = quiet_word_control_prefix(peer, clocks);
-  return before_control >= 2 ? before_control : 0;
+  return clocks == 0 ? 0 : quiet_word_control_prefix(peer, clocks);
 }
 
 void SharcApplicationIo::age_quiet_word_serial(SharcApplicationIo &peer, std::uint32_t clocks) {

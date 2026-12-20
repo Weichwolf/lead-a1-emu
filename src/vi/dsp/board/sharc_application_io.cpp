@@ -263,7 +263,6 @@ bool SharcApplicationIo::advance_quiet_application(std::uint32_t clocks) {
 std::uint32_t SharcApplicationIo::advance_quiet_application_with(SharcApplicationIo &peer,
                                                                  SerialPeer external,
                                                                  std::uint32_t limit) {
-  if (limit < 2) { return 0; }
   // With the bridges, routes and clock gates settled, the DSP-side clocks
   // cannot change a producer or wire in the admitted serial interval.
   const auto clocks = advance_quiet_serial_with(peer, external, limit);

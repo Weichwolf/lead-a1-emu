@@ -1264,6 +1264,7 @@ struct FullSerialResult {
   std::array<std::optional<bool>, mcasp_clock_observations.size()> published_clock;
   std::uint32_t longest_slice{};
   std::uint32_t quiet_clocks{};
+  std::uint32_t single_clock_gaps{};
   std::uint64_t pin_dispatches{};
   std::uint64_t pad_trace_events{};
 };
@@ -1298,6 +1299,7 @@ void advance_full_serial(Transport &first,
     if (grouped != 0) {
       result.longest_slice = std::max(result.longest_slice, grouped);
       result.quiet_clocks += grouped;
+      result.single_clock_gaps += static_cast<unsigned int>(grouped == 1);
       tick += grouped;
       continue;
     }
@@ -1367,6 +1369,8 @@ void check_full_serial(unsigned int dac_phase) {
           "The full serial test did not dispatch direct words and longer windows");
   require(words.quiet_clocks >= minimum_grouped_clocks,
           "Direct serial repeated sample work in a gap between scheduled words");
+  require(words.single_clock_gaps != 0,
+          "Direct serial did not project any single-clock gaps between owner effects");
   require(wire.host_fifo == words.host_fifo &&
               std::ranges::equal(wire.stereo.samples(), words.stereo.samples()),
           "The full serial calendar changed the McASP FIFO or timestamped PCM");
