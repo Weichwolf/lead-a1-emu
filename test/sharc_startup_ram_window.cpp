@@ -824,9 +824,11 @@ struct PairedRamGrantFixture {
     bind(board, native, longer_words);
     couple(board);
     auto &[first, peer] = board.dsp_devices_;
-    auto registers = cores[0].registers();
-    registers.pc = read_pc;
-    cores[0].set_registers(registers);
+    const auto prefix = first.startup.run_application_window(cores[0], long_prefix_clocks);
+    require(prefix.instructions == long_prefix_clocks && cores[0].registers().pc == read_pc,
+            "The native prefix did not save its continuation at the IOP read");
+    first.startup.commit_application_window();
+    first.startup.age_application_foreground(prefix.clocks);
 
     constexpr std::uint64_t read_delay = 8;
     constexpr std::uint64_t quiet_read_clocks = read_delay - 2;
