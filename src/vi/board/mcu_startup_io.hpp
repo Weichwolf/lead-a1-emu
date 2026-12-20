@@ -107,6 +107,7 @@ public:
 
   struct SharcHandoffs {
     std::uint64_t local_dma{};
+    std::uint64_t local_transmits{};
     std::uint64_t native{};
     std::uint64_t arm_continued{};
     std::uint64_t gpio_turns{};
@@ -227,7 +228,8 @@ private:
   [[nodiscard]] bool sharc_application_inputs_published(unsigned int transport) const;
   [[nodiscard]] std::uint64_t sharc_peer_deadline(std::uint64_t before,
                                                   bool private_execution = false) const;
-  [[nodiscard]] std::uint32_t quiet_sharc_link(std::uint64_t before, std::uint64_t peer);
+  [[nodiscard]] SharcApplicationIo::OwnerSpan sharc_owner_span(std::uint64_t before,
+                                                               std::uint64_t peer);
   [[nodiscard]] std::uint64_t sharc_input_deadline(std::uint64_t before) const;
   [[nodiscard]] bool run_sharc_owners(std::uint64_t horizon,
                                       bool overlap_arm = false,

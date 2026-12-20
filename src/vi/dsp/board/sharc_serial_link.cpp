@@ -49,10 +49,19 @@ bool SharcApplicationIo::tdm_timing_pads(const SharcApplicationIo &peer) const {
          peer.dai_enable_.routes_from({.pin = frame_pin, .source = low});
 }
 
-SharcApplicationIo::PairedTdmWords
-SharcApplicationIo::begin_paired_tdm_transmit(SharcApplicationIo &peer, bool starts_frame) {
-  return {.first_to_peer = sports_[0].begin_tdm_slot(starts_frame),
-          .peer_to_first = peer.sports_[0].begin_tdm_slot(starts_frame)};
+SharcApplicationIo::Outgoing SharcApplicationIo::load_transmit(bool starts_frame, bool host) {
+  constexpr unsigned host_tx = 2;
+  Outgoing words{.peer = sports_[0].begin_tdm_slot(starts_frame), .host = {}};
+  if (host) { words.host = sports_[host_tx].begin_tdm_slot(starts_frame).front(); }
+  return words;
+}
+
+SharcApplicationIo::Outgoing SharcApplicationIo::take_transmit(bool starts_frame, bool host) {
+  if (!outgoing_) { return load_transmit(starts_frame, host); }
+  if (starts_frame) { throw std::logic_error("Unpublished words at a new TDM frame"); }
+  const auto words = *outgoing_;
+  outgoing_.reset();
+  return words;
 }
 
 void SharcApplicationIo::begin_paired_tdm_receive(SharcApplicationIo &peer, bool starts_frame) {
@@ -236,8 +245,10 @@ void SharcApplicationIo::drive_tdm_words(SharcApplicationIo &peer) {
     throw std::runtime_error("The DSP1 SPORT route to McASP changed in a direct TDM frame");
   }
   if (plan.clock == word.transmit_start) {
-    plan.words = begin_paired_tdm_transmit(peer, plan.slot == 0);
-    plan.dsp_to_mcasp = peer.sports_[host_tx].begin_tdm_slot(plan.slot == 0).front();
+    const auto first = take_transmit(plan.slot == 0, false);
+    const auto second = peer.take_transmit(plan.slot == 0, true);
+    plan.words = {.first_to_peer = first.peer, .peer_to_first = second.peer};
+    plan.dsp_to_mcasp = second.host;
   }
   if (plan.clock == word.complete) {
     finish_paired_tdm_transmit(peer);
@@ -329,9 +340,9 @@ std::uint32_t SharcApplicationIo::quiet_tdm_word_prefix(std::uint32_t limit) con
   return std::min(limit, *next - plan.clock);
 }
 
-std::uint32_t SharcApplicationIo::quiet_link_clocks(const SharcApplicationIo &peer,
-                                                    WordPeer external,
-                                                    std::uint32_t limit) const {
+std::uint32_t SharcApplicationIo::stable_link_prefix(const SharcApplicationIo &peer,
+                                                     WordPeer external,
+                                                     std::uint32_t limit) const {
   constexpr unsigned int unused_first_sport = 3;
   if (!serial_dma_ || !peer.serial_dma_ || !source_clock_ || !peer.source_clock_ ||
       tdm_word_route_dirty_ || peer.tdm_word_route_dirty_ || external.mcasp_quiet == nullptr ||
@@ -350,8 +361,32 @@ std::uint32_t SharcApplicationIo::quiet_link_clocks(const SharcApplicationIo &pe
     limit = static_cast<std::uint32_t>(
         std::min<std::uint64_t>(limit, before_word_control_sample(pcg_b)));
   }
-  const auto before_serial = quiet_tdm_word_prefix(quiet_dac_word_prefix(limit));
-  return quiet_word_control_prefix(peer, before_serial);
+  return quiet_word_control_prefix(peer, quiet_dac_word_prefix(limit));
+}
+
+std::uint32_t SharcApplicationIo::quiet_link_clocks(const SharcApplicationIo &peer,
+                                                    WordPeer external,
+                                                    std::uint32_t limit) const {
+  const auto stable = stable_link_prefix(peer, external, limit);
+  return stable == 0 ? 0 : quiet_tdm_word_prefix(stable);
+}
+
+SharcApplicationIo::OwnerSpan SharcApplicationIo::owner_span(const SharcApplicationIo &peer,
+                                                             WordPeer external,
+                                                             std::uint32_t limit) const {
+  const auto stable = stable_link_prefix(peer, external, limit);
+  if (stable == 0) { return {}; }
+  if (paired_tdm_frame_ && paired_tdm_frame_->slot != 0 && external.mcasp_quiet(external.owner)) {
+    const auto &frame = *paired_tdm_frame_;
+    const auto &word = frame.boundaries.at(frame.slot);
+    if (frame.clock <= word.transmit_start && word.transmit_start - frame.clock < stable) {
+      // The transmit DMA samples only this owner's buffers. The peer
+      // consumes the resulting word at completion, which remains exclusive.
+      return {.limit = std::min(stable, word.complete - frame.clock),
+              .transmit = word.transmit_start - frame.clock};
+    }
+  }
+  return {.limit = quiet_tdm_word_prefix(stable)};
 }
 
 std::uint32_t SharcApplicationIo::quiet_word_serial_clocks(const SharcApplicationIo &peer,
@@ -507,11 +542,15 @@ std::uint32_t SharcApplicationIo::next_local_dma(std::uint32_t limit) const {
   return offset + static_cast<std::uint32_t>(serial_dma_->quiet_prefix(limit - offset));
 }
 
-void SharcApplicationIo::process_local_dma(std::uint32_t offset) {
+void SharcApplicationIo::process_local_dma(std::uint32_t offset, std::optional<unsigned> transmit) {
   if (!serial_dma_) { throw std::logic_error("SHARC DMA requires an active fabric"); }
   const auto first = dma_ahead_;
   if (!can_continue_dma() || offset < first || !serial_dma_->advance_idle(offset - first)) {
     throw std::logic_error("Invalid private SHARC DMA interval");
+  }
+  if (transmit) {
+    if (outgoing_) { throw std::logic_error("TDM transmit buffer still owned by the link"); }
+    outgoing_ = load_transmit(false, *transmit == 1);
   }
   dma_ahead_ = offset + 1;
   if (dma_trace_.observe == nullptr) {

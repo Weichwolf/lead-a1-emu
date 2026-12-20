@@ -103,6 +103,16 @@ public:
   [[nodiscard]] std::uint32_t
   quiet_link_clocks(const SharcApplicationIo &peer, WordPeer external, std::uint32_t limit) const;
 
+  struct OwnerSpan {
+    std::uint32_t limit{};
+    std::optional<std::uint32_t> transmit{std::nullopt};
+  };
+
+  [[nodiscard]] OwnerSpan
+  owner_span(const SharcApplicationIo &peer, WordPeer external, std::uint32_t limit) const;
+
+  [[nodiscard]] bool transmit_pending() const noexcept { return outgoing_.has_value(); }
+
   [[nodiscard]] bool dma_publication_pending() const noexcept { return dma_ahead_ != 0; }
 
   [[nodiscard]] bool can_continue_dma() const noexcept {
@@ -112,7 +122,7 @@ public:
   [[nodiscard]] bool dma_queue_full() const noexcept { return dma_count_ == dma_capacity; }
 
   [[nodiscard]] std::uint32_t next_local_dma(std::uint32_t limit) const;
-  void process_local_dma(std::uint32_t offset);
+  void process_local_dma(std::uint32_t offset, std::optional<unsigned> transmit);
 
   void mark_dma_interrupt() noexcept { dma_interrupt_ = true; }
 
@@ -189,8 +199,16 @@ private:
   };
 
   [[nodiscard]] bool tdm_timing_pads(const SharcApplicationIo &peer) const;
-  [[nodiscard]] PairedTdmWords begin_paired_tdm_transmit(SharcApplicationIo &peer,
-                                                         bool starts_frame);
+
+  struct Outgoing {
+    SharcTdmWords peer;
+    std::optional<std::uint32_t> host;
+  };
+
+  [[nodiscard]] Outgoing load_transmit(bool starts_frame, bool host);
+  [[nodiscard]] Outgoing take_transmit(bool starts_frame, bool host);
+  [[nodiscard]] std::uint32_t
+  stable_link_prefix(const SharcApplicationIo &peer, WordPeer external, std::uint32_t limit) const;
   void begin_paired_tdm_receive(SharcApplicationIo &peer, bool starts_frame);
   void finish_paired_tdm_transmit(SharcApplicationIo &peer);
   void finish_paired_tdm_receive(SharcApplicationIo &peer, const PairedTdmWords &words);
@@ -349,6 +367,7 @@ private:
   std::uint64_t scheduled_sport_slots_{};
   bool tdm_words_enabled_{};
   bool tdm_word_route_dirty_{true};
+  std::optional<Outgoing> outgoing_;
   std::optional<PairedTdmFrame> paired_tdm_frame_;
   std::optional<DacHalfPlan> dac_half_plan_;
   std::uint64_t reference_serial_dispatches_{};

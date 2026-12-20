@@ -25,7 +25,7 @@ public:
     DspCadence cadence;
     std::uint64_t cursor;
     std::uint64_t start;
-    std::uint32_t link;
+    SharcApplicationIo::OwnerSpan link;
     std::uint32_t clocks;
   };
 
@@ -55,6 +55,7 @@ public:
     std::uint64_t elapsed{};
     bool parked{};
     unsigned dma_events{};
+    unsigned transmits{};
   };
 
   [[nodiscard]] Retirement finish();

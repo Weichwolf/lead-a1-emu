@@ -1268,6 +1268,7 @@ struct FullSerialResult {
   std::uint32_t mcasp_pin_input{};
   std::array<std::optional<bool>, mcasp_clock_observations.size()> published_clock;
   std::uint32_t second_word_end{};
+  unsigned local_transmits{};
   std::uint32_t longest_start{};
   std::uint32_t longest_slice{};
   std::uint32_t quiet_clocks{};
@@ -1298,6 +1299,25 @@ void record_pin_word(FullSerialResult &result,
   if (host.reference.completed_words() == 2 && result.second_word_end == 0) {
     result.second_word_end = tick;
   }
+}
+
+void stage_transmit(Transport &first,
+                    Transport &peer,
+                    const lead_a1::SharcApplicationIo::SerialPeer &callbacks,
+                    FullSerialResult &result) {
+  if (!callbacks.word_transport) { return; }
+  const lead_a1::SharcApplicationIo::WordPeer host{.owner = callbacks.owner,
+                                                   .mcasp_clock = callbacks.mcasp_clock,
+                                                   .mcasp_quiet = callbacks.mcasp_quiet};
+  const auto span = first.application.owner_span(peer.application, host, 1);
+  if (span.transmit != 0) { return; }
+  // Alternate which DSP has already sampled its private transmit buffers
+  // when the link takes the word. The other DSP uses the shared deadline.
+  const unsigned owner = result.local_transmits % 2;
+  auto &io = owner == 0 ? first.application : peer.application;
+  io.process_local_dma(0, owner);
+  require(io.transmit_pending(), "The owner lost its unpublished TDM word");
+  ++result.local_transmits;
 }
 
 void advance_full_serial(Transport &first,
@@ -1349,7 +1369,10 @@ void advance_full_serial(Transport &first,
     result.first.now = result.peer.now = tick;
     first.application.advance(1);
     peer.application.advance(1);
+    stage_transmit(first, peer, callbacks, result);
     first.application.advance_serial_with(peer.application, callbacks, tick);
+    require(!first.application.transmit_pending() && !peer.application.transmit_pending(),
+            "TDM publication must consume the staged words exactly once");
     record_pin_word(result, endpoints.host, tick);
     ++tick;
   }
@@ -1418,6 +1441,8 @@ void check_full_serial(unsigned int dac_phase) {
               words.stereo.direct_halves != 0 && !wire.stereo.samples().empty() &&
               !wire.host_fifo.empty(),
           "The full serial test did not dispatch direct words and longer windows");
+  require(words.local_transmits >= 2 && wire.local_transmits == 0,
+          "Both SHARC transmit owners must participate in the direct comparison");
   require(words.quiet_clocks >= minimum_grouped_clocks,
           "Direct serial repeated sample work in a gap between scheduled words");
   require(words.single_clock_gaps != 0,
