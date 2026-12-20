@@ -428,7 +428,11 @@ ID  State    Current evidence / remaining work
              SRAM publication and an earlier ARM rollback. The original
              held-read diagnostic matches readiness at 88,564,249, all
              27 UART bytes and all 8,192 stamped four-note DAC frames.
-             The combined runtime still needs the original effect-trace check.
+             A held IOP read can supply the next ARM grant deadline even
+             when its peer is parked. The board ages the bridge up to the
+             next delivery or peer event. A tied quiet clock retires in
+             source order without a SHARC thread handoff. An owned fixture
+             checks both paths with no worker for the waiting core.
              An owner with an available native prefix can publish up to its
              own deadline with the other SHARC parked or scheduled later.
              The owned Release fixture verifies complete rollback of a peer

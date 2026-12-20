@@ -59,6 +59,11 @@ constexpr unsigned int first_sharc_event = 7;
 constexpr unsigned int sharc_serial_event = 9;
 constexpr std::array sharc_pair_sources{
     first_sharc_event, first_sharc_event + 1, sharc_serial_event};
+
+bool sharc_core_source(unsigned int source) {
+  return source >= first_sharc_event && source < sharc_serial_event;
+}
+
 constexpr auto future_sharc_counter_limit = std::numeric_limits<std::uint64_t>::max() - 256;
 constexpr unsigned int first_pru_event = 10;
 constexpr unsigned int midi_receive_event = 12;
@@ -304,10 +309,13 @@ std::optional<std::uint64_t> McuStartupIo::next_arm_event_cycle() {
   if (!event) { return {}; }
   const auto first = event->timestamp;
   constexpr std::uint64_t sharc_lookahead = 64;
-  if (group_sharc_application_ && mcu_ != nullptr &&
-      std::ranges::contains(sharc_pair_sources, event->source) &&
-      first < future_sharc_counter_limit - sharc_lookahead) {
-    pending_sharc_pair_ = speculate_sharc_pair(first + sharc_lookahead);
+  if (!group_sharc_application_ || !std::ranges::contains(sharc_pair_sources, event->source) ||
+      first >= future_sharc_counter_limit - sharc_lookahead) {
+    return first;
+  }
+  const auto lookahead = first + sharc_lookahead;
+  if (mcu_ != nullptr) {
+    pending_sharc_pair_ = speculate_sharc_pair(lookahead);
     if (pending_sharc_pair_) {
       const auto before = pending_sharc_pair_->window.before;
       quiet_sharc_cut_ = before;
@@ -318,12 +326,15 @@ std::optional<std::uint64_t> McuStartupIo::next_arm_event_cycle() {
       return before;
     }
   }
-  if (group_sharc_application_ && event->source == sharc_serial_event &&
-      first < future_sharc_counter_limit - sharc_lookahead) {
-    quiet_sharc_cut_ = quiet_serial_deadline(*event, first + sharc_lookahead);
-    if (quiet_sharc_cut_) { return quiet_sharc_cut_; }
+  if (event->source == sharc_serial_event) {
+    quiet_sharc_cut_ = quiet_serial_deadline(*event, lookahead);
+  } else {
+    const auto before = limit_on_next_peer(lookahead);
+    if (const auto wait = plan_held_sharc_read(*event, before)) {
+      quiet_sharc_cut_ = std::min(before, wait->advance.next);
+    }
   }
-  return first;
+  return quiet_sharc_cut_.value_or(first);
 }
 
 void McuStartupIo::queue_uart1_receive(MidiSerialTiming timing,
@@ -381,11 +392,7 @@ void McuStartupIo::dispatch_due_events(std::uint64_t horizon) {
     const auto next = scheduler_.next();
     if (!next || next->timestamp > horizon) { return; }
     if (group_sharc_application_ && std::ranges::contains(sharc_pair_sources, next->source) &&
-        advance_sharc_application_pair(horizon)) {
-      continue;
-    }
-    if (group_sharc_application_ && next->source == sharc_serial_event &&
-        advance_quiet_sharc_serial(*next, horizon)) {
+        (advance_sharc_application_pair(horizon) || advance_quiet_sharc_event(*next, horizon))) {
       continue;
     }
     const auto pending = scheduler_.claim();
@@ -718,6 +725,13 @@ void McuStartupIo::dispatch_sharc(BoardEvent event) {
   ++periodic_.sharc;
   const auto transport = event.source - first_sharc_event;
   auto &dsp = dsp_devices_.at(transport);
+  // When a peer is due at the same timestamp, retire the held clock in source
+  // order. A latched input or a bridge delivery still requires the core owner.
+  if (group_sharc_application_ && dsp.cadence && held_sharc_read_prefix(transport, 1) == 1) {
+    dsp.startup.age_application_foreground(1);
+    complete_event(event, event.timestamp + dsp.cadence->advance(1));
+    return;
+  }
   auto &owner = dsp.execution_owner();
   Dsp::Grant grant{.dsp = dsp,
                    .core = dsps_->at(transport),
@@ -788,7 +802,7 @@ void McuStartupIo::dispatch_sharc_serial(BoardEvent event) try {
       .operation = "SHARC serial event", .access = {.size = 0}, .cause = std::current_exception()};
 }
 
-std::uint64_t McuStartupIo::limit_serial_on_calendar(std::uint64_t before) const {
+std::uint64_t McuStartupIo::limit_on_next_peer(std::uint64_t before) const {
   const auto other = scheduler_.second();
   return other ? std::min(before, other->timestamp) : before;
 }
@@ -815,7 +829,7 @@ std::uint32_t McuStartupIo::quiet_serial_budget(BoardEvent event, std::uint64_t 
 
 std::optional<std::uint64_t> McuStartupIo::quiet_serial_deadline(BoardEvent event,
                                                                  std::uint64_t before) {
-  before = limit_serial_on_calendar(before);
+  before = limit_on_next_peer(before);
   const auto limit = quiet_serial_budget(event, before);
   if (limit == 0) { return {}; }
   const auto &[first, second] = dsp_devices_;
@@ -826,9 +840,14 @@ std::optional<std::uint64_t> McuStartupIo::quiet_serial_deadline(BoardEvent even
   return std::min(event.timestamp + cadence.advance(clocks), before);
 }
 
-bool McuStartupIo::advance_quiet_sharc_serial(BoardEvent event, std::uint64_t horizon) try {
+bool McuStartupIo::advance_quiet_sharc_event(BoardEvent event, std::uint64_t horizon) {
   if (horizon == std::numeric_limits<std::uint64_t>::max()) { return false; }
-  const auto before = limit_serial_on_calendar(horizon + 1);
+  const auto before = limit_on_next_peer(horizon + 1);
+  if (event.source == sharc_serial_event) { return advance_quiet_sharc_serial(event, before); }
+  return sharc_core_source(event.source) && advance_held_sharc_read(event, before);
+}
+
+bool McuStartupIo::advance_quiet_sharc_serial(BoardEvent event, std::uint64_t before) try {
   const auto limit = quiet_serial_budget(event, before);
   if (limit == 0) { return false; }
   auto &[first, second] = dsp_devices_;
@@ -883,6 +902,48 @@ std::uint32_t McuStartupIo::application_grant_prefix(unsigned int transport,
     return 0;
   }
   return dsp.startup.application_window_limit(core, {.transport = transport, .cycles = limit});
+}
+
+std::uint32_t McuStartupIo::held_sharc_read_prefix(unsigned int transport,
+                                                   std::uint64_t limit) const {
+  if (dsps_ == nullptr || !dsp_devices_.at(transport).application.waiting_read_at(
+                              dsps_->at(transport).state().registers.pc)) {
+    return 0;
+  }
+  return application_grant_prefix(transport, limit);
+}
+
+std::optional<McuStartupIo::SharcReadWait>
+McuStartupIo::plan_held_sharc_read(BoardEvent event, std::uint64_t before) const {
+  const auto transport = event.source - first_sharc_event;
+  const auto &device = dsp_devices_.at(transport);
+  if (!device.cadence || scheduler_.state().active || before <= event.timestamp ||
+      before >= future_sharc_counter_limit) {
+    return {};
+  }
+  auto cadence = *device.cadence;
+  constexpr std::uint64_t bridge_window = 512;
+  const auto budget =
+      std::min(bridge_window, 1 + cadence.cycles_fitting(before - event.timestamp - 1));
+  const auto clocks = held_sharc_read_prefix(transport, budget);
+  if (clocks == 0) { return {}; }
+  const auto last = event.timestamp + cadence.advance(clocks - 1);
+  const auto next = last + cadence.advance(1);
+  return SharcReadWait{
+      .advance = {.source = event.source, .events = clocks, .last = last, .next = next},
+      .cadence = cadence};
+}
+
+bool McuStartupIo::advance_held_sharc_read(BoardEvent event, std::uint64_t before) {
+  const auto wait = plan_held_sharc_read(event, before);
+  if (!wait) { return false; }
+  auto &device = dsp_devices_.at(event.source - first_sharc_event);
+  const auto &advance = wait->advance;
+  device.startup.age_application_foreground(static_cast<std::uint32_t>(advance.events));
+  const std::array advances{advance};
+  scheduler_.advance_idle_sources(std::min(before, advance.next), advances);
+  device.cadence = wait->cadence;
+  return true;
 }
 
 std::uint64_t McuStartupIo::limit_sharc_pair_on_calendar(std::uint64_t before) const {

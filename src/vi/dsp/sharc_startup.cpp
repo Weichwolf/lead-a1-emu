@@ -995,14 +995,14 @@ std::uint64_t SharcStartup::advance_finalizer_foreground(sharc::Core &core, Wind
 }
 
 std::uint32_t SharcStartup::application_window_limit(const sharc::Core &core, Window window) const {
-  if (stage_ != Stage::application || window.cycles < 2 ||
+  if (stage_ != Stage::application || window.cycles == 0 ||
       window.cycles > std::numeric_limits<std::uint32_t>::max() ||
       core.state().execution != sharc::ExecutionState::stopped || core.timer_expiry_in()) {
     return 0;
   }
   const auto clocks =
       application_.quiet_application_clocks(static_cast<std::uint32_t>(window.cycles));
-  if (clocks < 2 || application_.dai_low_p2_pending() ||
+  if (clocks == 0 || application_.dai_low_p2_pending() ||
       application_.sport_frame_pending(window.transport) ||
       core.interrupt_latched(dai_interrupt.source)) {
     return 0;

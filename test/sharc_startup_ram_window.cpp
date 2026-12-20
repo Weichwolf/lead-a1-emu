@@ -409,6 +409,48 @@ struct PairedRamGrantFixture {
             "The serial prefix crossed the MIDI deadline or ran a periodic dispatch");
   }
 
+  static void verify_held_read_deadline(bool tied) {
+    McuStartupIo board(PllResetCause::power_on);
+    std::array<sharc::Core, 2> cores;
+    board.bind_dsps(cores);
+    cores.front().reset(entry);
+    couple(board);
+    board.scheduler_.park(peer_dsp_event);
+    auto &device = board.dsp_devices_.front();
+    device.worker.reset();
+    constexpr std::array accesses{sharc::AbsoluteDataAccess{.pc = entry, .address = dai_pin}};
+    device.application.bind_accesses(accesses);
+    require(device.application.before_instruction(entry) == SharcApplicationIo::Cycle::waiting,
+            "The IOP fixture did not hold the authored read");
+    constexpr std::uint32_t quiet_read_clocks = 6;
+    constexpr std::uint64_t clock_stride = 2;
+    constexpr auto response_at = first_tick + (quiet_read_clocks * clock_stride);
+    if (!tied) {
+      board.scheduler_.park(serial_event);
+      board.scheduler_.rearm(serial_event, response_at + clock_stride);
+    }
+    const auto initial = cores.front().state();
+    const auto schedule = board.scheduler_.state();
+    const auto before = tied ? first_tick : response_at;
+    require(board.next_arm_event_cycle() == before && board.scheduler_.state() == schedule,
+            "Predicting the IOP wait changed its state or crossed a peer deadline");
+    board.arm_boundary(tied ? first_tick : response_at - 1);
+    const auto &published = board.scheduler_.state().sources;
+    const auto clocks = tied ? 1U : quiet_read_clocks;
+    require(!board.fault() && cores.front().state() == initial &&
+                published[first_dsp_event].sequence == clocks &&
+                published[first_dsp_event].next == first_tick + (clock_stride * clocks) &&
+                board.periodic_dispatches().sharc == static_cast<unsigned int>(tied),
+            "An IOP wait ran the core or retired at the wrong board clock");
+    require(device.application.quiet_application_clocks(quiet_read_clocks) ==
+                quiet_read_clocks - clocks,
+            "The IOP bridge did not age exactly through the published wait");
+    if (!tied) {
+      require(board.next_arm_event_cycle() == response_at,
+              "ARM received a grant past the IOP response");
+    }
+  }
+
   static void verify_variable_calendar(bool fractional) {
     McuStartupIo board(PllResetCause::power_on);
     std::array<sharc::Core, 2> cores;
@@ -1063,6 +1105,8 @@ int main(int argc, char **argv) try {
   lead_a1::PairedRamGrantFixture::verify_timed_entry();
   lead_a1::PairedRamGrantFixture::verify_timer_calendar();
   lead_a1::PairedRamGrantFixture::verify_serial_only_deadline();
+  lead_a1::PairedRamGrantFixture::verify_held_read_deadline(false);
+  lead_a1::PairedRamGrantFixture::verify_held_read_deadline(true);
   lead_a1::PairedRamGrantFixture::verify_variable_calendar(false);
   lead_a1::PairedRamGrantFixture::verify_variable_calendar(true);
   lead_a1::PairedRamGrantFixture::verify_refill_calendar();
