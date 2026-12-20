@@ -83,7 +83,7 @@ public:
   void abort_instruction() noexcept;
 
   // The caller retains exclusive ownership of this RAM until publication.
-  // Reserve undo space in physical halfwords before admitting native work.
+  // Bound the journal in physical halfwords. Storage grows with active writes.
   void begin_ram_window(std::size_t maximum_writes);
   void commit_ram_window();
   void abort_ram_window() noexcept;

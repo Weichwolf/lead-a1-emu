@@ -19,6 +19,8 @@ Each item records the current evidence and the remaining acceptance work.
    The overlapping-owner fixture checks both SHARCs during an ARM grant and
    rollback before an earlier ARM MMIO effect. The masked-request fixture
    keeps sampled interrupt requests pending until a control boundary.
+   The native grant calendar checks both owners through a 768-clock window
+   ending at a published MIDI deadline.
    Standalone SHARC Strict/Exact parity passed on matched K1, K2 and K6
    workloads (#14 and Weichwolf/sharc#29). The Linux LLVM 19 Release medians
    were 11.361, 33.567 and 49.789 ns/output for SHARC 98b09fe and 58.554,
@@ -84,9 +86,10 @@ Each item records the current evidence and the remaining acceptance work.
 8. Regression and quality gates — partial
    The build uses C++23, LLVM 19, warnings as errors, clang-format,
    clang-tidy and hardening. The word runtime passes Release checks for
-   serial DMA/PCM, ARM/SHARC publication, the SHARC calendar and offline
-   MIDI workloads. The concurrent runtime uses separate ASan/UBSan and TSan
-   configurations. Qualify the complete pinned runtime release under #15.
+   serial DMA/PCM, SRAM, the paired native owners, ARM/SHARC publication,
+   the SHARC calendar and offline MIDI workloads. The concurrent runtime
+   uses separate ASan/UBSan and TSan configurations. Qualify the complete
+   pinned runtime release under #15.
 
 9. Reconstruction equivalence — partial
    coordination.txt and reconstruction-equivalence.txt locate the private

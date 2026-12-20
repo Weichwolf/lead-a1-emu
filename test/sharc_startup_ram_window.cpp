@@ -605,6 +605,23 @@ struct PairedRamGrantFixture {
             "IOP preflight consumed a device operation or changed board time");
   }
 
+  static void verify_grant_reaches_published_deadline() {
+    McuStartupIo board(PllResetCause::power_on);
+    std::array<sharc::Core, 2> cores;
+    board.bind_dsps(cores);
+    for (auto &core : cores) { core.reset(entry); }
+    couple(board);
+
+    constexpr std::uint64_t native_clocks = 768;
+    constexpr auto deadline = first_tick + (native_clocks * 2);
+    queue_midi(board, deadline);
+    const auto calendar = board.scheduler_.state();
+    const auto window = board.plan_sharc_application_pair(deadline + 1);
+    require(window && window->before == deadline && window->advances[0].events == native_clocks &&
+                window->advances[1].events == native_clocks && board.scheduler_.state() == calendar,
+            "The SHARC owners did not reach the next published peer deadline");
+  }
+
   static sharc::NativeImage prepare(McuStartupIo &board,
                                     std::span<const std::uint64_t> instructions,
                                     std::uint32_t owner_pc) {
@@ -1227,6 +1244,7 @@ int main(int argc, char **argv) try {
   lead_a1::PairedRamGrantFixture::verify_calendar(false);
   lead_a1::PairedRamGrantFixture::verify_calendar(true);
   lead_a1::PairedRamGrantFixture::verify_timed_entry();
+  lead_a1::PairedRamGrantFixture::verify_grant_reaches_published_deadline();
   lead_a1::PairedRamGrantFixture::verify_timer_calendar();
   lead_a1::PairedRamGrantFixture::verify_held_read_deadline(false);
   lead_a1::PairedRamGrantFixture::verify_held_read_deadline(true);

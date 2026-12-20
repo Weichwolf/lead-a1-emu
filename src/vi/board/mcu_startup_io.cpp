@@ -310,19 +310,15 @@ std::optional<std::uint64_t> McuStartupIo::next_arm_event_cycle() {
   const auto event = scheduler_.next();
   if (!event) { return {}; }
   const auto first = event->timestamp;
-  constexpr std::uint64_t sharc_lookahead = 64;
-  if (!sharc_core_source(event->source) || first >= future_sharc_counter_limit - sharc_lookahead) {
-    return first;
-  }
-  const auto lookahead = first + sharc_lookahead;
+  if (!sharc_core_source(event->source)) { return first; }
+  const auto peer_deadline = limit_sharc_pair_on_calendar(future_sharc_counter_limit - 1);
+  if (peer_deadline <= first) { return first; }
   if (mcu_ != nullptr) {
-    if (const auto plan = plan_sharc_application_pair(lookahead)) {
+    if (const auto plan = plan_sharc_application_pair(peer_deadline)) {
       arm_sharc_window_ = certify_arm_sharc_window(*plan);
-      if (!arm_sharc_window_) { pending_sharc_pair_ = speculate_sharc_pair(*plan); }
     }
-    if (arm_sharc_window_ || pending_sharc_pair_) {
-      const auto before =
-          arm_sharc_window_ ? arm_sharc_window_->before : pending_sharc_pair_->window.before;
+    if (arm_sharc_window_) {
+      const auto before = arm_sharc_window_->before;
       quiet_sharc_cut_ = before;
       if (std::has_single_bit(++sharc_arm_grants_)) {
         std::clog << "ARM SHARC-bounded grants " << sharc_arm_grants_ << " at board clock " << first
@@ -331,7 +327,7 @@ std::optional<std::uint64_t> McuStartupIo::next_arm_event_cycle() {
       return before;
     }
   }
-  const auto before = limit_on_next_peer(lookahead);
+  const auto before = limit_on_next_peer(peer_deadline);
   if (const auto wait = plan_held_sharc_read(*event, before)) {
     quiet_sharc_cut_ = std::min(before, wait->advance.next);
   }
@@ -840,14 +836,16 @@ void McuStartupIo::dispatch_sharc_serial(BoardEvent event) try {
 }
 
 std::uint64_t McuStartupIo::word_serial_deadline() {
-  constexpr std::uint32_t maximum_projection = 512;
   if (!word_serial_cursor_ || !serial_cadence_) {
     throw std::logic_error("The direct serial owner has no time cursor");
   }
-  const auto &[first, second] = dsp_devices_;
-  const auto clocks = first.application.quiet_word_serial_clocks(
-      second.application, serial_peer(), maximum_projection);
   auto cadence = *serial_cadence_;
+  const auto remaining = std::numeric_limits<std::uint64_t>::max() - *word_serial_cursor_;
+  const auto projection = static_cast<std::uint32_t>(std::min<std::uint64_t>(
+      std::numeric_limits<std::uint32_t>::max(), cadence.cycles_fitting(remaining)));
+  const auto &[first, second] = dsp_devices_;
+  const auto clocks =
+      first.application.quiet_word_serial_clocks(second.application, serial_peer(), projection);
   return *word_serial_cursor_ + cadence.advance(clocks);
 }
 
@@ -950,9 +948,9 @@ McuStartupIo::plan_held_sharc_read(BoardEvent event, std::uint64_t before) const
     return {};
   }
   auto cadence = *device.cadence;
-  constexpr std::uint64_t bridge_window = 512;
   const auto budget =
-      std::min(bridge_window, 1 + cadence.cycles_fitting(before - event.timestamp - 1));
+      std::min<std::uint64_t>(std::numeric_limits<std::uint32_t>::max(),
+                              1 + cadence.cycles_fitting(before - event.timestamp - 1));
   const auto clocks = held_sharc_read_prefix(transport, budget);
   if (clocks == 0) { return {}; }
   const auto last = event.timestamp + cadence.advance(clocks - 1);
@@ -989,7 +987,6 @@ std::uint64_t McuStartupIo::limit_sharc_pair_on_calendar(std::uint64_t before) c
 
 std::optional<McuStartupIo::SharcPairWindow>
 McuStartupIo::plan_sharc_application_pair(std::uint64_t before) {
-  constexpr std::uint64_t maximum_application_slice = 512;
   if (dsps_ == nullptr || scheduler_.state().active || before >= future_sharc_counter_limit) {
     return {};
   }
@@ -1002,8 +999,8 @@ McuStartupIo::plan_sharc_application_pair(std::uint64_t before) {
     const auto start = sources[sharc_pair_sources[index]].next;
     if (!start || *start >= before) { continue; }
     auto &cadence = cadences[index];
-    const auto bound =
-        std::min(maximum_application_slice, 1 + cadence.cycles_fitting(before - *start - 1));
+    const auto bound = std::min<std::uint64_t>(std::numeric_limits<std::uint32_t>::max(),
+                                               1 + cadence.cycles_fitting(before - *start - 1));
     const auto limit = application_grant_prefix(static_cast<unsigned int>(index), bound);
     // An owner that cannot advance has its first possible effect at its own
     // scheduled timestamp. An earlier owner can still run up to that point.
