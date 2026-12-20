@@ -1249,13 +1249,14 @@ bool SharcStartup::read(void *owner,
                         std::uint32_t address,
                         std::uint64_t &value) noexcept {
   auto &dsp = *static_cast<SharcStartup *>(owner);
-  if (dsp.ram_packet_ != nullptr && address < normal_ram_first) { return false; }
-  if (dsp.effect_core_ != nullptr) { dsp.effect_core_->request_yield(); }
+  // The read-only low DM words have no device side effects or publication.
   if (space == sharc::MemorySpace::data && view == sharc::MemoryView::normal_word &&
       address < SharcApplicationIo::low_iop_zero_words) {
     value = 0;
     return true;
   }
+  if (dsp.ram_packet_ != nullptr && address < normal_ram_first) { return false; }
+  if (dsp.effect_core_ != nullptr) { dsp.effect_core_->request_yield(); }
   const auto access = startup_access(dsp.application_, space, view, address);
   if (!access) { return false; }
   try {
