@@ -89,6 +89,45 @@ void words_crossing_physical_mappings() {
   require(read(memory, normal, SharcWidth::normal32) == first_word);
 }
 
+void word_journal_packet_and_window() {
+  lead_a1::SharcMemory memory;
+  memory.map({.bank = 0, .halfwords = 2, .name = "word"});
+  const lead_a1::SharcAccess word{.address = 0x80000};
+  const lead_a1::SharcAccess low{.address = 0x100000, .width = SharcWidth::short16};
+  constexpr auto initial_low = 0xa215U;
+  constexpr auto written_low = 0x99a9U;
+  constexpr auto mixed_word = 0x334499a9U;
+  memory.write(low, initial_low);
+
+  memory.begin_ram_window(3);
+  memory.begin_instruction();
+  memory.write(word, first_word);
+  memory.commit_instruction();
+  memory.begin_instruction();
+  memory.write(low, written_low);
+  require(memory.read(word) == mixed_word);
+  memory.abort_instruction();
+  require(memory.read(word) == first_word);
+  memory.write(low, written_low);
+  rejected([&] { memory.write(word, second_word); }, "window write journal full");
+  require(memory.read(word) == mixed_word);
+  memory.abort_ram_window();
+  require(memory.read(low) == initial_low);
+  rejected([&] { static_cast<void>(memory.read(word)); }, "Unknown");
+
+  memory.begin_ram_window(2);
+  memory.begin_instruction();
+  memory.write(word, second_word);
+  memory.commit_instruction();
+  memory.commit_ram_window();
+  constexpr auto words_per_packet = 16U;
+  memory.begin_instruction();
+  for (auto store = 0U; store < words_per_packet; ++store) { memory.write(word, store); }
+  rejected([&] { memory.write(low, written_low); }, "instruction write journal full");
+  memory.abort_instruction();
+  require(memory.read(word) == second_word);
+}
+
 void extended_knowledge_and_rotations() {
   lead_a1::SharcMemory memory;
   memory.map_2148x_5mbit_ram();
@@ -300,6 +339,7 @@ int main() {
   try {
     golden_boot_packing();
     words_crossing_physical_mappings();
+    word_journal_packet_and_window();
     extended_knowledge_and_rotations();
     geometry();
     transactions_and_iop();

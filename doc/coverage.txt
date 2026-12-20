@@ -396,6 +396,15 @@ ID  State    Current evidence / remaining work
              checks. Packet and owner-window journals restore earlier bytes
              and knowledge on abort. Native stores still use the owner
              callback for code-alias checks and journaling.
+             Aligned normal32 stores in an owner window write one physical
+             word and save its data and knowledge in one journal entry.
+             Mixed-width aliases restore in reverse write order and retain
+             the halfword capacity limits. The owned check verifies packet
+             rejection, window commit and restoration of a partially known
+             word. On A18 Pro the isolated LLVM 19 Release median over five
+             alternating warm trials falls from 20.42 to 13.04 ns/store for
+             commit and 23.14 to 13.75 ns/store for rollback. These trials
+             time the SRAM transaction path.
              SPI rechecks its idle schedule after committed ARM changes
              or a PSC transition. Prepared SHARC SPORT units use optimized
              native generation and the shared optional object cache.

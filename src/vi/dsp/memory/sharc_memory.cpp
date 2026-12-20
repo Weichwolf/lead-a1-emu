@@ -272,21 +272,22 @@ std::uint64_t SharcMemory::read(SharcAccess access, AccessKind kind) const try {
 }
 
 void SharcMemory::write(SharcAccess access, std::uint64_t value) try {
-  if ((value & ~mask(access.width)) != 0) {
-    throw std::runtime_error("Oversized SHARC word value");
-  }
+  const auto access_mask = mask(access.width);
+  if ((value & ~access_mask) != 0) { throw std::runtime_error("Oversized SHARC word value"); }
   if (const auto *entry = io(access)) {
     join(*entry);
     entry->device->write({.address = (access.address - entry->first_word) * 4, .size = 4}, value);
     return;
   }
   const auto view = sharc_memory_view(access);
-  if (access.width == SharcWidth::normal32 && !active_ && !window_) {
+  check_write_capacity(view.cells);
+  if (access.width == SharcWidth::normal32) {
     const auto location = locate({.bank = view.bank, .index = view.cell});
     auto &region = regions_[location.region];
     if (region.has_word(location.cell)) {
       if (!region.mapping.writable) { throw std::runtime_error("Read-only SHARC region"); }
       const auto word = location.cell / 2;
+      remember_word(location, view.cells);
       region.words[word] = static_cast<std::uint32_t>(value);
       region.known[word] = word_mask;
       return;
@@ -294,13 +295,7 @@ void SharcMemory::write(SharcAccess access, std::uint64_t value) try {
   }
   std::array<Write, 4> next{};
   const auto bits = value << view.shift;
-  const auto selected = mask(access.width) << view.shift;
-  if (active_ && view.cells > packet_undo_.size() - write_count_) {
-    throw std::runtime_error("SHARC instruction write journal full");
-  }
-  if (window_ && view.cells > window_->maximum_writes - undo_.size() - write_count_) {
-    throw std::runtime_error("SHARC RAM window write journal full");
-  }
+  const auto selected = access_mask << view.shift;
   for (unsigned int index = 0; index < view.cells; ++index) {
     const auto location = locate({.bank = view.bank, .index = view.cell + index});
     if (!regions_[location.region].mapping.writable) {
@@ -325,7 +320,6 @@ void SharcMemory::write(SharcAccess access, std::uint64_t value) try {
 void SharcMemory::begin_instruction() {
   if (active_) { throw std::logic_error("Nested SHARC memory transaction"); }
   active_ = true;
-  write_count_ = 0;
 }
 
 void SharcMemory::commit_instruction() {
@@ -340,17 +334,19 @@ void SharcMemory::commit_instruction() {
     io_joined_ = false;
   }
   if (window_) {
-    const auto previous = std::span(packet_undo_).first(write_count_);
+    const auto previous = std::span(packet_undo_).first(packet_entries_);
     undo_.insert(undo_.end(), previous.begin(), previous.end());
+    window_->written_halfwords += packet_halfwords_;
   }
-  write_count_ = 0;
+  packet_entries_ = 0;
+  packet_halfwords_ = 0;
   active_ = false;
 }
 
 void SharcMemory::abort_instruction() noexcept {
   if (!active_) { return; }
-  for (const auto &entry : std::span(packet_undo_).first(write_count_) | std::views::reverse) {
-    regions_[entry.region].set_cell(entry.cell, entry.value);
+  for (const auto &entry : std::span(packet_undo_).first(packet_entries_) | std::views::reverse) {
+    restore_word(entry);
   }
   if (io_joined_) {
     for (auto &entry : io_) {
@@ -361,30 +357,55 @@ void SharcMemory::abort_instruction() noexcept {
     }
     io_joined_ = false;
   }
-  write_count_ = 0;
+  packet_entries_ = 0;
+  packet_halfwords_ = 0;
   active_ = false;
 }
 
-void SharcMemory::write_cell(const Write &entry) {
-  auto &region = regions_[entry.region];
-  if (active_ || window_) {
-    const Write previous{
-        .region = entry.region, .cell = entry.cell, .value = region.cell(entry.cell)};
-    if (active_) {
-      packet_undo_[write_count_++] = previous;
-    } else {
-      undo_.push_back(previous);
-    }
+void SharcMemory::check_write_capacity(unsigned int halfwords) const {
+  if (active_ && halfwords > packet_undo_.size() - packet_halfwords_) {
+    throw std::runtime_error("SHARC instruction write journal full");
   }
+  if (window_ &&
+      halfwords > window_->maximum_halfwords - window_->written_halfwords - packet_halfwords_) {
+    throw std::runtime_error("SHARC RAM window write journal full");
+  }
+}
+
+void SharcMemory::remember_word(Located location, unsigned int halfwords) {
+  if (!active_ && !window_) { return; }
+  const auto &region = regions_[location.region];
+  const auto word = location.cell / 2;
+  const WordUndo previous{.region = location.region,
+                          .word = word,
+                          .value = region.words[word],
+                          .known = region.known[word]};
+  if (active_) {
+    packet_undo_[packet_entries_++] = previous;
+    packet_halfwords_ += halfwords;
+  } else {
+    undo_.push_back(previous);
+    window_->written_halfwords += halfwords;
+  }
+}
+
+void SharcMemory::restore_word(const WordUndo &record) noexcept {
+  auto &region = regions_[record.region];
+  region.words[record.word] = record.value;
+  region.known[record.word] = record.known;
+}
+
+void SharcMemory::write_cell(const Write &entry) {
+  remember_word({.region = entry.region, .cell = entry.cell}, 1);
   // Native reads and callback reads observe the same ordered packet effects.
   // The owner retains this bank until the instruction or window publishes.
-  region.set_cell(entry.cell, entry.value);
+  regions_[entry.region].set_cell(entry.cell, entry.value);
 }
 
 void SharcMemory::begin_ram_window(std::size_t maximum_writes) {
   if (active_ || window_) { throw std::logic_error("SHARC RAM window requires idle memory"); }
   undo_.reserve(maximum_writes);
-  window_ = RamWindow{.maximum_writes = maximum_writes, .pc = pc_};
+  window_ = RamWindow{.maximum_halfwords = maximum_writes, .pc = pc_};
 }
 
 void SharcMemory::commit_ram_window() {
@@ -396,9 +417,7 @@ void SharcMemory::commit_ram_window() {
 void SharcMemory::abort_ram_window() noexcept {
   if (!window_) { return; }
   abort_instruction();
-  for (const auto &entry : undo_ | std::views::reverse) {
-    regions_[entry.region].set_cell(entry.cell, entry.value);
-  }
+  for (const auto &entry : undo_ | std::views::reverse) { restore_word(entry); }
   pc_ = window_->pc;
   undo_.clear();
   window_.reset();
