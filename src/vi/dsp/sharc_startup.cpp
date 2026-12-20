@@ -997,8 +997,19 @@ std::uint64_t SharcStartup::advance_finalizer_foreground(sharc::Core &core, Wind
 
 bool SharcStartup::settled_application_core(const sharc::Core &core, unsigned int transport) const {
   if (stage_ != Stage::application || core.state().execution != sharc::ExecutionState::stopped ||
-      core.timer_expiry_in() || application_.dai_low_p2_pending() ||
-      application_.sport_frame_pending(transport) || core.interrupt_latched(dai_interrupt.source)) {
+      core.timer_expiry_in()) {
+    return false;
+  }
+  const bool dai_latched = core.interrupt_latched(dai_interrupt.source);
+  const bool sport_pending = application_.sport_frame_pending(transport);
+  if ((application_.dai_low_p2_pending() && !dai_latched) ||
+      (sport_pending && !core.interrupt_latched(sport_interrupts.at(transport).source))) {
+    return false;
+  }
+  // The native image returns at MODE1, interrupt-mask and latch writes. Once
+  // sampled, a globally masked request cannot interrupt the intervening code.
+  constexpr std::uint32_t interrupt_enable = 1U << 12;
+  if ((dai_latched || sport_pending) && (core.state().registers.mode1 & interrupt_enable) != 0) {
     return false;
   }
   const auto clock = clock_.state();

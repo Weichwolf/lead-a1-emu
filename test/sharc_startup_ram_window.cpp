@@ -938,6 +938,31 @@ struct PairedRamGrantFixture {
             "The projected word deadline did not bound the independent native grant");
   }
 
+  static void verify_masked_interrupt_window() {
+    McuStartupIo board(PllResetCause::power_on);
+    std::array<sharc::Core, 2> cores;
+    board.bind_dsps(cores);
+    for (auto &core : cores) { core.reset(entry); }
+    couple(board);
+    auto &core = cores.front();
+    auto &startup = board.dsp_devices_.front().startup;
+    constexpr std::uint8_t dai_interrupt_source = 13;
+    constexpr std::uint32_t interrupt_enable = 1U << 12;
+    constexpr SharcStartup::Window window{.transport = 0, .cycles = prefix_clocks};
+    core.latch_interrupt(dai_interrupt_source);
+    auto registers = core.registers();
+    registers.mode1 &= ~interrupt_enable;
+    core.set_registers(registers);
+    require(core.interrupt_latched(dai_interrupt_source) &&
+                startup.application_window_limit(core, window) == prefix_clocks,
+            "A globally masked interrupt blocked native work before the next owner event");
+    registers.mode1 |= interrupt_enable;
+    core.set_registers(registers);
+    require(core.interrupt_latched(dai_interrupt_source) &&
+                startup.application_window_limit(core, window) == 0,
+            "Opening the interrupt mask lost the queued owner event");
+  }
+
   static void verify_single_native_owner(bool parked) {
     McuStartupIo board(PllResetCause::power_on);
     std::array<sharc::Core, 2> cores;
@@ -1143,6 +1168,7 @@ int main(int argc, char **argv) try {
   lead_a1::PairedRamGrantFixture::verify_independent_calendar(false);
   lead_a1::PairedRamGrantFixture::verify_independent_calendar(true);
   lead_a1::PairedRamGrantFixture::verify_projected_word_deadline();
+  lead_a1::PairedRamGrantFixture::verify_masked_interrupt_window();
   if (argc == 2 && std::string_view(argv[1]) == "--calendar-only") { return 0; }
   if (argc != 1) {
     throw std::invalid_argument("Expected --calendar-only, --refill-only or no arguments");
