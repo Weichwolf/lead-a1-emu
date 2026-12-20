@@ -26,12 +26,18 @@ public:
     std::optional<bool> data;
   };
 
-  void sample_aclkx(std::optional<bool> input) noexcept;
+  void sample_aclkx(std::optional<bool> input);
   // Certify a repeated sample that leaves the serializer and local FIFOs
   // unchanged. The board still owns DMA requests and interrupt publication.
   [[nodiscard]] std::optional<StableSerialOutput>
   stable_serial_output(McaspSerialLines lines) const noexcept;
   [[nodiscard]] std::optional<bool> observe(McaspSerialLines lines);
+  // The caller schedules word boundaries and any intervening FIFO handoffs.
+  // A disabled transmit direction has no word. Inactive slots transmit zero.
+  [[nodiscard]] std::optional<std::uint32_t> begin_tdm_word(bool frame_start);
+  void complete_tdm_word(std::optional<std::uint32_t> received);
+  [[nodiscard]] bool serial_fifo_service_pending() const noexcept;
+  void service_serial_fifos();
   [[nodiscard]] bool dma_requested(bool transmitting) const noexcept;
   [[nodiscard]] bool interrupt_pending() const noexcept;
   void dma_write(std::span<const std::uint32_t> words);
@@ -88,9 +94,10 @@ private:
   [[nodiscard]] bool transmit_refill_required() const noexcept;
   [[nodiscard]] std::optional<std::uint32_t> receive_fifo_input() const noexcept;
   [[nodiscard]] std::optional<bool> serial_output() const noexcept;
+  [[nodiscard]] bool receives_current_slot() const noexcept;
   void start_serial_frame();
   void start_serial_word();
-  void finish_serial_word();
+  void finish_serial_word(std::uint32_t received);
 
   State current_;
   Tdm tdm_;

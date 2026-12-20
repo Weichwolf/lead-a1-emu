@@ -870,6 +870,12 @@ ID  State    Current evidence / remaining work
              invalidate the cached output. Owned checks exercise held-clock
              FIFO delivery and refill, reset synchronization and unknown
              frame timing. See SPRUH93D Chapter 23 and requirement 3.
+             The McASP word interface separates TDM start, completion and
+             FIFO service. Both routes transfer the same authored 12-slot
+             frames through EDMA. The word test checks frame status before
+             receive completion, FIFO visibility after service and retry
+             of a missing input. The original board replay still needs the
+             direct SPORT connection and timed reset handoff.
              The application DMA fabric forwards IDP0 completion after
              the final RAM grant to the DAI mask and priority latches.
              An owned test checks read-to-clear at IOP response, the
