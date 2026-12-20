@@ -21,8 +21,10 @@ template <typename Word> Word little_endian(Word word) noexcept {
 
 }
 
-JackDacCapture::JackDacCapture(const std::filesystem::path &path)
-    : stream_(path, std::ios::binary | std::ios::noreplace) {
+JackDacCapture::JackDacCapture(const std::filesystem::path &path, Capacity capacity)
+    : stream_(path, std::ios::binary | std::ios::noreplace),
+      records_(capacity.frames),
+      midi_(capacity.midi_bytes) {
   if (!stream_) { throw std::runtime_error("Cannot create a new DAC capture file"); }
 }
 

@@ -10,4 +10,5 @@ from tempfile import TemporaryDirectory
 if __name__ == "__main__":
     with TemporaryDirectory() as directory:
         output = Path(directory)
-        subprocess.run([sys.argv[1], output / "frames.bin", output / "overflow.bin"], check=True)
+        paths = [output / name for name in ("frames.bin", "overflow.bin", "replay.bin")]
+        subprocess.run([sys.argv[1], *paths], check=True)

@@ -113,7 +113,11 @@ public:
              const std::optional<std::filesystem::path> &trace,
              bool grouped,
              OfflineMidiWorkload workload)
-      : capture_(output), workload_(std::move(workload)), grouped_(grouped) {
+      : capture_(output,
+                 {.frames = static_cast<std::size_t>(workload.frames),
+                  .midi_bytes = workload.messages.size() * midi_message_bytes}),
+        workload_(std::move(workload)),
+        grouped_(grouped) {
     if (trace) { trace_.emplace(*trace); }
   }
 
@@ -148,15 +152,15 @@ private:
 
   void poll(McuStartupIo &board, std::uint64_t cycles) {
     if (!queued_) { schedule(board, cycles); }
-    capture_.flush();
     if (trace_) { trace_->verify(); }
     if (bad_midi_) { throw std::runtime_error("Firmware consumed an unexpected MIDI byte"); }
-    if (capture_.frames_written() == workload_.frames) {
+    if (received_ == workload_.frames) {
       if (reads_ != workload_.messages.size() * midi_message_bytes) {
         throw std::runtime_error("The MIDI sequence was incomplete");
       }
-      if (trace_) { trace_->finish(); }
       const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - ready_time_;
+      capture_.flush();
+      if (trace_) { trace_->finish(); }
       const std::chrono::duration<double> startup = ready_time_ - launch_time_;
       const auto seconds_pcm = static_cast<double>(workload_.frames) / offline_pcm_rate;
       std::clog << "Captured " << workload_.frames << " stamped DAC frames with " << reads_

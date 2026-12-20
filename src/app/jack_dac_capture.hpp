@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <vector>
 
 namespace lead_a1 {
 
@@ -13,7 +14,12 @@ struct DacSerialFrame;
 
 class JackDacCapture {
 public:
-  explicit JackDacCapture(const std::filesystem::path &path);
+  struct Capacity {
+    std::size_t frames;
+    std::size_t midi_bytes;
+  };
+
+  explicit JackDacCapture(const std::filesystem::path &path, Capacity capacity = live_capacity);
   void receive(const DacSerialFrame &frame) noexcept;
   void receive_midi(std::uint8_t byte) noexcept;
   void flush();
@@ -21,6 +27,8 @@ public:
   [[nodiscard]] std::uint64_t frames_written() const noexcept { return frames_written_; }
 
 private:
+  static constexpr Capacity live_capacity{.frames = 64, .midi_bytes = 32};
+
   // Little-endian records contain the last DAC edge and four words in output order.
   struct Record {
     std::uint64_t last_edge;
@@ -30,10 +38,10 @@ private:
   static_assert(sizeof(Record) == sizeof(Record::last_edge) + sizeof(Record::words));
 
   std::ofstream stream_;
-  std::array<Record, 64> records_{};
+  std::vector<Record> records_;
   std::size_t size_{};
   std::uint64_t frames_written_{};
-  std::array<std::uint8_t, 32> midi_{};
+  std::vector<std::uint8_t> midi_;
   std::size_t midi_size_{};
   bool overflow_{};
 };
