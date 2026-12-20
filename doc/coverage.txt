@@ -2370,6 +2370,13 @@ ID  State    Current evidence / remaining work
              with a warm cache. Startup takes 164.538 s and rendering takes
              276.679 s (0.00061684x real time). Local builds also use the Mac
              during this run. The two measurements use different host load.
+             VM 27be90e with SHARC 50ab4b2 reproduces the complete
+             42,544,304-byte effect trace, including the cutoff, and all
+             stamped PCM on the Mac at the same readiness tick. It takes
+             1,269.29 s to reach readiness while preparing 2,087 SHARC
+             objects from a partially populated cache. The trace-enabled
+             render takes 283.223 s and builds no native objects. Local
+             checks and brief test pauses overlap this measurement.
              ARM can run native code while either or both SHARC owners run
              certified private register or fixed-point branch work. The
              caller admits these intervals before issuing either owner.
