@@ -2044,11 +2044,15 @@ ID  State    Current evidence / remaining work
              and verifies complete DAC cadence and committed UART bytes
              independently of the reported render time. It can check exact
              stamped output against a captured reference for the same
-             inputs. The separated single-note replay reached the original
-             readiness point on macOS and then stopped at undeclared ARM
-             target 0xc0045a8c from variant 1030. Its throughput is pending
-             completion of the replay. Independent audio qualification of
-             the added workloads remains open.
+             inputs. The macOS idle workload delivers 8,192 silent
+             frames with no UART bytes, in 396.555 s after readiness
+             (0.000430373x). It still dispatches the shared SHARC
+             reference exchange 24,938,137 times during rendering. The
+             original single-note replay reached readiness and stopped at
+             ARM target 0xc0045a8c from variant 1030. The chord and sustain
+             replay reached readiness and stopped at undeclared ARM
+             target 0xc0163ea4 from variant 1068. Both note workload
+             measurements await completed replays.
              The DAC word route takes both 32-bit words from transport 0
              SPORT2 with PCG A timing. The owned comparison checks complete
              sample values and delivery ticks against the pin reference from
