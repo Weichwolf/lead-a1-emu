@@ -51,19 +51,21 @@ Each item records the current evidence and the remaining acceptance work.
    under #7. Qualify full firmware USB-MIDI and Sound Manager under #9.
 
 5. Audio and performance — partial
-   The exact Mac reference on VM 9444617 and SHARC 50ab4b2 contains 8,192
-   stamped 48 kHz PCM frames, 27 UART1 bytes and 1,772,678 ordered effects.
+   VM 94ff1d7 with ARMv5 786b48b and SHARC f5e1b1a matches the Mac
+   reference from VM 9444617. The four-note replay contains 8,192 stamped
+   48 kHz PCM frames, 27 UART1 bytes and 1,772,678 ordered effects.
    PCM SHA-256 5c926f100c046b2adde018f26138de6b65a374b160f467b904e3acf6e72ca896
    Trace SHA-256 a96a210107f59f6e7626821610ae66b849521590f40c26e8be703077fdad4e94
-   The render records 42,002,712 SHARC calls and 1,009,825 word-service
-   calls. Application DMA completes 622,669 reads and 495,791 writes at
-   712,873 timestamps. The DMA ranges occupy bank 0 on both DSPs. DSP0
-   reads 272 distinct word addresses and writes 448. DSP1 reads 336 and
-   writes 544. Use the canonical word ranges when qualifying conflicts.
-   Trace-free reference timings for 0.170667 s of PCM on SHARC 50ab4b2 are
-   192.242 s on the Mac at VM 27be90e (0.00088777x, concurrent local builds)
-   and 587.742 s on Trixie at VM 2b9092d (0.000290377x). The Mac sample
-   attributes 123 of 168 board stacks to SHARC completion waits.
+   On Mac17,5 (A18 Pro, macOS 27.2.1), LLVM 19.1.7 Release with a warmed
+   native object cache reached readiness in 179.732 s. The trace-free
+   render took 252.540 s for 0.170667 s of exact PCM (0.000675801x).
+   Rendering recorded 18,318,427 SHARC scheduler dispatches, 1,009,834
+   word-service dispatches and 475,349 PRU dispatches. Application DMA
+   completes 622,669 reads and 495,791 writes at 712,873 timestamps. The
+   DMA ranges occupy bank 0 on both DSPs. DSP0 reads 272 distinct word
+   addresses and writes 448. DSP1 reads 336 and writes 544.
+   The trace-free Trixie reference on VM 2b9092d and SHARC 50ab4b2 took
+   587.742 s after readiness for 0.170667 s of PCM (0.000290377x).
    Two Linux JACK launches at VM 2b9092d reproduce 2,425 and 2,418 nonzero
    stereo frames, with 15,750 and 15,319 underfilled playback periods.
    CoreAudio checks cover stereo order, bounded prefill, variable callback
