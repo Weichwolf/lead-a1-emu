@@ -105,6 +105,16 @@ public:
 
   [[nodiscard]] PeriodicDispatches periodic_dispatches() const noexcept { return periodic_; }
 
+  struct SharcHandoffs {
+    std::uint64_t native{};
+    std::uint64_t empty{};
+    std::uint64_t single{};
+    std::uint64_t clocks{};
+    std::uint64_t spi{};
+  };
+
+  [[nodiscard]] SharcHandoffs sharc_handoffs() const noexcept { return handoffs_; }
+
   [[nodiscard]] std::uint64_t scheduled_dac_boundaries() const noexcept {
     return dsp_devices_.front().application().scheduled_dac_boundaries();
   }
@@ -339,6 +349,7 @@ private:
   std::optional<DspCadence> serial_cadence_;
   std::optional<std::uint64_t> word_serial_cursor_;
   PeriodicDispatches periodic_{};
+  SharcHandoffs handoffs_{};
   std::uint64_t longest_native_interval_{};
   BoardTrace board_trace_{};
   bool pcm_phase_known_{};

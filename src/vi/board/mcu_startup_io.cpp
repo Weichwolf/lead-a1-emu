@@ -902,7 +902,13 @@ bool McuStartupIo::finish_sharc_owners() {
     if (!work) { continue; }
     try {
       const auto elapsed = work->dsp->finish();
-      if (elapsed == 0) { continue; }
+      ++handoffs_.native;
+      if (elapsed == 0) {
+        ++handoffs_.empty;
+        continue;
+      }
+      if (elapsed == 1) { ++handoffs_.single; }
+      handoffs_.clocks += elapsed;
       auto cadence = work->cadence;
       const auto timestamp = work->start + cadence.advance(elapsed);
       work->dsp->cadence() = cadence;
@@ -1185,6 +1191,7 @@ void McuStartupIo::publish_spi_events(DspBoundary boundary) {
                   input.wake = input.parked && input.core.wake_delayed_idle(source);
                 }});
   owner.complete();
+  ++handoffs_.spi;
   if (interrupt.wake) { scheduler_.rearm(event, cycles + 1); }
   dsp.spi().acknowledge_interrupt();
 }

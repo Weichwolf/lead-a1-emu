@@ -156,6 +156,7 @@ private:
       startup_reference_serial_dispatches_ = board.sharc_reference_serial_dispatches();
       startup_sport_slots_ = board.scheduled_sport_slots();
       startup_periodic_ = board.periodic_dispatches();
+      startup_handoffs_ = board.sharc_handoffs();
       schedule(board, cycles);
     }
     if (trace_) { trace_->verify(); }
@@ -188,6 +189,7 @@ private:
       std::clog << "Scheduled inter-SHARC TDM slots startup=" << startup_sport_slots_
                 << " render=" << board.scheduled_sport_slots() - startup_sport_slots_ << '\n';
       report_periodic_dispatches(board.periodic_dispatches());
+      report_handoffs(board.sharc_handoffs(), board.periodic_dispatches().sharc);
       report_native_objects();
       throw CaptureFinished{};
     }
@@ -240,6 +242,18 @@ private:
               << " auxclk=" << total.auxclk - startup_periodic_.auxclk << '\n';
   }
 
+  void report_handoffs(McuStartupIo::SharcHandoffs total, std::uint64_t controls) const {
+    const auto &start = startup_handoffs_;
+    const auto native = total.native - start.native;
+    const auto spi = total.spi - start.spi;
+    const auto control = controls - startup_periodic_.sharc;
+    std::clog << "SHARC worker handoffs render total=" << native + control + spi
+              << " native=" << native << " control=" << control << " spi=" << spi
+              << " native_empty=" << total.empty - start.empty
+              << " native_single=" << total.single - start.single
+              << " native_clocks=" << total.clocks - start.clocks << '\n';
+  }
+
   void report_native_objects() const {
     std::clog << "Native objects built startup armv5=" << startup_arm_objects_
               << " sharc=" << startup_sharc_objects_ << '\n';
@@ -258,6 +272,7 @@ private:
   std::uint64_t startup_reference_serial_dispatches_{};
   std::uint64_t startup_sport_slots_{};
   McuStartupIo::PeriodicDispatches startup_periodic_{};
+  McuStartupIo::SharcHandoffs startup_handoffs_{};
   std::uint64_t received_{};
   std::size_t reads_{};
   bool ready_{};
