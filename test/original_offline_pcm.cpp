@@ -250,6 +250,7 @@ private:
     std::clog << "SHARC worker handoffs render total=" << native + control + spi
               << " native=" << native << " control=" << control << " spi=" << spi
               << " parked=" << total.parked - start.parked
+              << " local_dma=" << total.local_dma - start.local_dma
               << " native_empty=" << total.empty - start.empty
               << " native_single=" << total.single - start.single
               << " native_clocks=" << total.clocks - start.clocks << '\n';

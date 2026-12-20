@@ -106,6 +106,7 @@ public:
   [[nodiscard]] PeriodicDispatches periodic_dispatches() const noexcept { return periodic_; }
 
   struct SharcHandoffs {
+    std::uint64_t local_dma{};
     std::uint64_t native{};
     std::uint64_t parked{};
     std::uint64_t empty{};
@@ -216,6 +217,8 @@ private:
   void materialize_word_serial_before(std::uint64_t before);
   void schedule_word_serial();
   [[nodiscard]] bool sharc_application_inputs_published(unsigned int transport) const;
+  [[nodiscard]] std::uint64_t sharc_peer_deadline(std::uint64_t before) const;
+  [[nodiscard]] std::uint32_t quiet_sharc_link(std::uint64_t before, std::uint64_t peer);
   [[nodiscard]] std::uint64_t sharc_input_deadline(std::uint64_t before) const;
   [[nodiscard]] bool run_sharc_owners(std::uint64_t horizon, bool overlap_arm = false);
   [[nodiscard]] bool sharc_owners_running() const noexcept;

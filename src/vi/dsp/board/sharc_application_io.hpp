@@ -99,6 +99,15 @@ public:
                         const SharcMemoryBusState &bus,
                         SharcMemoryBus::CompletionTrace trace = {});
   void advance_word_serial(SharcApplicationIo &peer, WordPeer external, std::uint64_t timestamp);
+  [[nodiscard]] std::uint32_t
+  quiet_link_clocks(const SharcApplicationIo &peer, WordPeer external, std::uint32_t limit) const;
+
+  [[nodiscard]] bool dma_publication_pending() const noexcept { return dma_count_ != 0; }
+
+  [[nodiscard]] bool dma_queue_full() const noexcept { return dma_count_ == dma_capacity; }
+
+  [[nodiscard]] std::uint32_t next_local_dma(std::uint32_t limit) const;
+  void process_local_dma(std::uint32_t offset);
   [[nodiscard]] std::uint32_t quiet_word_serial_clocks(const SharcApplicationIo &peer,
                                                        WordPeer external,
                                                        std::uint32_t limit) const;
@@ -209,6 +218,9 @@ private:
   [[nodiscard]] std::uint32_t quiet_dac_word_prefix(std::uint32_t limit) const;
   [[nodiscard]] std::uint32_t quiet_tdm_word_prefix(std::uint32_t limit) const;
   void age_quiet_word_serial(SharcApplicationIo &peer, std::uint32_t clocks);
+  [[nodiscard]] std::uint32_t dma_prefix(std::uint32_t limit) const;
+  [[nodiscard]] bool age_dma(std::uint32_t clocks);
+  void publish_dma();
 
   [[nodiscard]] const sharc::AbsoluteDataAccess *access_at(std::uint32_t pc) const noexcept;
   [[nodiscard]] std::optional<AccessKind> issue(std::uint32_t pc);
@@ -297,6 +309,21 @@ private:
   std::array<SharcPcgSignals, 2> word_pcg_{};
   std::array<SharcSportSignals, sport_count> routed_sport_{};
   std::optional<SharcDmaFabric> serial_dma_;
+
+  // The DSP owns SRAM effects. Observers consume their records in timeline order.
+  struct DmaPublication {
+    std::uint32_t offset{};
+    std::optional<SharcMemoryRequest> request{std::nullopt};
+    std::uint64_t value{};
+    SharcMemoryMaster master{};
+  };
+
+  static constexpr unsigned dma_capacity = 16;
+  std::array<DmaPublication, dma_capacity> dma_events_{};
+  unsigned dma_head_{};
+  unsigned dma_count_{};
+  std::uint32_t dma_consumed_{};
+  SharcMemoryBus::CompletionTrace dma_trace_{};
   DacWordPhase dac_word_phase_{DacWordPhase::detached};
   std::optional<unsigned int> dac_next_boundary_;
   std::uint64_t scheduled_dac_boundaries_{};

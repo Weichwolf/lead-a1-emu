@@ -701,7 +701,7 @@ void McuStartupIo::dispatch_sharc(BoardEvent event) {
   const auto transport = event.source - first_sharc_event;
   auto &dsp = dsp_devices_.at(transport);
   auto &core = dsps_->at(transport);
-  const auto following_input = sharc_input_deadline(arm_cycles_ + 1);
+  const auto following_input = sharc_input_deadline(sharc_peer_deadline(arm_cycles_ + 1));
   const auto interval =
       following_input > event.timestamp ? following_input - event.timestamp : std::uint64_t{1};
   const auto &cadence = dsp.cadence();
@@ -841,13 +841,18 @@ bool McuStartupIo::sharc_application_inputs_published(unsigned int transport) co
          sharc_release_level(transport) == ((core.state().registers.flags & flag0_sample) != 0);
 }
 
-std::uint64_t McuStartupIo::sharc_input_deadline(std::uint64_t before) const {
+std::uint64_t McuStartupIo::sharc_peer_deadline(std::uint64_t before) const {
   const auto &sources = scheduler_.state().sources;
   for (unsigned int index = 0; index < sources.size(); ++index) {
     if (!sharc_core_source(index) && index != sharc_serial_event) {
       before = std::min(before, sources[index].next.value_or(before));
     }
   }
+  return before;
+}
+
+std::uint64_t McuStartupIo::sharc_input_deadline(std::uint64_t before) const {
+  const auto &sources = scheduler_.state().sources;
   // Both SHARC owners precede the serial DMA publication at equal timestamps.
   // Include the last private issue in the native interval. DMA observes its
   // committed SRAM writes when the workers join.
@@ -856,9 +861,25 @@ std::uint64_t McuStartupIo::sharc_input_deadline(std::uint64_t before) const {
   return before;
 }
 
+std::uint32_t McuStartupIo::quiet_sharc_link(std::uint64_t before, std::uint64_t peer) {
+  std::uint32_t link{};
+  if (before < peer && word_serial_cursor_ && serial_cadence_ && *word_serial_cursor_ < peer &&
+      !mcasp_service_due_) {
+    const auto projection = serial_cadence_->cycles_fitting(peer - *word_serial_cursor_ - 1);
+    if (std::in_range<std::uint32_t>(projection)) {
+      const auto &[first, second] = dsp_devices_;
+      link = first.application().quiet_link_clocks(
+          second.application(), serial_peer(), static_cast<std::uint32_t>(projection));
+    }
+  }
+  return link;
+}
+
 bool McuStartupIo::run_sharc_owners(std::uint64_t horizon, bool overlap_arm) try {
   if (dsps_ == nullptr || horizon >= future_sharc_counter_limit) { return false; }
-  const auto before = sharc_input_deadline(horizon + 1);
+  const auto peer = sharc_peer_deadline(horizon + 1);
+  const auto before = sharc_input_deadline(peer);
+  const auto link = quiet_sharc_link(before, peer);
   for (unsigned int index = 0; index < dsp_devices_.size(); ++index) {
     auto &dsp = dsp_devices_[index];
     const auto start = scheduler_.state().sources[first_sharc_event + index].next;
@@ -868,9 +889,24 @@ bool McuStartupIo::run_sharc_owners(std::uint64_t horizon, bool overlap_arm) try
     }
     const auto limit = 1 + cadence->cycles_fitting(before - *start - 1);
     if (!std::in_range<std::uint32_t>(limit)) { continue; }
-    if (dsp.start({.core = dsps_->at(index),
-                   .transport = index,
-                   .clocks = static_cast<std::uint32_t>(limit)})) {
+    SharcExecution::Interval interval{
+        .core = dsps_->at(index), .transport = index, .clocks = static_cast<std::uint32_t>(limit)};
+    if (link != 0 && serial_cadence_ && word_serial_cursor_ &&
+        !dsp.application().dma_publication_pending() && !dsp.application().instruction_pending()) {
+      auto serial = *serial_cadence_;
+      const auto word = *word_serial_cursor_ + serial.advance(link);
+      if (word >= before) {
+        const auto clocks = 1 + cadence->cycles_fitting(word - *start);
+        if (clocks > limit && std::in_range<std::uint32_t>(clocks)) {
+          interval.dma = {.cadence = *serial_cadence_,
+                          .cursor = *word_serial_cursor_,
+                          .start = *start,
+                          .link = link,
+                          .clocks = static_cast<std::uint32_t>(clocks)};
+        }
+      }
+    }
+    if (dsp.start(interval)) {
       running_sharc_[index] =
           NativeWork{.dsp = &dsp, .transport = index, .start = *start, .cadence = *cadence};
     }
@@ -900,7 +936,8 @@ bool McuStartupIo::finish_sharc_owners() {
     const auto work = std::exchange(running, {});
     if (!work) { continue; }
     try {
-      const auto [elapsed, parked] = work->dsp->finish();
+      const auto [elapsed, parked, dma_events] = work->dsp->finish();
+      handoffs_.local_dma += dma_events;
       if (parked) {
         ++handoffs_.parked;
       } else {

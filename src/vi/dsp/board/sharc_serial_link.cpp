@@ -107,6 +107,7 @@ void SharcApplicationIo::start_serial_dma(SharcControl &control,
   const SharcDmaFabricState initial{.memory_bus = bus,
                                     .arbiter = {.heads = 1, .mode = control.dma_rotation()}};
   serial_dma_.emplace(control, memory_, spi, pdap_, ports, initial, &dai_interrupt_);
+  dma_trace_ = trace;
   serial_dma_->memory_bus().trace_completions(trace);
 }
 
@@ -325,9 +326,9 @@ std::uint32_t SharcApplicationIo::quiet_tdm_word_prefix(std::uint32_t limit) con
   return std::min(limit, *next - plan.clock);
 }
 
-std::uint32_t SharcApplicationIo::quiet_word_serial_clocks(const SharcApplicationIo &peer,
-                                                           WordPeer external,
-                                                           std::uint32_t limit) const {
+std::uint32_t SharcApplicationIo::quiet_link_clocks(const SharcApplicationIo &peer,
+                                                    WordPeer external,
+                                                    std::uint32_t limit) const {
   constexpr unsigned int unused_first_sport = 3;
   if (!serial_dma_ || !peer.serial_dma_ || !source_clock_ || !peer.source_clock_ ||
       tdm_word_route_dirty_ || peer.tdm_word_route_dirty_ || external.mcasp_quiet == nullptr ||
@@ -347,11 +348,14 @@ std::uint32_t SharcApplicationIo::quiet_word_serial_clocks(const SharcApplicatio
         std::min<std::uint64_t>(limit, before_word_control_sample(pcg_b)));
   }
   const auto before_serial = quiet_tdm_word_prefix(quiet_dac_word_prefix(limit));
-  const auto first = serial_dma_->quiet_prefix(before_serial);
-  // The caller supplies the next peer publication boundary. IOP delivery
-  // belongs to that peer. Only serial-owned effects bound this projection.
-  const auto clocks = static_cast<std::uint32_t>(peer.serial_dma_->quiet_prefix(first));
-  return clocks == 0 ? 0 : quiet_word_control_prefix(peer, clocks);
+  return quiet_word_control_prefix(peer, before_serial);
+}
+
+std::uint32_t SharcApplicationIo::quiet_word_serial_clocks(const SharcApplicationIo &peer,
+                                                           WordPeer external,
+                                                           std::uint32_t limit) const {
+  const auto link = quiet_link_clocks(peer, external, limit);
+  return link == 0 ? 0 : peer.dma_prefix(dma_prefix(link));
 }
 
 bool SharcApplicationIo::advance_quiet_words(SharcApplicationIo &peer,
@@ -366,7 +370,7 @@ void SharcApplicationIo::age_quiet_word_serial(SharcApplicationIo &peer, std::ui
   if (!serial_dma_ || !peer.serial_dma_ || !source_clock_ || !peer.source_clock_) {
     throw std::logic_error("Lost direct TDM quiet owners");
   }
-  if (!serial_dma_->advance_idle(clocks) || !peer.serial_dma_->advance_idle(clocks) ||
+  if (!age_dma(clocks) || !peer.age_dma(clocks) ||
       !peer.source_clock_->advance_internal(peer.pcg_, clocks)) {
     throw std::logic_error("The admitted TDM quiet interval changed before publication");
   }
@@ -466,8 +470,74 @@ void SharcApplicationIo::advance_paired_dma(SharcApplicationIo &peer) {
   if (!serial_dma_ || !peer.serial_dma_ || memory_.active() || peer.memory_.active()) {
     throw std::logic_error("SHARC paired DMA requires owned idle memory");
   }
+  publish_dma();
+  peer.publish_dma();
+}
+
+std::uint32_t SharcApplicationIo::next_local_dma(std::uint32_t limit) const {
+  if (!serial_dma_) { throw std::logic_error("SHARC DMA requires an active fabric"); }
+  const auto offset = dma_count_ == 0 ? 0U : dma_events_[dma_count_ - 1].offset + 1;
+  if (offset >= limit) { return limit; }
+  return offset + static_cast<std::uint32_t>(serial_dma_->quiet_prefix(limit - offset));
+}
+
+void SharcApplicationIo::process_local_dma(std::uint32_t offset) {
+  if (!serial_dma_) { throw std::logic_error("SHARC DMA requires an active fabric"); }
+  const auto first = dma_count_ == 0 ? 0U : dma_events_[dma_count_ - 1].offset + 1;
+  if (dma_head_ != 0 || dma_count_ == dma_capacity || offset < first ||
+      !serial_dma_->advance_idle(offset - first)) {
+    throw std::logic_error("Invalid private SHARC DMA interval");
+  }
+  auto &event = dma_events_[dma_count_];
+  event = {.offset = offset};
+  auto &bus = serial_dma_->memory_bus();
+  if (dma_trace_.observe != nullptr) {
+    bus.trace_completions({.owner = &event,
+                           .observe = [](void *context,
+                                         SharcMemoryMaster master,
+                                         const SharcMemoryRequest &request,
+                                         std::uint64_t value) noexcept {
+                             auto &record = *static_cast<DmaPublication *>(context);
+                             record.master = master;
+                             record.request = request;
+                             record.value = value;
+                           }});
+  }
   serial_dma_->tick();
-  peer.serial_dma_->tick();
+  bus.trace_completions(dma_trace_);
+  ++dma_count_;
+}
+
+std::uint32_t SharcApplicationIo::dma_prefix(std::uint32_t limit) const {
+  if (dma_count_ == 0) { return next_local_dma(limit); }
+  return std::min(limit, dma_events_[dma_head_].offset - dma_consumed_);
+}
+
+bool SharcApplicationIo::age_dma(std::uint32_t clocks) {
+  if (!serial_dma_) { throw std::logic_error("SHARC DMA requires an active fabric"); }
+  if (dma_count_ == 0) { return serial_dma_->advance_idle(clocks); }
+  if (dma_prefix(clocks) != clocks) { return false; }
+  dma_consumed_ += clocks;
+  return true;
+}
+
+void SharcApplicationIo::publish_dma() {
+  if (!serial_dma_) { throw std::logic_error("SHARC DMA requires an active fabric"); }
+  if (dma_count_ == 0) {
+    serial_dma_->tick();
+    return;
+  }
+  const auto &event = dma_events_[dma_head_];
+  if (dma_consumed_++ != event.offset) { return; }
+  if (event.request) {
+    dma_trace_.observe(dma_trace_.owner, event.master, *event.request, event.value);
+  }
+  ++dma_head_;
+  if (dma_head_ == dma_count_) {
+    dma_head_ = 0;
+    dma_count_ = 0;
+    dma_consumed_ = 0;
+  }
 }
 
 std::uint64_t SharcApplicationIo::before_word_control_sample(unsigned int unit) const {

@@ -21,10 +21,19 @@ class SharcExecution final {
 public:
   SharcExecution();
 
+  struct DmaWindow {
+    DspCadence cadence;
+    std::uint64_t cursor;
+    std::uint64_t start;
+    std::uint32_t link;
+    std::uint32_t clocks;
+  };
+
   struct Interval {
     sharc::Core &core;
     unsigned int transport;
     std::uint32_t clocks;
+    std::optional<DmaWindow> dma{std::nullopt};
   };
 
   struct Effect {
@@ -45,6 +54,7 @@ public:
   struct Retirement {
     std::uint64_t elapsed{};
     bool parked{};
+    unsigned dma_events{};
   };
 
   [[nodiscard]] Retirement finish();
@@ -97,6 +107,7 @@ private:
   [[nodiscard]] bool park(Work &work);
   void retire_wait(sharc::Core &core);
   [[nodiscard]] std::uint32_t local_limit(const Interval &interval) const;
+  [[nodiscard]] std::uint32_t continue_dma(Work &work);
   static void execute(void *context);
   void execute_effect(Effect &effect);
   std::optional<Work> work_;

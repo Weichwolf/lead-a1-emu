@@ -7,6 +7,7 @@
 #include "vi/dsp/peripherals/sharc_control.hpp"
 #include "vi/dsp/peripherals/sharc_spi.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <exception>
 #include <limits>
@@ -70,7 +71,7 @@ std::uint32_t SharcExecution::local_limit(const Interval &interval) const {
 }
 
 bool SharcExecution::park(Work &work) {
-  const auto &[core, transport, clocks] = work.interval;
+  const auto &[core, transport, clocks, dma] = work.interval;
   const auto period = core.fixed_point_branch_cycles();
   if (period == 0 || application_.instruction_pending() || application_.dai_low_p2_pending() ||
       application_.sport_frame_pending(transport)) {
@@ -215,6 +216,29 @@ void SharcExecution::execute_effect(Effect &effect) {
                     core.wake_delayed_idle(SharcStartup::spi_interrupt_source);
 }
 
+std::uint32_t SharcExecution::continue_dma(Work &work) {
+  if (!work.interval.dma || !cadence_) { throw std::logic_error("Missing SHARC DMA interval"); }
+  const auto &window = *work.interval.dma;
+  const auto elapsed = work.progress.elapsed;
+  while (elapsed < window.clocks && !application_.dma_queue_full()) {
+    const auto offset = application_.next_local_dma(window.link);
+    auto serial = window.cadence;
+    const auto timestamp = window.cursor + serial.advance(offset);
+    if (timestamp < window.start) { throw std::logic_error("Late private DMA publication"); }
+    // At a tie the core commits its SRAM packet first. A branch refill can
+    // span several local completions before the following instruction issues.
+    const auto through = 1 + cadence_->cycles_fitting(timestamp - window.start);
+    if (elapsed < through) {
+      return static_cast<std::uint32_t>(std::min<std::uint64_t>(through, window.clocks));
+    }
+    if (offset >= window.link) { break; }
+    application_.process_local_dma(offset);
+    ++work.progress.dma_events;
+    if (spi_.state().interrupt_pending) { break; }
+  }
+  return 0;
+}
+
 void SharcExecution::execute(void *context) {
   auto &work = *static_cast<Work *>(context);
   auto &owner = work.owner;
@@ -223,7 +247,7 @@ void SharcExecution::execute(void *context) {
   owner.retire_wait(core);
   auto &elapsed = work.progress.elapsed;
   const auto flags = core.flag_outputs();
-  const auto deadline = interval.clocks;
+  auto deadline = interval.clocks;
   while (interval.clocks != 0) {
     if (owner.application_.waiting_read_at(core.state().registers.pc)) {
       owner.startup_.age_application_foreground(interval.clocks);
@@ -237,7 +261,12 @@ void SharcExecution::execute(void *context) {
     if (progress.clocks == 0) { return; }
     owner.startup_.age_application_foreground(progress.clocks);
     elapsed += progress.clocks;
-    if (owner.needs_effect_ || elapsed >= deadline || core.flag_outputs() != flags) { return; }
+    if (owner.needs_effect_ || core.flag_outputs() != flags) { return; }
+    if (elapsed >= deadline) {
+      if (!interval.dma || elapsed >= interval.dma->clocks) { return; }
+      deadline = owner.continue_dma(work);
+      if (elapsed >= deadline) { return; }
+    }
     // A prepared image can end inside the same private SRAM interval.
     // Recheck local interrupt and I/O admission before entering its successor.
     interval.clocks = static_cast<std::uint32_t>(deadline - elapsed);
