@@ -254,12 +254,11 @@ void SharcExecution::execute(void *context) {
       elapsed += interval.clocks;
       return;
     }
-    const auto progress = owner.startup_.run_native_until(
+    const auto progress = owner.startup_.execute_private_interval(
         core, {.transport = interval.transport, .cycles = interval.clocks});
     // Progress by the other DSP cannot clear this owner boundary.
     owner.needs_effect_ = progress.needs_effect;
     if (progress.clocks == 0) { return; }
-    owner.startup_.age_application_foreground(progress.clocks);
     elapsed += progress.clocks;
     if (owner.needs_effect_ || core.flag_outputs() != flags) { return; }
     if (elapsed >= deadline) {

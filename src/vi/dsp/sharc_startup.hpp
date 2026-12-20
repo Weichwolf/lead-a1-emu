@@ -49,11 +49,13 @@ public:
   };
 
   [[nodiscard]] ApplicationProgress run_native_until(sharc::Core &core, Window grant);
+  [[nodiscard]] ApplicationProgress execute_private_interval(sharc::Core &core, Window grant);
   void age_application_foreground(std::uint32_t clocks);
 
 private:
   friend struct SharcOwnerFixture;
 
+  [[nodiscard]] bool section_transfer(std::uint32_t pc, unsigned transport) const;
   [[nodiscard]] bool settled_application_core(const sharc::Core &core,
                                               unsigned int transport,
                                               bool sample_requests) const;

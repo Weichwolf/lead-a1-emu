@@ -1051,12 +1051,7 @@ bool SharcStartup::settled_application_core(const sharc::Core &core,
 
 std::uint32_t SharcStartup::application_window_limit(const sharc::Core &core, Window window) const {
   const auto pc = core.state().registers.pc;
-  // The installed vector and each successor's first instruction are declared
-  // control boundaries. Route them directly to the owning control callback.
-  if (sport_entry_ != 0 && (pc == sport_vectors.at(window.transport).first ||
-                            sport_section_at(sport_bodies.at(window.transport), pc) != nullptr)) {
-    return 0;
-  }
+  if (sport_entry_ != 0 && pc == sport_vectors.at(window.transport).first) { return 0; }
   const bool sample_requests = !application_.waiting_read_at(pc);
   if (window.cycles == 0 || window.cycles > std::numeric_limits<std::uint32_t>::max() ||
       !settled_application_core(core, window.transport, sample_requests)) {
@@ -1079,6 +1074,37 @@ SharcStartup::ReadDelivery SharcStartup::advance_held_read(const sharc::Core &co
   }
   clock_.advance({.core_cycles = 1});
   return ReadDelivery::waiting;
+}
+
+bool SharcStartup::section_transfer(std::uint32_t pc, unsigned transport) const {
+  return sport_entry_ != 0 && sport_entry_ != pc &&
+         sport_section_at(sport_bodies.at(transport), pc) != nullptr;
+}
+
+SharcStartup::ApplicationProgress SharcStartup::execute_private_interval(sharc::Core &core,
+                                                                         Window grant) {
+  const auto pc = core.state().registers.pc;
+  if (section_transfer(pc, grant.transport)) {
+    // The destination owns its first instruction. Install its access map
+    // before deciding whether that instruction needs shared I/O.
+    prepare_at_pc(core, grant.transport);
+    if (application_.timed_instruction(pc) || application_.instruction_pending()) {
+      return {.needs_effect = true};
+    }
+    const auto issued = core.state().progress.instructions;
+    const auto elapsed = advance(core, grant);
+    return {.clocks = static_cast<std::uint32_t>(elapsed),
+            .instructions =
+                static_cast<std::uint32_t>(core.state().progress.instructions - issued)};
+  }
+  auto progress = run_native_until(core, grant);
+  if (progress.clocks != 0) {
+    age_application_foreground(progress.clocks);
+    if (progress.needs_effect && section_transfer(core.state().registers.pc, grant.transport)) {
+      progress.needs_effect = false;
+    }
+  }
+  return progress;
 }
 
 SharcStartup::ApplicationProgress SharcStartup::run_native_until(sharc::Core &core,
