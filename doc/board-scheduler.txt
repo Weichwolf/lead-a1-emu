@@ -21,8 +21,9 @@ common frontier.
 
 ARM admission consults the next published peer deadline and the certified
 private SHARC prefix. Both SHARC owners can execute their admitted native work
-alongside ARM. An IOP wait advances to the bridge response or an earlier
-peer event. RAM journals grow with retired writes during an admitted window.
+alongside ARM. A completed native SRAM prefix sets the ARM deadline at the
+first peer effect and keeps its journal reversible through ARM's observation.
+An IOP wait advances to the bridge response or an earlier peer event.
 
 At ARM0 entry the firmware profile supplies the verified vectors, boot
 memory and input values described in a1r-hardware.txt. Each SHARC receives

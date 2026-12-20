@@ -1070,8 +1070,9 @@ struct PairedRamGrantFixture {
     startup.abort_application_window();
   }
 
-  static void verify_arm_runs_during_sharc_windows(bool shared_read) {
-    constexpr std::array dsp_code{nop, nop, nop, nop, read_absolute | dai_pin, nop};
+  static void verify_arm_runs_during_sharc_windows(bool shared_read, bool private_ram = false) {
+    constexpr std::array register_code{nop, nop, nop, nop, read_absolute | dai_pin, nop};
+    const auto &dsp_code = private_ram ? words : register_code;
     constexpr std::uint32_t arm_entry = 0x1000;
     constexpr std::uint32_t read_address = 0x5000;
     constexpr std::uint32_t read_value = 0xabc123;
@@ -1116,8 +1117,12 @@ struct PairedRamGrantFixture {
                                       unsigned int /*width*/,
                                       std::uint32_t &value) noexcept {
                              auto &vm = *static_cast<McuStartupIo *>(owner);
-                             if (!vm.pending_sharc_pair_ ||
-                                 vm.pending_sharc_pair_->running != std::array{true, true}) {
+                             if (!vm.pending_sharc_pair_) { return false; }
+                             const auto &pair = *vm.pending_sharc_pair_;
+                             if (pair.running != std::array{true, true} &&
+                                 std::ranges::any_of(pair.progress, [](const auto &progress) {
+                                   return progress.ram_packets == 0;
+                                 })) {
                                return false;
                              }
                              if (address == reset_status) {
@@ -1137,9 +1142,11 @@ struct PairedRamGrantFixture {
     board.bind_core(arm);
     board.arm_cycles_ = first_tick;
     const auto initial = board.scheduler_.state();
-    require(board.next_arm_event_cycle() == io_deadline && board.arm_sharc_window_ &&
-                !board.pending_sharc_pair_ && board.scheduler_.state() == initial,
-            "The authored foreground prefix did not shorten the proposed concurrent window");
+    require(board.next_arm_event_cycle() == io_deadline &&
+                board.arm_sharc_window_.has_value() != private_ram &&
+                board.pending_sharc_pair_.has_value() == private_ram &&
+                board.scheduler_.state() == initial,
+            "The native foreground prefix did not publish its deadline for ARM");
     constexpr auto clocks = io_deadline - first_tick;
     board.publish_arm_grant(0, clocks);
     const auto result = board.run_arm_until(clocks, {});
@@ -1147,7 +1154,9 @@ struct PairedRamGrantFixture {
       require(result.execution == armv5::ExecutionState::yielded && arm.registers().r[0] == 1 &&
                   !board.pending_sharc_pair_ && board.scheduler_.state().frontier < io_deadline &&
                   cores.front().state().registers.pc < iop_pc &&
-                  cores.back().state().registers.pc < iop_pc,
+                  cores.back().state().registers.pc < iop_pc &&
+                  board.dsp_devices_.front().memory.read({.address = ram + 1}) == 0 &&
+                  board.dsp_devices_.back().memory.read({.address = ram + 1}) == 0,
               "An early shared read kept SHARC work beyond its visibility boundary");
       return;
     }
@@ -1161,6 +1170,11 @@ struct PairedRamGrantFixture {
                 cores.front().state().registers.pc == iop_pc &&
                 cores.back().state().registers.pc == iop_pc,
             "The SHARC owners did not publish at the shared boundary");
+    if (private_ram) {
+      require(board.dsp_devices_.front().memory.read({.address = ram + 1}) == first_word &&
+                  board.dsp_devices_.back().memory.read({.address = ram + 1}) == peer_word,
+              "The publication lost either owner's native SRAM store");
+    }
   }
 
   static void verify_single_native_owner(bool parked) {
@@ -1379,6 +1393,8 @@ int main(int argc, char **argv) try {
   lead_a1::PairedRamGrantFixture::verify_sampled_requests_during_owner_window();
   lead_a1::PairedRamGrantFixture::verify_arm_runs_during_sharc_windows(false);
   lead_a1::PairedRamGrantFixture::verify_arm_runs_during_sharc_windows(true);
+  lead_a1::PairedRamGrantFixture::verify_arm_runs_during_sharc_windows(false, true);
+  lead_a1::PairedRamGrantFixture::verify_arm_runs_during_sharc_windows(true, true);
   lead_a1::PairedRamGrantFixture::verify();
   lead_a1::PairedRamGrantFixture::verify_installed_wait();
   lead_a1::PairedRamGrantFixture::verify_retained_native_prefix(false);
