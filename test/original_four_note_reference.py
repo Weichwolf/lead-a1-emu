@@ -50,9 +50,17 @@ def verify(capture, log):
     realtime_factor = pcm_seconds / elapsed
     if not math.isfinite(realtime_factor):
         raise ValueError("The reported duration gives an invalid render rate")
-    return {"sha256": digest, "ready_tick": READY_TICK, "pcm_frames": FRAMES,
-            "uart1_reads": len(MIDI), "pcm_seconds": pcm_seconds,
-            "render_seconds": elapsed, "realtime_factor": realtime_factor}
+    result = {"sha256": digest, "ready_tick": READY_TICK, "pcm_frames": FRAMES,
+              "uart1_reads": len(MIDI), "pcm_seconds": pcm_seconds,
+              "render_seconds": elapsed, "realtime_factor": realtime_factor}
+    dispatches = re.findall(r"^SHARC reference serial dispatches startup=(\d+) render=(\d+)$",
+                            output, re.MULTILINE)
+    if len(dispatches) > 1:
+        raise ValueError("Expected one SHARC reference-serial dispatch report")
+    if dispatches:
+        startup, render = map(int, dispatches[0])
+        result["sharc_reference_serial_dispatches"] = {"startup": startup, "render": render}
+    return result
 
 
 def main():
@@ -61,6 +69,8 @@ def main():
     parser.add_argument("log", type=Path)
     parser.add_argument("--min-realtime-factor", type=float,
                         help="Require this render rate. Measure with detailed tracing disabled.")
+    parser.add_argument("--require-zero-sharc-reference-dispatches", action="store_true",
+                        help="Require zero calls to the shared SHARC reference serial exchange.")
     args = parser.parse_args()
     minimum = args.min_realtime_factor
     if minimum is not None and (not math.isfinite(minimum) or minimum <= 0):
@@ -72,6 +82,12 @@ def main():
     print(json.dumps(result, sort_keys=True))
     if minimum is not None and result["realtime_factor"] < minimum:
         parser.exit(1, f"Rendering fell below {minimum:g}x real time\n")
+    if args.require_zero_sharc_reference_dispatches:
+        dispatches = result.get("sharc_reference_serial_dispatches")
+        if dispatches is None:
+            parser.exit(1, "Missing SHARC reference-serial dispatch report\n")
+        if any(dispatches.values()):
+            parser.exit(1, "The shared SHARC reference serial exchange was dispatched\n")
 
 
 if __name__ == "__main__":

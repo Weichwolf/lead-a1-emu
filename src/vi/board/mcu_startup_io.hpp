@@ -97,6 +97,10 @@ public:
     return mcasp_rx_serviced_ && mcasp_tx_serviced_;
   }
 
+  [[nodiscard]] std::uint64_t sharc_reference_serial_dispatches() const noexcept {
+    return sharc_reference_serial_dispatches_;
+  }
+
   void queue_uart1_receive(MidiSerialTiming timing, std::span<const std::uint8_t> bytes);
 
   void bind_uart1_read(void *owner, Uart::ReceiveReadSink sink) noexcept {
@@ -350,6 +354,7 @@ private:
   bool mcasp_tx_serviced_{};
   std::optional<SharcClockRatio> audio_clock_;
   std::optional<DspCadence> serial_cadence_;
+  std::uint64_t sharc_reference_serial_dispatches_{};
   std::uint64_t paired_grants_{};
   std::array<std::uint64_t, 2> paired_native_clocks_{};
   BoardTrace board_trace_{};

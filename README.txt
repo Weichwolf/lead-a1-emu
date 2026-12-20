@@ -166,6 +166,11 @@ The capture fingerprint and readiness tick come from Lead A1 #14,
 comment 7866374272. Omitting the throughput threshold checks the full capture
 and reports the measured rate.
 
+The runner reports calls to the shared SHARC reference serial exchange before
+and after readiness. Add --require-zero-sharc-reference-dispatches to enforce
+zero calls in both phases. Full serial qualification also covers the other
+guest-facing transports.
+
 The Linux JACK option uses the existing JACK session at the selected rate:
 
   build/release/lead-a1-emu --jack 48000 doc/local/reference/firmware.bin

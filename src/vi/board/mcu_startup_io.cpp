@@ -781,6 +781,7 @@ void McuStartupIo::dispatch_sharc_serial(BoardEvent event) try {
   if (board_trace_.observe != nullptr) {
     for (auto &dsp : dsp_devices_) { dsp.dma_trace.tick = event.timestamp; }
   }
+  ++sharc_reference_serial_dispatches_;
   first.application.advance_serial_with(second.application, serial_peer(), event.timestamp);
   service_mcasp();
   if (audio_clock_ && !serial_cadence_) { serial_cadence_.emplace(*audio_clock_); }
