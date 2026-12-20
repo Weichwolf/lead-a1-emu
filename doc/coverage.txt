@@ -2041,6 +2041,14 @@ ID  State    Current evidence / remaining work
              underruns or xruns. The checked macOS four-note replay requires
              4x real time after readiness. Whole-VM throughput and live
              reserve are pending qualification in Lead A1 #347.
+             The production replacement also requires zero recurring owner
+             or device tick dispatches from original entry. The current
+             direct replay reports zero pin dispatches. The scheduler still
+             dispatches individual SHARC and serial service progress. The original
+             four-note diagnostics at 64 and 768 board-clock lookahead
+             reproduce exact audio. Render time rises from 212.365 to
+             304.980 s as earlier native cuts rise from 2,037,287 to
+             6,227,020. Qualify throughput in a separate trace-free replay.
              The normal macOS launch uses CoreAudio at 48 kHz for the main
              stereo pair on the default output. It prefills a bounded queue and
              supplies silence during host underruns. The authored tests

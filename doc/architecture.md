@@ -143,6 +143,20 @@ python3 test/offline_workload_matrix.py build/release/original-offline-ram \
 The two four-slot scores also require `--multi-eeprom` and
 `--blofeld-multi-profile` with parts mapped to MIDI channels 1–4.
 
+The production scheduler target follows Blofeld's owner publication model.
+ARM and the two SHARCs each execute to the earliest of their own visible
+effect or a peer's published boundary. A cross-owner record carries its
+timestamp and data. Receiving owners may run through a published quiet
+interval and wait when an earlier effect can still arrive. The RAM that a
+core accesses is the same RAM its DMA accesses.
+
+Schedule UART and timer events, IOP deliveries, DMA memory effects, IRQs,
+serial words and PCM deliveries. Apply elapsed time in each owner at those
+boundaries. The previous calendar with recurring processor and peripheral
+dispatches supplies the exact reference during replacement. The production
+acceptance replay must have no recurring tick dispatch from ARM0 through the
+last PCM frame.
+
 ## Preparation and runtime cost
 
 The ARM and SHARC cores each emit a native unit through their `NativeBuilder`
