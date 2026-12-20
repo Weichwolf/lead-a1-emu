@@ -108,6 +108,7 @@ public:
   struct SharcHandoffs {
     std::uint64_t local_dma{};
     std::uint64_t native{};
+    std::uint64_t arm_continued{};
     std::uint64_t parked{};
     std::uint64_t empty{};
     std::uint64_t single{};
@@ -173,6 +174,7 @@ private:
     unsigned int transport;
     std::uint64_t start;
     DspCadence cadence;
+    bool arm_continued{};
   };
 
   struct DmaTrace {
@@ -199,6 +201,7 @@ private:
   access_device(const Device &device, MemoryAccess access, bool writing, std::uint32_t &value);
   [[nodiscard]] bool null_leaf_bus_cycle(MemoryAccess access, bool writing, std::uint32_t &value);
   void dispatch(BoardEvent event, std::uint64_t horizon);
+  void start_private_dma(std::uint64_t horizon);
   void dispatch_due_events(std::uint64_t horizon, bool overlap_arm = false);
   void dispatch_cs3(BoardEvent event);
   void dispatch_uart(BoardEvent event);

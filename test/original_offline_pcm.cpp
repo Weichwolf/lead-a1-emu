@@ -251,6 +251,7 @@ private:
               << " native=" << native << " control=" << control << " spi=" << spi
               << " parked=" << total.parked - start.parked
               << " local_dma=" << total.local_dma - start.local_dma
+              << " arm_continued=" << total.arm_continued - start.arm_continued
               << " native_empty=" << total.empty - start.empty
               << " native_single=" << total.single - start.single
               << " native_clocks=" << total.clocks - start.clocks << '\n';

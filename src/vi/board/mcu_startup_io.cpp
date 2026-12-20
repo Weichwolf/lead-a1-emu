@@ -300,9 +300,13 @@ bool McuStartupIo::word_serial_fence(unsigned int source) const noexcept {
 }
 
 std::optional<std::uint64_t> McuStartupIo::arm_word_publication() const {
-  if (!mcasp_word_clock_quiet(this)) { return {}; }
   auto before = future_sharc_counter_limit;
-  if (word_serial_cursor_ && serial_cadence_) {
+  if (!mcasp_word_clock_quiet(this)) {
+    // The buffered word is already owned by McASP. Its next FIFO, DMA or
+    // control effect can reach the ARM at the cursor, independently of DSP work.
+    if (!word_serial_cursor_) { return {}; }
+    before = *word_serial_cursor_;
+  } else if (word_serial_cursor_ && serial_cadence_) {
     const auto &serial = dsp_devices_.front().application();
     const auto word = serial.mcasp_word_publication_in();
     if (!word) { return {}; }
@@ -383,9 +387,7 @@ void McuStartupIo::arm_boundary(std::uint64_t cycles) {
     // The FIFO belongs to the ARM. Move its buffered word at the first
     // unshared deadline. Keep EDMA and IRQ publication in scheduler order.
     const auto at = *word_serial_cursor_;
-    const auto next = scheduler_.next();
-    if (next && next->timestamp == at && at < future_sharc_counter_limit &&
-        sharc_peer_deadline(at + 1) > at) {
+    if (at < future_sharc_counter_limit && sharc_peer_deadline(at + 1) > at) {
       mcasp1_.service_serial_fifos();
       mcasp_service_due_ = mcasp1_.dma_requested(false) || mcasp1_.dma_requested(true) ||
                            mcasp1_.interrupt_pending() != mcasp_irq_;
@@ -394,10 +396,29 @@ void McuStartupIo::arm_boundary(std::uint64_t cycles) {
   }
   const auto next_arm_effect = arm_word_publication();
   const bool overlap_arm = next_arm_effect && *next_arm_effect < future_sharc_counter_limit;
-  // An ARM return inside a published word interval is private. Leave the
-  // SHARC cursors intact until a word, peer event or MMIO observer needs them.
-  if (next_arm_effect && *next_arm_effect > cycles) { return; }
+  if (next_arm_effect && *next_arm_effect > cycles) {
+    if (overlap_arm) { start_private_dma(cycles); }
+    return;
+  }
   dispatch_due_events(cycles, overlap_arm);
+}
+
+void McuStartupIo::start_private_dma(std::uint64_t horizon) {
+  // Submit a complete link interval while the ARM continues. A partial
+  // interval would split the owner's DMA stream at an unrelated ARM return.
+  const auto serial = scheduler_.state().sources[sharc_serial_event].next;
+  if (!word_serial_cursor_ || !serial_cadence_ || !serial || *serial > horizon ||
+      *word_serial_cursor_ > horizon || sharc_owners_running()) {
+    return;
+  }
+  const auto next = scheduler_.next();
+  if (!next || !sharc_core_source(next->source)) { return; }
+  const auto available = serial_cadence_->cycles_fitting(horizon - *word_serial_cursor_);
+  if (!std::in_range<std::uint32_t>(available + 1)) { return; }
+  const auto &[first, second] = dsp_devices_;
+  const auto link = first.application().quiet_link_clocks(
+      second.application(), serial_peer(), static_cast<std::uint32_t>(available + 1));
+  if (link <= available) { static_cast<void>(run_sharc_owners(horizon, true)); }
 }
 
 void McuStartupIo::dispatch_due_events(std::uint64_t horizon, bool overlap_arm) {
@@ -405,7 +426,13 @@ void McuStartupIo::dispatch_due_events(std::uint64_t horizon, bool overlap_arm) 
   while (!event_faulted() && !sharc_owners_running()) {
     const auto next = scheduler_.next();
     if (!next || next->timestamp > horizon) { return; }
-    if (sharc_core_source(next->source) && run_sharc_owners(horizon, overlap_arm)) { continue; }
+    // A word or controller publication can open the next ARM interval
+    // inside dispatch. Keep its private DSP tail for the next observation.
+    if (overlap_arm && sharc_core_source(next->source) && arm_word_publication() > horizon) {
+      start_private_dma(horizon);
+      return;
+    }
+    if (sharc_core_source(next->source) && run_sharc_owners(horizon)) { continue; }
     const bool word_visibility = word_serial_fence(next->source);
     if (word_visibility) {
       const auto &sources = scheduler_.state().sources;
@@ -952,7 +979,9 @@ std::uint32_t McuStartupIo::quiet_sharc_link(std::uint64_t before, std::uint64_t
   std::uint32_t link{};
   if (before < peer && word_serial_cursor_ && serial_cadence_ && *word_serial_cursor_ < peer &&
       !mcasp_service_due_) {
-    const auto projection = serial_cadence_->cycles_fitting(peer - *word_serial_cursor_ - 1);
+    // Include the DMA slot at the cursor. The first excluded slot can fall
+    // after the peer deadline when the serial and core phases differ.
+    const auto projection = 1 + serial_cadence_->cycles_fitting(peer - *word_serial_cursor_ - 1);
     if (std::in_range<std::uint32_t>(projection)) {
       const auto &[first, second] = dsp_devices_;
       link = first.application().quiet_link_clocks(
@@ -981,8 +1010,11 @@ bool McuStartupIo::run_sharc_owners(std::uint64_t horizon, bool overlap_arm) try
     if (link != 0 && serial_cadence_ && word_serial_cursor_) {
       auto serial = *serial_cadence_;
       const auto word = *word_serial_cursor_ + serial.advance(link);
-      if (word >= before) {
-        const auto clocks = 1 + cadence->cycles_fitting(word - *start);
+      // SRAM issue precedes a word at the same timestamp. A peer publication
+      // is exclusive even when it falls between consecutive serial slots.
+      const auto through = std::min(word, peer - 1);
+      if (through >= before) {
+        const auto clocks = 1 + cadence->cycles_fitting(through - *start);
         if (clocks > limit && std::in_range<std::uint32_t>(clocks)) {
           interval.dma = {.cadence = *serial_cadence_,
                           .cursor = *word_serial_cursor_,
@@ -997,11 +1029,7 @@ bool McuStartupIo::run_sharc_owners(std::uint64_t horizon, bool overlap_arm) try
           NativeWork{.dsp = &dsp, .transport = index, .start = *start, .cadence = *cadence};
     }
   }
-  const auto serial = scheduler_.state().sources[sharc_serial_event].next;
-  if (overlap_arm && before > horizon && (!serial || *serial > horizon) &&
-      sharc_peer_deadline(before) > horizon && sharc_owners_running()) {
-    return true;
-  }
+  if (overlap_arm && word_serial_cursor_ && sharc_owners_running()) { return true; }
   return finish_sharc_owners();
 } catch (...) {
 
@@ -1031,6 +1059,7 @@ bool McuStartupIo::finish_sharc_owners() {
         ++handoffs_.parked;
       } else {
         ++handoffs_.native;
+        if (work->arm_continued) { ++handoffs_.arm_continued; }
         if (elapsed == 1) { ++handoffs_.single; }
         handoffs_.clocks += elapsed;
       }
@@ -1571,6 +1600,10 @@ void McuStartupIo::publish_arm_interval(std::uint64_t core_start, std::uint64_t 
     return;
   }
   arm_interval_ = {.begin = core_start, .end = core_end, .bus_wait = arm_cycles_ - core_start};
+  // Count each unpublished native job once, even across several ARM grants.
+  for (auto &work : running_sharc_) {
+    if (work) { work->arm_continued = true; }
+  }
 }
 
 template <unsigned int width>
