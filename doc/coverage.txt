@@ -88,6 +88,13 @@ Each item records the current evidence and the remaining acceptance work.
    initial JACK launch and fresh-process restart each consume 9 MIDI bytes
    and match 2,424 nonzero DAC stereo frames. They report 13,467 and
    13,269 underfilled playback periods and 0 and 2 callback xruns.
+   Linux at VM 303c46e with SHARC ccd72a2 matches the same stamped
+   PCM and ordered device effects. The traced four-note render takes
+   532.819 s. The original JACK launch and fresh restart
+   match 2,424 and 2,424 nonzero DAC stereo
+   frames at the host output.
+   Last callback snapshots report 13,216 and
+   13,331 underfilled periods.
    CoreAudio checks cover stereo order, bounded prefill, variable callback
    sizes, wraparound and underrun recovery. The device smoke test covers
    the MacBook Neo stereo output. The matched workload matrix provides
