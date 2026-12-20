@@ -107,10 +107,12 @@ instruction timestamp while the SHARCs retain their own execution cursors.
 An access to shared state synchronizes the owners through its issue time.
 Validate PCM and publication order with the original replay. [Blofeld owner loop](https://github.com/Weichwolf/blofeld-emu/blob/92f699f27aabe1c1b034c7702e7319c12d699e62/src/vi/dsp/execute.cpp#L127-L222) · [Blofeld peer publication](https://github.com/Weichwolf/blofeld-emu/blob/92f699f27aabe1c1b034c7702e7319c12d699e62/src/vi/io/coupling.cpp#L302-L348)
 
-The direct serial schedule projects word starts and final samples from the
-configured PCG edges and DAI routes. Each SPORT transmitter takes its word
-from its own DMA buffer and each receiver commits the completed word through
-its own DMA fabric. The McASP path keeps FIFO and control deadlines. The PCM
+The TDM schedule projects transmit starts and word completions from the
+configured timing and routes. Transmit starts consume buffered DMA words.
+The link records partial receive state when its cursor advances across the
+receive start. A register access observes that state at its issue time.
+Each receiver commits a complete word through its own DMA fabric.
+The McASP path keeps FIFO and control deadlines. The PCM
 sink receives timestamped stereo halves from SPORT2. A CS3 strobe resolves the
 shared pad enables from the sampled SPORT state before publishing a PDAP byte.
 Clock, routing, IRQ and RAM changes bound the open grant. Unsupported
