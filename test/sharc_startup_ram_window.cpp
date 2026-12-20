@@ -400,12 +400,25 @@ struct PairedRamGrantFixture {
     constexpr std::uint32_t quiet_read_clocks = 6;
     constexpr std::uint64_t clock_stride = 2;
     constexpr auto response_at = first_tick + (quiet_read_clocks * clock_stride);
-    if (tied) { queue_midi(board, first_tick); }
+    constexpr auto word_deadline = response_at + clock_stride;
+    if (tied) {
+      queue_midi(board, first_tick);
+    } else {
+      board.scheduler_.rearm(serial_event, word_deadline);
+      board.word_serial_cursor_ = first_tick;
+      board.serial_cadence_.emplace(SharcClockRatio{.numerator = clock_stride});
+    }
     const auto initial = cores.front().state();
     const auto schedule = board.scheduler_.state();
     const auto before = tied ? first_tick : response_at;
     require(board.next_arm_event_cycle() == before && board.scheduler_.state() == schedule,
             "Predicting the IOP wait changed its state or crossed a peer deadline");
+    if (!tied) {
+      const auto next = board.scheduler_.next();
+      if (!next) { throw std::runtime_error("The IOP wait lost its first reservation"); }
+      require(board.advance_held_sharc_read(*next, before),
+              "The held read could not advance to its response deadline");
+    }
     board.arm_boundary(tied ? first_tick : response_at - 1);
     const auto &published = board.scheduler_.state().sources;
     const auto clocks = tied ? 1U : quiet_read_clocks;
@@ -418,6 +431,9 @@ struct PairedRamGrantFixture {
                 quiet_read_clocks - clocks,
             "The IOP bridge did not age exactly through the published wait");
     if (!tied) {
+      require(published[serial_event].next == word_deadline &&
+                  board.word_serial_cursor_ == first_tick,
+              "An IOP wait changed the independent serial projection");
       require(board.next_arm_event_cycle() == response_at,
               "ARM received a grant past the IOP response");
       require(device.startup.advance_held_read(cores.front(), 0) ==
@@ -914,6 +930,8 @@ struct PairedRamGrantFixture {
       board.scheduler_.rearm(peer_dsp_event, io_deadline);
     }
     const auto initial = board.scheduler_.state();
+    board.word_serial_cursor_ = first_tick;
+    board.serial_cadence_.emplace(SharcClockRatio{.numerator = 2});
     const auto plan = board.plan_sharc_application_pair(parked ? io_deadline : proposed_deadline);
     if (!plan) { throw std::runtime_error("An inactive peer blocked the independent calendar"); }
     require(plan->before == io_deadline && plan->advances[0].events == prefix_clocks &&
@@ -932,7 +950,8 @@ struct PairedRamGrantFixture {
     require(published[first_dsp_event].next == io_deadline &&
                 published[first_dsp_event].sequence == prefix_clocks &&
                 published[peer_dsp_event] == initial.sources[peer_dsp_event] &&
-                published[serial_event] == initial.sources[serial_event],
+                published[serial_event] == initial.sources[serial_event] &&
+                board.word_serial_cursor_ == first_tick,
             "Independent publication changed an inactive peer or an upcoming serial event");
   }
 
