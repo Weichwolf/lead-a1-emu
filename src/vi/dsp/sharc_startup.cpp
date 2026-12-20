@@ -606,7 +606,10 @@ void SharcStartup::bind_memory(sharc::Core &core) {
                        auto &dsp = *static_cast<SharcStartup *>(owner);
                        const auto access = startup_access(dsp.application_, space, view, address);
                        if (!access || !dsp.write(space, *access, value)) { return false; }
-                       if (dsp.effect_core_ != nullptr) { dsp.effect_core_->request_yield(); }
+                       if (dsp.effect_core_ != nullptr &&
+                           (dsp.ram_packet_ == nullptr || address < normal_ram_first)) {
+                         dsp.effect_core_->request_yield();
+                       }
                        return true;
                      }};
   sharc::Memory memory{.regions = {{.storage_id = code_storage, .bytes = code_},
@@ -1184,7 +1187,7 @@ SharcStartup::ApplicationProgress SharcStartup::run_native_until(sharc::Core &co
 
 bool SharcStartup::prepare_ram_access(std::uint32_t address) {
   if (ram_packet_ == nullptr) { return true; }
-  if (address < normal_ram_first) { return false; }
+  if (address < normal_ram_first && effect_core_ == nullptr) { return false; }
   auto &window = *ram_packet_;
   const auto packet = window.core.current_io_instruction();
   if (!packet) { throw std::logic_error("SHARC RAM access has no issuing instruction"); }
@@ -1196,7 +1199,9 @@ bool SharcStartup::prepare_ram_access(std::uint32_t address) {
     memory_.commit_instruction();
   }
   memory_.set_pc(packet->pc);
-  memory_.begin_instruction();
+  // A loader effect starts with an open transaction. The first native
+  // packet owns it and subsequent packets commit in instruction order.
+  if (!memory_.active()) { memory_.begin_instruction(); }
   window.packet = packet;
   ++window.packets;
   return true;
@@ -1224,8 +1229,11 @@ sharc::RunResult SharcStartup::run_effect(sharc::Core &core, std::uint64_t inter
   effect_core_ = &core;
   if (stage_ != Stage::finalizer_irq &&
       (stage_ != Stage::application || !application_.timed_instruction(pc))) {
+    RamPacket packet{.core = core, .packet = {}};
+    if (stage_ == Stage::boot || stage_ == Stage::loader) { ram_packet_ = &packet; }
     const auto native =
         core.run_until_before_io(now + interval, sharc::OwnerIoPolicy::local_callbacks);
+    ram_packet_ = nullptr;
     if (!native.before_owner_io || native.progress.instructions != 0) {
       effect_core_ = nullptr;
       return native;
@@ -1290,6 +1298,7 @@ std::uint64_t SharcStartup::advance(sharc::Core &core, Window window) try {
   return result.progress.base_cycles * arm_cycles_per_dsp_cycle;
 } catch (...) {
 
+  ram_packet_ = nullptr;
   effect_core_ = nullptr;
   memory_.abort_instruction();
   clock_.abort_instruction();
@@ -1325,22 +1334,24 @@ bool SharcStartup::read(void *owner,
     value = 0;
     return true;
   }
-  if (dsp.ram_packet_ != nullptr && address < normal_ram_first) { return false; }
+  const bool local_ram = dsp.ram_packet_ != nullptr && address >= normal_ram_first;
   // The loader polls the read-only status of the SPI DMA channel. The
   // next serial input or DMA grant already bounds this native interval.
   constexpr auto spi_dma_status = sharc_spi_first_word + sharc_spi_word_count - 1;
   const bool stable_status = dsp.stage_ == Stage::loader && space == sharc::MemorySpace::data &&
                              view == sharc::MemoryView::normal_word && address == spi_dma_status;
-  if (dsp.effect_core_ != nullptr && !stable_status) { dsp.effect_core_->request_yield(); }
+  if (dsp.effect_core_ != nullptr && !local_ram && !stable_status) {
+    dsp.effect_core_->request_yield();
+  }
   const auto access = startup_access(dsp.application_, space, view, address);
   if (!access) { return false; }
   try {
+    if (!dsp.prepare_ram_access(address)) { return false; }
     if (pmctl_access(space, address)) {
       dsp.begin_clock_access();
       value = dsp.clock_.read(clock_register);
       return true;
     }
-    if (!dsp.prepare_ram_access(address)) { return false; }
     dsp.check_bound_data_width(*access);
     value = dsp.memory_.read(*access);
     return true;

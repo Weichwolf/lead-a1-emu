@@ -396,9 +396,7 @@ void McuStartupIo::arm_boundary(std::uint64_t cycles) {
   const bool overlap_arm = next_arm_effect && *next_arm_effect < future_sharc_counter_limit;
   // An ARM return inside a published word interval is private. Leave the
   // SHARC cursors intact until a word, peer event or MMIO observer needs them.
-  if (next_arm_effect && *next_arm_effect > cycles && word_serial_cursor_ && serial_cadence_) {
-    return;
-  }
+  if (next_arm_effect && *next_arm_effect > cycles) { return; }
   dispatch_due_events(cycles, overlap_arm);
 }
 
@@ -1505,7 +1503,7 @@ void McuStartupIo::synchronize_arm_access(std::uint32_t base) {
   // publication. Local register accesses can retire independently within it.
   const bool local = base == aintc_base || base == timer0_base || base == timer1_base ||
                      base == i2c0_base || base == i2c1_base;
-  if (!local || !word_serial_cursor_ || mcasp_service_due_) { dispatch_due_events(issue); }
+  if (!local) { dispatch_due_events(issue); }
   mcu_->request_yield();
 }
 
