@@ -940,12 +940,23 @@ McuStartupIo::plan_sharc_application_pair(std::uint64_t before) {
     auto probe = cadences[index];
     before = std::min(before, start[index] + probe.advance(limits[index]));
   }
+  return quiet_sharc_pair_schedule(before, quiet_prus);
+}
+
+std::optional<McuStartupIo::SharcPairWindow>
+McuStartupIo::quiet_sharc_pair_schedule(std::uint64_t before,
+                                        const std::array<bool, 2> &quiet_prus) const {
+  const auto &[first, peer] = dsp_devices_;
+  if (!first.cadence || !peer.cadence || !serial_cadence_) { return {}; }
+  const auto &sources = scheduler_.state().sources;
+  const std::array cadences{*first.cadence, *peer.cadence, *serial_cadence_};
   SharcPairWindow plan{.before = before, .advances = {}, .count = 0, .cadences = cadences};
   for (std::size_t index = 0; index < sharc_pair_sources.size(); ++index) {
-    if (start[index] >= before) { return {}; }
-    const auto count = 1 + cadences[index].cycles_fitting(before - start[index] - 1);
+    const auto start = sources[sharc_pair_sources[index]].next;
+    if (!start || *start >= before) { return {}; }
+    const auto count = 1 + cadences[index].cycles_fitting(before - *start - 1);
     if (count < 2) { return {}; }
-    const auto last = start[index] + plan.cadences[index].advance(count - 1);
+    const auto last = *start + plan.cadences[index].advance(count - 1);
     plan.advances[plan.count++] = {.source = sharc_pair_sources[index],
                                    .events = count,
                                    .last = last,
@@ -1015,26 +1026,58 @@ void McuStartupIo::stamp_sharc_pair(PendingSharcPair &pair) const {
   }
 }
 
+std::optional<std::array<bool, 2>> McuStartupIo::prepare_sharc_pair_retry(PendingSharcPair &pair,
+                                                                          std::uint64_t before) {
+  // The earlier admission covers this shorter interval. Only its retirement
+  // cursors need to change. Native work has not published outside either owner.
+  const auto calendar = limit_sharc_pair_on_calendar(before);
+  const auto shortened = quiet_sharc_pair_schedule(calendar.before, calendar.quiet_prus);
+  if (!shortened) { return {}; }
+  const auto &[first, peer] = dsp_devices_;
+  const auto serial_clocks = static_cast<std::uint32_t>(shortened->advances[2].events);
+  if (first.application.quiet_serial_clocks(peer.application, serial_peer(), serial_clocks) !=
+      serial_clocks) {
+    return {};
+  }
+  std::array<bool, 2> retry{};
+  for (std::size_t owner = 0; owner < retry.size(); ++owner) {
+    const auto &progress = pair.progress[owner];
+    const auto clocks = shortened->advances[owner].events;
+    if (progress.clocks == clocks && progress.instructions != 0 && progress.last_issue < clocks) {
+      continue;
+    }
+    abort_sharc_owner(pair, owner);
+    retry[owner] = true;
+  }
+  pair.window = *shortened;
+  return retry;
+}
+
 std::optional<McuStartupIo::PendingSharcPair>
 McuStartupIo::speculate_sharc_pair(std::uint64_t before) {
-  constexpr unsigned int attempts = 2;
-  for (unsigned int attempt = 0; attempt < attempts; ++attempt) {
-    const auto plan = plan_sharc_application_pair(before);
-    if (!plan) { return {}; }
-    auto pair = run_application_grants(*plan);
-    try {
-      before = sharc_pair_cut(pair);
-      if (before == plan->before) {
-        stamp_sharc_pair(pair);
-        return pair;
+  const auto plan = plan_sharc_application_pair(before);
+  if (!plan) { return {}; }
+  auto pair = run_application_grants(*plan);
+  try {
+    const auto cut = sharc_pair_cut(pair);
+    if (cut != pair.window.before) {
+      const auto retry = prepare_sharc_pair_retry(pair, cut);
+      if (!retry) {
+        abort_sharc_pair(pair);
+        return {};
       }
-    } catch (...) {
-      abort_sharc_pair(pair);
-      throw;
+      execute_application_grants(pair, *retry);
+      if (sharc_pair_cut(pair) != pair.window.before) {
+        abort_sharc_pair(pair);
+        return {};
+      }
     }
+    stamp_sharc_pair(pair);
+    return pair;
+  } catch (...) {
     abort_sharc_pair(pair);
+    throw;
   }
-  return {};
 }
 
 void McuStartupIo::settle_sharc_pair(std::optional<std::uint64_t> through) {
@@ -1098,50 +1141,61 @@ void McuStartupIo::publish_sharc_pair(const PendingSharcPair &pair) {
   }
 }
 
+void McuStartupIo::abort_sharc_owner(const PendingSharcPair &pair, std::size_t owner) {
+  dsp_devices_.at(owner).startup.abort_application_window();
+  dsps_->at(owner).restore(pair.initial.at(owner));
+}
+
 void McuStartupIo::abort_sharc_pair(const PendingSharcPair &pair) {
-  for (std::size_t index = 0; index < dsp_devices_.size(); ++index) {
-    dsp_devices_[index].startup.abort_application_window();
-    dsps_->at(index).restore(pair.initial[index]);
+  for (std::size_t owner = 0; owner < dsp_devices_.size(); ++owner) {
+    abort_sharc_owner(pair, owner);
   }
 }
 
 McuStartupIo::PendingSharcPair McuStartupIo::run_application_grants(SharcPairWindow window) {
-  auto &first = dsps_->front();
-  auto &peer = dsps_->back();
-  PendingSharcPair pair{.window = window, .initial = {first.save(), peer.save()}, .progress = {}};
-  Dsp::ApplicationGrant first_job{.core = first,
-                                  .startup = dsp_devices_.front().startup,
-                                  .clocks = static_cast<std::uint32_t>(window.advances[0].events)};
-  Dsp::ApplicationGrant peer_job{.core = peer,
-                                 .startup = dsp_devices_.back().startup,
-                                 .clocks = static_cast<std::uint32_t>(window.advances[1].events)};
-  auto &first_worker = dsp_devices_.front().execution_owner();
-  auto &peer_worker = dsp_devices_.back().execution_owner();
-  first_worker.submit({.context = &first_job, .execute = Dsp::execute_application_grant});
-  bool peer_submitted{};
-  std::exception_ptr fault;
+  PendingSharcPair pair{
+      .window = window, .initial = {dsps_->front().save(), dsps_->back().save()}, .progress = {}};
   try {
-    peer_worker.submit({.context = &peer_job, .execute = Dsp::execute_application_grant});
-    peer_submitted = true;
-  } catch (...) { fault = std::current_exception(); }
-  try {
-    first_worker.complete();
+    execute_application_grants(pair, {true, true});
   } catch (...) {
-    if (!fault) { fault = std::current_exception(); }
+    abort_sharc_pair(pair);
+    throw;
   }
-  if (peer_submitted) {
+  return pair;
+}
+
+void McuStartupIo::execute_application_grants(PendingSharcPair &pair,
+                                              const std::array<bool, 2> &selected) {
+  const auto &advances = pair.window.advances;
+  std::array jobs{Dsp::ApplicationGrant{.core = dsps_->front(),
+                                        .startup = dsp_devices_.front().startup,
+                                        .clocks = static_cast<std::uint32_t>(advances[0].events)},
+                  Dsp::ApplicationGrant{.core = dsps_->back(),
+                                        .startup = dsp_devices_.back().startup,
+                                        .clocks = static_cast<std::uint32_t>(advances[1].events)}};
+  std::array<bool, 2> submitted{};
+  std::exception_ptr fault;
+  for (std::size_t owner = 0; owner < jobs.size(); ++owner) {
+    if (!selected[owner]) { continue; }
     try {
-      peer_worker.complete();
+      dsp_devices_[owner].execution_owner().submit(
+          {.context = &jobs[owner], .execute = Dsp::execute_application_grant});
+      submitted[owner] = true;
+    } catch (...) {
+      fault = std::current_exception();
+      break;
+    }
+  }
+  for (std::size_t owner = 0; owner < jobs.size(); ++owner) {
+    if (!submitted[owner]) { continue; }
+    try {
+      dsp_devices_[owner].execution_owner().complete();
+      pair.progress[owner] = jobs[owner].result;
     } catch (...) {
       if (!fault) { fault = std::current_exception(); }
     }
   }
-  if (fault) {
-    abort_sharc_pair(pair);
-    std::rethrow_exception(fault);
-  }
-  pair.progress = {first_job.result, peer_job.result};
-  return pair;
+  if (fault) { std::rethrow_exception(fault); }
 }
 
 SharcApplicationIo::SerialPeer McuStartupIo::serial_peer() noexcept {

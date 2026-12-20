@@ -2230,6 +2230,17 @@ ID  State    Current evidence / remaining work
              547.494 s to reach readiness and renders in 280.221 s
              (0.000609043x). The matching standard-compiler baseline
              and a measured throughput benefit remain open.
+             When an earlier IOP boundary shortens a paired window, the
+             scheduler can retain an owner's exact completed prefix and
+             replay its peer. The native fixture checks both SRAM
+             journals, a subsequent rollback at an early ARM access and
+             the exact IOP boundary. A complete OS 1.36 replay using the
+             same bounded macOS compiler path preserves readiness,
+             all 27 UART1 bytes and all 8,192 stamped reference frames.
+             Rendering takes 221.851 s (0.000769285x) after readiness
+             versus 225.085 s for the preceding candidate and 219.972 s
+             for the earlier direct-word baseline. This is a single
+             measured render per revision.
              The detailed journal run matches 147,551 complete four-lane
              TDM slots and 1,772,678 ordered FLAG, boot DMA, application
              DMA, UART and DAC effects through board tick 166,395,810.

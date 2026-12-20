@@ -588,31 +588,38 @@ struct PairedRamGrantFixture {
     return sharc::Core::compile(image, {.callbacks = {}, .owner_io_boundaries = true});
   }
 
+  static void bind_owner(McuStartupIo &board,
+                         std::size_t owner,
+                         const sharc::NativeImage &native,
+                         std::span<const std::uint64_t> instructions) {
+    constexpr std::array input{first_word, peer_word};
+    auto &dsp = board.dsp_devices_[owner];
+    auto &core = board.dsps_->at(owner);
+    auto &startup = dsp.startup;
+    startup.stage_ = SharcStartup::Stage::application;
+    for (std::size_t offset = 0; offset < instructions.size(); ++offset) {
+      startup.bind_word(
+          {.address = entry + static_cast<std::uint32_t>(offset), .value = instructions[offset]});
+    }
+    startup.bind_memory(core);
+    core.reset(entry);
+    static_cast<void>(core.install(native, 0));
+    auto registers = core.registers();
+    registers.dag[0][0].index = ram;
+    core.set_registers(registers);
+    dsp.memory.write({.address = ram}, input[owner]);
+    dsp.memory.write({.address = ram + 1}, 0);
+    dsp.cadence.emplace(SharcClockRatio{.numerator = 2});
+    dsp.application.bind_accesses(native.absolute_data_accesses());
+    require(core.run(1).progress.instructions == 1 && core.registers().pc == entry + 1,
+            "The authored entry NOP did not reach the application continuation");
+  }
+
   static void bind(McuStartupIo &board,
                    const sharc::NativeImage &native,
                    std::span<const std::uint64_t> instructions) {
-    constexpr std::array input{first_word, peer_word};
-    for (std::size_t index = 0; index < board.dsp_devices_.size(); ++index) {
-      auto &dsp = board.dsp_devices_[index];
-      auto &core = board.dsps_->at(index);
-      auto &startup = dsp.startup;
-      startup.stage_ = SharcStartup::Stage::application;
-      for (std::size_t offset = 0; offset < instructions.size(); ++offset) {
-        startup.bind_word(
-            {.address = entry + static_cast<std::uint32_t>(offset), .value = instructions[offset]});
-      }
-      startup.bind_memory(core);
-      core.reset(entry);
-      static_cast<void>(core.install(native, 0));
-      auto registers = core.registers();
-      registers.dag[0][0].index = ram;
-      core.set_registers(registers);
-      dsp.memory.write({.address = ram}, input[index]);
-      dsp.memory.write({.address = ram + 1}, 0);
-      dsp.cadence.emplace(SharcClockRatio{.numerator = 2});
-      dsp.application.bind_accesses(native.absolute_data_accesses());
-      require(core.run(1).progress.instructions == 1 && core.registers().pc == entry + 1,
-              "The authored entry NOP did not reach the application continuation");
+    for (std::size_t owner = 0; owner < board.dsp_devices_.size(); ++owner) {
+      bind_owner(board, owner, native, instructions);
     }
   }
 
@@ -677,6 +684,62 @@ struct PairedRamGrantFixture {
     require(first.memory.read({.address = ram + 1}) == dma_word &&
                 peer.memory.read({.address = ram + 1}) == peer_word,
             "The replay did not retain the independently clocked DMA replacement");
+  }
+
+  static void verify_retained_native_prefix() {
+    McuStartupIo board(PllResetCause::power_on);
+    std::array<sharc::Core, 2> cores;
+    board.bind_dsps(cores);
+    constexpr auto peer_iop_pc = entry + long_prefix_clocks + 1;
+    const auto first_native = prepare(board, words, iop_pc);
+    const auto peer_native = prepare(board, longer_words, peer_iop_pc);
+    bind_owner(board, 0, first_native, words);
+    bind_owner(board, 1, peer_native, longer_words);
+    couple(board);
+    auto &[first, peer] = board.dsp_devices_;
+    const auto calendar = board.scheduler_.state();
+    const std::array initial{cores[0].state(), cores[1].state()};
+
+    const auto proposed = board.plan_sharc_application_pair(proposed_deadline);
+    if (!proposed) {
+      throw std::runtime_error("The asymmetric native fixture did not open a grant");
+    }
+    auto pair = board.run_application_grants(*proposed);
+    require(pair.progress[0].clocks == prefix_clocks && pair.progress[1].clocks > prefix_clocks &&
+                board.sharc_pair_cut(pair) == io_deadline,
+            "The first SHARC did not establish the earlier IOP deadline");
+    const auto retained = cores[0].state();
+    const auto retry = board.prepare_sharc_pair_retry(pair, io_deadline);
+    if (!retry) { throw std::runtime_error("The earlier IOP deadline did not admit a retry"); }
+    require(
+        *retry == std::array{false, true} && cores[0].state() == retained &&
+            cores[1].state() == initial[1] &&
+            first.memory.read({.address = ram + 1}) == first_word &&
+            peer.memory.read({.address = ram + 1}) == 0 && board.scheduler_.state() == calendar,
+        "The shorter window discarded the first owner's valid RAM journal or retained the peer");
+
+    board.execute_application_grants(pair, *retry);
+    require(cores[0].state() == retained && peer.memory.read({.address = ram + 1}) == peer_word &&
+                board.sharc_pair_cut(pair) == io_deadline,
+            "The peer did not reach the earlier deadline independently");
+    board.stamp_sharc_pair(pair);
+    board.abort_sharc_pair(pair);
+    require(cores[0].state() == initial[0] && cores[1].state() == initial[1] &&
+                first.memory.read({.address = ram + 1}) == 0 &&
+                peer.memory.read({.address = ram + 1}) == 0 && board.scheduler_.state() == calendar,
+            "An early ARM observer could not roll back the retained and replayed prefixes");
+
+    const auto repeat = board.speculate_sharc_pair(proposed_deadline);
+    if (!repeat) {
+      throw std::runtime_error("The normal paired scheduler did not admit the retry");
+    }
+    require(repeat->window.before == io_deadline,
+            "The normal paired scheduler did not shorten the asymmetric window");
+    board.publish_sharc_pair(*repeat);
+    require(first.memory.read({.address = ram + 1}) == first_word &&
+                peer.memory.read({.address = ram + 1}) == peer_word &&
+                board.next_event_cycle() == io_deadline,
+            "The reused prefix changed RAM publication or the tied IOP boundary");
   }
 
   static void verify_calendar_publication() {
@@ -856,6 +919,7 @@ int main(int argc, char **argv) try {
   lead_a1::PairedRamGrantFixture::verify_native_sram();
   lead_a1::PairedRamGrantFixture::verify();
   lead_a1::PairedRamGrantFixture::verify_installed_wait();
+  lead_a1::PairedRamGrantFixture::verify_retained_native_prefix();
   lead_a1::PairedRamGrantFixture::verify_calendar_publication();
   lead_a1::PairedRamGrantFixture::verify_variable_publication();
   lead_a1::PairedRamGrantFixture::verify_refill_publication();

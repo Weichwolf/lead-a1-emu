@@ -228,6 +228,8 @@ private:
   };
 
   [[nodiscard]] std::optional<SharcPairWindow> plan_sharc_application_pair(std::uint64_t before);
+  [[nodiscard]] std::optional<SharcPairWindow>
+  quiet_sharc_pair_schedule(std::uint64_t before, const std::array<bool, 2> &quiet_prus) const;
 
   struct PendingSharcPair {
     SharcPairWindow window;
@@ -240,6 +242,10 @@ private:
   void publish_mcasp_clock_for_access(std::uint32_t base);
   [[nodiscard]] std::optional<PendingSharcPair> speculate_sharc_pair(std::uint64_t before);
   [[nodiscard]] PendingSharcPair run_application_grants(SharcPairWindow window);
+  void execute_application_grants(PendingSharcPair &pair, const std::array<bool, 2> &selected);
+  [[nodiscard]] std::optional<std::array<bool, 2>> prepare_sharc_pair_retry(PendingSharcPair &pair,
+                                                                            std::uint64_t before);
+  void abort_sharc_owner(const PendingSharcPair &pair, std::size_t owner);
   [[nodiscard]] std::uint64_t sharc_pair_cut(const PendingSharcPair &pair) const;
   void stamp_sharc_pair(PendingSharcPair &pair) const;
   void publish_sharc_pair(const PendingSharcPair &pair);
