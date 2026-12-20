@@ -62,8 +62,8 @@ Use Python 3.11 or newer from Homebrew for the reference tools.
   cmake --build --preset release --target quality original-offline-ram
   build/release/lead-a1-emu --check-cores
 
-The macOS build exposes the headless firmware VM and offline PCM fixture.
-The live JACK target uses the Linux backend.
+The macOS build includes native playback, headless firmware execution and
+the offline PCM fixture. JACK is the Linux playback backend.
 
 On macOS 27.2.1 the sanitizer runtimes bundled with Homebrew LLVM 19 can
 fail during process initialization. Build the strict and thread presets with
@@ -102,7 +102,7 @@ for local analysis. See doc/firmware-format.txt.
   cmake --preset release -DLEAD_A1_ARMV5_ROOT=/path/to/armv5 \
     -DLEAD_A1_SHARC_ROOT=/path/to/sharc
   cmake --build --preset release --target lead-a1-emu
-  build/release/lead-a1-emu doc/local/reference/firmware.bin
+  build/release/lead-a1-emu --headless doc/local/reference/firmware.bin
 
 The normal command verifies the pinned bundle, stages original OS sections and
 runs the prepared ARM and SHARC code. The startup trace covers both original
@@ -121,7 +121,17 @@ The Linux JACK option uses the existing JACK session at the selected rate:
 
   build/release/lead-a1-emu --jack 48000 doc/local/reference/firmware.bin
 
-Both firmware run commands can attach a 256 KiB serial EEPROM through I2C1.
+On macOS, a normal firmware launch plays the main stereo pair on the default
+output at a 48 kHz client rate. Playback starts after firmware readiness and
+PCM prefill. Live MIDI support on macOS remains open.
+
+  build/release/lead-a1-emu doc/local/reference/firmware.bin
+
+Run the optional default-device smoke check with silent test samples:
+
+  build/release/lead-a1-coreaudio-buffer-test --default-device
+
+The firmware run commands can attach a 256 KiB serial EEPROM through I2C1.
 Use --eeprom EEPROM_IMAGE for writes that last until the VM exits. Use
 --eeprom-state WORKING_COPY to retain completed writes across VM runs.
 Prepare the working copy from the pinned factory restore archive listed in

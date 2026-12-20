@@ -6,6 +6,10 @@
 #include "vi/firmware/image.hpp"
 #include "vi/firmware/os_start.hpp"
 
+#if defined(LEAD_A1_HAVE_COREAUDIO)
+#include "app/coreaudio_runtime.hpp"
+#endif
+
 #if defined(LEAD_A1_HAVE_JACK)
 #include "app/jack_runtime.hpp"
 
@@ -151,6 +155,7 @@ int main(int argc, char **argv) {
   const std::span<char *> arguments(argv, static_cast<std::size_t>(argc));
   if (arguments.size() == 2 && std::string_view(arguments[1]) == "--help") {
     std::cout << "Usage: lead-a1-emu FIRMWARE_BUNDLE [EEPROM_OPTION]\n"
+                 "       lead-a1-emu --headless FIRMWARE_BUNDLE [EEPROM_OPTION]\n"
 #if defined(LEAD_A1_HAVE_JACK)
                  "       lead-a1-emu --jack SAMPLE_RATE FIRMWARE_BUNDLE [EEPROM_OPTION]\n"
                  "                   [--capture-dac NEW_FILE]\n"
@@ -158,6 +163,9 @@ int main(int argc, char **argv) {
                  "       lead-a1-emu --inspect FIRMWARE_BUNDLE\n"
                  "       lead-a1-emu --extract FIRMWARE_BUNDLE LOCAL_DIRECTORY\n"
                  "       lead-a1-emu --check-cores\n"
+#if defined(LEAD_A1_HAVE_COREAUDIO)
+                 "macOS playback uses the default audio output.\n"
+#endif
                  "EEPROM_OPTION is --eeprom EEPROM_IMAGE or --eeprom-state WORKING_COPY.\n"
                  "Native parameter viewer: lead-a1-ui\n"
                  "Development build with incomplete firmware runtime.\n";
@@ -174,11 +182,19 @@ int main(int argc, char **argv) {
     }
   }
 #endif
-  if ((arguments.size() == 2 || arguments.size() == 4) &&
-      !std::string_view(arguments[1]).starts_with('-')) {
+  const bool headless = arguments.size() >= 2 && std::string_view(arguments[1]) == "--headless";
+  const auto firmware = arguments.subspan(headless ? 2 : 1);
+  if ((firmware.size() == 1 || firmware.size() == 3) &&
+      !std::string_view(firmware.front()).starts_with('-')) {
     try {
-      const auto bundle = read_bundle(arguments[1]);
-      EepromArgument eeprom(arguments.subspan(2));
+      const auto bundle = read_bundle(firmware.front());
+      EepromArgument eeprom(firmware.subspan(1));
+#if defined(LEAD_A1_HAVE_COREAUDIO)
+      if (!headless) {
+        lead_a1::run_coreaudio_os(bundle, eeprom.input());
+        return 0;
+      }
+#endif
       lead_a1::run_os(bundle, {}, eeprom.input());
       return 0;
     } catch (const std::exception &error) {
