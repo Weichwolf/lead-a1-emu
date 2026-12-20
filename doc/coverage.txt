@@ -2377,6 +2377,13 @@ ID  State    Current evidence / remaining work
              objects from a partially populated cache. The trace-enabled
              render takes 283.223 s and builds no native objects. Local
              checks and brief test pauses overlap this measurement.
+             A separate warm replay produces the same stamped PCM in
+             192.242 s (0.00088777x real time). Readiness takes 225.347 s.
+             It builds no objects in either phase. In a two-second playback
+             sample the board thread waits for individual SHARC completions
+             in 123 of 168 stacks. The SHARC workers wait for work in 143 and
+             152 of 168 stacks. Local preparation checks share the Mac
+             during part of the warm launch.
              ARM can run native code while either or both SHARC owners run
              certified private register or fixed-point branch work. The
              caller admits these intervals before issuing either owner.
