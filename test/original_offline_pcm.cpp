@@ -181,6 +181,10 @@ private:
 
   void schedule(McuStartupIo &board, std::uint64_t cycles) {
     const auto &messages = workload_.messages;
+    if (messages.empty()) {
+      queued_ = true;
+      return;
+    }
     auto frame = messages.front().frame;
     if (!ready_ || cycles > board_tick(frame)) {
       throw std::runtime_error("Firmware readiness did not precede the fixed MIDI schedule");

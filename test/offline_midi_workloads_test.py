@@ -1,10 +1,17 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
 
+from functools import cache
+from pathlib import Path
+import struct
 import subprocess
 import sys
+import tempfile
+
+from offline_workload_matrix import WORKLOADS, Workload, portable_midi, verify_capture
 
 
+@cache
 def describe(binary, name):
     lines = subprocess.check_output([binary, "--describe-workload", name], text=True).splitlines()
     actual, rate, frames = lines[0].split()
@@ -50,8 +57,66 @@ def reference(binary):
                       + [(4736, 0x80, pitch, 0) for pitch in pitches])
 
 
+def verify_portable_midi(binary):
+    for name in WORKLOADS:
+        frames, events = describe(binary, name)
+        midi = portable_midi(Workload(name, frames, tuple(events)))
+        assert midi[:14] == b"MThd\x00\x00\x00\x06\x00\x00\x00\x01\x5d\xc0"
+        assert midi[14:18] == b"MTrk"
+        assert int.from_bytes(midi[18:22], "big") == len(midi) - 22
+        assert midi[22:29] == b"\x00\xff\x51\x03\x07\xa1\x20"
+        pos = 29
+        tick = 0
+        decoded = []
+        while pos < len(midi):
+            step = 0
+            while True:
+                byte = midi[pos]
+                pos += 1
+                step = (step << 7) | (byte & 127)
+                if byte < 128:
+                    break
+            tick += step
+            message = midi[pos:pos + 3]
+            pos += 3
+            if message == b"\xff\x2f\x00":
+                break
+            decoded.append((tick, *message))
+        assert pos == len(midi) and tick == frames
+        assert decoded == [event for event in events if event != (2048, 176, 115, 8)]
+
+
+def verify_fixture_capture():
+    workload = Workload("fixture", 3, ((0, 144, 60, 111),))
+    records = b"".join(struct.pack("<Q4I", at, sample, 3, 5, 0)
+                       for at, sample in ((100, 7), (9600, 32768), (19100, 1)))
+    output = ("OS 1.36 foreground and MIDI listener ready at board cycle 99\n"
+              "UART1 read byte 144\nUART1 read byte 60\nUART1 read byte 111\n"
+              "Captured 3 stamped DAC frames with 3 original UART1 reads in 0.1 s after readiness\n"
+              "Workload fixture pcm_seconds=6.25e-05 startup_seconds=1 realtime_factor=0.000625\n"
+              "SHARC reference serial dispatches startup=11 render=22\n")
+    with tempfile.TemporaryDirectory() as directory:
+        dac, log = Path(directory) / "fixture.dac", Path(directory) / "fixture.log"
+        dac.write_bytes(records)
+        log.write_text(output)
+        result = verify_capture(workload, dac, log)
+        assert result["nonzero_frames_by_pair"] == [1, 0]
+        assert result["realtime_factor"] == 0.000625
+        assert result["sharc_reference_serial_dispatches"] == {"startup": 11, "render": 22}
+        for data, text in ((records[:-1], output), (records[:24] * 3, output),
+                           (records, output.replace("byte 60", "byte 61"))):
+            dac.write_bytes(data)
+            log.write_text(text)
+            try:
+                verify_capture(workload, dac, log)
+            except ValueError:
+                continue
+            raise AssertionError("Invalid fixture capture was accepted")
+
+
 def main(binary):
     reference(binary)
+    assert verify_workload(binary, "idle", 8192, 0, 0, set()) == []
     verify_workload(binary, "single", 8192, 3, 1, {1})
     chords = verify_workload(binary, "chords-pedal", 12288, 6, 6, {1})
     assert [(frame, data2) for frame, status, data1, data2 in chords
@@ -62,8 +127,16 @@ def main(binary):
     controls = [(frame, status) for frame, status, _, _ in stress if 4096 <= frame < 20480]
     assert controls == [(4096 + n * 375 // 4, 0xB0 if n % 2 == 0 else 0xE0) for n in range(175)]
     assert stress[-2:] == [(40960, 0x90, 60, 111), (45056, 0x80, 60, 0)]
+    combined = verify_workload(binary, "multi-midi-stress", 49152, 25, 24, {1, 2, 3, 4})
+    combined_controls = [(frame, status) for frame, status, _, _ in combined
+                         if 4096 <= frame < 20480]
+    assert combined_controls == [(frame, status | ((n // 2) % 4))
+                                 for n, (frame, status) in enumerate(controls)]
+    assert combined[-2:] == stress[-2:]
     bad = subprocess.run([binary, "--describe-workload", "unknown"], capture_output=True, text=True)
     assert bad.returncode and "Unknown MIDI workload" in bad.stderr
+    verify_portable_midi(binary)
+    verify_fixture_capture()
 
 
 if __name__ == "__main__":
