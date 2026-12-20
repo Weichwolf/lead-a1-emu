@@ -30,6 +30,7 @@ using DmaStates = std::array<std::reference_wrapper<const SharcSportDmaState>, 2
 [[nodiscard]] bool enabled(const std::array<std::uint32_t, 3> &control, unsigned int channel);
 [[nodiscard]] bool ready(const SharcSportState &state, unsigned int channel);
 [[nodiscard]] bool serial_ready(const SharcSportState &state);
+[[nodiscard]] bool stereo32_transmitter(const SharcSportState &state);
 [[nodiscard]] unsigned int length(const SharcSportState &state);
 [[nodiscard]] std::uint32_t buffer_status(const DmaStates &dma);
 [[nodiscard]] SharcSportSignals outputs(const SharcSportState &state);

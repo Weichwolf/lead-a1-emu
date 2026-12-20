@@ -86,45 +86,59 @@ struct Transport {
   }
 };
 
-void configure_stereo_transmitter(Transport &dsp) {
+void configure_stereo_transmitter(Transport &dsp, bool dac_uses_sport2) {
   constexpr unsigned int words = 512;
   constexpr std::uint32_t ram = 0x80000;
   constexpr std::uint32_t sport0a_index = 0xc40;
   constexpr std::uint32_t sport0_control = 0xc00;
+  constexpr std::uint32_t sport2_control = 0x400;
+  const auto control = dac_uses_sport2 ? sport2_control : sport0_control;
   constexpr std::uint32_t stereo_32_tx_ab_dma = 0x031609f1;
   dsp.memory.map({.bank = 0, .halfwords = words * 4, .name = "Owned stereo source"});
   for (unsigned int lane = 0; lane < stereo_words.size(); ++lane) {
     const auto source = ram + (lane * words);
-    const auto index = sport0a_index + (lane * 4U);
+    const auto index = control + (sport0a_index - sport0_control) + (lane * 4U);
     for (unsigned int word = 0; word < words; ++word) {
-      dsp.memory.write({.address = source + word}, stereo_words[lane]);
+      dsp.memory.write({.address = source + word},
+                       stereo_words[lane] ^ (dac_uses_sport2 ? word : 0U));
     }
     dsp.store(index, source);
     dsp.store(index + 1U, 1);
     dsp.store(index + 2U, words);
   }
-  dsp.store(sport0_control, stereo_32_tx_ab_dma);
+  dsp.store(control, stereo_32_tx_ab_dma);
 }
 
 void configure_links(Transport &source,
                      Transport &peer,
-                     lead_a1::SharcMemoryBus::CompletionTrace dma_trace = {}) {
+                     lead_a1::SharcMemoryBus::CompletionTrace dma_trace = {},
+                     bool dac_uses_sport2 = false) {
   constexpr unsigned int low = 126;
   constexpr unsigned int high = 127;
   constexpr unsigned int clock_b = 57;
   constexpr unsigned int frame_b = 59;
   constexpr unsigned int sport0a = 20;
   constexpr unsigned int sport0b = 21;
+  constexpr unsigned int sport2a = 24;
+  constexpr unsigned int sport2b = 25;
+  constexpr unsigned int clock_a = 56;
+  constexpr unsigned int frame_a = 58;
   constexpr std::uint32_t dai_pin_first = 0x2460;
   constexpr std::uint32_t dai_enable_first = 0x2478;
   constexpr unsigned int enable_sport0a = 10;
   constexpr unsigned int enable_sport0b = 11;
+  constexpr unsigned int enable_sport2a = 18;
+  constexpr unsigned int enable_sport2b = 19;
   source.store(dai_pin_first, pin_routes({low, low, clock_b, frame_b}));
-  source.store(dai_pin_first + 1U, pin_routes({sport0a, sport0b, clock_b, frame_b}));
+  source.store(dai_pin_first + 1U,
+               dac_uses_sport2 ? pin_routes({sport2a, sport2b, clock_a, frame_a})
+                               : pin_routes({sport0a, sport0b, clock_b, frame_b}));
   // Drive the linked clock/frame pins and the DAC clock/frame pins. The
   // SPORT transmit enable controls whether the two DAC data pins drive.
-  source.store(dai_enable_first, enable_routes({0, 0, 1, 1, enable_sport0a}));
-  source.store(dai_enable_first + 1U, enable_routes({enable_sport0b, 1, 1, 0, 0}));
+  source.store(dai_enable_first,
+               enable_routes({0, 0, 1, 1, dac_uses_sport2 ? enable_sport2a : enable_sport0a}));
+  source.store(dai_enable_first + 1U,
+               enable_routes({dac_uses_sport2 ? enable_sport2b : enable_sport0b, 1, 1, 0, 0}));
   source.store(dai_enable_first + 2U, 0);
   source.store(dai_enable_first + 3U, 0);
   peer.store(dai_pin_first + 1U, pin_routes({high, low, low, low}));
@@ -133,14 +147,29 @@ void configure_links(Transport &source,
   peer.store(dai_enable_first + 2U, 0);
   peer.store(dai_enable_first + 3U, 0);
 
-  configure_stereo_transmitter(source);
+  configure_stereo_transmitter(source, dac_uses_sport2);
+  constexpr std::uint32_t pcg_a_frame_control = 0x24c0;
+  constexpr std::uint32_t pcg_a_clock_control = 0x24c1;
   constexpr std::uint32_t pcg_b_frame_control = 0x24c2;
   constexpr std::uint32_t pcg_b_clock_control = 0x24c3;
   constexpr std::uint32_t pcg_frame_widths = 0x24c4;
   constexpr std::uint32_t enable_clock_and_frame = 0xc0000000U;
   source.store(pcg_b_clock_control, 4);
-  source.store(pcg_frame_widths, 128U << 16U);
+  source.store(pcg_frame_widths, (128U << 16U) | (dac_uses_sport2 ? 128U : 0U));
   source.store(pcg_b_frame_control, enable_clock_and_frame | 256U);
+  if (dac_uses_sport2) {
+    constexpr std::uint32_t clock_routes = 0x2430;
+    constexpr std::uint32_t frame_routes = 0x2450;
+    constexpr unsigned int timing_shift = 10;
+    constexpr std::uint32_t timing_mask = 31U << timing_shift;
+    constexpr std::uint32_t pcg_a_timing = 28U << timing_shift;
+    constexpr std::uint32_t reset_clock_routes = 0x252630c2;
+    constexpr std::uint32_t reset_frame_routes = 0x2736b4e3;
+    source.store(clock_routes, (reset_clock_routes & ~timing_mask) | pcg_a_timing);
+    source.store(frame_routes, (reset_frame_routes & ~timing_mask) | pcg_a_timing);
+    source.store(pcg_a_clock_control, 4);
+    source.store(pcg_a_frame_control, enable_clock_and_frame | 256U);
+  }
   source.application.advance(4096);
   require(source.application.serial_clock_running(), "No PCG B wire clock");
   source.application.start_serial_dma(source.control, source.spi, {}, dma_trace);
@@ -421,6 +450,96 @@ void check_paired_application_clocks() {
   }
 }
 
+struct DacComparison {
+  lead_a1::DacSerial pin_decoder;
+  lead_a1::DacSerial word_decoder;
+  std::optional<lead_a1::DacSerialFrame> pin_frame;
+  std::optional<lead_a1::DacSerialFrame> word_frame;
+
+  static std::optional<bool> peer(void * /*owner*/, lead_a1::SharcSportLines /*lines*/) noexcept {
+    return false;
+  }
+
+  static void bits(void *owner, lead_a1::DacSerialPins pins, std::uint64_t clock) noexcept {
+    auto &capture = *static_cast<DacComparison *>(owner);
+    capture.pin_frame = capture.pin_decoder.sample(pins, clock);
+  }
+
+  static void
+  words(void *owner, const lead_a1::SharcStereoWordEvent &event, std::uint64_t clock) noexcept {
+    auto &capture = *static_cast<DacComparison *>(owner);
+    switch (event.stage) {
+      case lead_a1::SharcStereoWordEvent::Stage::synchronize:
+        capture.word_decoder.synchronize_half(event.high);
+        break;
+      case lead_a1::SharcStereoWordEvent::Stage::start:
+        capture.word_frame = capture.word_decoder.begin_half(event.high);
+        break;
+      case lead_a1::SharcStereoWordEvent::Stage::complete:
+        capture.word_decoder.complete_half(event.high, {.words = event.words, .last_edge = clock});
+        break;
+      default: std::terminate();
+    }
+  }
+};
+
+void compare_dac_word_delivery(std::uint64_t attach) {
+  Transport source;
+  Transport peer;
+  configure_links(source, peer, {}, true);
+  DacComparison capture;
+  constexpr std::uint64_t final_clock = 6'400;
+  std::uint64_t frames{};
+  for (std::uint64_t clock = 0; clock < final_clock; ++clock) {
+    const bool attached = clock >= attach;
+    source.application.advance(1);
+    peer.application.advance(1);
+    capture.pin_frame.reset();
+    capture.word_frame.reset();
+    source.application.advance_serial_with(
+        peer.application,
+        {.owner = &capture,
+         .observe = DacComparison::peer,
+         .observe_dac = attached ? DacComparison::bits : nullptr,
+         .observe_dac_word = attached ? DacComparison::words : nullptr},
+        clock);
+    require(capture.pin_frame == capture.word_frame,
+            "Direct DAC delivery changed complete sample bytes or publication time");
+    if (capture.word_frame) {
+      require(capture.word_frame->high.words != capture.word_frame->low.words,
+              "The fixture did not distinguish successive halves");
+      ++frames;
+    }
+  }
+  require(frames >= 3, "The direct DAC route did not deliver the authored PCM");
+  constexpr std::uint32_t clock_routes = 0x2430;
+  constexpr std::uint32_t reset_clock_routes = 0x252630c2;
+  constexpr unsigned int timing_shift = 10;
+  constexpr std::uint32_t timing_mask = 31U << timing_shift;
+  constexpr std::uint32_t disabled_timing = 30U << timing_shift;
+  source.post(clock_routes, (reset_clock_routes & ~timing_mask) | disabled_timing);
+  // The write arrives on the fifth CCLK. The new selector can take effect
+  // four half-PCLK periods later, which is the ninth serial dispatch.
+  constexpr auto first_affected = final_clock + 8;
+  for (auto clock = final_clock; clock <= first_affected; ++clock) {
+    source.application.advance(1);
+    peer.application.advance(1);
+    bool refused = false;
+    try {
+      source.application.advance_serial_with(peer.application,
+                                             {.owner = &capture,
+                                              .observe = DacComparison::peer,
+                                              .observe_dac_word = DacComparison::words},
+                                             clock);
+    } catch (const std::runtime_error &error) {
+      refused = std::string_view(error.what()) ==
+                "Unsupported DAC word route from transport 0 SPORT2 and PCG A";
+    }
+    require(refused == (clock == first_affected),
+            "The direct DAC path missed a timed route change");
+  }
+}
+
 } // namespace
 
 int main() try {
@@ -443,6 +562,7 @@ int main() try {
           "The serial link changed the board clocks or PCM words");
   check_quiet_windows();
   check_paired_application_clocks();
+  for (const auto attach : {1'027U, 1'031U, 1'079U, 1'253U}) { compare_dac_word_delivery(attach); }
   return 0;
 } catch (const std::exception &error) {
 

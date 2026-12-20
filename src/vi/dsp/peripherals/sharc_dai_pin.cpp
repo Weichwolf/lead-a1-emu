@@ -86,6 +86,14 @@ std::optional<bool> routed(const SharcDaiPinState &state, std::uint32_t word, un
   return value;
 }
 
+bool direct_route(std::uint32_t word, SharcDaiRoute route) {
+  const auto [pin, source] = route;
+  constexpr unsigned int first_inverted = 18;
+  constexpr unsigned int inversion_offset = 10;
+  return selector(word, pin) == source &&
+         (pin < first_inverted || (word & (1U << (pin + inversion_offset))) == 0);
+}
+
 std::optional<bool> pin_output(const SharcDaiPinState &state, unsigned int pin) {
   const auto index = pin / fields;
   auto value = routed(state, state.routes[index], pin);
@@ -120,6 +128,15 @@ SharcDaiPinOutputs SharcDaiPin::outputs() const {
     result[pin] = pin_output(current_, pin);
   }
   return result;
+}
+
+bool SharcDaiPin::routes_from(SharcDaiRoute route) const {
+  require_clock();
+  if (route.pin >= sharc_dai_pins) { throw std::out_of_range("SHARC DAI output pad"); }
+  const auto index = route.pin / fields;
+  const auto &pending = current_.pending[index];
+  return direct_route(current_.routes[index], route) &&
+         (!pending || direct_route(pending->target, route));
 }
 
 SharcDaiPinDrive SharcDaiPin::drives(const SharcDaiEnable &enables, std::uint32_t mask) const {

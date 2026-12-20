@@ -40,6 +40,11 @@ struct SharcDaiPinDrive {
   bool operator==(const SharcDaiPinDrive &) const = default;
 };
 
+struct SharcDaiRoute {
+  unsigned int pin;
+  unsigned int source;
+};
+
 // Group D at IOP2460..2464, HWR A-138..143/B-14. Delivered routing/inversion
 // effects take2..3 PCLK. Sources and pin-buffer enable are independent inputs;
 // drive composition does not invent pad feedback or physical board wiring.
@@ -49,6 +54,7 @@ public:
   [[nodiscard]] SharcDaiPinState state() const;
   [[nodiscard]] SharcDaiPinState snapshot() const;
   [[nodiscard]] SharcDaiPinOutputs outputs() const;
+  [[nodiscard]] bool routes_from(SharcDaiRoute route) const;
   // Mask of physical DAI pads sampled by the caller. Other pads return no drive bits.
   [[nodiscard]] SharcDaiPinDrive drives(const SharcDaiEnable &enables,
                                         std::uint32_t mask = (1U << sharc_dai_pins) - 1) const;

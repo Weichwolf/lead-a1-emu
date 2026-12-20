@@ -2038,6 +2038,12 @@ ID  State    Current evidence / remaining work
              An owned test checks their clock positions, requested keys,
              channel counts, and MIDI wire completion. Original firmware
              qualification of the added workloads remains open.
+             The DAC word route takes both 32-bit words from transport 0
+             SPORT2 with PCG A timing. The owned comparison checks complete
+             sample values and delivery ticks against the pin reference from
+             several attachment phases and rejects a conflicting route.
+             The original four-note reference and the word-route replay
+             still need a complete comparison on macOS.
              On macOS, ORC links the prepared SHARC objects through one
              materialization worker. The link-only check resolves all 423
              objects from the image that exhausted the SHARC worker's stack

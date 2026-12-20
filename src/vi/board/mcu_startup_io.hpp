@@ -238,6 +238,9 @@ private:
   void service_mcasp();
   static std::optional<bool> exchange_mcasp_serial(void *owner, SharcSportLines lines);
   static void sample_dac(void *owner, DacSerialPins pins, std::uint64_t timestamp) noexcept;
+  static void
+  observe_dac_word(void *owner, const SharcStereoWordEvent &word, std::uint64_t timestamp) noexcept;
+  void publish_dac(const DacSerialFrame &frame, std::uint64_t timestamp) const noexcept;
   static void transfer_mcasp_dma(void *owner, const EdmaFifoFrame &request);
   [[nodiscard]] std::span<std::byte>
   mcasp_dma_memory(std::uint32_t address, std::size_t bytes, bool writing) const;

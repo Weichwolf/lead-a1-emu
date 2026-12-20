@@ -268,6 +268,12 @@ bool serial_ready(const SharcSportState &state) {
   return channel_ready(state, 0) || channel_ready(state, 1);
 }
 
+bool stereo32_transmitter(const SharcSportState &state) {
+  constexpr unsigned int stereo_word_bits = 32;
+  return left_justified(state) && transmit(state) && length(state) == stereo_word_bits &&
+         channel_ready(state, 0) && channel_ready(state, 1);
+}
+
 unsigned int length(const SharcSportState &state) {
   constexpr unsigned int shift = 4;
   constexpr unsigned int mask = 31;
