@@ -2068,6 +2068,12 @@ ID  State    Current evidence / remaining work
              events or committed McASP and EDMA writes. An owned ARM-side
              fixture enables a previously unserviced channel and checks two
              ordered transfers into its FIFO. A full original run is pending.
+             The direct serial scheduler projects the next frame transition
+             when the current SPORT frame or DAC half has ended. In the
+             18,000-clock fixture, paired advancement covers 12,980 and
+             12,976 clocks for the two DAC phases. Both reproduce the
+             wire reference PCM, FIFO state, ACLKX observations and ordered
+             DMA completions.
              The normal macOS launch uses CoreAudio at 48 kHz for the main
              stereo pair on the default output. It prefills a bounded queue and
              supplies silence during host underruns. The authored tests

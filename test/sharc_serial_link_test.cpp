@@ -1263,6 +1263,7 @@ struct FullSerialResult {
   std::uint32_t mcasp_pin_input{};
   std::array<std::optional<bool>, mcasp_clock_observations.size()> published_clock;
   std::uint32_t longest_slice{};
+  std::uint32_t quiet_clocks{};
   std::uint64_t pin_dispatches{};
   std::uint64_t pad_trace_events{};
 };
@@ -1296,6 +1297,7 @@ void advance_full_serial(Transport &first,
                              : 0U;
     if (grouped != 0) {
       result.longest_slice = std::max(result.longest_slice, grouped);
+      result.quiet_clocks += grouped;
       tick += grouped;
       continue;
     }
@@ -1357,11 +1359,14 @@ void check_full_serial(unsigned int dac_phase) {
   const auto wire = replay_full_serial(TdmProbeMode::wire, {}, dac_phase);
   const auto words = replay_full_serial(TdmProbeMode::direct_windows, {}, dac_phase);
   constexpr std::uint32_t word_interior = 371;
+  constexpr std::uint32_t minimum_grouped_clocks = 12'900;
   require(wire.pin_dispatches != 0 && wire.pad_trace_events != 0 && words.pin_dispatches == 0 &&
               words.pad_trace_events == 0 && words.paired_words != 0 && words.mcasp_words != 0 &&
               words.stereo.direct_halves != 0 && words.longest_slice == word_interior &&
               !wire.stereo.samples().empty() && !wire.host_fifo.empty(),
           "The full serial test did not dispatch direct words and longer windows");
+  require(words.quiet_clocks >= minimum_grouped_clocks,
+          "Direct serial repeated sample work in a gap between scheduled words");
   require(wire.host_fifo == words.host_fifo &&
               std::ranges::equal(wire.stereo.samples(), words.stereo.samples()),
           "The full serial calendar changed the McASP FIFO or timestamped PCM");
@@ -1377,7 +1382,7 @@ void check_full_serial(unsigned int dac_phase) {
   std::cout << "DAC phase " << dac_phase << ", full serial TDM words " << words.paired_words
             << ", McASP words " << words.mcasp_words << ", DAC halves "
             << words.stereo.direct_halves << ", longest slice " << words.longest_slice << " CCLK"
-            << '\n';
+            << ", grouped clocks " << words.quiet_clocks << '\n';
 }
 
 void check_dac_attachment() {

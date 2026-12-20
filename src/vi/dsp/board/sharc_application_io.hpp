@@ -185,6 +185,9 @@ private:
   [[nodiscard]] std::uint32_t quiet_word_serial_clocks(const SharcApplicationIo &peer,
                                                        SerialPeer external,
                                                        std::uint32_t limit) const;
+  [[nodiscard]] std::uint32_t
+  quiet_frame_prefix(unsigned int unit, bool rising_only, std::uint32_t limit) const;
+  [[nodiscard]] std::uint32_t quiet_dac_word_prefix(std::uint32_t limit) const;
   [[nodiscard]] std::uint32_t quiet_tdm_word_prefix(std::uint32_t limit) const;
   void age_quiet_word_serial(SharcApplicationIo &peer, std::uint32_t clocks);
 

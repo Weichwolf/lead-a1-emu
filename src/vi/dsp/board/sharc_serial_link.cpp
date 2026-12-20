@@ -637,8 +637,33 @@ void SharcApplicationIo::sample_tdm_words(SharcApplicationIo &peer) {
   ++plan.clock;
 }
 
+std::uint32_t SharcApplicationIo::quiet_frame_prefix(unsigned int unit,
+                                                     bool rising_only,
+                                                     std::uint32_t limit) const {
+  if (!source_clock_) { return 0; }
+  const auto current = pcg_.signals(unit).frame;
+  const auto previous = word_pcg_.at(unit).frame;
+  if (!previous || !current || (*previous != *current && (!rising_only || *current))) { return 0; }
+  const auto frame = pcg_.settled_edges(unit, true);
+  const auto next =
+      frame ? source_clock_->sample_of(*frame, rising_only || !*current, 0) : std::nullopt;
+  return next ? static_cast<std::uint32_t>(std::min<std::uint64_t>(limit, *next)) : 0;
+}
+
+std::uint32_t SharcApplicationIo::quiet_dac_word_prefix(std::uint32_t limit) const {
+  constexpr unsigned int pcg_a = 0;
+  if (!dac_half_plan_) { return quiet_frame_prefix(pcg_a, false, limit); }
+  const auto &dac = *dac_half_plan_;
+  const std::array deadlines{dac.boundary.receive_start, dac.boundary.complete};
+  const auto *const next =
+      std::ranges::find_if(deadlines, [&](auto deadline) { return deadline >= dac.clock; });
+  if (next == deadlines.end()) { throw std::logic_error("Lost direct DAC quiet deadline"); }
+  return std::min(limit, *next - dac.clock);
+}
+
 std::uint32_t SharcApplicationIo::quiet_tdm_word_prefix(std::uint32_t limit) const {
-  if (!paired_tdm_frame_) { return 0; }
+  constexpr unsigned int pcg_b = 1;
+  if (!paired_tdm_frame_) { return quiet_frame_prefix(pcg_b, true, limit); }
   const auto &plan = *paired_tdm_frame_;
   const auto word = plan.boundaries.at(plan.slot);
   const std::array deadlines{word.transmit_start, word.receive_start, word.complete};
@@ -654,17 +679,12 @@ std::uint32_t SharcApplicationIo::quiet_word_serial_clocks(const SharcApplicatio
   constexpr unsigned int unused_first_sport = 3;
   if (!serial_dma_ || !peer.serial_dma_ || !source_clock_ || !peer.source_clock_ ||
       tdm_word_route_dirty_ || peer.tdm_word_route_dirty_ || external.mcasp_quiet == nullptr ||
-      external.mcasp_clock == nullptr || !external.mcasp_quiet(external.owner) || !dac_half_plan_ ||
-      !mcasp_word_routes(peer) || !dac_word_routes() || !sports_[dac_sport].stereo32_settled() ||
-      !sports_[unused_first_sport].serial_disabled()) {
+      external.mcasp_clock == nullptr || !external.mcasp_quiet(external.owner) ||
+      !tdm_words_enabled_ || !mcasp_word_routes(peer) || !dac_word_routes() ||
+      !sports_[dac_sport].stereo32_settled() || !sports_[unused_first_sport].serial_disabled()) {
     return 0;
   }
-  const auto &dac = *dac_half_plan_;
-  const std::array deadlines{dac.boundary.receive_start, dac.boundary.complete};
-  const auto *const next =
-      std::ranges::find_if(deadlines, [&](auto deadline) { return deadline >= dac.clock; });
-  if (next == deadlines.end()) { throw std::logic_error("Lost direct DAC quiet deadline"); }
-  const auto before_serial = quiet_tdm_word_prefix(std::min(limit, *next - dac.clock));
+  const auto before_serial = quiet_tdm_word_prefix(quiet_dac_word_prefix(limit));
   const auto first = serial_dma_->quiet_prefix(before_serial);
   // The trace observes effects at the word, DMA and control deadlines.
   auto clocks = static_cast<std::uint32_t>(peer.serial_dma_->quiet_prefix(first));
@@ -676,15 +696,14 @@ std::uint32_t SharcApplicationIo::quiet_word_serial_clocks(const SharcApplicatio
 }
 
 void SharcApplicationIo::age_quiet_word_serial(SharcApplicationIo &peer, std::uint32_t clocks) {
-  if (!serial_dma_ || !peer.serial_dma_ || !source_clock_ || !peer.source_clock_ ||
-      !paired_tdm_frame_) {
+  if (!serial_dma_ || !peer.serial_dma_ || !source_clock_ || !peer.source_clock_) {
     throw std::logic_error("Lost direct TDM quiet owners");
   }
   if (!serial_dma_->advance_idle(clocks) || !peer.serial_dma_->advance_idle(clocks) ||
       !peer.source_clock_->advance_internal(peer.pcg_, clocks)) {
     throw std::logic_error("The admitted TDM quiet interval changed before publication");
   }
-  if (!dac_half_plan_ || !source_clock_->advance_internal(pcg_, clocks - 1)) {
+  if (!source_clock_->advance_internal(pcg_, clocks - 1)) {
     throw std::logic_error("Lost the direct DAC or McASP quiet owner");
   }
   constexpr unsigned int pcg_a = 0;
@@ -693,8 +712,8 @@ void SharcApplicationIo::age_quiet_word_serial(SharcApplicationIo &peer, std::ui
   if (!word_pcg_[pcg_b].clock || !source_clock_->advance_internal(pcg_, 1)) {
     throw std::logic_error("Lost the last quiet McASP clock sample");
   }
-  dac_half_plan_->clock += clocks;
-  paired_tdm_frame_->clock += clocks;
+  if (dac_half_plan_) { dac_half_plan_->clock += clocks; }
+  if (paired_tdm_frame_) { paired_tdm_frame_->clock += clocks; }
 }
 
 bool SharcApplicationIo::dac_word_routes() const {
