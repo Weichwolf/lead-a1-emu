@@ -760,6 +760,7 @@ void SharcStartup::application_boundaries(sharc::CodeImage &image,
     }
   };
   if (!sport_entry) {
+    declare(visa_application_foreground);
     for (const auto entry : application_mode_entries.at(transport)) { declare(entry); }
   } else {
     if (*sport_entry != visa_application_foreground) { declare(visa_application_foreground); }
@@ -995,21 +996,24 @@ std::uint64_t SharcStartup::advance_finalizer_foreground(sharc::Core &core, Wind
   return admitted;
 }
 
-bool SharcStartup::settled_application_core(const sharc::Core &core, unsigned int transport) const {
+bool SharcStartup::settled_application_core(const sharc::Core &core,
+                                            unsigned int transport,
+                                            bool sample_requests) const {
   if (stage_ != Stage::application || core.state().execution != sharc::ExecutionState::stopped ||
       core.timer_expiry_in()) {
     return false;
   }
   const bool dai_latched = core.interrupt_latched(dai_interrupt.source);
   const auto sport_request = sport_interrupts.at(transport);
+  const bool dai_pending = application_.dai_low_p2_pending();
   const bool sport_pending = application_.sport_frame_pending(transport);
-  if ((application_.dai_low_p2_pending() && !dai_latched) ||
-      (sport_pending && !core.interrupt_latched(sport_request.source))) {
+  if (!sample_requests && ((dai_pending && !dai_latched) ||
+                           (sport_pending && !core.interrupt_latched(sport_request.source)))) {
     return false;
   }
-  // The native image returns at interrupt-control writes and interrupt
-  // returns. Sampled requests excluded by settled masks can wait until then.
-  if ((dai_latched && !core.interrupt_masked(dai_interrupt)) ||
+  // Native windows sample requests before execution and stop at changes to
+  // interrupt controls or priority. A held IOP read keeps its existing latch.
+  if (((dai_latched || dai_pending) && !core.interrupt_masked(dai_interrupt)) ||
       (sport_pending && !core.interrupt_masked(sport_request))) {
     return false;
   }
@@ -1025,8 +1029,9 @@ bool SharcStartup::settled_application_core(const sharc::Core &core, unsigned in
 }
 
 std::uint32_t SharcStartup::application_window_limit(const sharc::Core &core, Window window) const {
+  const bool sample_requests = !application_.waiting_read_at(core.state().registers.pc);
   if (window.cycles == 0 || window.cycles > std::numeric_limits<std::uint32_t>::max() ||
-      !settled_application_core(core, window.transport)) {
+      !settled_application_core(core, window.transport, sample_requests)) {
     return 0;
   }
   return application_.quiet_application_clocks(static_cast<std::uint32_t>(window.cycles));
@@ -1035,7 +1040,8 @@ std::uint32_t SharcStartup::application_window_limit(const sharc::Core &core, Wi
 SharcStartup::ReadDelivery SharcStartup::advance_held_read(const sharc::Core &core,
                                                            unsigned int transport) {
   const auto pc = core.state().registers.pc;
-  if (!application_.read_pending_delivery(pc) || !settled_application_core(core, transport)) {
+  if (!application_.read_pending_delivery(pc) ||
+      !settled_application_core(core, transport, false)) {
     return ReadDelivery::deferred;
   }
   const auto progress = application_.before_instruction(pc);
@@ -1048,9 +1054,17 @@ SharcStartup::ReadDelivery SharcStartup::advance_held_read(const sharc::Core &co
 }
 
 SharcStartup::ApplicationProgress SharcStartup::run_application_window(sharc::Core &core,
-                                                                       std::uint32_t clocks) try {
+                                                                       Window grant) try {
   const auto start = core.state().progress.base_cycles;
-  if (clocks == 0 || clocks > std::numeric_limits<std::uint64_t>::max() - start) { return {}; }
+  const auto clocks = grant.cycles;
+  if (clocks == 0 || clocks > std::numeric_limits<std::uint32_t>::max() ||
+      clocks > std::numeric_limits<std::uint64_t>::max() - start) {
+    return {};
+  }
+  if (application_.dai_low_p2_pending()) { core.latch_interrupt(dai_interrupt.source); }
+  if (application_.sport_frame_pending(grant.transport)) {
+    core.latch_interrupt(sport_interrupts.at(grant.transport).source);
+  }
   constexpr std::size_t maximum_halfwords_per_packet = 32;
   memory_.begin_ram_window(std::size_t{clocks} * maximum_halfwords_per_packet);
   RamWindow window{.core = core, .packet = {}};

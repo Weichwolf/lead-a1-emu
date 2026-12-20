@@ -171,7 +171,7 @@ private:
     struct ApplicationGrant {
       sharc::Core *core{};
       SharcStartup *startup{};
-      std::uint32_t clocks{};
+      SharcStartup::Window window{};
       SharcStartup::ApplicationProgress result{};
     };
 

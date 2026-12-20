@@ -48,7 +48,7 @@ public:
     std::uint32_t ram_packets{};
   };
 
-  [[nodiscard]] ApplicationProgress run_application_window(sharc::Core &core, std::uint32_t clocks);
+  [[nodiscard]] ApplicationProgress run_application_window(sharc::Core &core, Window grant);
   void commit_application_window();
   void abort_application_window() noexcept;
   void age_application_foreground(std::uint32_t clocks);
@@ -57,7 +57,8 @@ private:
   friend struct PairedRamGrantFixture;
 
   [[nodiscard]] bool settled_application_core(const sharc::Core &core,
-                                              unsigned int transport) const;
+                                              unsigned int transport,
+                                              bool sample_requests) const;
 
   enum class Stage : std::uint8_t {
     reset,

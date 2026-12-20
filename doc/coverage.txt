@@ -17,8 +17,9 @@ Each item records the current evidence and the remaining acceptance work.
    EDMA use the same ARM RAM backing. The serial runtime publishes whole
    words and DMA effects. The authored serial test contains the pin oracle.
    The overlapping-owner fixture checks both SHARCs during an ARM grant and
-   rollback before an earlier ARM MMIO effect. The masked-request fixture
-   keeps sampled interrupt requests pending until a control boundary.
+   rollback before an earlier ARM MMIO effect. The owner samples DAI and
+   SPORT requests at native entry. The IDP fixture covers a masked request,
+   an eligible request and a repeated request while its handler is in service.
    The native grant calendar checks both owners through a 768-clock window
    ending at a published MIDI deadline.
    Standalone SHARC Strict/Exact parity passed on matched K1, K2 and K6
