@@ -146,8 +146,9 @@ The default workload remains four-note. Use new output paths for every
 run. Compare the complete stamped DAC capture and original UART reads for
 the same workload, firmware and EEPROM. Provide a board trace path for a
 separate diagnostic run when comparing ordered guest effects. Measure with
-tracing disabled and report startup and post-readiness throughput. Record
-whether the native object cache was cold or warm.
+tracing disabled and report startup and post-readiness throughput. The offline
+runner buffers DAC records and UART markers in memory and writes them after the
+render timer stops. Record whether the native object cache was cold or warm.
 
   ctest --preset release -R '^offline_midi_workloads$'
 

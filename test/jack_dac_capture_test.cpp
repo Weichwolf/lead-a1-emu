@@ -97,13 +97,37 @@ void verify_overflow(const std::filesystem::path &path) {
   check(rejected && std::filesystem::file_size(path) == 0, "A truncated DAC capture was accepted");
 }
 
+void verify_deferred_replay(const std::filesystem::path &path) {
+  constexpr std::size_t frames = 49'152;
+  constexpr std::size_t midi_bytes = 609;
+  lead_a1::JackDacCapture capture(path, {.frames = frames, .midi_bytes = midi_bytes});
+  MidiLog midi(path);
+  const auto restore_clog = [](std::streambuf *prior) { std::clog.rdbuf(prior); };
+  const std::unique_ptr<std::streambuf, decltype(restore_clog)> prior(std::clog.rdbuf(&midi),
+                                                                      restore_clog);
+  for (std::size_t index = 0; index < frames; ++index) { capture.receive(frame); }
+  constexpr std::uint8_t sample_byte = 64;
+  std::string expected_midi;
+  for (std::size_t index = 0; index < midi_bytes; ++index) {
+    capture.receive_midi(sample_byte);
+    expected_midi += "UART1 read byte 64\n";
+  }
+  check(std::filesystem::file_size(path) == 0 && midi.str().empty(),
+        "Offline capture published data before the render ended");
+  capture.flush();
+  check(capture.frames_written() == frames && midi.published_dac_bytes() == frames * record_bytes &&
+            midi.str() == expected_midi,
+        "Offline capture failed to publish the complete DAC and MIDI records");
+}
+
 }
 
 int main(int argc, char **argv) try {
-  check(argc == 3, "Expected two absent output paths");
+  check(argc == 4, "Expected three absent output paths");
   const std::span<char *const> arguments(argv, static_cast<std::size_t>(argc));
   verify_publish_and_refuse_overwrite(arguments[1]);
   verify_overflow(arguments[2]);
+  verify_deferred_replay(arguments[3]);
   return 0;
 } catch (const std::exception &error) {
 
