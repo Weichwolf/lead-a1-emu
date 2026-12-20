@@ -256,10 +256,14 @@ if(BUILD_TESTING)
   add_test(NAME sharc_paired_calendar COMMAND lead-a1-sharc-paired-board-test --calendar-only)
   lead_a1_test(lead-a1-sharc-arm-publication-test test/sharc_arm_publication.cpp sharc_arm_publication lead_a1_vm)
   target_link_libraries(lead-a1-sharc-arm-publication-test PRIVATE LLVM lead_a1_board)
-  add_executable(original-offline-ram test/original_offline_pcm.cpp src/app/jack_dac_capture.cpp)
+  add_executable(original-offline-ram test/original_offline_pcm.cpp
+    test/offline_midi_workload.cpp src/app/jack_dac_capture.cpp)
   target_include_directories(original-offline-ram PRIVATE src)
   # Match the headless executable's shared LLVM link order.
   target_link_libraries(original-offline-ram PRIVATE lead_a1_quality lead_a1_vm LLVM lead_a1_core lead_a1_board)
+  add_test(NAME offline_midi_workloads COMMAND "${Python3_EXECUTABLE}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/test/offline_midi_workloads_test.py" $<TARGET_FILE:original-offline-ram>)
+  list(APPEND hardware_tests original-offline-ram)
   add_test(NAME original_images COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/test/original_images.py" $<TARGET_FILE:lead-a1-emu>)
   set_tests_properties(original_images PROPERTIES SKIP_RETURN_CODE 77)

@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "app/jack_dac_capture.hpp"
 #include "host/eeprom_file.hpp"
+#include "offline_midi_workload.hpp"
 #include "vi/board/audio_clock.hpp"
 #include "vi/board/board_trace.hpp"
 #include "vi/board/dac_serial.hpp"
 #include "vi/board/mcu_startup_io.hpp"
 #include "vi/firmware/os_start.hpp"
 
-#include <algorithm>
-#include <array>
 #include <bit>
 #include <chrono>
 #include <cstddef>
@@ -23,30 +22,20 @@
 #include <span>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace lead_a1 {
 namespace {
 
-constexpr std::uint32_t rate = 48'000;
-constexpr std::uint64_t sample_clocks = arm_reference_hz / rate;
+constexpr std::uint64_t sample_clocks = arm_reference_hz / offline_pcm_rate;
 constexpr std::uint64_t byte_clocks = arm_reference_hz * std::uint64_t{10} / 31'250;
 constexpr std::uint64_t ready_reference = 88'564'249;
-constexpr std::uint64_t slot_time = ready_reference + (2'048 * sample_clocks);
-constexpr std::uint64_t note_time = slot_time + (128 * sample_clocks);
-constexpr std::uint64_t release_time = note_time + (2'560 * sample_clocks);
-constexpr std::uint64_t frames = 8'192;
-constexpr std::array<std::uint8_t, 3> slot{0xb0, 115, 8};
-constexpr std::array<std::uint8_t, 12> note_on{
-    0x90, 60, 111, 0x90, 64, 111, 0x90, 67, 111, 0x90, 72, 111};
-constexpr std::array<std::uint8_t, 12> note_off{0x80, 60, 0, 0x80, 64, 0, 0x80, 67, 0, 0x80, 72, 0};
-constexpr auto midi = [] {
-  std::array<std::uint8_t, slot.size() + note_on.size() + note_off.size()> bytes{};
-  const auto selected = std::ranges::copy(slot, bytes.begin());
-  const auto attack = std::ranges::copy(note_on, selected.out);
-  std::ranges::copy(note_off, attack.out);
-  return bytes;
-}();
+constexpr std::size_t midi_message_bytes = 3;
+
+std::uint64_t board_tick(std::uint64_t frame) noexcept {
+  return ready_reference + (frame * sample_clocks);
+}
 
 struct CaptureFinished {};
 
@@ -122,13 +111,14 @@ class OfflinePcm {
 public:
   OfflinePcm(const std::filesystem::path &output,
              const std::optional<std::filesystem::path> &trace,
-             bool grouped)
-      : capture_(output), grouped_(grouped) {
+             bool grouped,
+             OfflineMidiWorkload workload)
+      : capture_(output), workload_(std::move(workload)), grouped_(grouped) {
     if (trace) { trace_.emplace(*trace); }
   }
 
   [[nodiscard]] OsHostIo callbacks() noexcept {
-    return {.sample_rate = rate,
+    return {.sample_rate = offline_pcm_rate,
             .owner = this,
             .start = [](void *owner) { static_cast<OfflinePcm *>(owner)->mark_ready(); },
             .poll =
@@ -138,10 +128,10 @@ public:
             .frame =
                 [](void *owner, const DacSerialFrame &frame) noexcept {
                   auto &session = *static_cast<OfflinePcm *>(owner);
-                  if (session.received_ < frames) {
+                  if (session.received_ < session.workload_.frames) {
                     session.capture_.receive(frame);
                     ++session.received_;
-                    if (session.received_ == frames && session.trace_) {
+                    if (session.received_ == session.workload_.frames && session.trace_) {
                       session.trace_->set_end(frame.low.last_edge);
                     }
                   }
@@ -161,38 +151,61 @@ private:
     capture_.flush();
     if (trace_) { trace_->verify(); }
     if (bad_midi_) { throw std::runtime_error("Firmware consumed an unexpected MIDI byte"); }
-    if (capture_.frames_written() == frames) {
-      if (reads_ != midi.size()) { throw std::runtime_error("The MIDI sequence was incomplete"); }
+    if (capture_.frames_written() == workload_.frames) {
+      if (reads_ != workload_.messages.size() * midi_message_bytes) {
+        throw std::runtime_error("The MIDI sequence was incomplete");
+      }
       if (trace_) { trace_->finish(); }
       const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - ready_time_;
-      std::clog << "Captured " << frames << " stamped DAC frames with " << reads_
+      const std::chrono::duration<double> startup = ready_time_ - launch_time_;
+      const auto seconds_pcm = static_cast<double>(workload_.frames) / offline_pcm_rate;
+      std::clog << "Captured " << workload_.frames << " stamped DAC frames with " << reads_
                 << " original UART1 reads in " << elapsed.count() << " s after readiness\n";
+      std::clog << "Workload " << workload_.name << " pcm_seconds=" << seconds_pcm
+                << " startup_seconds=" << startup.count()
+                << " realtime_factor=" << seconds_pcm / elapsed.count() << '\n';
       throw CaptureFinished{};
     }
   }
 
   void schedule(McuStartupIo &board, std::uint64_t cycles) {
-    if (!ready_ || cycles > slot_time) {
+    const auto &messages = workload_.messages;
+    auto frame = messages.front().frame;
+    if (!ready_ || cycles > board_tick(frame)) {
       throw std::runtime_error("Firmware readiness did not precede the fixed MIDI schedule");
     }
     board.bind_uart1_read(this, [](void *owner, std::uint8_t byte) noexcept {
       auto &session = *static_cast<OfflinePcm *>(owner);
-      if (session.reads_ >= midi.size() || midi[session.reads_] != byte) {
+      const auto index = session.reads_ / midi_message_bytes;
+      const auto offset = session.reads_ % midi_message_bytes;
+      if (index >= session.workload_.messages.size() ||
+          session.workload_.messages[index].bytes[offset] != byte) {
         session.bad_midi_ = true;
         return;
       }
       session.capture_.receive_midi(byte);
       ++session.reads_;
     });
-    board.queue_uart1_receive({.start = slot_time, .cycles_per_byte = byte_clocks}, slot);
-    board.queue_uart1_receive({.start = note_time, .cycles_per_byte = byte_clocks}, note_on);
-    board.queue_uart1_receive({.start = release_time, .cycles_per_byte = byte_clocks}, note_off);
+    // Send simultaneous messages as one packet, in authored order on the single UART wire.
+    std::vector<std::uint8_t> packet;
+    for (const auto &message : messages) {
+      if (message.frame != frame) {
+        board.queue_uart1_receive({.start = board_tick(frame), .cycles_per_byte = byte_clocks},
+                                  packet);
+        packet.clear();
+        frame = message.frame;
+      }
+      packet.insert(packet.end(), message.bytes.begin(), message.bytes.end());
+    }
+    board.queue_uart1_receive({.start = board_tick(frame), .cycles_per_byte = byte_clocks}, packet);
     queued_ = true;
   }
 
   JackDacCapture capture_;
   std::optional<BoardTraceCapture> trace_;
+  const OfflineMidiWorkload workload_;
   bool grouped_;
+  const std::chrono::steady_clock::time_point launch_time_{std::chrono::steady_clock::now()};
   std::chrono::steady_clock::time_point ready_time_;
   std::uint64_t received_{};
   std::size_t reads_{};
@@ -230,6 +243,16 @@ std::vector<char> read_bundle(const std::filesystem::path &path) {
   return {std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
 }
 
+void describe_workload(std::string_view name) {
+  const auto workload = offline_midi_workload(name);
+  std::cout << workload.name << ' ' << offline_pcm_rate << ' ' << workload.frames << '\n';
+  for (const auto &message : workload.messages) {
+    std::cout << message.frame;
+    for (auto byte : message.bytes) { std::cout << ' ' << static_cast<unsigned int>(byte); }
+    std::cout << '\n';
+  }
+}
+
 } // namespace
 } // namespace lead_a1
 
@@ -238,16 +261,29 @@ int main(int argc, char **argv) try {
     lead_a1::check_trace_capture(argv[2]);
     return 0;
   }
-  if (argc < 4 || argc > 6) {
-    throw std::invalid_argument(
-        "Usage: original-offline-pcm BUNDLE EEPROM DAC [TRACE [scalar|paired]]");
+  if (argc == 3 && std::string_view(argv[1]) == "--describe-workload") {
+    lead_a1::describe_workload(argv[2]);
+    return 0;
   }
-  const std::string_view mode = argc == 6 ? argv[5] : "paired";
+  const std::span<char *> arguments(argv, static_cast<std::size_t>(argc));
+  auto inputs = arguments.subspan(1);
+  std::string_view name = "four-note";
+  if (inputs.size() >= 2 && std::string_view(inputs[0]) == "--workload") {
+    name = inputs[1];
+    inputs = inputs.subspan(2);
+  }
+  if (inputs.size() < 3 || inputs.size() > 5) {
+    throw std::invalid_argument(
+        "Usage: original-offline-ram [--workload NAME] BUNDLE EEPROM DAC [TRACE [scalar|paired]]");
+  }
+  const std::string_view mode = inputs.size() == 5 ? inputs[4] : "paired";
   if (mode != "scalar" && mode != "paired") { throw std::invalid_argument("Invalid SHARC mode"); }
-  const auto firmware = lead_a1::read_bundle(argv[1]);
-  const auto eeprom = lead_a1::read_eeprom_image(argv[2]);
-  const auto trace = argc >= 5 ? std::optional<std::filesystem::path>{argv[4]} : std::nullopt;
-  lead_a1::OfflinePcm session(argv[3], trace, mode == "paired");
+  auto workload = lead_a1::offline_midi_workload(name);
+  const auto firmware = lead_a1::read_bundle(inputs[0]);
+  const auto eeprom = lead_a1::read_eeprom_image(inputs[1]);
+  const auto trace =
+      inputs.size() >= 4 ? std::optional<std::filesystem::path>{inputs[3]} : std::nullopt;
+  lead_a1::OfflinePcm session(inputs[2], trace, mode == "paired", std::move(workload));
   lead_a1::run_os(firmware, session.callbacks(), {.bytes = eeprom});
   throw std::runtime_error("The VM returned before completing the fixed MIDI render");
 } catch (const lead_a1::CaptureFinished &) { return 0; } catch (const std::exception &error) {
