@@ -117,6 +117,7 @@ public:
   [[nodiscard]] bool sport_frame_pending(unsigned int transport) const;
   [[nodiscard]] bool instruction_pending() const;
   [[nodiscard]] bool waiting_read_at(std::uint32_t pc) const;
+  [[nodiscard]] bool read_pending_delivery(std::uint32_t pc) const;
   void acknowledge_sport_frame(unsigned int transport);
 
 private:

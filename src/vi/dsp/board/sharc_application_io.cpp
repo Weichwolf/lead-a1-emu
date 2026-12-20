@@ -111,6 +111,11 @@ bool SharcApplicationIo::waiting_read_at(std::uint32_t pc) const {
          iop_.quiet_prefix(1) == 1;
 }
 
+bool SharcApplicationIo::read_pending_delivery(std::uint32_t pc) const {
+  const auto request = iop_.request();
+  return request && request->pc == pc && request->operation == AccessKind::read && iop_.waiting();
+}
+
 void SharcApplicationIo::acknowledge_sport_frame(unsigned int transport) {
   sports_.at(sport_frame_routes.at(transport).port).acknowledge_interrupt();
 }

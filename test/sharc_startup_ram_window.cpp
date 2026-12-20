@@ -448,6 +448,12 @@ struct PairedRamGrantFixture {
     if (!tied) {
       require(board.next_arm_event_cycle() == response_at,
               "ARM received a grant past the IOP response");
+      require(device.startup.advance_held_read(cores.front(), 0) ==
+                      SharcStartup::ReadDelivery::ready &&
+                  cores.front().state() == initial &&
+                  device.application.before_instruction(entry) ==
+                      SharcApplicationIo::Cycle::instruction,
+              "The caller did not deliver the read response independently of the SHARC core");
     }
   }
 
@@ -861,9 +867,12 @@ struct PairedRamGrantFixture {
                 phase.sources[serial_event].next == response_at &&
                 phase.sources[peer_dsp_event].next == response_at + 1,
             "The held read aged past delivery or lost the next DSP and serial event");
-    require(first.application.before_instruction(read_pc) ==
-                SharcApplicationIo::Cycle::read_response,
-            "The held read did not capture its response on the following scalar clock");
+    board.audio_clock_ = SharcClockRatio{.numerator = board_ticks_per_cclk};
+    board.arm_boundary(response_at);
+    require(!board.event_faulted() && cores[0].state().registers.pc == read_pc + 1 &&
+                cores[0].state().progress.instructions == before[0].progress.instructions + 1 &&
+                !first.application.instruction_pending(),
+            "The delivered response did not retire exactly one receiving instruction");
   }
 
   static void verify_independent_calendar(bool parked) {

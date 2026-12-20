@@ -683,6 +683,7 @@ struct McuStartupIo::Dsp::Grant {
   bool released;
   std::uint64_t cycles;
   std::optional<SharcClockRatio> audio_clock;
+  bool delivered_read_response{};
   std::optional<bool> ready{std::nullopt};
   std::uint64_t elapsed{};
   bool runnable{};
@@ -711,7 +712,10 @@ void McuStartupIo::Dsp::execute_grant(void *job) {
       if (owner.spi.state().interrupt_pending || owner.spi.dma_word_request()) { cycles = 1; }
     } catch (const std::exception &) { cycles = 1; }
   }
-  slice.elapsed = owner.startup.advance(core, {.transport = slice.transport, .cycles = cycles});
+  slice.elapsed = owner.startup.advance(core,
+                                        {.transport = slice.transport,
+                                         .cycles = cycles,
+                                         .delivered_read_response = slice.delivered_read_response});
   if (slice.audio_clock && owner.application.has_serial_dma()) {
     if (!owner.cadence) { owner.cadence.emplace(*slice.audio_clock); }
     slice.elapsed = owner.cadence->advance(slice.elapsed);
@@ -732,13 +736,26 @@ void McuStartupIo::dispatch_sharc(BoardEvent event) {
     complete_event(event, event.timestamp + dsp.cadence->advance(1));
     return;
   }
+  auto &core = dsps_->at(transport);
+  auto delivery = SharcStartup::ReadDelivery::deferred;
+  if (group_sharc_application_ && dsp.cadence && !dsp.spi.state().interrupt_pending &&
+      sharc_application_inputs_published(transport)) {
+    delivery = dsp.startup.advance_held_read(core, transport);
+    if (delivery == SharcStartup::ReadDelivery::waiting) {
+      const auto following = event.timestamp + dsp.cadence->advance(1);
+      complete_event(event, following);
+      publish_spi_events({.transport = transport, .cycles = following});
+      return;
+    }
+  }
   auto &owner = dsp.execution_owner();
   Dsp::Grant grant{.dsp = dsp,
-                   .core = dsps_->at(transport),
+                   .core = core,
                    .transport = transport,
                    .released = sharc_release_level(transport),
                    .cycles = scheduler_.grant_cycles(event, arm_cycles_),
-                   .audio_clock = audio_clock_};
+                   .audio_clock = audio_clock_,
+                   .delivered_read_response = delivery == SharcStartup::ReadDelivery::ready};
   const bool flag0_changed =
       board_trace_.observe != nullptr &&
       grant.released != ((grant.core.state().registers.flags & flag0_sample) != 0);
@@ -893,15 +910,18 @@ std::uint32_t McuStartupIo::application_grant_prefix(unsigned int transport,
        !dsp.application.waiting_read_at(pc))) {
     return 0;
   }
+  if (!sharc_application_inputs_published(transport)) { return 0; }
+  return dsp.startup.application_window_limit(core, {.transport = transport, .cycles = limit});
+}
+
+bool McuStartupIo::sharc_application_inputs_published(unsigned int transport) const {
+  const auto &core = dsps_->at(transport);
   const auto flags = core.flag_outputs();
   const auto ready = (flags & (flag1_output | flag1_high)) == (flag1_output | flag1_high);
   const auto ready_pin = static_cast<std::uint16_t>(1U << ((transport * 2) + 1));
   const auto published = gpio_.state().banks[dsp_handshake_bank].input.value;
-  if (ready != ((published & ready_pin) != 0) ||
-      sharc_release_level(transport) != ((core.state().registers.flags & flag0_sample) != 0)) {
-    return 0;
-  }
-  return dsp.startup.application_window_limit(core, {.transport = transport, .cycles = limit});
+  return ready == ((published & ready_pin) != 0) &&
+         sharc_release_level(transport) == ((core.state().registers.flags & flag0_sample) != 0);
 }
 
 std::uint32_t McuStartupIo::held_sharc_read_prefix(unsigned int transport,

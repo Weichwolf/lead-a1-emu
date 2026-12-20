@@ -31,8 +31,12 @@ public:
   struct Window {
     unsigned int transport;
     std::uint64_t cycles;
+    bool delivered_read_response{};
   };
 
+  enum class ReadDelivery : std::uint8_t { deferred, waiting, ready };
+
+  [[nodiscard]] ReadDelivery advance_held_read(const sharc::Core &core, unsigned int transport);
   [[nodiscard]] std::uint64_t advance(sharc::Core &core, Window window);
   [[nodiscard]] std::uint32_t application_window_limit(const sharc::Core &core,
                                                        Window window) const;
@@ -51,6 +55,9 @@ public:
 
 private:
   friend struct PairedRamGrantFixture;
+
+  [[nodiscard]] bool settled_application_core(const sharc::Core &core,
+                                              unsigned int transport) const;
 
   enum class Stage : std::uint8_t {
     reset,

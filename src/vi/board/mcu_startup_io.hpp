@@ -226,6 +226,7 @@ private:
                                                                    std::uint64_t before);
   [[nodiscard]] bool advance_quiet_sharc_event(BoardEvent event, std::uint64_t horizon);
   [[nodiscard]] bool advance_quiet_sharc_serial(BoardEvent event, std::uint64_t before);
+  [[nodiscard]] bool sharc_application_inputs_published(unsigned int transport) const;
   [[nodiscard]] std::uint32_t held_sharc_read_prefix(unsigned int transport,
                                                      std::uint64_t limit) const;
 

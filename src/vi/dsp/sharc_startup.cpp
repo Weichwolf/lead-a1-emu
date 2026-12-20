@@ -994,31 +994,44 @@ std::uint64_t SharcStartup::advance_finalizer_foreground(sharc::Core &core, Wind
   return admitted;
 }
 
-std::uint32_t SharcStartup::application_window_limit(const sharc::Core &core, Window window) const {
-  if (stage_ != Stage::application || window.cycles == 0 ||
-      window.cycles > std::numeric_limits<std::uint32_t>::max() ||
-      core.state().execution != sharc::ExecutionState::stopped || core.timer_expiry_in()) {
-    return 0;
-  }
-  const auto clocks =
-      application_.quiet_application_clocks(static_cast<std::uint32_t>(window.cycles));
-  if (clocks == 0 || application_.dai_low_p2_pending() ||
-      application_.sport_frame_pending(window.transport) ||
-      core.interrupt_latched(dai_interrupt.source)) {
-    return 0;
+bool SharcStartup::settled_application_core(const sharc::Core &core, unsigned int transport) const {
+  if (stage_ != Stage::application || core.state().execution != sharc::ExecutionState::stopped ||
+      core.timer_expiry_in() || application_.dai_low_p2_pending() ||
+      application_.sport_frame_pending(transport) || core.interrupt_latched(dai_interrupt.source)) {
+    return false;
   }
   const auto clock = clock_.state();
   if ((clock.control & pll_bypass) != 0 || clock.divider_remaining != 0 ||
       clock.pll_remaining != 0 || clock.bypass_reentry_remaining != 0) {
-    return 0;
+    return false;
   }
   const auto control = control_.snapshot();
-  if (control.delayed || std::ranges::any_of(control.dma_commands, [](const auto &command) {
-        return command.has_value();
-      })) {
+  return !control.delayed && std::ranges::none_of(control.dma_commands, [](const auto &command) {
+    return command.has_value();
+  });
+}
+
+std::uint32_t SharcStartup::application_window_limit(const sharc::Core &core, Window window) const {
+  if (window.cycles == 0 || window.cycles > std::numeric_limits<std::uint32_t>::max() ||
+      !settled_application_core(core, window.transport)) {
     return 0;
   }
-  return clocks;
+  return application_.quiet_application_clocks(static_cast<std::uint32_t>(window.cycles));
+}
+
+SharcStartup::ReadDelivery SharcStartup::advance_held_read(const sharc::Core &core,
+                                                           unsigned int transport) {
+  const auto pc = core.state().registers.pc;
+  if (!application_.read_pending_delivery(pc) || !settled_application_core(core, transport)) {
+    return ReadDelivery::deferred;
+  }
+  const auto progress = application_.before_instruction(pc);
+  if (progress == SharcApplicationIo::Cycle::read_response) { return ReadDelivery::ready; }
+  if (progress != SharcApplicationIo::Cycle::waiting) {
+    throw std::logic_error("The held SHARC IOP read lost its pending delivery");
+  }
+  clock_.advance({.core_cycles = 1});
+  return ReadDelivery::waiting;
 }
 
 SharcStartup::ApplicationProgress SharcStartup::run_application_window(sharc::Core &core,
@@ -1102,8 +1115,10 @@ void SharcStartup::age_application_foreground(std::uint32_t clocks) {
 
 std::uint64_t SharcStartup::advance(sharc::Core &core, Window window) try {
   const auto transport = window.transport;
-  prepare_at_pc(core, transport);
-  if (const auto clocks = service_interrupt(core, transport); clocks != 0) { return clocks; }
+  if (!window.delivered_read_response) {
+    prepare_at_pc(core, transport);
+    if (const auto clocks = service_interrupt(core, transport); clocks != 0) { return clocks; }
+  }
   const bool bypassed = (clock_.state().control & pll_bypass) != 0;
   clock_access_ = false;
   device_fault_ = {};
@@ -1113,8 +1128,12 @@ std::uint64_t SharcStartup::advance(sharc::Core &core, Window window) try {
   const auto pc = core.state().registers.pc;
   memory_.set_pc(pc);
   const auto arm_cycles_per_dsp_cycle = bypassed ? arm_cycles_per_clkin : 1U;
-  const auto application_io = stage_ == Stage::application ? application_.before_instruction(pc)
-                                                           : SharcApplicationIo::Cycle::instruction;
+  auto application_io = SharcApplicationIo::Cycle::instruction;
+  if (window.delivered_read_response) {
+    application_io = SharcApplicationIo::Cycle::read_response;
+  } else if (stage_ == Stage::application) {
+    application_io = application_.before_instruction(pc);
+  }
   if (application_io == SharcApplicationIo::Cycle::waiting) {
     clock_.advance({.core_cycles = 1, .clkin_cycles = bypassed ? 1U : 0U});
     if (!application_.has_serial_dma()) { control_.advance_half_pclk(1); }

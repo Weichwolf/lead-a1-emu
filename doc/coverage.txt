@@ -431,8 +431,11 @@ ID  State    Current evidence / remaining work
              A held IOP read can supply the next ARM grant deadline even
              when its peer is parked. The board ages the bridge up to the
              next delivery or peer event. A tied quiet clock retires in
-             source order without a SHARC thread handoff. An owned fixture
-             checks both paths with no worker for the waiting core.
+             source order without a SHARC thread handoff. The VM also
+             applies the read delivery in the owner-local bridge. It wakes
+             the core for the receiving instruction once a response exists.
+             An owned fixture checks quiet ageing and delivery with no
+             worker for the waiting core.
              An owner with an available native prefix can publish up to its
              own deadline with the other SHARC parked or scheduled later.
              The owned Release fixture verifies complete rollback of a peer
