@@ -429,6 +429,13 @@ ID  State    Current evidence / remaining work
              held-read diagnostic matches readiness at 88,564,249, all
              27 UART bytes and all 8,192 stamped four-note DAC frames.
              The combined runtime still needs the original effect-trace check.
+             An owner with an available native prefix can publish up to its
+             own deadline with the other SHARC parked or scheduled later.
+             The owned Release fixture verifies complete rollback of a peer
+             whose work falls outside an earlier IOP boundary. It checks
+             each native clock, the resulting SRAM word and the peer and
+             serial calendar entries. Original playback with these owner
+             intervals remains to be verified.
              A local paired-owner candidate groups prepared SHARC native
              clocks and records each owner's RAM publications. Its complete
              four-note replay publishes 6,797,271 and 6,782,992 native

@@ -234,7 +234,7 @@ private:
 
   struct PendingSharcPair {
     SharcPairWindow window;
-    std::array<sharc::Snapshot, 2> initial;
+    std::array<std::optional<sharc::Snapshot>, 2> initial;
     std::array<SharcStartup::ApplicationProgress, 2> progress;
   };
 

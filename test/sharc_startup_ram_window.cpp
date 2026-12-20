@@ -18,6 +18,7 @@
 #include <exception>
 #include <iostream>
 #include <limits>
+#include <optional>
 #include <sharc/core.hpp>
 #include <sharc/memory.hpp>
 #include <span>
@@ -799,6 +800,81 @@ struct PairedRamGrantFixture {
             "The held read did not capture its response on the following scalar clock");
   }
 
+  static void verify_independent_calendar(bool parked) {
+    McuStartupIo board(PllResetCause::power_on);
+    std::array<sharc::Core, 2> cores;
+    board.bind_dsps(cores);
+    for (auto &core : cores) { core.reset(entry); }
+    couple(board);
+    board.scheduler_.park(peer_dsp_event);
+    board.scheduler_.park(serial_event);
+    board.scheduler_.rearm(serial_event, io_deadline);
+    if (!parked) {
+      constexpr std::uint32_t flag1_direction = 1U << 3U;
+      constexpr std::uint32_t flag1_level = 1U << 2U;
+      auto registers = cores[1].registers();
+      registers.flags = flag1_direction;
+      registers.flag_latches = flag1_level;
+      cores[1].set_registers(registers);
+      board.scheduler_.rearm(peer_dsp_event, io_deadline);
+    }
+    const auto initial = board.scheduler_.state();
+    const auto plan = board.plan_sharc_application_pair(parked ? io_deadline : proposed_deadline);
+    if (!plan) { throw std::runtime_error("An inactive peer blocked the independent calendar"); }
+    require(plan->before == io_deadline && plan->advances[0].events == prefix_clocks &&
+                plan->advances[1].events == 0 && plan->advances[2].events == 0 &&
+                board.scheduler_.state() == initial,
+            "The independent calendar crossed an upcoming device event");
+    board.dsp_devices_.front().memory.begin_ram_window(0);
+    McuStartupIo::PendingSharcPair grant{.window = *plan,
+                                         .initial = {cores[0].save(), std::nullopt},
+                                         .progress = {{{.clocks = prefix_clocks,
+                                                        .instructions = prefix_clocks,
+                                                        .last_issue = prefix_clocks - 1},
+                                                       {}}}};
+    board.stamp_sharc_pair(grant);
+    board.publish_sharc_pair(grant);
+    const auto &published = board.scheduler_.state().sources;
+    require(published[first_dsp_event].next == io_deadline &&
+                published[first_dsp_event].sequence == prefix_clocks &&
+                published[peer_dsp_event] == initial.sources[peer_dsp_event] &&
+                published[serial_event] == initial.sources[serial_event],
+            "Independent publication changed an inactive peer or an upcoming serial event");
+  }
+
+  static void verify_single_native_owner(bool parked) {
+    McuStartupIo board(PllResetCause::power_on);
+    std::array<sharc::Core, 2> cores;
+    board.bind_dsps(cores);
+    const auto first_native = prepare(board, words, iop_pc);
+    constexpr auto peer_pc = entry + long_prefix_clocks + 1;
+    const auto peer_native = prepare(board, longer_words, peer_pc);
+    bind_owner(board, 0, first_native, words);
+    bind_owner(board, 1, peer_native, longer_words);
+    couple(board);
+    board.scheduler_.park(peer_dsp_event);
+    constexpr auto peer_start = io_deadline + 2;
+    if (!parked) { board.scheduler_.rearm(peer_dsp_event, peer_start); }
+    const auto peer_before = board.scheduler_.state().sources[peer_dsp_event];
+    const auto peer_core = cores[1].state();
+    auto &[first, peer] = board.dsp_devices_;
+    constexpr auto horizon = proposed_deadline + 8;
+    auto grant = board.speculate_sharc_pair(horizon);
+    if (!grant) { throw std::runtime_error("The independent owner could not reach its IOP event"); }
+    require(grant->window.before == io_deadline && grant->window.advances[1].events == 0 &&
+                grant->progress[0].clocks == prefix_clocks && grant->progress[1].clocks == 0 &&
+                cores[1].state() == peer_core && peer.memory.read({.address = ram + 1}) == 0,
+            "An absent peer was run or speculative peer work survived the earlier IOP event");
+    board.publish_sharc_pair(*grant);
+    const auto &published = board.scheduler_.state();
+    require(!board.event_faulted() && published.sources[peer_dsp_event] == peer_before &&
+                published.sources[first_dsp_event].next == io_deadline &&
+                published.sources[serial_event].next == io_deadline &&
+                first.memory.read({.address = ram + 1}) == first_word &&
+                board.paired_native_clocks_ == std::array<std::uint64_t, 2>{prefix_clocks, 0},
+            "Independent execution changed a peer deadline or published incorrect owner effects");
+  }
+
   static void verify_calendar_publication() {
     McuStartupIo board(PllResetCause::power_on);
     std::array<sharc::Core, 2> cores;
@@ -969,6 +1045,8 @@ int main(int argc, char **argv) try {
   lead_a1::PairedRamGrantFixture::verify_variable_calendar(false);
   lead_a1::PairedRamGrantFixture::verify_variable_calendar(true);
   lead_a1::PairedRamGrantFixture::verify_refill_calendar();
+  lead_a1::PairedRamGrantFixture::verify_independent_calendar(false);
+  lead_a1::PairedRamGrantFixture::verify_independent_calendar(true);
   if (argc == 2 && std::string_view(argv[1]) == "--calendar-only") { return 0; }
   if (argc != 1) {
     throw std::invalid_argument("Expected --calendar-only, --refill-only or no arguments");
@@ -978,6 +1056,8 @@ int main(int argc, char **argv) try {
   lead_a1::PairedRamGrantFixture::verify_installed_wait();
   lead_a1::PairedRamGrantFixture::verify_retained_native_prefix();
   lead_a1::PairedRamGrantFixture::verify_held_read_publication();
+  lead_a1::PairedRamGrantFixture::verify_single_native_owner(true);
+  lead_a1::PairedRamGrantFixture::verify_single_native_owner(false);
   lead_a1::PairedRamGrantFixture::verify_calendar_publication();
   lead_a1::PairedRamGrantFixture::verify_variable_publication();
   lead_a1::PairedRamGrantFixture::verify_refill_publication();
