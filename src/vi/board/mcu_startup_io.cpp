@@ -845,10 +845,15 @@ bool McuStartupIo::sharc_application_inputs_published(unsigned int transport) co
 std::uint64_t McuStartupIo::sharc_input_deadline(std::uint64_t before) const {
   const auto &sources = scheduler_.state().sources;
   for (unsigned int index = 0; index < sources.size(); ++index) {
-    if (!sharc_core_source(index)) {
+    if (!sharc_core_source(index) && index != sharc_serial_event) {
       before = std::min(before, sources[index].next.value_or(before));
     }
   }
+  // Both SHARC owners precede the serial DMA publication at equal timestamps.
+  // Include the last private issue in the native interval. DMA observes its
+  // committed SRAM writes when the workers join.
+  const auto serial = sources[sharc_serial_event].next;
+  if (serial && *serial < before) { return *serial + 1; }
   return before;
 }
 
@@ -871,7 +876,10 @@ bool McuStartupIo::run_sharc_owners(std::uint64_t horizon, bool overlap_arm) try
           NativeWork{.dsp = &dsp, .transport = index, .start = *start, .cadence = *cadence};
     }
   }
-  if (overlap_arm && before > horizon && sharc_owners_running()) { return true; }
+  const auto serial = scheduler_.state().sources[sharc_serial_event].next;
+  if (overlap_arm && before > horizon && (!serial || *serial > horizon) && sharc_owners_running()) {
+    return true;
+  }
   return finish_sharc_owners();
 } catch (...) {
 
