@@ -16,7 +16,7 @@ import subprocess
 import sys
 import wave
 
-from original_four_note_reference import RATE, verify as verify_four_note
+from original_four_note_reference import RATE, periodic_dispatches, verify as verify_four_note
 
 
 WORKLOADS = ("idle", "single", "four-note", "chords-pedal", "multi-four", "voice-pressure",
@@ -77,7 +77,8 @@ def only_match(pattern, output):
     return matches[0]
 
 
-def verify_capture(workload, dac, log, *, require_zero_sharc_reference_dispatches=False):
+def verify_capture(workload, dac, log, *, require_zero_sharc_reference_dispatches=False,
+                   require_zero_periodic_dispatches=False):
     data = dac.read_bytes()
     if len(data) != workload.frames * DAC_FRAME.size:
         raise ValueError(f"{workload.name}: incomplete stamped DAC data")
@@ -124,6 +125,9 @@ def verify_capture(workload, dac, log, *, require_zero_sharc_reference_dispatche
               "sharc_reference_serial_dispatches": {"startup": start_dispatches,
                                                     "render": render_dispatches},
               "scheduled_sharc_tdm_slots": {"startup": start_slots, "render": render_slots}}
+    periodic = periodic_dispatches(output, require_zero=require_zero_periodic_dispatches)
+    if periodic:
+        result["periodic_dispatches"] = periodic
     if workload.name == "four-note":
         verify_four_note(dac, log)
     return result
@@ -181,7 +185,8 @@ def run_case(args, workload, case, directory):
     run_logged([args.binary, "--workload", workload.name, firmware, eeprom, dac], log)
     result = verify_capture(
         workload, dac, log,
-        require_zero_sharc_reference_dispatches=args.require_zero_sharc_reference_dispatches)
+        require_zero_sharc_reference_dispatches=args.require_zero_sharc_reference_dispatches,
+        require_zero_periodic_dispatches=args.require_zero_periodic_dispatches)
     result.update(inputs)
     if reference is not None:
         for field in ("dac_sha256", "ready_tick"):
@@ -264,6 +269,8 @@ def main():
     parser.add_argument("--reference", type=Path, help="Baseline matrix to match exactly")
     parser.add_argument("--require-zero-sharc-reference-dispatches", action="store_true",
                         help="Require the direct serial path throughout each Lead A1 replay")
+    parser.add_argument("--require-zero-periodic-dispatches", action="store_true",
+                        help="Require event-driven SHARC, serial, PRU and AUXCLK scheduling")
     parser.add_argument("--blofeld", type=Path, nargs=2, metavar=("BINARY", "PROFILE"),
                         help="Measure the same MIDI scores with the Blofeld offline renderer")
     parser.add_argument("--blofeld-multi-profile", type=Path,
@@ -281,6 +288,8 @@ def main():
         parser.error("--reference requires --run")
     if args.require_zero_sharc_reference_dispatches and not args.run:
         parser.error("--require-zero-sharc-reference-dispatches requires --run")
+    if args.require_zero_periodic_dispatches and not args.run:
+        parser.error("--require-zero-periodic-dispatches requires --run")
     if args.blofeld and not args.blofeld_cache_state:
         parser.error("--blofeld requires --blofeld-cache-state")
     if args.blofeld and any(name in MULTI_CHANNEL for name in names) and not args.blofeld_multi_profile:
@@ -308,6 +317,7 @@ def main():
         manifest.update(
             platform=platform.platform(), cache_state_at_start=args.cache_state,
             require_zero_sharc_reference_dispatches=args.require_zero_sharc_reference_dispatches,
+            require_zero_periodic_dispatches=args.require_zero_periodic_dispatches,
             binary_sha256=hashlib.sha256(args.binary.read_bytes()).hexdigest())
     if args.blofeld:
         manifest.update(platform=platform.platform(), blofeld_pcm_hz=BLOFELD_RATE,

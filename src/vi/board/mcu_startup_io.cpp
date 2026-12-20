@@ -454,6 +454,7 @@ void McuStartupIo::dispatch(BoardEvent event) {
     if (advance_spi_dma(transport)) { following = event.timestamp + spi_dma_period; }
     if (event_faulted()) { return; }
   } else {
+    ++periodic_.auxclk;
     const auto timer0_matches = timer0_.clock();
     pulse_timer(timer0_matches, timer0_source12);
     // SPRUH82C Table 13-27, with the inherited PRUSSEVTSEL reset route.
@@ -671,6 +672,7 @@ bool McuStartupIo::advance_quiet_prus(std::uint64_t horizon) {
 }
 
 void McuStartupIo::dispatch_pru(BoardEvent event) {
+  ++periodic_.pru;
   const auto index = event.source - first_pru_event;
   auto &pru = prus_.at(index);
   try {
@@ -746,6 +748,7 @@ void McuStartupIo::Dsp::execute_grant(void *job) {
 }
 
 void McuStartupIo::dispatch_sharc(BoardEvent event) {
+  ++periodic_.sharc;
   const auto transport = event.source - first_sharc_event;
   auto &dsp = dsp_devices_.at(transport);
   auto &owner = dsp.execution_owner();
@@ -786,6 +789,7 @@ void McuStartupIo::dispatch_sharc(BoardEvent event) {
 }
 
 void McuStartupIo::dispatch_sharc_serial(BoardEvent event) try {
+  ++periodic_.serial;
   auto &[first, second] = dsp_devices_;
   if (!first.application.has_serial_dma()) {
     const auto &sources = scheduler_.state().sources;

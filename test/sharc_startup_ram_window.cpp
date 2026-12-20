@@ -375,12 +375,12 @@ struct PairedRamGrantFixture {
     const auto next = board.scheduler_.claim();
     if (!next) { throw std::runtime_error("The paired grant lost the next timer event"); }
     require(next->event.source == auxclk_event && next->event.timestamp == match &&
-                timer_counter(board) == 1,
+                timer_counter(board) == 1 && board.periodic_dispatches().auxclk == 0,
             "The quiet publication aged the Timer64P match or moved its tied event");
     board.dispatch(next->event);
     require(timer_counter(board) == 2 &&
                 board.scheduler_.state().sources[auxclk_event].next == match + auxclk_period &&
-                !board.fault(),
+                board.periodic_dispatches().auxclk == 1 && !board.fault(),
             "The ordinary dispatch did not retire the first Timer64P match at its own clock");
   }
 

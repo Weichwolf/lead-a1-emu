@@ -103,6 +103,15 @@ public:
 
   [[nodiscard]] std::uint64_t sharc_reference_serial_dispatches() const noexcept;
 
+  struct PeriodicDispatches {
+    std::uint64_t sharc{};
+    std::uint64_t serial{};
+    std::uint64_t pru{};
+    std::uint64_t auxclk{};
+  };
+
+  [[nodiscard]] PeriodicDispatches periodic_dispatches() const noexcept { return periodic_; }
+
   [[nodiscard]] std::uint64_t scheduled_dac_boundaries() const noexcept {
     return dsp_devices_.front().application.scheduled_dac_boundaries();
   }
@@ -377,6 +386,7 @@ private:
   bool mcasp_tx_serviced_{};
   std::optional<SharcClockRatio> audio_clock_;
   std::optional<DspCadence> serial_cadence_;
+  PeriodicDispatches periodic_{};
   std::uint64_t paired_grants_{};
   std::uint64_t longest_native_grant_{};
   std::array<std::uint64_t, 2> paired_native_clocks_{};

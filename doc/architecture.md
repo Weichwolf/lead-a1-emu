@@ -155,7 +155,15 @@ serial words and PCM deliveries. Apply elapsed time in each owner at those
 boundaries. The previous calendar with recurring processor and peripheral
 dispatches supplies the exact reference during replacement. The production
 acceptance replay must have no recurring tick dispatch from ARM0 through the
-last PCM frame.
+last PCM frame. The offline log counts the legacy SHARC, serial, PRU and
+AUXCLK dispatch paths separately before and after readiness. Apply both
+scheduler checks when qualifying the four-note target.
+
+```sh
+python3 test/original_four_note_reference.py "$capture" "$log" \
+  --min-realtime-factor 4 --require-zero-sharc-reference-dispatches \
+  --require-zero-periodic-dispatches
+```
 
 ## Preparation and runtime cost
 

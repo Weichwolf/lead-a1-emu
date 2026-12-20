@@ -154,6 +154,7 @@ private:
     if (!queued_) {
       startup_reference_serial_dispatches_ = board.sharc_reference_serial_dispatches();
       startup_sport_slots_ = board.scheduled_sport_slots();
+      startup_periodic_ = board.periodic_dispatches();
       schedule(board, cycles);
     }
     if (trace_) { trace_->verify(); }
@@ -186,6 +187,7 @@ private:
       std::clog << "Scheduled DAC word boundaries " << board.scheduled_dac_boundaries() << '\n';
       std::clog << "Scheduled inter-SHARC TDM slots startup=" << startup_sport_slots_
                 << " render=" << board.scheduled_sport_slots() - startup_sport_slots_ << '\n';
+      report_periodic_dispatches(board.periodic_dispatches());
       throw CaptureFinished{};
     }
   }
@@ -227,6 +229,16 @@ private:
     queued_ = true;
   }
 
+  void report_periodic_dispatches(McuStartupIo::PeriodicDispatches total) const {
+    std::clog << "Periodic dispatches startup sharc=" << startup_periodic_.sharc
+              << " serial=" << startup_periodic_.serial << " pru=" << startup_periodic_.pru
+              << " auxclk=" << startup_periodic_.auxclk << '\n';
+    std::clog << "Periodic dispatches render sharc=" << total.sharc - startup_periodic_.sharc
+              << " serial=" << total.serial - startup_periodic_.serial
+              << " pru=" << total.pru - startup_periodic_.pru
+              << " auxclk=" << total.auxclk - startup_periodic_.auxclk << '\n';
+  }
+
   JackDacCapture capture_;
   std::optional<BoardTraceCapture> trace_;
   const OfflineMidiWorkload workload_;
@@ -235,6 +247,7 @@ private:
   std::chrono::steady_clock::time_point ready_time_;
   std::uint64_t startup_reference_serial_dispatches_{};
   std::uint64_t startup_sport_slots_{};
+  McuStartupIo::PeriodicDispatches startup_periodic_{};
   std::uint64_t received_{};
   std::size_t reads_{};
   bool ready_{};
