@@ -28,7 +28,9 @@ Each item records the current evidence and the remaining acceptance work.
    pointers at local DMA boundaries. A bounded ring preserves completion
    order across native intervals. The IDP fixture covers split reads,
    masked requests, eligible requests and a repeated request in service.
-   SHARC 5d0f94d yields at declared transfers between prepared images.
+   SHARC bc850e1 yields at declared image transfers. Each memory operand
+   shares callback paths by view and fault exits by reason after checking
+   each region. The core tests cover sparse callbacks and fault state.
    ARMv5 f1f7ed7 batches stable 16-bit and 32-bit controller polls within
    the interval certified by the VM. Image installation validates executable
    bytes in contiguous spans bounded by the current MMU and TCM mappings.
@@ -58,17 +60,18 @@ Each item records the current evidence and the remaining acceptance work.
    Qualify full firmware USB-MIDI and Sound Manager separately.
 
 5. Audio and performance — partial
-   VM b23bd56 with ARMv5 f1f7ed7 and SHARC 5d0f94d matches the Mac
+   VM 6602a75 with ARMv5 f1f7ed7 and SHARC bc850e1 matches the Mac
    four-note PCM reference from VM 9444617. The replay contains 8,192
    stamped 48 kHz PCM frames, 27 UART1 bytes and 1,772,678 ordered effects. The
    full event trace matches the reference byte for byte.
    PCM SHA-256 5c926f100c046b2adde018f26138de6b65a374b160f467b904e3acf6e72ca896
    Trace SHA-256 a96a210107f59f6e7626821610ae66b849521590f40c26e8be703077fdad4e94
-   On Mac17,5 (A18 Pro, macOS 27.2.1), LLVM 19.1.7 Release with a warmed
-   native object cache reached readiness in 52.7395 s. The trace-free
-   render took 25.086 s for 0.170667 s of exact PCM (0.00680325x).
-   Host load varied during measurement. The traced and
-   trace-free runs reused every native object and recorded 1,121,277 SHARC
+   Mac17,5 (A18 Pro, macOS 27.2.1), LLVM 19.1.7 Release. The traced run
+   built 2,087 SHARC objects with a warm ARM cache in a 922.974 s startup.
+   Three trace-free runs reused every native object. Host load varied.
+   Median startup was 49.134 s. Rendering 0.170667 s of exact PCM took
+   15.8986, 16.1359 and 15.9041 s (median 15.9041 s, 0.010731x).
+   The traced and trace-free runs recorded 1,121,277 SHARC
    worker handoffs including 42,226 control and 1,079,051 native jobs.
    All native jobs made progress and 128,792 retired one clock.
    Certified wait branches covered 130,825 intervals while parked.
