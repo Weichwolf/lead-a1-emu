@@ -199,7 +199,10 @@ DMA accesses.
 
 The ARM owns buffered McASP words. At ARM boundaries and between events it
 moves a buffered word at the next FIFO deadline if all other inputs are
-later. EDMA and interrupt effects retain their publication order. Each SHARC
+later. Within a frame, the ARM may continue across words that fit both
+FIFOs below their EDMA thresholds while data interrupts are masked. An
+MMIO access publishes the intervening words through the access time.
+The last word bounds the interval at frame completion. Each SHARC
 can include the current DMA slot and issue through a simultaneous link
 transfer. A peer input cuts that interval before its timestamp. During
 private ARM execution the VM can submit a complete link interval to the
