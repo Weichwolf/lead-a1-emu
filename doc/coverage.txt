@@ -2106,6 +2106,19 @@ ID  State    Current evidence / remaining work
              The workload matrix verifies idle silence and records the
              word slot counts. Blofeld's SMF parser verifies the ordered
              messages and cutoff of all eight exports at 48 and 44.1 kHz.
+             Blofeld 92f699f with its original Desktop 1.25 profile runs
+             the six single-channel exports on the same A18 Pro with
+             LLVM 19 Release and a zero-second tail. Cold AOT preparation
+             takes 559.145 s. Five warm replays per score match the full
+             stereo WAV and readiness. Idle produces 7,526 silent frames.
+             Median post-readiness factors with min–max are idle 8.079x
+             (7.986–8.303), single 8.082x (7.770–8.332), four-note 8.123x
+             (8.021–8.283), sustain 12.095x (11.988–12.307), voice pressure
+             8.105x (8.093–12.158) and MIDI stress 13.935x (12.212–16.252).
+             The short captures include the renderer's host polling time.
+             The shared four-note MIDI score gives a roughly 13,000x
+             throughput gap against the Lead A1 diagnostic above. Patches,
+             voice allocation and MIDI transport are instrument-specific.
              On macOS, ORC links the prepared SHARC objects through one
              materialization worker. The link-only check resolves all 423
              objects from the image that exhausted the SHARC worker's stack
