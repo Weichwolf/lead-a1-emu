@@ -2381,6 +2381,11 @@ ID  State    Current evidence / remaining work
              A second run reaches a shared MMIO read early, collects both
              workers and discards their work beyond the access timestamp.
              Both cases pass in Release, ASan/UBSan and TSan.
+             The ARM deadline is shortened to the first uncertified SHARC
+             instruction when the proposed window exceeds a private native
+             prefix. The concurrent fixture places the next serial and MIDI
+             publications after that instruction and verifies the earlier
+             boundary with the original calendar still unpublished.
              Original replay and throughput of the overlap are open.
              Two fresh normal JACK launches repeat that readiness and
              process nine MIDI bytes each. In both runs, 2,424 nonzero

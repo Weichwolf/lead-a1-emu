@@ -280,7 +280,8 @@ private:
   [[nodiscard]] bool stable_sharc_gpio_input(MemoryAccess access, std::uint64_t before) const;
   [[nodiscard]] std::optional<PendingSharcPair> speculate_sharc_pair(std::uint64_t before);
   [[nodiscard]] std::optional<PendingSharcPair> speculate_sharc_pair(SharcPairWindow window);
-  [[nodiscard]] bool can_run_with_arm(const SharcPairWindow &window) const;
+  [[nodiscard]] std::optional<SharcPairWindow>
+  certify_arm_sharc_window(const SharcPairWindow &window) const;
   [[nodiscard]] PendingSharcPair snapshot_sharc_pair(SharcPairWindow window);
   void start_application_grants(PendingSharcPair &pair, const std::array<bool, 2> &selected);
   [[nodiscard]] std::exception_ptr

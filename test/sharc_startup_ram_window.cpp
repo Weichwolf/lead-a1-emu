@@ -997,9 +997,10 @@ struct PairedRamGrantFixture {
     const auto native = prepare(board, dsp_code, iop_pc);
     bind(board, native, dsp_code);
     couple(board);
+    constexpr auto publication = io_deadline + 8;
     board.scheduler_.park(serial_event);
-    board.scheduler_.rearm(serial_event, io_deadline);
-    queue_midi(board, io_deadline);
+    board.scheduler_.rearm(serial_event, publication);
+    queue_midi(board, publication);
 
     const std::array entries{arm_entry};
     const std::array spans{
@@ -1043,8 +1044,9 @@ struct PairedRamGrantFixture {
     board.bind_core(arm);
     board.arm_cycles_ = first_tick;
     const auto initial = board.scheduler_.state();
-    require(board.next_arm_event_cycle() == io_deadline && board.arm_sharc_window_,
-            "The authored common frontier was not eligible for overlapping execution");
+    require(board.next_arm_event_cycle() == io_deadline && board.arm_sharc_window_ &&
+                !board.pending_sharc_pair_ && board.scheduler_.state() == initial,
+            "The authored foreground prefix did not shorten the proposed concurrent window");
     constexpr auto clocks = io_deadline - first_tick;
     board.publish_arm_grant(0, clocks);
     const auto result = board.run_arm_until(clocks, {});

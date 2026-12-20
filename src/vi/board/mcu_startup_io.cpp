@@ -327,11 +327,8 @@ std::optional<std::uint64_t> McuStartupIo::next_arm_event_cycle() {
   const auto lookahead = first + sharc_lookahead;
   if (mcu_ != nullptr) {
     if (const auto plan = plan_sharc_application_pair(lookahead)) {
-      if (can_run_with_arm(*plan)) {
-        arm_sharc_window_ = *plan;
-      } else {
-        pending_sharc_pair_ = speculate_sharc_pair(*plan);
-      }
+      arm_sharc_window_ = certify_arm_sharc_window(*plan);
+      if (!arm_sharc_window_) { pending_sharc_pair_ = speculate_sharc_pair(*plan); }
     }
     if (arm_sharc_window_ || pending_sharc_pair_) {
       const auto before =
@@ -1323,18 +1320,37 @@ void McuStartupIo::abort_sharc_pair(const PendingSharcPair &pair) {
   }
 }
 
-bool McuStartupIo::can_run_with_arm(const SharcPairWindow &window) const {
-  bool native = false;
+std::optional<McuStartupIo::SharcPairWindow>
+McuStartupIo::certify_arm_sharc_window(const SharcPairWindow &window) const {
+  auto before = window.before;
+  const auto &sources = scheduler_.state().sources;
   for (std::size_t owner = 0; owner < window.held_reads.size(); ++owner) {
-    const auto clocks = window.advances[owner].events;
-    if (clocks == 0 || window.held_reads[owner]) { continue; }
+    const auto &advance = window.advances[owner];
+    if (advance.events == 0 || window.held_reads[owner]) { continue; }
     const auto &core = dsps_->at(owner);
-    if (clocks > core.foreground_prefix() && core.fixed_point_branch_cycles() == 0) {
-      return false;
+    const auto prefix = core.foreground_prefix();
+    if (prefix < advance.events && core.fixed_point_branch_cycles() == 0) {
+      auto cadence = dsp_devices_[owner].cadence;
+      const auto start = sources[advance.source].next;
+      if (!cadence || !start) {
+        throw std::logic_error("A SHARC prefix must have a scheduled start");
+      }
+      const auto end = *start + cadence->advance(prefix);
+      before = std::min(before, end);
     }
-    native = true;
   }
-  return native;
+  // Every source due in this shorter interval was admitted in the original
+  // plan. Only the issue count and cadence at the new boundary change.
+  auto certified =
+      before == window.before ? std::optional{window} : quiet_sharc_pair_schedule(before);
+  if (!certified) { return {}; }
+  for (std::size_t owner = 0; owner < window.held_reads.size(); ++owner) {
+    if (!window.held_reads[owner] && certified->advances[owner].events != 0) {
+      certified->held_reads = window.held_reads;
+      return certified;
+    }
+  }
+  return {};
 }
 
 McuStartupIo::PendingSharcPair McuStartupIo::snapshot_sharc_pair(SharcPairWindow window) {
