@@ -119,9 +119,17 @@ private:
     std::size_t cell;
   };
 
+  struct WordUndo {
+    std::size_t region;
+    std::size_t word;
+    std::uint32_t value;
+    std::uint32_t known;
+  };
+
   struct RamWindow {
-    std::size_t maximum_writes;
+    std::size_t maximum_halfwords;
     std::uint32_t pc;
+    std::size_t written_halfwords{};
   };
 
   struct PhysicalCell {
@@ -133,13 +141,17 @@ private:
   [[nodiscard]] SharcCell cell(Located location) const;
   [[nodiscard]] const IoRegion *io(SharcAccess access) const;
   void join(const IoRegion &region) const;
+  void check_write_capacity(unsigned int halfwords) const;
+  void remember_word(Located location, unsigned int halfwords);
+  void restore_word(const WordUndo &record) noexcept;
   void write_cell(const Write &entry);
   std::vector<Region> regions_;
   std::vector<IoRegion> io_;
-  std::array<Write, 32> packet_undo_{};
-  std::vector<Write> undo_;
+  std::array<WordUndo, 32> packet_undo_{};
+  std::vector<WordUndo> undo_;
   std::optional<RamWindow> window_;
-  std::size_t write_count_{};
+  std::size_t packet_entries_{};
+  std::size_t packet_halfwords_{};
   std::uint32_t pc_{};
   bool active_{};
   mutable bool io_joined_{};
