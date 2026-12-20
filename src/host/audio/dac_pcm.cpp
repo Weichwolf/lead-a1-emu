@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "host/audio/dac_pcm.hpp"
 
-#include "vi/board/dac_serial.hpp"
+#include "vi/board/pcm_output.hpp"
 
 #include <array>
 #include <bit>
@@ -18,7 +18,7 @@ float sample(std::uint32_t word) noexcept {
 
 }
 
-std::array<float, 4> dac_pcm(const DacSerialFrame &frame) noexcept {
+std::array<float, 4> dac_pcm(const PcmOutputFrame &frame) noexcept {
   return {sample(frame.high.words[0]),
           sample(frame.low.words[0]),
           sample(frame.high.words[1]),

@@ -77,7 +77,7 @@ void check_mcu(armv5::Core &core, const armv5::Memory::Region &program, const Ow
   auto registers = core.registers();
   registers.r[1] = input_address;
   core.set_registers(registers);
-  const auto first_result = core.run(3);
+  const auto first_result = core.run_until(3);
   if (first_result.execution != armv5::ExecutionState::transfer ||
       first_result.progress.instructions != 2 || core.state().transition.destination_variant != 1 ||
       core.registers().r[0] != input_value) {
@@ -85,7 +85,7 @@ void check_mcu(armv5::Core &core, const armv5::Memory::Region &program, const Ow
                              first_result.fault.reason);
   }
   static_cast<void>(core.install(native, 1));
-  const auto result = core.run(1);
+  const auto result = core.run_until(core.state().progress.base_cycles + 1);
   if (result.execution == armv5::ExecutionState::fault || result.progress.instructions != 1 ||
       core.registers().r[0] != input_value + 1 || input.reads != 1) {
     throw std::runtime_error("ARMv5 native check failed: " + result.fault.reason);
@@ -137,7 +137,7 @@ void check_dsp(sharc::Core &core, const sharc::NativeImage &native, std::uint16_
   auto registers = core.registers();
   registers.flags = flag1_output;
   core.set_registers(registers);
-  const auto result = core.run(1);
+  const auto result = core.run_until(core.state().progress.base_cycles + 1);
   if (result.has_fault || result.progress.instructions != 1 ||
       core.registers().pe[0].data[0][0] != (std::uint64_t{marker} << 8)) {
     throw std::runtime_error("SHARC native check failed: " + result.fault.detail);
@@ -153,14 +153,14 @@ void check_dsp(sharc::Core &core, const sharc::NativeImage &native, std::uint16_
     throw std::runtime_error("SHARC foreground grant missed its owner boundary: " +
                              grant.fault.detail);
   }
-  const auto resumed = core.run(1);
+  const auto resumed = core.run_until(core.state().progress.base_cycles + 1);
   if (resumed.has_fault || resumed.progress.instructions != 1 ||
       resumed.progress.base_cycles != 1 || core.state().registers.pc != dsp_owner_pc + 1 ||
       core.flag_outputs() != flag1_output || core.foreground_prefix() != 0) {
     throw std::runtime_error("SHARC failed to retire the FLAG write at its owner boundary: " +
                              resumed.fault.detail);
   }
-  const auto settled = core.run(1);
+  const auto settled = core.run_until(core.state().progress.base_cycles + 1);
   if (settled.has_fault || settled.progress.instructions != 1 ||
       settled.progress.base_cycles != 1 || core.flag_outputs() != (flag1_output | flag1_level)) {
     throw std::runtime_error("SHARC FLAG did not reach the owner after the following clock: " +

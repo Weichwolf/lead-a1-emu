@@ -4,7 +4,7 @@
 #include "host/audio/dac_pcm.hpp"
 #include "host/macos/audio/output.hpp"
 #include "host/macos/audio/pcm_buffer.hpp"
-#include "vi/board/dac_serial.hpp"
+#include "vi/board/pcm_output.hpp"
 #include "vi/board/serial_eeprom.hpp"
 #include "vi/firmware/os_start.hpp"
 
@@ -32,7 +32,7 @@ public:
                        McuStartupIo &,
                        std::uint64_t) { static_cast<CoreAudioRun *>(owner)->poll(); },
             .frame =
-                [](void *owner, const DacSerialFrame &frame) noexcept {
+                [](void *owner, const PcmOutputFrame &frame) noexcept {
                   static_cast<CoreAudioRun *>(owner)->receive(frame);
                 }};
   }
@@ -61,7 +61,7 @@ private:
     pending_.reset();
   }
 
-  void receive(const DacSerialFrame &frame) noexcept {
+  void receive(const PcmOutputFrame &frame) noexcept {
     if (!output_ || pending_) {
       overflow_ = true;
       return;

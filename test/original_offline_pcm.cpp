@@ -6,8 +6,8 @@
 #include "offline_midi_workload.hpp"
 #include "vi/board/audio_clock.hpp"
 #include "vi/board/board_trace.hpp"
-#include "vi/board/dac_serial.hpp"
 #include "vi/board/mcu_startup_io.hpp"
+#include "vi/board/pcm_output.hpp"
 #include "vi/firmware/os_start.hpp"
 
 #include <bit>
@@ -130,13 +130,13 @@ public:
                   static_cast<OfflinePcm *>(owner)->poll(board, cycles);
                 },
             .frame =
-                [](void *owner, const DacSerialFrame &frame) noexcept {
+                [](void *owner, const PcmOutputFrame &frame) noexcept {
                   auto &session = *static_cast<OfflinePcm *>(owner);
                   if (session.received_ < session.workload_.frames) {
                     session.capture_.receive(frame);
                     ++session.received_;
                     if (session.received_ == session.workload_.frames && session.trace_) {
-                      session.trace_->set_end(frame.low.last_edge);
+                      session.trace_->set_end(frame.low.completed_at);
                     }
                   }
                 },
@@ -170,7 +170,7 @@ private:
       }
       std::clog << "Direct serial TDM words " << board.direct_serial_words() << ", pin dispatches "
                 << board.sharc_reference_serial_dispatches() << ", longest paired native grant "
-                << board.longest_paired_native_grant() << " CCLK" << '\n';
+                << board.longest_native_interval() << " CCLK" << '\n';
       capture_.flush();
       if (trace_) { trace_->finish(); }
       const std::chrono::duration<double> startup = ready_time_ - launch_time_;

@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#pragma once
+
+#include "vi/board/audio_clock.hpp"
+#include "vi/dsp/board/sharc_application_io.hpp"
+#include "vi/dsp/board/sharc_worker.hpp"
+#include "vi/dsp/memory/sharc_memory.hpp"
+#include "vi/dsp/memory/sharc_memory_bus.hpp"
+#include "vi/dsp/peripherals/sharc_control.hpp"
+#include "vi/dsp/peripherals/sharc_spi.hpp"
+#include "vi/dsp/peripherals/sharc_spi_port.hpp"
+#include "vi/dsp/sharc_startup.hpp"
+
+#include <cstdint>
+#include <optional>
+#include <sharc/core.hpp>
+
+namespace lead_a1 {
+
+class SharcExecution final {
+public:
+  SharcExecution();
+
+  struct Interval {
+    sharc::Core &core;
+    unsigned int transport;
+    std::uint32_t clocks;
+    bool waiting_for_io;
+  };
+
+  struct Effect {
+    sharc::Core &core;
+    unsigned int transport;
+    bool released;
+    std::uint64_t deadline_distance;
+    std::optional<SharcClockRatio> audio_clock;
+    bool inputs_published;
+    std::optional<bool> ready{std::nullopt};
+    std::uint64_t elapsed{};
+    bool runnable{};
+  };
+
+  void bind();
+  void start(Interval interval);
+  [[nodiscard]] std::uint32_t finish();
+  void publish_effect(Effect &effect);
+  [[nodiscard]] SharcWorker &worker();
+
+  [[nodiscard]] SharcSpi &spi() noexcept { return spi_; }
+
+  [[nodiscard]] const SharcSpi &spi() const noexcept { return spi_; }
+
+  [[nodiscard]] SharcMemory &memory() noexcept { return memory_; }
+
+  [[nodiscard]] SharcApplicationIo &application() noexcept { return application_; }
+
+  [[nodiscard]] const SharcApplicationIo &application() const noexcept { return application_; }
+
+  [[nodiscard]] SharcStartup &startup() noexcept { return startup_; }
+
+  [[nodiscard]] const SharcStartup &startup() const noexcept { return startup_; }
+
+  [[nodiscard]] std::optional<DspCadence> &cadence() noexcept { return cadence_; }
+
+  [[nodiscard]] const std::optional<DspCadence> &cadence() const noexcept { return cadence_; }
+
+  void trace_boot_dma(SharcMemoryBus::CompletionTrace trace);
+  void start_serial_dma(SharcMemoryBus::CompletionTrace trace);
+  [[nodiscard]] bool transfer_boot_word();
+
+private:
+  friend struct SharcOwnerFixture;
+  SharcControl control_{true};
+  SharcSpi spi_{SharcSpiSlaveBootReference{}};
+  SharcSpiPort port_{spi_};
+  SharcMemory memory_;
+  SharcApplicationIo application_{memory_, port_};
+  SharcMemoryBus ram_bus_{memory_, SharcPeripheralPhase::active};
+  SharcStartup startup_{memory_, control_, application_};
+  std::optional<DspCadence> cadence_;
+
+  struct Work {
+    SharcExecution &owner;
+    Interval interval;
+    std::uint32_t elapsed{};
+  };
+
+  static void execute(void *context);
+  void execute_effect(Effect &effect);
+  std::optional<Work> work_;
+  std::optional<SharcWorker> worker_;
+};
+
+}

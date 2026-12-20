@@ -32,7 +32,7 @@
 
 namespace lead_a1 {
 
-struct DacSerialPins;
+struct PcmReferencePins;
 
 class SharcApplicationIo {
 public:
@@ -45,12 +45,12 @@ public:
   struct SerialPeer {
     void *owner;
     std::optional<bool> (*observe)(void *, SharcSportLines);
-    void (*observe_dac)(void *, DacSerialPins, std::uint64_t) noexcept {};
+    void (*observe_dac)(void *, PcmReferencePins, std::uint64_t) noexcept {};
     void (*observe_dac_word)(void *, const SharcStereoWordEvent &, std::uint64_t) noexcept {};
     // Certify that repeating these samples leaves the external owner unchanged.
     std::optional<HeldSerialInput> (*held_input)(const void *,
                                                  SharcSportLines,
-                                                 DacSerialPins) noexcept {};
+                                                 PcmReferencePins) noexcept {};
     BoardTrace trace{};
     bool word_transport{};
     void (*mcasp_clock)(void *, bool, bool, bool){};
@@ -66,6 +66,7 @@ public:
     std::optional<std::uint32_t> (*mcasp_word_start)(void *, bool, bool){};
     void (*mcasp_word_finish)(void *, bool, std::optional<std::uint32_t>){};
     bool (*mcasp_quiet)(const void *){};
+    bool (*mcasp_waiting_for_rise)(const void *){};
   };
 
   static constexpr std::uint32_t low_iop_zero_words = 2;
@@ -81,6 +82,7 @@ public:
   void advance(std::uint32_t cycles);
   [[nodiscard]] bool serial_clock_running() const;
   [[nodiscard]] std::optional<bool> published_mcasp_clock() const noexcept;
+  [[nodiscard]] std::optional<std::uint32_t> mcasp_word_publication_in() const;
 
   [[nodiscard]] std::uint64_t scheduled_dac_boundaries() const noexcept {
     return scheduled_dac_boundaries_;
@@ -138,7 +140,7 @@ public:
   void acknowledge_sport_frame(unsigned int transport);
 
 private:
-  friend struct PairedRamGrantFixture;
+  friend struct SharcOwnerFixture;
 
   enum class DacWordPhase : std::uint8_t { detached, acquire, streaming };
   enum class TdmDeadline : std::uint8_t { transmit, receive, complete };
@@ -191,6 +193,7 @@ private:
   void advance_dac_half(WordPeer external, std::uint64_t timestamp);
   void sample_word_control_clocks(SharcApplicationIo &peer,
                                   const std::array<SharcPcgSignals, 2> &live);
+  [[nodiscard]] std::uint64_t before_word_control_sample(unsigned int unit) const;
   [[nodiscard]] std::uint32_t quiet_word_control_prefix(const SharcApplicationIo &peer,
                                                         std::uint32_t limit) const;
 
@@ -239,7 +242,7 @@ private:
   void advance_tdm_clock(std::uint32_t clocks);
   [[nodiscard]] std::uint32_t quiet_tdm_samples(const SharcApplicationIo &peer) const;
   [[nodiscard]] SharcSportLines external_serial_lines() const;
-  [[nodiscard]] DacSerialPins dac_pins() const;
+  [[nodiscard]] PcmReferencePins dac_pins() const;
   [[nodiscard]] bool can_repeat_serial() const;
   void age_quiet_serial(SharcApplicationIo &peer, std::uint32_t clocks);
   [[nodiscard]] bool pads_unchanged(const SharcApplicationIo &peer,

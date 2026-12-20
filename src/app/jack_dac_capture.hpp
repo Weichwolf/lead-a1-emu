@@ -10,7 +10,7 @@
 
 namespace lead_a1 {
 
-struct DacSerialFrame;
+struct PcmOutputFrame;
 
 class JackDacCapture {
 public:
@@ -20,7 +20,7 @@ public:
   };
 
   explicit JackDacCapture(const std::filesystem::path &path, Capacity capacity = live_capacity);
-  void receive(const DacSerialFrame &frame) noexcept;
+  void receive(const PcmOutputFrame &frame) noexcept;
   void receive_midi(std::uint8_t byte) noexcept;
   void flush();
 
@@ -31,11 +31,11 @@ private:
 
   // Little-endian records contain the last DAC edge and four words in output order.
   struct Record {
-    std::uint64_t last_edge;
+    std::uint64_t completed_at;
     std::array<std::uint32_t, 4> words;
   };
 
-  static_assert(sizeof(Record) == sizeof(Record::last_edge) + sizeof(Record::words));
+  static_assert(sizeof(Record) == sizeof(Record::completed_at) + sizeof(Record::words));
 
   std::ofstream stream_;
   std::vector<Record> records_;

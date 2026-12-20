@@ -6,7 +6,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -84,9 +83,6 @@ public:
 
   // The caller retains exclusive ownership of this RAM until publication.
   // Bound the journal in physical halfwords. Storage grows with active writes.
-  void begin_ram_window(std::size_t maximum_writes);
-  void commit_ram_window();
-  void abort_ram_window() noexcept;
 
 private:
   friend class SharcIopBridge;
@@ -126,12 +122,6 @@ private:
     std::uint32_t known;
   };
 
-  struct RamWindow {
-    std::size_t maximum_halfwords;
-    std::uint32_t pc;
-    std::size_t written_halfwords{};
-  };
-
   struct PhysicalCell {
     unsigned int bank;
     std::uint32_t index;
@@ -148,8 +138,6 @@ private:
   std::vector<Region> regions_;
   std::vector<IoRegion> io_;
   std::array<WordUndo, 32> packet_undo_{};
-  std::vector<WordUndo> undo_;
-  std::optional<RamWindow> window_;
   std::size_t packet_entries_{};
   std::size_t packet_halfwords_{};
   std::uint32_t pc_{};

@@ -215,9 +215,9 @@ void stable_status_grant() {
         {.address = address, .first_cycle = first, .turn_cycles = turn_cycles, .turns = count},
         value);
   };
-  board.publish_arm_grant(core_start, core_start + wire_cycles + 1);
+  board.publish_arm_interval(core_start, core_start + wire_cycles + 1);
   require(!offer(i2c_status, core_start, 2), "ARM polling grant crossed a UART deadline");
-  board.publish_arm_grant(core_start, core_start + wire_cycles);
+  board.publish_arm_interval(core_start, core_start + wire_cycles);
   require(offer(i2c_status, core_start, turns) && value == reset_status,
           "Stable I2C status failed within the exact ARM-clock grant");
   require(!offer(i2c_status, core_start - 1, 2) && !offer(i2c_status, core_start, turns + 1) &&
@@ -226,7 +226,7 @@ void stable_status_grant() {
   board.queue_uart1_receive({.start = board_start + wire_cycles, .cycles_per_byte = wire_cycles},
                             message);
   require(!offer(i2c_status, core_start, turns), "ARM polling grant survived new external input");
-  board.publish_arm_grant(core_start, core_start + wire_cycles);
+  board.publish_arm_interval(core_start, core_start + wire_cycles);
   board.arm_boundary(board_start + wire_cycles);
   require(!offer(i2c_status, core_start, turns), "ARM polling grant survived a board boundary");
 }
@@ -266,7 +266,7 @@ void stable_status_execution() {
     board.arm_boundary(board_start);
     constexpr std::array<std::uint8_t, 1> message{0xf8};
     board.queue_uart1_receive({.start = board_start, .cycles_per_byte = elapsed}, message);
-    if (grant) { board.publish_arm_grant(0, elapsed); }
+    if (grant) { board.publish_arm_interval(0, elapsed); }
     const auto result = core.run_until(elapsed, board.interrupt_lines());
     require(!board.fault() && result.execution == armv5::ExecutionState::ready &&
                 result.progress ==
@@ -441,7 +441,7 @@ run_timer(const armv5::NativeImage &image, TimerProgram code, bool grouped, bool
     const auto deadline = grouped ? board.next_arm_event_cycle() : board.next_event_cycle();
     if (!deadline) { throw std::runtime_error("The configured timer lost its next event"); }
     const auto until = std::min(*deadline, horizon);
-    board.publish_arm_grant(now, until);
+    board.publish_arm_interval(now, until);
     const auto result = core.run_until(until, board.interrupt_lines());
     if (const auto &fault = board.fault(); fault && fault->cause) {
       std::rethrow_exception(fault->cause);

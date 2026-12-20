@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "pcm_pin_reference.hpp"
 #include "vi/board/board_trace.hpp"
-#include "vi/board/dac_serial.hpp"
+#include "vi/board/pcm_output.hpp"
 #include "vi/dsp/board/sharc_application_io.hpp"
 #include "vi/dsp/board/sharc_source_clock.hpp"
 #include "vi/dsp/memory/sharc_memory.hpp"
@@ -197,7 +198,7 @@ void configure_links(Transport &source,
 }
 
 struct Capture {
-  lead_a1::DacSerial decoder;
+  lead_a1::PcmPinReference decoder;
   std::uint64_t events{};
   std::uint64_t peer_events{};
   std::uint64_t peer_edges{};
@@ -257,7 +258,7 @@ struct Capture {
     return (capture.peer_events % input_period) < input_high_clocks;
   }
 
-  static void sample(void *owner, lead_a1::DacSerialPins pins, std::uint64_t clock) noexcept {
+  static void sample(void *owner, lead_a1::PcmReferencePins pins, std::uint64_t clock) noexcept {
     auto &capture = *static_cast<Capture *>(owner);
     ++capture.events;
     const auto frame = capture.decoder.sample(pins, clock);
@@ -266,14 +267,14 @@ struct Capture {
     constexpr auto half_frame = std::uint64_t{16} * 32U;
     capture.wrong_frame |=
         frame->high.words != stereo_words || frame->low.words != stereo_words ||
-        frame->low.last_edge - frame->high.last_edge != half_frame ||
+        frame->low.completed_at - frame->high.completed_at != half_frame ||
         (capture.frames != 0 && clock - capture.last_complete != 2U * half_frame);
     capture.last_complete = clock;
     ++capture.frames;
   }
 
   static std::optional<lead_a1::SharcApplicationIo::HeldSerialInput>
-  hold(const void *owner, lead_a1::SharcSportLines lines, lead_a1::DacSerialPins pins) noexcept {
+  hold(const void *owner, lead_a1::SharcSportLines lines, lead_a1::PcmReferencePins pins) noexcept {
     const auto &capture = *static_cast<const Capture *>(owner);
     if (!capture.fixed_input || capture.peer_clock != lines.clock ||
         capture.peer_data != lines.data.front() || !capture.decoder.can_repeat_sample(pins)) {
@@ -468,10 +469,10 @@ void check_paired_application_clocks() {
 }
 
 struct DacComparison {
-  lead_a1::DacSerial pin_decoder;
-  lead_a1::DacSerial word_decoder;
-  std::optional<lead_a1::DacSerialFrame> pin_frame;
-  std::optional<lead_a1::DacSerialFrame> word_frame;
+  lead_a1::PcmPinReference pin_decoder;
+  lead_a1::PcmFrameAssembler word_decoder;
+  std::optional<lead_a1::PcmOutputFrame> pin_frame;
+  std::optional<lead_a1::PcmOutputFrame> word_frame;
 
   static std::optional<bool> peer(void * /*owner*/, lead_a1::SharcSportLines /*lines*/) noexcept {
     return false;
@@ -480,11 +481,11 @@ struct DacComparison {
   static std::optional<lead_a1::SharcApplicationIo::HeldSerialInput>
   held(const void * /*owner*/,
        lead_a1::SharcSportLines /*lines*/,
-       lead_a1::DacSerialPins /*pins*/) noexcept {
+       lead_a1::PcmReferencePins /*pins*/) noexcept {
     return lead_a1::SharcApplicationIo::HeldSerialInput{.data = false};
   }
 
-  static void bits(void *owner, lead_a1::DacSerialPins pins, std::uint64_t clock) noexcept {
+  static void bits(void *owner, lead_a1::PcmReferencePins pins, std::uint64_t clock) noexcept {
     auto &capture = *static_cast<DacComparison *>(owner);
     capture.pin_frame = capture.pin_decoder.sample(pins, clock);
   }
@@ -500,7 +501,8 @@ struct DacComparison {
         capture.word_frame = capture.word_decoder.begin_half(event.high);
         break;
       case lead_a1::SharcStereoWordEvent::Stage::complete:
-        capture.word_decoder.complete_half(event.high, {.words = event.words, .last_edge = clock});
+        capture.word_decoder.complete_half(event.high,
+                                           {.words = event.words, .completed_at = clock});
         break;
       default: std::terminate();
     }
@@ -963,12 +965,12 @@ enum class TdmProbeMode : std::uint8_t { wire, direct_windows };
 
 struct DacCalendarCapture {
   struct Sample {
-    lead_a1::DacSerialFrame frame;
+    lead_a1::PcmOutputFrame frame;
     std::uint64_t tick;
     bool operator==(const Sample &) const = default;
   };
 
-  lead_a1::DacSerial dac;
+  lead_a1::PcmFrameAssembler dac;
   std::array<Sample, 8> records{};
   std::size_t count{};
   unsigned int direct_halves{};
@@ -978,7 +980,7 @@ struct DacCalendarCapture {
     return std::span(records).first(count);
   }
 
-  void append(std::optional<lead_a1::DacSerialFrame> frame, std::uint64_t tick) noexcept {
+  void append(std::optional<lead_a1::PcmOutputFrame> frame, std::uint64_t tick) noexcept {
     if (!frame) { return; }
     if (count == records.size()) {
       overflow = true;
@@ -1164,6 +1166,7 @@ void setup_mcasp_route(Transport &peer) {
 
 struct FullSerialEndpoints {
   DacCalendarCapture dac;
+  lead_a1::PcmPinReference pin_decoder;
   McaspCalendarCapture host;
   bool dac_attached{true};
   bool dac_phase_known{};
@@ -1196,7 +1199,7 @@ struct FullSerialEndpoints {
         }
         break;
       case Stage::complete:
-        endpoint.dac.dac.complete_half(event.high, {.words = event.words, .last_edge = tick});
+        endpoint.dac.dac.complete_half(event.high, {.words = event.words, .completed_at = tick});
         ++endpoint.dac.direct_halves;
         break;
       default: std::terminate();
@@ -1216,10 +1219,10 @@ struct FullSerialEndpoints {
                   return static_cast<FullSerialEndpoints *>(owner)->host.wire(pins);
                 },
             .observe_dac =
-                [](void *owner, lead_a1::DacSerialPins pins, std::uint64_t tick) noexcept {
+                [](void *owner, lead_a1::PcmReferencePins pins, std::uint64_t tick) noexcept {
                   auto &endpoint = *static_cast<FullSerialEndpoints *>(owner);
                   if (endpoint.dac_attached) {
-                    endpoint.dac.append(endpoint.dac.dac.sample(pins, tick), tick);
+                    endpoint.dac.append(endpoint.pin_decoder.sample(pins, tick), tick);
                   }
                 },
             .observe_dac_word = direct ? word_dac : nullptr,
@@ -1411,10 +1414,10 @@ void check_dac_attachment() {
   require(!continuous.samples().empty(), "The wire reference did not generate a starter DAC frame");
   const auto &first = continuous.samples().front().frame;
   constexpr std::uint64_t interior_offset = 96;
-  const std::array cases{first.high.last_edge - interior_offset,
-                         first.low.last_edge - interior_offset,
-                         first.low.last_edge,
-                         first.low.last_edge + 1,
+  const std::array cases{first.high.completed_at - interior_offset,
+                         first.low.completed_at - interior_offset,
+                         first.low.completed_at,
+                         first.low.completed_at + 1,
                          continuous.samples().front().tick};
   for (const auto timestamp : cases) {
     const auto attach = static_cast<std::uint32_t>(timestamp);

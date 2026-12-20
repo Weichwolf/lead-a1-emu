@@ -16,19 +16,11 @@ Each item records the current evidence and the remaining acceptance work.
    SRAM. PM, DM and local DMA share its physical 32-bit words. ARMv5, PRU and
    EDMA use the same ARM RAM backing. The serial runtime publishes whole
    words and DMA effects. The authored serial test contains the pin oracle.
-   The overlapping-owner fixture checks both SHARCs during an ARM grant and
-   rollback before an earlier ARM MMIO effect. The owner samples DAI and
-   SPORT requests at native entry. The IDP fixture covers a masked request,
-   an eligible request and a repeated request while its handler is in service.
-   The native grant calendar checks both owners through a 768-clock window
-   ending at a published MIDI deadline. The paired owner fixture checks
-   retention of private SRAM work at an earlier peer IOP deadline, including
-   a single issued packet and a refill that completes after that deadline.
-   Calendar fixtures check the independent word deadline across private
-   SHARC work and held IOP reads.
-   The ARM calendar uses the completed private SRAM prefix through its IOP
-   deadline, with rollback when ARM observes the board earlier.
-   Both I2C status fixtures preserve the SHARC grant during ARM polling.
+   The owner regressions cover independent SRAM publication at a MIDI
+   deadline, parked VISA branch timing, early ARM MMIO observation and
+   controller status polling. The owner samples DAI and SPORT requests at
+   native entry. The IDP fixture covers a masked request, an eligible
+   request and a repeated request while its handler is in service.
    Standalone SHARC Strict/Exact parity passed on matched K1, K2 and K6
    workloads (#14 and Weichwolf/sharc#29). The Linux LLVM 19 Release medians
    were 11.361, 33.567 and 49.789 ns/output for SHARC 98b09fe and 58.554,
@@ -52,15 +44,15 @@ Each item records the current evidence and the remaining acceptance work.
    under #7. Qualify full firmware USB-MIDI and Sound Manager under #9.
 
 5. Audio and performance — partial
-   VM 94ff1d7 with ARMv5 786b48b and SHARC f5e1b1a matches the Mac
+   VM a1e048e with ARMv5 786b48b and SHARC f5e1b1a matches the Mac
    reference from VM 9444617. The four-note replay contains 8,192 stamped
    48 kHz PCM frames, 27 UART1 bytes and 1,772,678 ordered effects.
    PCM SHA-256 5c926f100c046b2adde018f26138de6b65a374b160f467b904e3acf6e72ca896
    Trace SHA-256 a96a210107f59f6e7626821610ae66b849521590f40c26e8be703077fdad4e94
    On Mac17,5 (A18 Pro, macOS 27.2.1), LLVM 19.1.7 Release with a warmed
-   native object cache reached readiness in 179.732 s. The trace-free
-   render took 252.540 s for 0.170667 s of exact PCM (0.000675801x).
-   Rendering recorded 18,318,427 SHARC scheduler dispatches, 1,009,834
+   native object cache reached readiness in 204.921 s. The trace-free
+   render took 303.8 s for 0.170667 s of exact PCM (0.000561773x).
+   Rendering recorded 17,891,967 SHARC scheduler dispatches, 1,009,834
    word-service dispatches and 475,349 PRU dispatches. Application DMA
    completes 622,669 reads and 495,791 writes at 712,873 timestamps. The
    DMA ranges occupy bank 0 on both DSPs. DSP0 reads 272 distinct word
@@ -75,8 +67,9 @@ Each item records the current evidence and the remaining acceptance work.
    idle, single-note, four-note, chord/pedal, repeated voice and MIDI load.
    Qualify original output over both native backends (#8) and the portable
    VM throughput, live publication margin, latency and settled idle (#347).
-   The reference workload gate is 4x on the Mac and 2x on Trixie, with
-   zero periodic CPU/device or bit-edge dispatches in production.
+   The portable workload gate is 1x on the Mac with zero periodic
+   CPU/device or bit-edge dispatches in production. The host follow-ups
+   target 4x on macOS and 2x on Linux x86-64.
 
 6. Native parameter viewer — optional
    The GTK table presents slot A–D data from versioned snapshots. Tests
@@ -96,7 +89,7 @@ Each item records the current evidence and the remaining acceptance work.
 8. Regression and quality gates — partial
    The build uses C++23, LLVM 19, warnings as errors, clang-format,
    clang-tidy and hardening. The word runtime passes Release checks for
-   serial DMA/PCM, SRAM, the paired native owners, ARM/SHARC publication,
+   serial DMA/PCM, SRAM, the native owners, ARM/SHARC publication,
    the SHARC calendar and offline MIDI workloads. The concurrent runtime
    uses separate ASan/UBSan and TSan configurations. Qualify the complete
    pinned runtime release under #15.

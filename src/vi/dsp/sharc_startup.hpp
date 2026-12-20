@@ -44,17 +44,14 @@ public:
   struct ApplicationProgress {
     std::uint32_t clocks{};
     std::uint32_t instructions{};
-    std::uint32_t last_issue{};
     std::uint32_t ram_packets{};
   };
 
-  [[nodiscard]] ApplicationProgress run_application_window(sharc::Core &core, Window grant);
-  void commit_application_window();
-  void abort_application_window() noexcept;
+  [[nodiscard]] ApplicationProgress run_native_until(sharc::Core &core, Window grant);
   void age_application_foreground(std::uint32_t clocks);
 
 private:
-  friend struct PairedRamGrantFixture;
+  friend struct SharcOwnerFixture;
 
   [[nodiscard]] bool settled_application_core(const sharc::Core &core,
                                               unsigned int transport,
@@ -100,13 +97,15 @@ private:
     std::uint64_t value;
   };
 
-  struct RamWindow {
+  struct RamPacket {
     const sharc::Core &core;
     std::optional<sharc::IoInstruction> packet;
     std::uint32_t packets{};
   };
 
   void bind_word(InstructionWord word);
+  [[nodiscard]] sharc::RunResult run_effect(sharc::Core &core, std::uint64_t interval);
+  void begin_clock_access();
   [[nodiscard]] bool prepare_ram_access(std::uint32_t address);
   void check_bound_data_width(SharcAccess access) const;
   static bool read(void *owner,
@@ -126,7 +125,9 @@ private:
   std::vector<SharcWordBank> native_banks_;
   SharcClock clock_{{.configuration = 0, .input_stable = true, .reset_settled = true}};
   std::exception_ptr device_fault_;
-  RamWindow *ram_window_{};
+  RamPacket *ram_packet_{};
+  sharc::Core *effect_core_{};
+  std::uint64_t effect_start_{};
   std::optional<sharc::DeferredArithmeticLoop> foreground_loop_;
   std::optional<unsigned int> application_transport_;
   std::uint32_t sport_entry_{};

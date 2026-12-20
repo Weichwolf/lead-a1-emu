@@ -82,14 +82,14 @@ void words_crossing_physical_mappings() {
   memory.write({.address = normal + 1}, second_word);
   require(read(memory, normal, SharcWidth::normal32) == first_word);
   require(read(memory, normal + 1, SharcWidth::normal32) == second_word);
-  memory.begin_ram_window(2);
+  memory.begin_instruction();
   memory.write({.address = normal}, second_word);
   require(read(memory, short_word + 1, SharcWidth::short16) == replacement_high);
-  memory.abort_ram_window();
+  memory.abort_instruction();
   require(read(memory, normal, SharcWidth::normal32) == first_word);
 }
 
-void word_journal_packet_and_window() {
+void word_journal_packet() {
   lead_a1::SharcMemory memory;
   memory.map({.bank = 0, .halfwords = 2, .name = "word"});
   const lead_a1::SharcAccess word{.address = 0x80000};
@@ -99,7 +99,6 @@ void word_journal_packet_and_window() {
   constexpr auto mixed_word = 0x334499a9U;
   memory.write(low, initial_low);
 
-  memory.begin_ram_window(3);
   memory.begin_instruction();
   memory.write(word, first_word);
   memory.commit_instruction();
@@ -108,18 +107,7 @@ void word_journal_packet_and_window() {
   require(memory.read(word) == mixed_word);
   memory.abort_instruction();
   require(memory.read(word) == first_word);
-  memory.write(low, written_low);
-  rejected([&] { memory.write(word, second_word); }, "window write journal full");
-  require(memory.read(word) == mixed_word);
-  memory.abort_ram_window();
-  require(memory.read(low) == initial_low);
-  rejected([&] { static_cast<void>(memory.read(word)); }, "Unknown");
-
-  memory.begin_ram_window(2);
-  memory.begin_instruction();
   memory.write(word, second_word);
-  memory.commit_instruction();
-  memory.commit_ram_window();
   constexpr auto words_per_packet = 16U;
   memory.begin_instruction();
   for (auto store = 0U; store < words_per_packet; ++store) { memory.write(word, store); }
@@ -339,7 +327,7 @@ int main() {
   try {
     golden_boot_packing();
     words_crossing_physical_mappings();
-    word_journal_packet_and_window();
+    word_journal_packet();
     extended_knowledge_and_rotations();
     geometry();
     transactions_and_iop();

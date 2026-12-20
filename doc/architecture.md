@@ -61,9 +61,9 @@ Isolated replays use the two original OS SPI streams with supplied timing. They 
 The startup profile uses ARM base cycles for the shared timeline. It models one ARM cycle per nominal DSP core cycle, eight per DSP input clock during PLL bypass, and a three-cycle interval between eligible SPI DMA grants. The application PCG receives CLKIN from the settled PLL ratio and PCLK at half the DSP core rate. The VM starts their logical phases low at the application handoff. In the isolated transport 0 replay, the original release path enables PCG A and B and produces clock/frame periods of 72/4,608 and 12/4,608 DSP core clocks, respectively. [SHARC startup adapter](../src/vi/dsp/sharc_startup.cpp) · [MCU board I/O](../src/vi/board/mcu_startup_io.cpp)
 
 The original SRU configuration establishes the routes between the DSP DMA
-buffers, ARM EDMA and the DAC. The VM projects whole-word completion from
-that configuration. Bit-edge processing for the authored link comparison is
-compiled into the serial regression test only. [Word transport](../src/vi/dsp/board/sharc_serial_link.cpp) · [Processor links](processor-links.txt)
+buffers, ARM EDMA and the digital PCM output. The VM derives the delivery
+time from the configured word and frame formats. The serial regression
+test has an independent pin reference for comparison. [Word transport](../src/vi/dsp/board/sharc_serial_link.cpp) · [Processor links](processor-links.txt)
 
 Transport 1's SPORT0 DMA request follows the programmed PICR route to P6. At a DSP boundary the core latches the request, enters the uploaded native vector and preserves the interrupted VISA PC. The adapter prepares the foreground loop and the current interrupt-handler ranges with their MODE1 contexts. The handler switches banks and compares the producer index from IDP with its consumer cursor in `I0`. The original initializer establishes that cursor by writing `B0`, which also loads `I0` in the same bank. If the SPORT0 A chain-pointer read arrives during a TCB load, the VM holds the response until the DMA installs the next pointer. [SHARC startup adapter](../src/vi/dsp/sharc_startup.cpp) · [VM execution coverage](coverage.txt)
 
@@ -75,17 +75,17 @@ interrupt, input or read response when it cannot make progress.
 
 Blofeld's DSP native loop and `Coupling` are the runtime reference. The caller
 admits work through the exclusive published peer boundary and delivers changed
-effects with their timestamps. The current Lead A1 VM has two SHARC worker
-threads and concurrent certified ARM and private SHARC intervals. It still
-uses central grants for other paths. Those grants are being replaced with
-independent owner execution. The original replay remains the authority for
-PCM and publication order. [Blofeld owner loop](https://github.com/Weichwolf/blofeld-emu/blob/92f699f27aabe1c1b034c7702e7319c12d699e62/src/vi/dsp/execute.cpp#L127-L222) · [Blofeld peer publication](https://github.com/Weichwolf/blofeld-emu/blob/92f699f27aabe1c1b034c7702e7319c12d699e62/src/vi/io/coupling.cpp#L302-L348)
+effects with their timestamps. Each SHARC execution owner publishes its
+private progress separately. During a scheduled TDM word ARM can run up to
+the next McASP publication. An earlier ARM MMIO operation observes the
+other owners at the operation's issue time.
+Validate PCM and publication order with the original replay. [Blofeld owner loop](https://github.com/Weichwolf/blofeld-emu/blob/92f699f27aabe1c1b034c7702e7319c12d699e62/src/vi/dsp/execute.cpp#L127-L222) · [Blofeld peer publication](https://github.com/Weichwolf/blofeld-emu/blob/92f699f27aabe1c1b034c7702e7319c12d699e62/src/vi/io/coupling.cpp#L302-L348)
 
 The direct serial schedule projects word starts and final samples from the
 configured PCG edges and DAI routes. Each SPORT transmitter takes its word
 from its own DMA buffer and each receiver commits the completed word through
-its own DMA fabric. The McASP path keeps FIFO and control deadlines. The DAC
-receives timestamped stereo halves from SPORT2. A CS3 strobe resolves the
+its own DMA fabric. The McASP path keeps FIFO and control deadlines. The PCM
+sink receives timestamped stereo halves from SPORT2. A CS3 strobe resolves the
 shared pad enables from the sampled SPORT state before publishing a PDAP byte.
 Clock, routing, IRQ and RAM changes bound the open grant. Unsupported
 production routes stop with execution context. Production acceptance
@@ -101,9 +101,9 @@ and long views retain their part of the same physical word data.
 At application handoff, the native PM and DM read views bind the largest
 fully known normal-word range of each physical mapping. They share the
 owner's SRAM bytes with DMA and the other views. Owner callbacks retain
-writes for code-alias checks and rollback. Stores update the owner-local
-backing in issue order, and the journal restores previous words if the grant
-is discarded. Changing the width of a bound bank requires a new layout.
+writes for code-alias checks and instruction retirement. Stores update the
+owner-local backing in issue order. A failed instruction restores its own
+writes. Changing the width of a bound bank requires a new layout.
 
 Compare the four-note capture against the recorded original PCM and effect
 trace. Use identical local OS and EEPROM inputs. Capture names must be fresh.
@@ -115,7 +115,7 @@ cmp "$expected_pcm" "$capture"
 cmp "$expected_trace" "$trace"
 ```
 
-For throughput, omit the optional trace path and use a fresh DAC capture name.
+For throughput, omit the optional trace path and use a fresh PCM capture name.
 The fixture reports elapsed time after readiness. Measure cold preparation and
 warm startup separately.
 

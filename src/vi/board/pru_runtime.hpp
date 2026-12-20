@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <vector>
 
 namespace lead_a1 {
 
@@ -43,19 +44,22 @@ public:
   [[nodiscard]] std::optional<std::uint16_t> running_pc(std::uint64_t through) const noexcept;
 
   [[nodiscard]] bool needs_clock() const noexcept;
-  [[nodiscard]] bool park_poll(std::uint64_t first);
+  [[nodiscard]] std::optional<std::uint64_t> next_publication(std::uint64_t first);
 
   [[nodiscard]] bool parked() const noexcept { return poll_.has_value(); }
 
-  void settle_poll(std::uint64_t through);
+  void settle(std::uint64_t through);
 
-  void cancel_poll() noexcept { poll_.reset(); }
+  void invalidate() noexcept;
 
-  [[nodiscard]] std::optional<std::uint64_t> wake_poll(std::uint64_t through);
-  void tick();
+  [[nodiscard]] std::optional<std::uint64_t> publish_input(std::uint64_t through);
+  [[nodiscard]] bool execute_publication(std::uint64_t timestamp);
 
 private:
   [[nodiscard]] std::uint32_t host_input() const;
+  [[nodiscard]] bool park_poll(std::uint64_t first);
+  void settle_poll(std::uint64_t through);
+  void settle_registers(std::uint64_t through);
 
   struct RamPort {
     PruRam &ram;
@@ -79,6 +83,11 @@ private:
   PruSystemRam system_ram_{};
   PruCore core_;
   std::optional<Poll> poll_;
+  PruCore predicted_;
+  std::vector<std::uint16_t> register_pcs_;
+  std::uint64_t register_first_{};
+  std::size_t register_settled_{};
+  std::uint32_t register_input_{};
 };
 
 }

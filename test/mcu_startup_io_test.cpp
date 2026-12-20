@@ -1827,7 +1827,7 @@ void check_pru_clocked_host_event() {
               board.periodic_dispatches().pru == active_dispatches &&
               io.write(io.owner, set_event, word_bytes, 7),
           "PRU1 changed its wait phase or refused event publication");
-  require(board.next_event_cycle() == wake_after + 1, "PRU1 wake missed its next issue clock");
+  require(board.next_event_cycle() == wake_after + 4, "PRU1 wake missed the first bus publication");
   board.arm_boundary(wake_after + 1);
   require(read(pru1_status) == 0 && read(hipir1) == 7,
           "The event reached the PRU before its next input test");
@@ -1879,7 +1879,7 @@ void check_pru_instruction_ram_end() {
   board.arm_boundary(5);
   const auto &fault = board.fault();
   if (!fault) { throw std::runtime_error("PRU1 ran outside instruction RAM"); }
-  require(fault->operation == "PRU clock event" && fault->access.address == pru1_iram &&
+  require(fault->operation == "PRU publication" && fault->access.address == pru1_iram &&
               fault->cause != nullptr,
           "The first out-of-range fetch was not attributed to PRU1");
   try {

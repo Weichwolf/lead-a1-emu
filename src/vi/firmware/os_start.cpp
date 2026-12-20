@@ -163,7 +163,7 @@ public:
     if (!started_ && foreground_entered_ && board_.mcasp_streaming() &&
         original_midi_listener(ram)) {
       callbacks_->start(callbacks_->owner);
-      board_.bind_dac(callbacks_->owner, callbacks_->frame);
+      board_.bind_pcm(callbacks_->owner, callbacks_->frame);
       started_ = true;
       std::clog << "OS 1.36 foreground and MIDI listener ready at board cycle " << cycles;
       append_sharc_state(std::clog, processors.dsps);
@@ -171,7 +171,7 @@ public:
       if (board_.direct_serial_words() != 0) {
         std::clog << "Direct serial at readiness words=" << board_.direct_serial_words()
                   << " pin_dispatches=" << board_.sharc_reference_serial_dispatches()
-                  << " longest_native_grant=" << board_.longest_paired_native_grant() << '\n';
+                  << " longest_native_interval=" << board_.longest_native_interval() << '\n';
       }
       std::clog << std::flush;
     }
@@ -190,9 +190,9 @@ private:
   bool started_{};
 };
 
-bool arm_grant_can_continue(const armv5::RunResult &result,
-                            const McuStartupIo &io,
-                            armv5::InterruptLines lines) {
+bool arm_interval_can_continue(const armv5::RunResult &result,
+                               const McuStartupIo &io,
+                               armv5::InterruptLines lines) {
   if (result.execution != armv5::ExecutionState::ready &&
       result.execution != armv5::ExecutionState::yielded) {
     return false;
@@ -256,6 +256,7 @@ void run_os(std::span<const char> bundle, std::optional<OsHostIo> host, EepromIn
   NativeProcessors processors(ram.memory(), io.callbacks(), {});
   auto &mcu = processors.mcu;
   io.bind_core(mcu);
+
   io.bind_dsps(processors.dsps);
   io.bind_pru_system_ram(ram.pru_system_ram());
   io.bind_mcasp_dma(ram.memory().regions);
@@ -266,49 +267,52 @@ void run_os(std::span<const char> bundle, std::optional<OsHostIo> host, EepromIn
   std::uint32_t variant = 0;
   static_cast<void>(mcu.install(image, variant));
   bool irq_prepared = false;
-  constexpr std::uint64_t quantum = 100'000;
   std::uint64_t arm_bus_wait{};
-  while (true) {
-    const auto &state = mcu.state();
-    auto cycles = state.progress.base_cycles + arm_bus_wait;
-    io.arm_boundary(cycles);
-    if (io.fault()) { fail(processors, variant, io); }
-    if (const auto completion = io.cs3_write_completion()) {
-      // The MMIO store has yielded. Advance peripheral clocks through the
-      // asynchronous bus transfer before ARM can issue another access.
-      io.arm_boundary(*completion);
-      arm_bus_wait += *completion - cycles;
-      cycles = *completion;
+  try {
+    while (true) {
+      const auto &state = mcu.state();
+      auto cycles = state.progress.base_cycles + arm_bus_wait;
+      io.arm_boundary(cycles);
       if (io.fault()) { fail(processors, variant, io); }
-    }
-    host_session.poll(ram, processors, cycles);
-    const auto lines = io.interrupt_lines();
-    if (const auto request = io.ready_interrupt(lines)) {
-      if (!irq_prepared) {
-        // The guest has installed its vector and the SRAM callback code is available.
-        image = prepare_os_irq(ram.arm_memory(), profile);
-        static_cast<void>(mcu.install(image, variant));
-        irq_prepared = true;
+      if (const auto completion = io.cs3_write_completion()) {
+        // The MMIO store has yielded. Advance peripheral clocks through the
+        // asynchronous bus transfer before ARM can issue another access.
+        io.arm_boundary(*completion);
+        arm_bus_wait += *completion - cycles;
+        cycles = *completion;
+        if (io.fault()) { fail(processors, variant, io); }
       }
-      mcu.interrupt(*request);
-      continue;
+      host_session.poll(ram, processors, cycles);
+      const auto lines = io.interrupt_lines();
+      if (const auto request = io.ready_interrupt(lines)) {
+        if (!irq_prepared) {
+          // The guest has installed its vector and the SRAM callback code is available.
+          image = prepare_os_irq(ram.arm_memory(), profile);
+          static_cast<void>(mcu.install(image, variant));
+          irq_prepared = true;
+        }
+        mcu.interrupt(*request);
+        continue;
+      }
+      const auto deadline = io.next_arm_event_cycle();
+      const auto arm_now = state.progress.base_cycles;
+      const auto grant = deadline ? *deadline - arm_bus_wait
+                                  : std::numeric_limits<std::uint64_t>::max() - arm_bus_wait;
+      io.publish_arm_interval(arm_now, grant);
+      // The calendar bounds new device events. MMIO that changes interrupt
+      // delivery yields so the next grant can sample the lines again.
+      const auto result = mcu.run_until(grant, lines);
+      if (result.execution == armv5::ExecutionState::transfer) {
+        variant = mcu.state().transition.destination_variant;
+        static_cast<void>(mcu.install(image, variant));
+      } else if (!arm_interval_can_continue(result, io, lines)) {
+        io.drain_sharc_owners();
+        fail(processors, variant, io);
+      }
     }
-    const auto deadline = io.next_arm_event_cycle();
-    const auto arm_now = state.progress.base_cycles;
-    const auto safe_quantum =
-        std::min(quantum, std::numeric_limits<std::uint64_t>::max() - arm_now);
-    const auto grant = deadline ? *deadline - arm_bus_wait : arm_now + safe_quantum;
-    io.publish_arm_grant(arm_now, grant);
-    // The calendar bounds new device events. MMIO that changes interrupt
-    // delivery yields so the next grant can sample the lines again.
-    const auto result =
-        deadline || lines.irq || lines.fiq ? io.run_arm_until(grant, lines) : mcu.run(quantum);
-    if (result.execution == armv5::ExecutionState::transfer) {
-      variant = mcu.state().transition.destination_variant;
-      static_cast<void>(mcu.install(image, variant));
-    } else if (!arm_grant_can_continue(result, io, lines)) {
-      fail(processors, variant, io);
-    }
+  } catch (...) {
+    io.drain_sharc_owners();
+    throw;
   }
 }
 

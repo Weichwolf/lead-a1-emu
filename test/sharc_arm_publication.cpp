@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "host/arm_native.hpp"
-#include "vi/board/audio_clock.hpp"
 #include "vi/board/mcu_startup_io.hpp"
 #include "vi/mcu/gpio.hpp"
 #include "vi/mcu/pll_reset_status.hpp"
@@ -12,50 +11,32 @@
 #include <cstdint>
 #include <exception>
 #include <iostream>
-#include <optional>
-#include <sharc/core.hpp>
 #include <stdexcept>
 
 namespace lead_a1 {
 
-struct PairedArmGrantFixture {
+struct PairedArmIntervalFixture {
   static void allow(McuStartupIo &board, std::uint64_t before) {
     // Supply the exclusive cut that the two DSPs would publish.
-    board.quiet_sharc_cut_ = before;
+    board.arm_io_deadline_ = before;
   }
 
   static bool stopped_at(const McuStartupIo &board, std::uint64_t cycle) {
-    return board.arm_cycles_ == cycle && !board.quiet_sharc_cut_;
+    return board.arm_cycles_ == cycle && !board.arm_io_deadline_;
   }
 
   static bool mcasp_service_due(const McuStartupIo &board) { return board.mcasp_service_due_; }
 
   static void service_mcasp(McuStartupIo &board) { board.service_mcasp(); }
 
-  static void
-  allow_paired(McuStartupIo &board, std::array<sharc::Core, 2> &dsps, std::uint64_t before) {
-    board.bind_dsps(dsps);
-    const DspCadence cadence({.numerator = 1});
-    board.pending_sharc_pair_ = McuStartupIo::PendingSharcPair{
-        .window = {.before = before,
-                   .advances = {{{.source = 0, .events = 1, .last = before - 1, .next = before}}},
-                   .cadences = {cadence, cadence}},
-        .initial = {dsps[0].save(), std::nullopt},
-        .progress = {}};
-    allow(board, before);
-  }
-
-  static void allow_gpio(McuStartupIo &board,
-                         std::array<sharc::Core, 2> &dsps,
-                         GpioSample sample,
-                         std::uint64_t before) {
+  static void allow_gpio(McuStartupIo &board, GpioSample sample, std::uint64_t before) {
     constexpr unsigned int handshake_bank = 3;
-    allow_paired(board, dsps, before);
+    allow(board, before);
     board.gpio_.sample(handshake_bank, sample);
   }
 
   static bool retains_sharc_grant(const McuStartupIo &board, std::uint64_t before) {
-    return board.pending_sharc_pair_.has_value() && board.quiet_sharc_cut_ == before;
+    return board.arm_io_deadline_ == before;
   }
 };
 
@@ -139,15 +120,15 @@ void check_early_access(const armv5::NativeImage &native,
   const auto bus_wait = issue - callback_offset;
   board.arm_boundary(bus_wait);
   require(board.next_event_cycle() == timer_match, "First compare changed phase");
-  PairedArmGrantFixture::allow(board, arm_cut);
-  board.publish_arm_grant(0, arm_cut - bus_wait);
+  PairedArmIntervalFixture::allow(board, arm_cut);
+  board.publish_arm_interval(0, arm_cut - bus_wait);
 
   const auto result = core.run_until(arm_cut - bus_wait);
   require(result.execution == armv5::ExecutionState::yielded && result.progress.instructions == 3 &&
               core.registers().r[2] == 0,
           "The ARM ran another instruction after the bus observer");
   require(core.registers().r[0] == expected && !board.fault() &&
-              PairedArmGrantFixture::stopped_at(board, issue),
+              PairedArmIntervalFixture::stopped_at(board, issue),
           "The ARM callback did not see the board at its issue timestamp");
   require(board.next_event_cycle() == timer_match && board.periodic_dispatches().auxclk == 0,
           "The early callback moved the scheduled compare or dispatched a timer tick");
@@ -184,9 +165,10 @@ void check_mcasp_dma_publication() {
     return result;
   };
   write(fifo_control, fifo_enabled_32_words);
-  require(PairedArmGrantFixture::mcasp_service_due(board), "The FIFO write did not publish work");
-  PairedArmGrantFixture::service_mcasp(board);
-  require(level() == 0 && !PairedArmGrantFixture::mcasp_service_due(board),
+  require(PairedArmIntervalFixture::mcasp_service_due(board),
+          "The FIFO write did not publish work");
+  PairedArmIntervalFixture::service_mcasp(board);
+  require(level() == 0 && !PairedArmIntervalFixture::mcasp_service_due(board),
           "A disabled EDMA channel retained polling work or modified the FIFO");
 
   constexpr unsigned int index_shift = 16;
@@ -199,12 +181,12 @@ void check_mcasp_dma_publication() {
     parameter += word_bytes;
   }
   write(event_enable_set, transmit_event);
-  require(PairedArmGrantFixture::mcasp_service_due(board), "EDMA enable did not publish work");
-  PairedArmGrantFixture::service_mcasp(board);
-  require(PairedArmGrantFixture::mcasp_service_due(board) && level() == frame_words,
+  require(PairedArmIntervalFixture::mcasp_service_due(board), "EDMA enable did not publish work");
+  PairedArmIntervalFixture::service_mcasp(board);
+  require(PairedArmIntervalFixture::mcasp_service_due(board) && level() == frame_words,
           "The first EDMA transfer did not publish the remaining request");
-  PairedArmGrantFixture::service_mcasp(board);
-  require(level() == fifo_words && !PairedArmGrantFixture::mcasp_service_due(board),
+  PairedArmIntervalFixture::service_mcasp(board);
+  require(level() == fifo_words && !PairedArmIntervalFixture::mcasp_service_due(board),
           "The second transfer did not fill the FIFO and retire its request");
 }
 
@@ -213,7 +195,6 @@ void check_gpio_input(const armv5::NativeImage &native, Code code, bool known) {
   constexpr std::uint16_t all_pins = 0xffff;
   const auto sample = known ? GpioSample{.value = ready_flags, .known = all_pins} : GpioSample{};
   McuStartupIo board(PllResetCause::power_on);
-  std::array<sharc::Core, 2> dsps;
   const std::array regions{armv5::Memory::Region{
       .address = entry, .bytes = code, .writable = false, .executable = true}};
   armv5::Core core({.regions = regions}, board.callbacks());
@@ -223,48 +204,50 @@ void check_gpio_input(const armv5::NativeImage &native, Code code, bool known) {
   registers.r[1] = sharc_gpio_input;
   core.set_registers(registers);
   board.bind_core(core);
-  PairedArmGrantFixture::allow_gpio(board, dsps, sample, arm_cut);
+  PairedArmIntervalFixture::allow_gpio(board, sample, arm_cut);
   constexpr std::uint64_t instructions = 4;
-  board.publish_arm_grant(0, instructions);
+  board.publish_arm_interval(0, instructions);
 
   const auto result = core.run(instructions);
   if (known) {
-    require(result.execution == armv5::ExecutionState::ready &&
-                result.progress.instructions == instructions &&
-                core.registers().r[0] == ready_flags && core.registers().r[2] == next_value &&
-                !board.fault() && PairedArmGrantFixture::retains_sharc_grant(board, arm_cut),
-            "The stable GPIO sample did not preserve the paired grant and ARM continuation");
+    require(result.execution == armv5::ExecutionState::yielded &&
+                core.registers().r[0] == ready_flags && !board.fault() &&
+                PairedArmIntervalFixture::stopped_at(board, callback_offset),
+            "A GPIO observation did not publish the SHARC inputs at the ARM issue time");
   } else {
     require(result.execution == armv5::ExecutionState::fault && board.fault() &&
-                PairedArmGrantFixture::stopped_at(board, callback_offset) &&
-                !PairedArmGrantFixture::retains_sharc_grant(board, arm_cut),
+                PairedArmIntervalFixture::stopped_at(board, callback_offset) &&
+                !PairedArmIntervalFixture::retains_sharc_grant(board, arm_cut),
             "Unknown GPIO input did not take the ordinary synchronized fault path");
   }
 }
 
-void check_i2c_status(const armv5::NativeImage &native, Code code, std::uint32_t address) {
-  constexpr std::uint32_t reset_status = 0x410;
+struct StatusRegister {
+  std::uint32_t address;
+  std::uint32_t reset;
+};
+
+void check_controller_status(const armv5::NativeImage &native, Code code, StatusRegister status) {
   constexpr std::uint64_t instructions = 4;
   McuStartupIo board(PllResetCause::power_on);
-  std::array<sharc::Core, 2> dsps;
   const std::array regions{armv5::Memory::Region{
       .address = entry, .bytes = code, .writable = false, .executable = true}};
   armv5::Core core({.regions = regions}, board.callbacks());
   static_cast<void>(core.install(native, 0));
   core.reset(entry);
   auto registers = core.registers();
-  registers.r[1] = address;
+  registers.r[1] = status.address;
   core.set_registers(registers);
   board.bind_core(core);
-  PairedArmGrantFixture::allow_paired(board, dsps, arm_cut);
-  board.publish_arm_grant(0, instructions);
+  PairedArmIntervalFixture::allow(board, arm_cut);
+  board.publish_arm_interval(0, instructions);
 
   const auto result = core.run(instructions);
   require(result.execution == armv5::ExecutionState::ready &&
               result.progress.instructions == instructions &&
-              core.registers().r[0] == reset_status && core.registers().r[2] == next_value &&
-              !board.fault() && PairedArmGrantFixture::retains_sharc_grant(board, arm_cut),
-          "The I2C status read ended the independent SHARC grant");
+              core.registers().r[0] == status.reset && core.registers().r[2] == next_value &&
+              !board.fault() && PairedArmIntervalFixture::retains_sharc_grant(board, arm_cut),
+          "The controller status read ended the independent SHARC grant");
 }
 
 }
@@ -283,7 +266,15 @@ int main() try {
   lead_a1::check_gpio_input(halfword_native, halfword, true);
   lead_a1::check_gpio_input(halfword_native, halfword, false);
   constexpr std::array<std::uint32_t, 2> i2c_status{0x01c22008, 0x01e28008};
-  for (const auto address : i2c_status) { lead_a1::check_i2c_status(native, bytes, address); }
+  for (const auto address : i2c_status) {
+    constexpr std::uint32_t i2c_reset_status = 0x410;
+    lead_a1::check_controller_status(
+        native, bytes, {.address = address, .reset = i2c_reset_status});
+  }
+  constexpr auto spi_buffer_high = 0x01c41042;
+  constexpr std::uint32_t spi_reset_status = 0x8000;
+  lead_a1::check_controller_status(
+      halfword_native, halfword, {.address = spi_buffer_high, .reset = spi_reset_status});
 } catch (const std::exception &error) {
 
   std::cerr << error.what() << '\n';

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "app/jack_dac_capture.hpp"
 
-#include "vi/board/dac_serial.hpp"
+#include "vi/board/pcm_output.hpp"
 
 #include <bit>
 #include <cstdint>
@@ -28,12 +28,12 @@ JackDacCapture::JackDacCapture(const std::filesystem::path &path, Capacity capac
   if (!stream_) { throw std::runtime_error("Cannot create a new DAC capture file"); }
 }
 
-void JackDacCapture::receive(const DacSerialFrame &frame) noexcept {
+void JackDacCapture::receive(const PcmOutputFrame &frame) noexcept {
   if (size_ == records_.size()) {
     overflow_ = true;
     return;
   }
-  records_[size_++] = {.last_edge = little_endian(frame.low.last_edge),
+  records_[size_++] = {.completed_at = little_endian(frame.low.completed_at),
                        .words = {little_endian(frame.high.words[0]),
                                  little_endian(frame.low.words[0]),
                                  little_endian(frame.high.words[1]),

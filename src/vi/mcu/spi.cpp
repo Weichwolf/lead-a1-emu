@@ -14,7 +14,6 @@ namespace {
 
 constexpr std::uint32_t format_base = 0x50;
 constexpr std::uint32_t format_end = 0x60;
-constexpr std::uint32_t buffer_offset = 0x40;
 constexpr std::uint32_t vector_offset = 0x64;
 constexpr std::uint32_t half_mask = 0xffff;
 constexpr unsigned int byte_bits = 8;
@@ -102,7 +101,7 @@ std::uint32_t read_word(SpiState &state, Register reg) {
     case clear_offset: return state.pin_output;
     case data0_offset: return state.data0;
     case data1_offset: return state.data1;
-    case buffer_offset: {
+    case Spi::buffer_offset: {
       const auto value = buffer(state);
       if ((requested & half_mask) != 0) { detail::spi_consume(state); }
       return value;
@@ -346,6 +345,11 @@ std::uint64_t Spi::read(MemoryAccess access) {
   }
   const auto reg = decode(access);
   return (read_word(working(), reg) >> reg.shift) & reg.mask;
+}
+
+std::optional<std::uint16_t> Spi::stable_buffer_status() const noexcept {
+  if (pending_ || !power_.clock_enabled || power_.reset_asserted) { return {}; }
+  return static_cast<std::uint16_t>(buffer(current_) >> std::numeric_limits<std::uint16_t>::digits);
 }
 
 void Spi::write(MemoryAccess access, std::uint64_t value) {

@@ -2,7 +2,7 @@
 #include "host/audio/dac_pcm.hpp"
 #include "host/macos/audio/output.hpp"
 #include "host/macos/audio/pcm_buffer.hpp"
-#include "vi/board/dac_serial.hpp"
+#include "vi/board/pcm_output.hpp"
 
 #include <algorithm>
 #include <array>
@@ -21,7 +21,7 @@
 namespace {
 
 void check_buffer() {
-  lead_a1::DacSerialFrame dac{};
+  lead_a1::PcmOutputFrame dac{};
   constexpr std::array<std::uint32_t, 2> left_words{0x400000ff, 0x200000ff};
   constexpr std::array<std::uint32_t, 2> right_words{0xc00000ff, 0xe00000ff};
   dac.high.words = left_words;

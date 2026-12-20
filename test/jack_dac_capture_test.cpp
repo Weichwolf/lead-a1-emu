@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "app/jack_dac_capture.hpp"
-#include "vi/board/dac_serial.hpp"
+#include "vi/board/pcm_output.hpp"
 
 #include <algorithm>
 #include <array>
@@ -20,9 +20,9 @@
 
 namespace {
 
-constexpr lead_a1::DacSerialFrame frame{
-    .high = {.words = {0x89abcdef, 0x76543210}, .last_edge = 19},
-    .low = {.words = {0x01234567, 0xfedcba98}, .last_edge = 0x0102030405060708ULL}};
+constexpr lead_a1::PcmOutputFrame frame{
+    .high = {.words = {0x89abcdef, 0x76543210}, .completed_at = 19},
+    .low = {.words = {0x01234567, 0xfedcba98}, .completed_at = 0x0102030405060708ULL}};
 
 void check(bool result, const char *message) {
   if (!result) { throw std::runtime_error(message); }

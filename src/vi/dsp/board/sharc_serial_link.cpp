@@ -82,6 +82,18 @@ std::optional<bool> SharcApplicationIo::published_mcasp_clock() const noexcept {
   return word_pcg_[pcg_b].clock;
 }
 
+std::optional<std::uint32_t> SharcApplicationIo::mcasp_word_publication_in() const {
+  if (!paired_tdm_frame_) {
+    constexpr unsigned int pcg_b = 1;
+    if (!tdm_words_enabled_ || tdm_word_route_dirty_) { return {}; }
+    return quiet_frame_prefix(pcg_b, true, std::numeric_limits<std::uint32_t>::max());
+  }
+  const auto &frame = *paired_tdm_frame_;
+  const auto &word = frame.boundaries[frame.slot];
+  const auto next = frame.clock <= word.transmit_start ? word.transmit_start : word.complete;
+  return next - frame.clock;
+}
+
 void SharcApplicationIo::start_serial_dma(SharcControl &control,
                                           SharcSpi &spi,
                                           const SharcMemoryBusState &bus,
@@ -319,11 +331,20 @@ std::uint32_t SharcApplicationIo::quiet_word_serial_clocks(const SharcApplicatio
   constexpr unsigned int unused_first_sport = 3;
   if (!serial_dma_ || !peer.serial_dma_ || !source_clock_ || !peer.source_clock_ ||
       tdm_word_route_dirty_ || peer.tdm_word_route_dirty_ || external.mcasp_quiet == nullptr ||
-      external.mcasp_clock == nullptr || !external.mcasp_quiet(external.owner) ||
-      !tdm_words_enabled_ || !power_.enabled(SharcClockGate::dai) ||
-      !peer.power_.enabled(SharcClockGate::dai) || !mcasp_word_routes(peer) || !dac_word_routes() ||
-      !sports_[dac_sport].stereo32_settled() || !sports_[unused_first_sport].serial_disabled()) {
+      external.mcasp_clock == nullptr || !tdm_words_enabled_ ||
+      !power_.enabled(SharcClockGate::dai) || !peer.power_.enabled(SharcClockGate::dai) ||
+      !mcasp_word_routes(peer) || !dac_word_routes() || !sports_[dac_sport].stereo32_settled() ||
+      !sports_[unused_first_sport].serial_disabled()) {
     return 0;
+  }
+  if (!external.mcasp_quiet(external.owner)) {
+    constexpr unsigned int pcg_b = 1;
+    if (external.mcasp_waiting_for_rise == nullptr ||
+        !external.mcasp_waiting_for_rise(external.owner)) {
+      return 0;
+    }
+    limit = static_cast<std::uint32_t>(
+        std::min<std::uint64_t>(limit, before_word_control_sample(pcg_b)));
   }
   const auto before_serial = quiet_tdm_word_prefix(quiet_dac_word_prefix(limit));
   const auto first = serial_dma_->quiet_prefix(before_serial);
@@ -449,22 +470,30 @@ void SharcApplicationIo::advance_paired_dma(SharcApplicationIo &peer) {
   peer.serial_dma_->tick();
 }
 
+std::uint64_t SharcApplicationIo::before_word_control_sample(unsigned int unit) const {
+  const auto now = pcg_.signals(unit).clock;
+  if (!source_clock_ || !word_pcg_[unit].clock || !now ||
+      (word_pcg_[unit].clock == false && now == true)) {
+    return 0;
+  }
+  const auto wave = pcg_.settled_edges(unit, false);
+  const auto next = wave ? source_clock_->sample_of(*wave, true, 0) : std::nullopt;
+  return next.value_or(0);
+}
+
 std::uint32_t SharcApplicationIo::quiet_word_control_prefix(const SharcApplicationIo &peer,
                                                             std::uint32_t limit) const {
   constexpr unsigned int pcg_a = 0;
   constexpr unsigned int pcg_b = 1;
-  const auto before_sample = [&](unsigned int unit) -> std::uint32_t {
-    const auto now = pcg_.signals(unit).clock;
-    if (word_pcg_[unit].clock == false && now == true) { return 0; }
-    const auto wave = pcg_.settled_edges(unit, false);
-    const auto next = wave ? source_clock_->sample_of(*wave, true, 0) : std::nullopt;
-    return next ? static_cast<std::uint32_t>(std::min<std::uint64_t>(limit, *next)) : 0;
-  };
-  if (sports_[dac_sport].word_control_sample_pending()) { limit = before_sample(pcg_a); }
+  if (sports_[dac_sport].word_control_sample_pending()) {
+    limit = static_cast<std::uint32_t>(
+        std::min<std::uint64_t>(limit, before_word_control_sample(pcg_a)));
+  }
   for (unsigned int port = 0; port < sport_count; ++port) {
     if ((port != dac_sport && sports_[port].word_control_sample_pending()) ||
         peer.sports_[port].word_control_sample_pending()) {
-      return before_sample(pcg_b);
+      return static_cast<std::uint32_t>(
+          std::min<std::uint64_t>(limit, before_word_control_sample(pcg_b)));
     }
   }
   return limit;
