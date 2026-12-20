@@ -2086,11 +2086,23 @@ ID  State    Current evidence / remaining work
              slot start, first falling sample and last sample. The
              authored 12-slot replay compares both receive RAM banks and
              every ordered DMA completion tick against the pin route.
-             It checks the first possible effect of a posted receiver
-             route change. A separate original-firmware diagnostic
+             It covers the firmware's redundant data selections on
+             transmitting and inactive ports and checks the first
+             possible effect of a posted receiver route change.
+             A separate original-firmware diagnostic
              observes CCLK positions 0, 6 and 378 in the 384-CCLK slots
-             before readiness and during playback. The full original
-             word-route replay is pending.
+             before readiness and during playback. The prepared-cache
+             macOS four-note diagnostic with local core compiler settings
+             executes 49,238 inter-SHARC word slots
+             through startup and 98,314 after readiness. All 8,192 stamped
+             DAC frames, 27 UART1 bytes and readiness match the reference.
+             Rendering takes 273.103 s (0.000624917x). Startup takes
+             349.620 s with concurrent build activity. Render reference
+             serial dispatches fall from 28,051,146 to 27,901,477. The
+             shared SPORT2/3 and McASP path still dispatches bit edges.
+             The workload matrix verifies idle silence and records the
+             word slot counts. Blofeld's SMF parser verifies the ordered
+             messages and cutoff of all eight exports at 48 and 44.1 kHz.
              On macOS, ORC links the prepared SHARC objects through one
              materialization worker. The link-only check resolves all 423
              objects from the image that exhausted the SHARC worker's stack
