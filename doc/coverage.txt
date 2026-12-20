@@ -50,16 +50,18 @@ Each item records the current evidence and the remaining acceptance work.
    Qualify full firmware USB-MIDI and Sound Manager separately.
 
 5. Audio and performance — partial
-   VM a1e048e with ARMv5 786b48b and SHARC f5e1b1a matches the Mac
-   reference from VM 9444617. The four-note replay contains 8,192 stamped
-   48 kHz PCM frames, 27 UART1 bytes and 1,772,678 ordered effects.
+   VM 872fd30 with ARMv5 78aba61 and SHARC 5d0f94d matches the Mac
+   four-note PCM reference from VM 9444617. The replay contains 8,192
+   stamped 48 kHz PCM frames, 27 UART1 bytes and 1,772,678 ordered effects. The
+   full event trace matches the reference byte for byte.
    PCM SHA-256 5c926f100c046b2adde018f26138de6b65a374b160f467b904e3acf6e72ca896
    Trace SHA-256 a96a210107f59f6e7626821610ae66b849521590f40c26e8be703077fdad4e94
    On Mac17,5 (A18 Pro, macOS 27.2.1), LLVM 19.1.7 Release with a warmed
-   native object cache reached readiness in 204.921 s. The trace-free
-   render took 303.8 s for 0.170667 s of exact PCM (0.000561773x).
-   Rendering recorded 17,891,967 SHARC scheduler dispatches, 1,009,834
-   word-service dispatches and 475,349 PRU dispatches. Application DMA
+   native object cache reached readiness in 66.562 s. The trace-free
+   render took 38.9002 s for 0.170667 s of exact PCM (0.00438729x).
+   Startup and render reused all native objects. Rendering recorded
+   2,075,095 SHARC scheduler dispatches, 1,009,799 word-service
+   dispatches and zero periodic PRU dispatches. Application DMA
    completes 622,669 reads and 495,791 writes at 712,873 timestamps. The
    DMA ranges occupy bank 0 on both DSPs. DSP0 reads 272 distinct word
    addresses and writes 448. DSP1 reads 336 and writes 544.
