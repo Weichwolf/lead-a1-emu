@@ -50,20 +50,22 @@ Each item records the current evidence and the remaining acceptance work.
    Qualify full firmware USB-MIDI and Sound Manager separately.
 
 5. Audio and performance — partial
-   VM aeeb8b1 with ARMv5 78aba61 and SHARC 5d0f94d matches the Mac
+   VM ee32219 with ARMv5 78aba61 and SHARC 5d0f94d matches the Mac
    four-note PCM reference from VM 9444617. The replay contains 8,192
    stamped 48 kHz PCM frames, 27 UART1 bytes and 1,772,678 ordered effects. The
    full event trace matches the reference byte for byte.
    PCM SHA-256 5c926f100c046b2adde018f26138de6b65a374b160f467b904e3acf6e72ca896
    Trace SHA-256 a96a210107f59f6e7626821610ae66b849521590f40c26e8be703077fdad4e94
    On Mac17,5 (A18 Pro, macOS 27.2.1), LLVM 19.1.7 Release with a warmed
-   native object cache reached readiness in 71.5932 s. The trace-free
-   render took 38.9448 s for 0.170667 s of exact PCM (0.00438227x).
-   One concurrent clang-tidy process shared the host. Startup and render
-   reused all native objects. The render recorded
-   617,051 SHARC control dispatches, 1,009,799 word-service
-   dispatches and zero periodic PRU dispatches. This SHARC count excludes
-   native worker submissions. Application DMA
+   native object cache reached readiness in 55.5165 s. The trace-free
+   render took 31.9799 s for 0.170667 s of exact PCM (0.00533669x).
+   A concurrent compiler process shared the host. Startup and render
+   reused all native objects. Both renders recorded 3,394,426 SHARC
+   worker handoffs including 617,057 control and 2,777,369 native jobs.
+   Of the native jobs, 68,468 retired zero clocks and 840,672 retired one.
+   Certified wait branches covered 154,426 intervals while parked.
+   The scheduler dispatched 1,009,799 word-service events and zero
+   periodic PRU events during rendering. Application DMA
    completes 622,669 reads and 495,791 writes at 712,873 timestamps. The
    DMA ranges occupy bank 0 on both DSPs. DSP0 reads 272 distinct word
    addresses and writes 448. DSP1 reads 336 and writes 544.
