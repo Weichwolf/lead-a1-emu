@@ -171,7 +171,42 @@ std::uint32_t exchange_mcasp_word(lead_a1::Mcasp &device, std::uint32_t input, b
   return result;
 }
 
-void check_mcasp_tdm_dma() {
+std::uint32_t transfer_mcasp_word(lead_a1::Mcasp &device, std::uint32_t input, bool first_slot) {
+  constexpr lead_a1::MemoryAccess receive_level{.address = 0x101c, .size = word_bytes};
+  constexpr lead_a1::MemoryAccess receive_status{.address = 0x80, .size = word_bytes};
+  constexpr std::uint32_t frame_sync = 1U << 6;
+  constexpr std::uint32_t ready = 1U << 5;
+  if (first_slot) { device.write(receive_status, frame_sync); }
+  if (device.serial_fifo_service_pending()) { device.service_serial_fifos(); }
+  const auto transmit = device.begin_tdm_word(first_slot);
+  if (!transmit) { throw std::runtime_error("McASP TDM word has no transmit lane"); }
+  const auto before = device.read(receive_level);
+  if (first_slot) {
+    require((device.read(receive_status) & (frame_sync | ready)) == frame_sync,
+            "McASP word start must publish frame sync before receive data");
+    bool refused = false;
+    try {
+      device.complete_tdm_word({});
+    } catch (const std::runtime_error &error) {
+      refused = std::string_view(error.what()) == "Unresolved McASP TDM receive word";
+    }
+    require(refused, "McASP accepted an unresolved active receive word");
+  }
+  device.complete_tdm_word(input);
+  require(device.read(receive_level) == before, "McASP published a FIFO word at serial completion");
+  if (first_slot) {
+    require((device.read(receive_status) & ready) != 0 && device.serial_fifo_service_pending(),
+            "McASP receive completion did not request FIFO service");
+  }
+  if (device.serial_fifo_service_pending()) { device.service_serial_fifos(); }
+  if (first_slot) {
+    require(device.read(receive_level) == before + 1 && (device.read(receive_status) & ready) == 0,
+            "McASP FIFO service did not publish the completed word");
+  }
+  return *transmit;
+}
+
+void check_mcasp_tdm_dma(bool word_events) {
   lead_a1::Mcasp device;
   lead_a1::Edma edma;
   McaspDmaFixture bus{.device = device};
@@ -196,11 +231,12 @@ void check_mcasp_tdm_dma() {
   constexpr unsigned int active_slots = 8;
   constexpr unsigned int frame_slots = 12;
   constexpr unsigned int frame_count = 4;
+  const auto exchange = word_events ? transfer_mcasp_word : exchange_mcasp_word;
   std::array<std::uint32_t, dma_frame_words> expected{};
   for (unsigned int frame = 0; frame < frame_count; ++frame) {
     for (unsigned int slot = 0; slot < frame_slots; ++slot) {
       const auto word = input_pattern ^ (frame << 24) ^ (slot << 8);
-      const auto observed = exchange_mcasp_word(device, word, slot == 0);
+      const auto observed = exchange(device, word, slot == 0);
       if (slot < active_slots) {
         const auto index = (frame * active_slots) + slot;
         require(observed == bus.outgoing[index], "McASP transmit word or order mismatch");
@@ -2188,7 +2224,8 @@ int main(int argc, char **argv) {
     check_mcasp_transaction();
     check_mcasp_priming_and_format();
     check_mcasp_serializer_release();
-    check_mcasp_tdm_dma();
+    check_mcasp_tdm_dma(false);
+    check_mcasp_tdm_dma(true);
     check_mcasp_held_sample_after_dma();
     check_edma_fifo_refusal();
     check_spi_handoff();
