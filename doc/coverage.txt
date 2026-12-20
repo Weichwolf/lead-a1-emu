@@ -405,6 +405,13 @@ ID  State    Current evidence / remaining work
              alternating warm trials falls from 20.42 to 13.04 ns/store for
              commit and 23.14 to 13.75 ns/store for rollback. These trials
              time the SRAM transaction path.
+             The original macOS four-note diagnostic with warm cached
+             objects and the same local core compiler settings as #373
+             matches readiness, all 27 UART1 bytes and all 8,192 stamped
+             DAC frames. It retains 49,238 startup and 98,314 render TDM
+             slots. Rendering takes 265.400 s (0.000643055x), compared with
+             the earlier single run at 273.103 s. Startup takes 327.096 s
+             with concurrent compilation during part of the interval.
              SPI rechecks its idle schedule after committed ARM changes
              or a PSC transition. Prepared SHARC SPORT units use optimized
              native generation and the shared optional object cache.
