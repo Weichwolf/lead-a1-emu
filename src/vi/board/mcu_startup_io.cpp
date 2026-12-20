@@ -1046,10 +1046,13 @@ bool McuStartupIo::advance_held_sharc_read(BoardEvent event, std::uint64_t befor
   if (!wait) { return false; }
   auto &device = dsp_devices_.at(event.source - first_sharc_event);
   const auto &advance = wait->advance;
+  const auto cut = std::min(before, advance.next);
+  materialize_word_serial_before(cut);
   device.startup.age_application_foreground(static_cast<std::uint32_t>(advance.events));
   const std::array advances{advance};
-  scheduler_.advance_idle_sources(std::min(before, advance.next), advances);
+  scheduler_.advance_idle_sources(cut, advances);
   device.cadence = wait->cadence;
+  schedule_word_serial();
   return true;
 }
 
@@ -1282,6 +1285,7 @@ void McuStartupIo::publish_sharc_pair(const PendingSharcPair &pair) {
   first.cadence = cadences[0];
   peer.cadence = cadences[1];
   if (!word_serial_cursor_) { serial_cadence_ = cadences[2]; }
+  schedule_word_serial();
   paired_native_clocks_[0] += pair.progress[0].clocks;
   paired_native_clocks_[1] += pair.progress[1].clocks;
   paired_ram_packets_[0] += pair.progress[0].ram_packets;
