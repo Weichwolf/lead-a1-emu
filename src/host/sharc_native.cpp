@@ -165,8 +165,13 @@ private:
 
   llvm::orc::JITTargetMachineBuilder target_{configure_target()};
   std::unique_ptr<llvm::TargetMachine> machine_{unwrap(target_.createTargetMachine())};
+  // Dispatch dependent Mach-O objects off the SHARC owner's stack. The
+  // single materialization worker queues further dependencies during linking.
   std::shared_ptr<llvm::orc::LLJIT> jit_{
-      unwrap(llvm::orc::LLJITBuilder().setJITTargetMachineBuilder(target_).create())};
+      unwrap(llvm::orc::LLJITBuilder()
+                 .setJITTargetMachineBuilder(target_)
+                 .setNumCompileThreads(target_.getTargetTriple().isMacOSX() ? 1U : 0U)
+                 .create())};
 };
 
 }
