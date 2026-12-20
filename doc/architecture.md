@@ -97,8 +97,9 @@ its own SRAM and checks pending interrupts and I/O before continuing. Each
 owner tracks how far its DMA has progressed beyond the shared word cursor.
 The scheduler uses this distance to find the next outstanding transfer or
 SPI interrupt. With tracing enabled, a queue holds up to 16 RAM completions
-per owner. The observer merges both streams by timestamp and transport
-index as the shared cursor advances.
+per owner in a ring. Owners can append across native intervals until the
+ring fills or an interrupt requires publication. The observer merges both
+streams by timestamp and transport index as the shared cursor advances.
 
 Each SHARC installs successive audio handler sections
 within its native loop and checks the new access map before issuing the entry
@@ -107,8 +108,8 @@ transport, section bounds, MODE1 and effective SYSCTL state. The owner
 compares every ISA vector and VISA parcel with live PM before reuse.
 The DSP thread handles processor control changes and checks pending
 interrupts before resuming. With stable routes and no queued writes,
-the same thread services SPORT0 A chain-pointer reads through the next
-DMA or peer boundary. A DMA hold defers the response across the whole
+the same thread reads IDP DMA parameters and the SPORT0 A chain pointer
+through the next DMA or peer boundary. A DMA hold defers the response across the whole
 interval. Other timed I/O returns to the scheduler.
 
 During a scheduled TDM word ARM can run up to the next McASP publication.

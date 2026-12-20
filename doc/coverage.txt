@@ -24,10 +24,10 @@ Each item records the current evidence and the remaining acceptance work.
    controller status polling. The owner samples DAI and SPORT requests at
    native entry. Each SHARC checks frame interrupt eligibility and enters
    the firmware handler within its local DMA interval when control routes
-   are stable. The SHARC owner resolves chain-pointer reads at DMA boundaries
-   and advances continuous holds in a single span. The IDP fixture covers
-   a masked request, an eligible
-   request and a repeated request while its handler is in service.
+   are stable. The SHARC owner resolves IDP parameters and SPORT chain
+   pointers at local DMA boundaries. A bounded ring preserves completion
+   order across native intervals. The IDP fixture covers split reads,
+   masked requests, eligible requests and a repeated request in service.
    SHARC 5d0f94d yields at declared transfers between prepared images.
    ARMv5 f1f7ed7 batches stable 16-bit and 32-bit controller polls within
    the interval certified by the VM. Image installation validates executable
@@ -43,8 +43,8 @@ Each item records the current evidence and the remaining acceptance work.
 3. Startup, restart and instrument behavior — partial
    The recorded OS 1.36 replay enters at ARM0, uploads and releases both
    SHARCs, and reaches the foreground MIDI listener at tick 88,564,249.
-   The Mac four-note replay records 1,749,519 SHARC control dispatches
-   and 253,826 serial dispatches before readiness.
+   The Mac four-note replay records 1,743,438 SHARC control dispatches
+   and 246,427 serial dispatches before readiness.
    Fresh normal JACK processes reproduce that readiness and Slot A playback.
    Qualify slot routing, synthesis, effects, programs and performances in
    the feature matrix.
@@ -58,22 +58,22 @@ Each item records the current evidence and the remaining acceptance work.
    Qualify full firmware USB-MIDI and Sound Manager separately.
 
 5. Audio and performance — partial
-   VM 0f5925a with ARMv5 f1f7ed7 and SHARC 5d0f94d matches the Mac
+   VM b23bd56 with ARMv5 f1f7ed7 and SHARC 5d0f94d matches the Mac
    four-note PCM reference from VM 9444617. The replay contains 8,192
    stamped 48 kHz PCM frames, 27 UART1 bytes and 1,772,678 ordered effects. The
    full event trace matches the reference byte for byte.
    PCM SHA-256 5c926f100c046b2adde018f26138de6b65a374b160f467b904e3acf6e72ca896
    Trace SHA-256 a96a210107f59f6e7626821610ae66b849521590f40c26e8be703077fdad4e94
    On Mac17,5 (A18 Pro, macOS 27.2.1), LLVM 19.1.7 Release with a warmed
-   native object cache reached readiness in 52.8251 s. The trace-free
-   render took 22.1884 s for 0.170667 s of exact PCM (0.00769171x).
-   A parallel build and a corpus test shared the Mac. The traced and
-   trace-free runs reused every native object and recorded 1,148,286 SHARC
-   worker handoffs including 54,490 control and 1,093,796 native jobs.
-   All native jobs made progress and 131,753 retired one clock.
-   Certified wait branches covered 130,838 intervals while parked.
-   SHARC owners processed 908,259 local DMA events during rendering.
-   The scheduler dispatched 375,559 word-service events and zero
+   native object cache reached readiness in 52.7395 s. The trace-free
+   render took 25.086 s for 0.170667 s of exact PCM (0.00680325x).
+   Host load varied during measurement. The traced and
+   trace-free runs reused every native object and recorded 1,121,277 SHARC
+   worker handoffs including 42,226 control and 1,079,051 native jobs.
+   All native jobs made progress and 128,792 retired one clock.
+   Certified wait branches covered 130,825 intervals while parked.
+   SHARC owners processed 911,614 local DMA events during rendering.
+   The scheduler dispatched 373,083 word-service events and zero
    periodic PRU events during rendering. Application DMA
    completes 622,669 reads and 495,791 writes at 712,873 timestamps. The
    DMA ranges occupy bank 0 on both DSPs. DSP0 reads 272 distinct word
