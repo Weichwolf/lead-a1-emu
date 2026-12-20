@@ -138,6 +138,8 @@ public:
   void acknowledge_sport_frame(unsigned int transport);
 
 private:
+  friend struct PairedRamGrantFixture;
+
   enum class DacWordPhase : std::uint8_t { detached, acquire, streaming };
   enum class TdmDeadline : std::uint8_t { transmit, receive, complete };
 

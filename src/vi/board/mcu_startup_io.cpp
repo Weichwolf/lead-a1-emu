@@ -901,7 +901,7 @@ bool McuStartupIo::advance_quiet_sharc_event(BoardEvent event, std::uint64_t hor
 
 void McuStartupIo::Dsp::execute_application_grant(void *job) {
   auto &grant = *static_cast<ApplicationGrant *>(job);
-  grant.result = grant.startup->run_application_window(*grant.core, grant.clocks);
+  grant.result = grant.startup->run_application_window(*grant.core, grant.window);
 }
 
 std::uint32_t McuStartupIo::application_grant_prefix(unsigned int transport,
@@ -1268,7 +1268,8 @@ void McuStartupIo::start_application_grants(PendingSharcPair &pair,
       auto &job = pair.jobs[owner];
       job = {.core = &dsps_->at(owner),
              .startup = &dsp_devices_[owner].startup,
-             .clocks = static_cast<std::uint32_t>(advances[owner].events)};
+             .window = {.transport = static_cast<unsigned int>(owner),
+                        .cycles = advances[owner].events}};
       dsp_devices_[owner].execution_owner().submit(
           {.context = &job, .execute = Dsp::execute_application_grant});
       pair.running[owner] = true;

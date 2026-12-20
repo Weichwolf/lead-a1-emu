@@ -233,7 +233,8 @@ struct PairedRamGrantFixture {
     give_dma_input(dsp.memory);
     const auto initial = core.save();
     const auto run = [&] {
-      const auto result = startup.run_application_window(core, prefix_clocks);
+      const auto result =
+          startup.run_application_window(core, {.transport = 0, .cycles = prefix_clocks});
       require(result.instructions == prefix_clocks && result.ram_packets == 1 &&
                   startup.native_banks_.front().words[1] == dma_word &&
                   core.registers().pe[0].data[0][0] == (std::uint64_t{dma_word} << raw_word_shift),
@@ -802,7 +803,8 @@ struct PairedRamGrantFixture {
     bind(board, native, longer_words);
     couple(board);
     auto &[first, peer] = board.dsp_devices_;
-    const auto prefix = first.startup.run_application_window(cores[0], long_prefix_clocks);
+    const auto prefix = first.startup.run_application_window(
+        cores[0], {.transport = 0, .cycles = long_prefix_clocks});
     require(prefix.instructions == long_prefix_clocks && cores[0].registers().pc == read_pc,
             "The native prefix did not save its continuation at the IOP read");
     first.startup.commit_application_window();
@@ -953,6 +955,61 @@ struct PairedRamGrantFixture {
     require(core.interrupt_latched(dai_interrupt_source) &&
                 startup.application_window_limit(core, window) == 0,
             "Opening the interrupt mask lost the queued owner event");
+  }
+
+  static void verify_sampled_requests_during_owner_window() {
+    McuStartupIo board(PllResetCause::power_on);
+    std::array<sharc::Core, 2> cores;
+    board.bind_dsps(cores);
+    const auto native = prepare(board, words, iop_pc);
+    bind(board, native, words);
+    couple(board);
+    auto &application = board.dsp_devices_.front().application;
+    auto &startup = board.dsp_devices_.front().startup;
+    auto &core = cores.front();
+
+    constexpr MemoryAccess dai_rising{.address = 4, .size = 4};
+    constexpr MemoryAccess picr0{.address = 0, .size = 4};
+    constexpr std::uint32_t idp0_event = 1U << 10;
+    constexpr std::uint32_t dai_low_source = 12;
+    constexpr unsigned int p2_shift = 10;
+    constexpr std::uint8_t dai_interrupt_source = 13;
+    constexpr std::uint32_t dai_mask = 1U << dai_interrupt_source;
+    constexpr std::uint32_t interrupt_enable = 1U << 12;
+    constexpr SharcStartup::Window window{.transport = 0, .cycles = 2};
+    application.dai_interrupt_.write(dai_rising, idp0_event);
+    application.picr_.write(picr0, dai_low_source << p2_shift);
+    application.dai_interrupt_.complete_idp_dma(1);
+    require(application.dai_low_p2_pending(), "The authored IDP completion missed its PICR route");
+    auto registers = core.registers();
+    registers.mode1 &= ~interrupt_enable;
+    core.set_registers(registers);
+    const auto initial = core.save();
+    require(!core.interrupt_latched(dai_interrupt_source) &&
+                startup.application_window_limit(core, window) == window.cycles &&
+                !core.interrupt_latched(dai_interrupt_source),
+            "The masked DAI request changed its latch before native ownership");
+    const auto masked = startup.run_application_window(core, window);
+    require(masked.instructions == window.cycles && core.interrupt_latched(dai_interrupt_source),
+            "The native owner missed sampling the pending DAI request");
+    startup.abort_application_window();
+    core.restore(initial);
+
+    registers.mode1 |= interrupt_enable;
+    registers.imask |= dai_mask;
+    core.set_registers(registers);
+    require(startup.application_window_limit(core, window) == 0 &&
+                !core.interrupt_latched(dai_interrupt_source),
+            "A new eligible DAI interrupt was admitted into a native window");
+    registers.imaskp |= dai_mask;
+    core.set_registers(registers);
+    require(startup.application_window_limit(core, window) == window.cycles,
+            "An in-service DAI request blocked its native handler");
+    const auto in_service = startup.run_application_window(core, window);
+    require(in_service.instructions == window.cycles &&
+                !core.interrupt_latched(dai_interrupt_source),
+            "Sampling an in-service request created a second interrupt latch");
+    startup.abort_application_window();
   }
 
   static void verify_arm_runs_during_sharc_windows(bool shared_read) {
@@ -1261,6 +1318,7 @@ int main(int argc, char **argv) try {
   }
   lead_a1::PairedRamGrantFixture::verify_native_sram();
   lead_a1::PairedRamGrantFixture::verify_masked_interrupt_window();
+  lead_a1::PairedRamGrantFixture::verify_sampled_requests_during_owner_window();
   lead_a1::PairedRamGrantFixture::verify_arm_runs_during_sharc_windows(false);
   lead_a1::PairedRamGrantFixture::verify_arm_runs_during_sharc_windows(true);
   lead_a1::PairedRamGrantFixture::verify();
