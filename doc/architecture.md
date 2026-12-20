@@ -82,14 +82,19 @@ elapsed clocks and continuation against the core's certificate.
 Blofeld's DSP native loop and `Coupling` are the runtime reference. The caller
 admits work through the exclusive published peer boundary and delivers changed
 effects with their timestamps. Each SHARC execution owner publishes its
-private progress separately. At equal timestamps both SHARCs commit their
-SRAM stores before serial DMA reads the words. Within a quiet link interval,
-each SHARC advances its local DMA against its own SRAM and checks interrupt
-and I/O admission before continuing native execution. A bounded queue holds
-up to 16 DMA events per owner. The scheduler merges both completion streams
-in timestamp order, breaking ties by transport index. It advances the link
-once per interval, bounded by the next instruction, word transfer, external
-event or SPI interrupt. Each SHARC installs successive audio handler sections
+private progress separately. A single atomic word coordinates ownership
+and waiter registration. A publication wakes a registered waiter.
+
+At equal timestamps both SHARCs commit their SRAM stores before serial DMA
+reads the words. Within a quiet link interval, each SHARC advances DMA on
+its own SRAM and checks pending interrupts and I/O before continuing. Each
+owner tracks how far its DMA has progressed beyond the shared word cursor.
+The scheduler uses this distance to find the next outstanding transfer or
+SPI interrupt. With tracing enabled, a queue holds up to 16 RAM completions
+per owner. The observer merges both streams by timestamp and transport
+index as the shared cursor advances.
+
+Each SHARC installs successive audio handler sections
 within its native loop and checks the new access map before issuing the entry
 instruction. The DSP thread handles processor control changes and checks
 pending interrupts before resuming. Timed I/O returns to the scheduler.
