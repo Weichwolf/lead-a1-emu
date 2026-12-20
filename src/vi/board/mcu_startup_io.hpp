@@ -225,6 +225,10 @@ private:
   [[nodiscard]] std::optional<std::uint64_t> quiet_serial_deadline(BoardEvent event,
                                                                    std::uint64_t before);
   [[nodiscard]] bool advance_quiet_sharc_event(BoardEvent event, std::uint64_t horizon);
+  [[nodiscard]] bool sharc_window_source(unsigned int source) const noexcept;
+  [[nodiscard]] std::uint64_t word_serial_deadline();
+  void materialize_word_serial_before(std::uint64_t before);
+  void schedule_word_serial();
   [[nodiscard]] bool advance_quiet_sharc_serial(BoardEvent event, std::uint64_t before);
   [[nodiscard]] bool sharc_application_inputs_published(unsigned int transport) const;
   [[nodiscard]] std::uint32_t held_sharc_read_prefix(unsigned int transport,
@@ -399,6 +403,7 @@ private:
   bool mcasp_tx_serviced_{};
   std::optional<SharcClockRatio> audio_clock_;
   std::optional<DspCadence> serial_cadence_;
+  std::optional<std::uint64_t> word_serial_cursor_;
   PeriodicDispatches periodic_{};
   std::uint64_t paired_grants_{};
   std::uint64_t longest_native_grant_{};

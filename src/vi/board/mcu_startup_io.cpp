@@ -302,6 +302,10 @@ std::optional<std::uint64_t> McuStartupIo::next_event_cycle() const {
   return event ? std::optional{event->timestamp} : std::nullopt;
 }
 
+bool McuStartupIo::sharc_window_source(unsigned int source) const noexcept {
+  return sharc_core_source(source) || (source == sharc_serial_event && !word_serial_cursor_);
+}
+
 std::optional<std::uint64_t> McuStartupIo::next_arm_event_cycle() {
   settle_sharc_pair({});
   quiet_sharc_cut_.reset();
@@ -309,7 +313,7 @@ std::optional<std::uint64_t> McuStartupIo::next_arm_event_cycle() {
   if (!event) { return {}; }
   const auto first = event->timestamp;
   constexpr std::uint64_t sharc_lookahead = 64;
-  if (!group_sharc_application_ || !std::ranges::contains(sharc_pair_sources, event->source) ||
+  if (!group_sharc_application_ || !sharc_window_source(event->source) ||
       first >= future_sharc_counter_limit - sharc_lookahead) {
     return first;
   }
@@ -391,13 +395,25 @@ void McuStartupIo::dispatch_due_events(std::uint64_t horizon) {
   while (!event_faulted()) {
     const auto next = scheduler_.next();
     if (!next || next->timestamp > horizon) { return; }
-    if (group_sharc_application_ && std::ranges::contains(sharc_pair_sources, next->source) &&
+    if (group_sharc_application_ && sharc_window_source(next->source) &&
         (advance_sharc_application_pair(horizon) || advance_quiet_sharc_event(*next, horizon))) {
       continue;
+    }
+    if (word_serial_cursor_) {
+      const auto &sources = scheduler_.state().sources;
+      const auto priority = sources[next->source].priority;
+      const auto serial_priority = sources[sharc_serial_event].priority;
+      const bool serial_precedes =
+          priority > serial_priority ||
+          (priority == serial_priority && next->source > sharc_serial_event);
+      const auto include_time =
+          serial_precedes && next->timestamp < std::numeric_limits<std::uint64_t>::max();
+      materialize_word_serial_before(next->timestamp + static_cast<unsigned int>(include_time));
     }
     const auto pending = scheduler_.claim();
     if (!pending) { throw std::logic_error("Board event disappeared"); }
     dispatch(pending->event);
+    if (!event_faulted() && next->source != sharc_serial_event) { schedule_word_serial(); }
   }
 }
 
@@ -788,6 +804,9 @@ void McuStartupIo::dispatch_sharc(BoardEvent event) {
 
 void McuStartupIo::dispatch_sharc_serial(BoardEvent event) try {
   ++periodic_.serial;
+  if (word_serial_cursor_ && *word_serial_cursor_ != event.timestamp) {
+    throw std::logic_error("The direct serial cursor is not at its publication time");
+  }
   auto &[first, second] = dsp_devices_;
   if (!first.application.has_serial_dma()) {
     const auto &sources = scheduler_.state().sources;
@@ -808,8 +827,14 @@ void McuStartupIo::dispatch_sharc_serial(BoardEvent event) try {
   first.application.advance_serial_with(second.application, serial_peer(), event.timestamp);
   if (!direct_serial_ || mcasp_service_due_) { service_mcasp(); }
   if (audio_clock_ && !serial_cadence_) { serial_cadence_.emplace(*audio_clock_); }
-  const auto elapsed = serial_cadence_ ? serial_cadence_->advance(1) : 1;
-  complete_event(event, event.timestamp + elapsed);
+  if (direct_serial_) {
+    if (!serial_cadence_) { serial_cadence_.emplace(SharcClockRatio{.numerator = 1}); }
+    word_serial_cursor_ = event.timestamp + serial_cadence_->advance(1);
+    complete_event(event, word_serial_deadline());
+  } else {
+    const auto elapsed = serial_cadence_ ? serial_cadence_->advance(1) : 1;
+    complete_event(event, event.timestamp + elapsed);
+  }
   for (unsigned int transport = 0; transport < dsp_devices_.size(); ++transport) {
     publish_spi_events({.transport = transport, .cycles = event.timestamp});
   }
@@ -817,6 +842,46 @@ void McuStartupIo::dispatch_sharc_serial(BoardEvent event) try {
 
   fault_ = McuIoFault{
       .operation = "SHARC serial event", .access = {.size = 0}, .cause = std::current_exception()};
+}
+
+std::uint64_t McuStartupIo::word_serial_deadline() {
+  constexpr std::uint32_t maximum_projection = 512;
+  if (!word_serial_cursor_ || !serial_cadence_) {
+    throw std::logic_error("The direct serial owner has no time cursor");
+  }
+  const auto &[first, second] = dsp_devices_;
+  const auto clocks =
+      first.application.quiet_serial_clocks(second.application, serial_peer(), maximum_projection);
+  auto cadence = *serial_cadence_;
+  return *word_serial_cursor_ + cadence.advance(clocks);
+}
+
+void McuStartupIo::materialize_word_serial_before(std::uint64_t before) {
+  if (!word_serial_cursor_) { return; }
+  const auto deadline = scheduler_.state().sources[sharc_serial_event].next;
+  if (!deadline || !serial_cadence_) {
+    throw std::logic_error("The direct serial owner lost its publication time");
+  }
+  const auto cut = std::min(before, *deadline);
+  if (cut <= *word_serial_cursor_) { return; }
+  auto cadence = *serial_cadence_;
+  const auto count = 1 + cadence.cycles_fitting(cut - *word_serial_cursor_ - 1);
+  auto &[first, second] = dsp_devices_;
+  if (!std::in_range<std::uint32_t>(count) ||
+      !first.application.advance_exact_quiet_serial_with(
+          second.application, serial_peer(), static_cast<std::uint32_t>(count))) {
+    throw std::logic_error("A direct serial effect escaped its projected deadline");
+  }
+  *word_serial_cursor_ += cadence.advance(count);
+  serial_cadence_ = cadence;
+}
+
+void McuStartupIo::schedule_word_serial() {
+  if (!word_serial_cursor_) { return; }
+  const auto deadline = word_serial_deadline();
+  if (scheduler_.state().sources[sharc_serial_event].next == deadline) { return; }
+  scheduler_.park(sharc_serial_event);
+  scheduler_.rearm(sharc_serial_event, deadline);
 }
 
 std::uint64_t McuStartupIo::limit_on_next_peer(std::uint64_t before) const {
@@ -971,7 +1036,7 @@ bool McuStartupIo::advance_held_sharc_read(BoardEvent event, std::uint64_t befor
 std::uint64_t McuStartupIo::limit_sharc_pair_on_calendar(std::uint64_t before) const {
   const auto &sources = scheduler_.state().sources;
   for (unsigned int index = 0; index < sources.size(); ++index) {
-    if (!std::ranges::contains(sharc_pair_sources, index)) {
+    if (!sharc_window_source(index)) {
       before = std::min(before, sources[index].next.value_or(before));
     }
   }
@@ -994,6 +1059,7 @@ McuStartupIo::plan_sharc_application_pair(std::uint64_t before) {
   if (!first.cadence || !peer.cadence) { return {}; }
   std::array cadences{*first.cadence, *peer.cadence, *serial_cadence_};
   for (std::size_t index = 0; index < sharc_pair_sources.size(); ++index) {
+    if (!sharc_window_source(sharc_pair_sources[index])) { continue; }
     const auto start = sources[sharc_pair_sources[index]].next;
     if (!start || *start >= before) { continue; }
     auto &cadence = cadences[index];
@@ -1028,6 +1094,7 @@ McuStartupIo::quiet_sharc_pair_schedule(std::uint64_t before) const {
   const std::array cadences{*first.cadence, *peer.cadence, *serial_cadence_};
   SharcPairWindow plan{.before = before, .advances = {}, .cadences = cadences};
   for (std::size_t index = 0; index < sharc_pair_sources.size(); ++index) {
+    if (!sharc_window_source(sharc_pair_sources[index])) { continue; }
     const auto start = sources[sharc_pair_sources[index]].next;
     if (!start || *start >= before) { continue; }
     const auto count = 1 + cadences[index].cycles_fitting(before - *start - 1);
@@ -1172,6 +1239,7 @@ void McuStartupIo::publish_sharc_pair(const PendingSharcPair &pair) {
   auto &[first, peer] = dsp_devices_;
   const auto clocks = static_cast<std::uint32_t>(advances[2].events);
   const auto serial = serial_peer();
+  materialize_word_serial_before(before);
   if (clocks != 0 &&
       !first.application.advance_exact_quiet_serial_with(peer.application, serial, clocks)) {
     abort_sharc_pair(pair);
@@ -1193,7 +1261,7 @@ void McuStartupIo::publish_sharc_pair(const PendingSharcPair &pair) {
   }
   first.cadence = cadences[0];
   peer.cadence = cadences[1];
-  serial_cadence_ = cadences[2];
+  if (!word_serial_cursor_) { serial_cadence_ = cadences[2]; }
   paired_native_clocks_[0] += pair.progress[0].clocks;
   paired_native_clocks_[1] += pair.progress[1].clocks;
   paired_ram_packets_[0] += pair.progress[0].ram_packets;
@@ -1606,7 +1674,11 @@ void McuStartupIo::publish_device_access(std::uint32_t base, bool writing) {
   // The serial event reschedules itself. ARM changes to SPI registers or
   // GPIO outputs are the other inputs to its deadline.
   spi_schedule_pending_ |= base == spi0_base || (writing && base == gpio_base);
-  mcasp_service_due_ |= writing && (base == mcasp1_base || base == edma_base);
+  if (writing && (base == mcasp1_base || base == edma_base)) {
+    mcasp_service_due_ = true;
+    schedule_word_serial();
+    if (word_serial_cursor_ && mcu_ != nullptr) { mcu_->request_yield(); }
+  }
   if (writing && (base == timer0_base || base == timer1_base)) { schedule_timer_match(); }
   if (writing && base == pruss_base) { publish_pru_inputs(arm_access_cycle(), midi_receive_event); }
   if (writing && (base == pru0_control_base || base == pru1_control_base)) {
@@ -1722,6 +1794,9 @@ std::uint64_t McuStartupIo::arm_access_cycle() const noexcept {
 
 void McuStartupIo::synchronize_time_access(std::uint32_t base) {
   if (base == timer0_base || base == timer1_base) { age_timers_through(arm_access_cycle()); }
+  if (base == mcasp1_base || base == edma_base) {
+    materialize_word_serial_before(arm_access_cycle() + 1);
+  }
   if (base == pru0_control_base || base == pru1_control_base) {
     prus_[base == pru0_control_base ? 0 : 1].settle_poll(arm_access_cycle());
   }

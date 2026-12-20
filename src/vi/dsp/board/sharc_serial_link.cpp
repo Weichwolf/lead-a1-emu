@@ -680,16 +680,16 @@ std::uint32_t SharcApplicationIo::quiet_word_serial_clocks(const SharcApplicatio
   if (!serial_dma_ || !peer.serial_dma_ || !source_clock_ || !peer.source_clock_ ||
       tdm_word_route_dirty_ || peer.tdm_word_route_dirty_ || external.mcasp_quiet == nullptr ||
       external.mcasp_clock == nullptr || !external.mcasp_quiet(external.owner) ||
-      !tdm_words_enabled_ || !mcasp_word_routes(peer) || !dac_word_routes() ||
+      !tdm_words_enabled_ || !power_.enabled(SharcClockGate::dai) ||
+      !peer.power_.enabled(SharcClockGate::dai) || !mcasp_word_routes(peer) || !dac_word_routes() ||
       !sports_[dac_sport].stereo32_settled() || !sports_[unused_first_sport].serial_disabled()) {
     return 0;
   }
   const auto before_serial = quiet_tdm_word_prefix(quiet_dac_word_prefix(limit));
   const auto first = serial_dma_->quiet_prefix(before_serial);
-  // The trace observes effects at the word, DMA and control deadlines.
-  auto clocks = static_cast<std::uint32_t>(peer.serial_dma_->quiet_prefix(first));
-  clocks = quiet_application_clocks(clocks);
-  clocks = peer.quiet_application_clocks(clocks);
+  // The caller supplies the next peer publication boundary. IOP delivery
+  // belongs to that peer. Only serial-owned effects bound this projection.
+  const auto clocks = static_cast<std::uint32_t>(peer.serial_dma_->quiet_prefix(first));
   return clocks == 0 ? 0 : quiet_word_control_prefix(peer, clocks);
 }
 

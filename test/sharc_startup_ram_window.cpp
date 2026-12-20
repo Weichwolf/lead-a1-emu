@@ -919,6 +919,25 @@ struct PairedRamGrantFixture {
             "Independent publication changed an inactive peer or an upcoming serial event");
   }
 
+  static void verify_projected_word_deadline() {
+    McuStartupIo board(PllResetCause::power_on);
+    std::array<sharc::Core, 2> cores;
+    board.bind_dsps(cores);
+    for (auto &core : cores) { core.reset(entry); }
+    couple(board);
+    board.scheduler_.park(peer_dsp_event);
+    board.scheduler_.park(serial_event);
+    board.scheduler_.rearm(serial_event, io_deadline);
+    board.direct_serial_ = true;
+    board.word_serial_cursor_ = first_tick;
+
+    const auto plan = board.plan_sharc_application_pair(proposed_deadline);
+    require(plan && plan->before == io_deadline && plan->advances[0].events == prefix_clocks &&
+                plan->advances[1].events == 0 && plan->advances[2].events == 0 &&
+                board.word_serial_cursor_ == first_tick,
+            "The projected word deadline did not bound the independent native grant");
+  }
+
   static void verify_single_native_owner(bool parked) {
     McuStartupIo board(PllResetCause::power_on);
     std::array<sharc::Core, 2> cores;
@@ -1123,6 +1142,7 @@ int main(int argc, char **argv) try {
   lead_a1::PairedRamGrantFixture::verify_refill_calendar();
   lead_a1::PairedRamGrantFixture::verify_independent_calendar(false);
   lead_a1::PairedRamGrantFixture::verify_independent_calendar(true);
+  lead_a1::PairedRamGrantFixture::verify_projected_word_deadline();
   if (argc == 2 && std::string_view(argv[1]) == "--calendar-only") { return 0; }
   if (argc != 1) {
     throw std::invalid_argument("Expected --calendar-only, --refill-only or no arguments");

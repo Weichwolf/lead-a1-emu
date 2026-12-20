@@ -1267,6 +1267,7 @@ struct FullSerialResult {
   std::uint32_t single_clock_gaps{};
   std::uint64_t pin_dispatches{};
   std::uint64_t pad_trace_events{};
+  bool serial_independent_of_posted_write{};
 };
 
 void advance_full_serial(Transport &first,
@@ -1291,6 +1292,20 @@ void advance_full_serial(Transport &first,
     }
     if (observation < mcasp_clock_observations.size()) {
       next = std::min(next, mcasp_clock_observations[observation]);
+    }
+    constexpr std::uint32_t past_iop_delivery = 32;
+    if (callbacks.word_transport && !result.serial_independent_of_posted_write &&
+        next - tick >= past_iop_delivery &&
+        first.application.quiet_serial_clocks(peer.application, callbacks, past_iop_delivery) ==
+            past_iop_delivery) {
+      constexpr std::uint32_t dpi_enable_first_word = 0x1c20;
+      peer.post(dpi_enable_first_word, 0);
+      require(!peer.application.can_age_with_quiet_serial(past_iop_delivery),
+              "The DSP owner did not retain the posted IOP write");
+      require(first.application.quiet_serial_clocks(
+                  peer.application, callbacks, past_iop_delivery) == past_iop_delivery,
+              "The serial owner treated a posted DSP write as a serial deadline");
+      result.serial_independent_of_posted_write = true;
     }
     const auto grouped = callbacks.word_transport
                              ? first.application.advance_quiet_application_with(
@@ -1371,6 +1386,8 @@ void check_full_serial(unsigned int dac_phase) {
           "Direct serial repeated sample work in a gap between scheduled words");
   require(words.single_clock_gaps != 0,
           "Direct serial did not project any single-clock gaps between owner effects");
+  require(words.serial_independent_of_posted_write,
+          "The direct fixture did not exercise separate serial and IOP deadlines");
   require(wire.host_fifo == words.host_fifo &&
               std::ranges::equal(wire.stereo.samples(), words.stereo.samples()),
           "The full serial calendar changed the McASP FIFO or timestamped PCM");
