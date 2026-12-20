@@ -102,7 +102,10 @@ index as the shared cursor advances.
 
 Each SHARC installs successive audio handler sections
 within its native loop and checks the new access map before issuing the entry
-instruction. The DSP thread handles processor control changes and checks
+instruction. On little-endian hosts, a cached binding requires matching
+transport, section bounds, MODE1 and effective SYSCTL state. The owner
+compares every ISA vector and VISA parcel with live PM before reuse.
+The DSP thread handles processor control changes and checks
 pending interrupts before resuming. Timed I/O returns to the scheduler.
 
 During a scheduled TDM word ARM can run up to the next McASP publication.
