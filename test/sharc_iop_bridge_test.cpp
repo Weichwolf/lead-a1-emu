@@ -177,6 +177,33 @@ void quiet_clock_overflow_and_transaction_refusal() {
   require(!fixture.bus().advance_idle(1) && fixture.bus().snapshot().clocks == end);
 }
 
+void jump_between_deliveries() {
+  Fixture fixture;
+  auto &iop = fixture.bus();
+  constexpr auto idle = 1'000'000U;
+  constexpr auto write_latency = 4U;
+  constexpr auto read_latency = 7U;
+  require(!iop.delivery_in());
+  iop.advance_to_boundary(idle);
+  require(iop.snapshot().clocks == idle);
+  fixture.issue(AccessKind::write, write_latency);
+  write_word(fixture.memory, address, first_value);
+  fixture.issue(AccessKind::read, read_latency);
+  const auto pending = iop.snapshot();
+  require(iop.delivery_in() == write_latency);
+  rejected([&] { iop.advance_to_boundary(write_latency + 1); }, "earlier delivery");
+  require(iop.snapshot() == pending && fixture.target.current.writes == 0);
+
+  iop.advance_to_boundary(write_latency);
+  require(iop.snapshot().clocks == idle + write_latency && iop.delivery_in() == read_latency);
+  require(fixture.target.current.writes == 1 && fixture.target.current.reads == 0);
+  iop.advance_to_boundary(read_latency, address);
+  require(iop.delivery_in() == 1 && fixture.target.current.reads == 0);
+  iop.advance_to_boundary(1);
+  require(!iop.delivery_in() && iop.ready() && fixture.target.current.reads == 1);
+  require(read_word(fixture.memory, address) == first_value);
+}
+
 void posted_write_and_no_ticket() {
   for (const unsigned int latency : {4U, 5U}) {
     Fixture fixture;
@@ -615,6 +642,7 @@ void invalid_port_windows_and_offsets() {
 int main() try {
   quiet_clocks_preserve_delivery_history();
   quiet_clock_overflow_and_transaction_refusal();
+  jump_between_deliveries();
   posted_write_and_no_ticket();
   pipelined_write_spacing();
   read_capture_and_retry();

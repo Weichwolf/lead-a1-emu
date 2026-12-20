@@ -33,13 +33,18 @@ std::uint64_t deadline(SharcIopIntent intent, std::uint64_t start, std::uint64_t
   return start + intent.delivery_cycles + held;
 }
 
-bool due(const SharcIopState &state) {
+std::optional<std::uint64_t> next_delivery(const SharcIopState &state) {
   const auto first = state.writes[0];
-  if (state.write_count != 0 && first) {
-    return deadline(first->intent, first->posted_at) <= state.clocks;
+  if (state.write_count != 0 && first) { return deadline(first->intent, first->posted_at); }
+  if (state.request && state.read && state.read->started_at && !state.read->response) {
+    return deadline(*state.request, *state.read->started_at, state.read->held_cycles);
   }
-  return state.request && state.read && state.read->started_at && !state.read->response &&
-         deadline(*state.request, *state.read->started_at, state.read->held_cycles) <= state.clocks;
+  return {};
+}
+
+bool due(const SharcIopState &state) {
+  const auto delivery = next_delivery(state);
+  return delivery && *delivery <= state.clocks;
 }
 
 bool ready(const SharcIopState &state) {
@@ -236,22 +241,37 @@ bool SharcIopBridge::bound_to(const SharcMemory &core, std::uint32_t address) co
          region->first_word == port->window_.first_word && region->words == port->window_.words;
 }
 
-void SharcIopBridge::tick(std::optional<std::uint32_t> busy_read_word) {
+std::optional<std::uint64_t> SharcIopBridge::delivery_in() const {
+  const auto delivery = next_delivery(current_);
+  if (!delivery) { return {}; }
+  return *delivery <= current_.clocks ? 0 : *delivery - current_.clocks;
+}
+
+void SharcIopBridge::advance_to_boundary(std::uint64_t elapsed,
+                                         std::optional<std::uint32_t> busy_read_word) {
   idle();
-  if (due(current_)) { throw std::runtime_error("SHARC IOP delivery retry required before clock"); }
-  if (current_.clocks == std::numeric_limits<std::uint64_t>::max()) {
+  const auto pending = delivery_in();
+  if (pending == 0) { throw std::runtime_error("SHARC IOP delivery retry required before clock"); }
+  if (elapsed > std::numeric_limits<std::uint64_t>::max() - current_.clocks) {
     throw std::overflow_error("SHARC IOP core-clock overflow");
   }
-  ++current_.clocks;
+  if (pending && *pending < elapsed) {
+    throw std::runtime_error("SHARC IOP advance crossed an earlier delivery");
+  }
+  current_.clocks += elapsed;
   if (busy_read_word && current_.write_count == 0 && current_.read && current_.request &&
-      current_.request->address == busy_read_word && due(current_)) {
+      current_.request->address == busy_read_word && pending == elapsed) {
     if (current_.clocks == std::numeric_limits<std::uint64_t>::max()) {
       throw std::overflow_error("SHARC IOP read hold deadline overflow");
     }
     ++current_.read->held_cycles;
     return;
   }
-  deliver_due();
+  if (pending == elapsed) { deliver_due(); }
+}
+
+void SharcIopBridge::tick(std::optional<std::uint32_t> busy_read_word) {
+  advance_to_boundary(1, busy_read_word);
 }
 
 bool SharcIopBridge::can_advance_idle(std::uint64_t clocks) const noexcept {

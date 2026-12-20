@@ -257,33 +257,51 @@ std::uint32_t SharcApplicationIo::advance_quiet_application_with(SharcApplicatio
 }
 
 void SharcApplicationIo::advance(std::uint32_t cycles) {
-  for (std::uint32_t cycle = 0; cycle < cycles; ++cycle) {
-    // Age effects before each delivery. The new value starts with its full delay.
-    const bool dai_clock = power_.enabled(SharcClockGate::dai);
-    if (dai_clock) {
-      dai_data_.advance_half_pclk(1);
-      dai_enable_.advance_half_pclk(1);
-      dai_pin_.advance_half_pclk(1);
-      dai_clock_.advance_half_pclk(1);
-      dai_frame_.advance_half_pclk(1);
-      pdap_.advance_cclk(1);
-    }
-    if (!serial_dma_) { advance_source_clock(dai_clock); }
-    for (auto &sport : sports_) {
-      if (sport.clock_enabled()) {
-        sport.advance_cclk(1);
-        sport.advance_half_pclk(1);
+  while (cycles != 0) {
+    auto elapsed = cycles;
+    if (cycles > 1) {
+      if (!serial_dma_ || std::ranges::any_of(sports_, &SharcSport::flush_pending)) { elapsed = 1; }
+      const auto power = power_.state();
+      if (power.remaining_pclk != 0) {
+        const auto gate_changes_in = (power.remaining_pclk * 2U) - unsigned{power.half_elapsed};
+        elapsed = std::min(elapsed, gate_changes_in);
       }
+      const auto delivery = iop_.delivery_in().value_or(elapsed);
+      elapsed = static_cast<std::uint32_t>(std::min<std::uint64_t>(elapsed, delivery));
+      if (elapsed == 0) { iop_.advance_to_boundary(0); }
     }
-    dpi_pin_.advance_half_pclk(1);
-    dpi_enable_.advance_half_pclk(1);
-    power_.advance_half_pclk(1);
+    advance_peripheral_span(elapsed);
     // The original P6 handler can read CP while DMA is replacing the TCB.
     auto &sport0 = sports_.front();
     const bool loading =
         sport0.clock_enabled() && sport0.dma(SharcSportChannel::a).locks_iop_buses();
-    iop_.tick(loading ? std::optional{sport0a_chain_pointer} : std::nullopt);
+    iop_.advance_to_boundary(elapsed,
+                             loading ? std::optional{sport0a_chain_pointer} : std::nullopt);
+    cycles -= elapsed;
   }
+}
+
+void SharcApplicationIo::advance_peripheral_span(std::uint32_t elapsed) {
+  // An IOP delivery applies after elapsed device effects at the same timestamp.
+  const bool dai_clock = power_.enabled(SharcClockGate::dai);
+  if (dai_clock) {
+    dai_data_.advance_half_pclk(elapsed);
+    dai_enable_.advance_half_pclk(elapsed);
+    dai_pin_.advance_half_pclk(elapsed);
+    dai_clock_.advance_half_pclk(elapsed);
+    dai_frame_.advance_half_pclk(elapsed);
+    pdap_.advance_cclk(elapsed);
+  }
+  if (!serial_dma_) { advance_source_clock(dai_clock); }
+  for (auto &sport : sports_) {
+    if (sport.clock_enabled()) {
+      sport.advance_cclk(elapsed);
+      sport.advance_half_pclk(elapsed);
+    }
+  }
+  dpi_pin_.advance_half_pclk(elapsed);
+  dpi_enable_.advance_half_pclk(elapsed);
+  power_.advance_half_pclk(elapsed);
 }
 
 }
