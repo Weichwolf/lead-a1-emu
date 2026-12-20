@@ -2019,6 +2019,13 @@ ID  State    Current evidence / remaining work
              underruns or xruns. The checked macOS four-note replay requires
              4x real time after readiness. Whole-VM throughput and live
              reserve are pending qualification in Lead A1 #347.
+             The normal macOS launch uses CoreAudio at 48 kHz for the main
+             stereo pair on the default output. It prefills a bounded queue and
+             supplies silence during host underruns. The owned check verifies
+             DAC sample conversion, stereo order and underrun fill. The
+             default-device smoke check drains silent PCM on the MacBook
+             Neo built-in stereo output. Live firmware playback and host
+             MIDI qualification remain open.
              The verified Linux four-note run took 700.840 s after
              readiness for 0.170646 s of 48 kHz audio with detailed board
              tracing disabled, or 0.000243488x real time. A matched speed

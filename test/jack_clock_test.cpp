@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "host/linux/jack/dac_pcm.hpp"
+#include "host/audio/dac_pcm.hpp"
+#include "host/audio/spsc_ring.hpp"
 #include "host/linux/jack/endpoint.hpp"
 #include "host/linux/jack/midi_output.hpp"
 #include "host/linux/jack/midi_timing.hpp"
 #include "host/linux/jack/pcm_prefill.hpp"
-#include "host/linux/jack/spsc_ring.hpp"
 #include "vi/board/audio_clock.hpp"
 #include "vi/board/dac_serial.hpp"
 

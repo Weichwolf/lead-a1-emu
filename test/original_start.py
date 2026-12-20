@@ -31,7 +31,7 @@ def reaped_peak_rss_kib():
 
 
 def run(emulator, bundle, limit_mib):
-    command = [emulator, str(bundle)]
+    command = [emulator, "--headless", str(bundle)]
     timeout = 1200
     deadline = monotonic() + timeout
     with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as child:

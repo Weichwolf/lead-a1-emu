@@ -2,7 +2,7 @@
 #include "app/jack_runtime.hpp"
 
 #include "app/jack_dac_capture.hpp"
-#include "host/linux/jack/dac_pcm.hpp"
+#include "host/audio/dac_pcm.hpp"
 #include "host/linux/jack/endpoint.hpp"
 #include "host/linux/jack/midi_output.hpp"
 #include "host/linux/jack/midi_timing.hpp"
