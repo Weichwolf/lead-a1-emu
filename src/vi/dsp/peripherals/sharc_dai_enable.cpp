@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "vi/dsp/peripherals/sharc_dai_enable.hpp"
 
+#include "vi/dsp/peripherals/sharc_dai_pin.hpp"
 #include "vi/dsp/peripherals/sharc_power.hpp"
 #include "vi/memory.hpp"
 
@@ -80,6 +81,17 @@ SharcDaiEnableOutputs SharcDaiEnable::outputs() const {
   SharcDaiEnableOutputs result{};
   for (unsigned int pin = 0; pin < result.size(); ++pin) { result[pin] = output(pin); }
   return result;
+}
+
+bool SharcDaiEnable::routes_from(SharcDaiRoute route) const {
+  const auto [pin, source] = route;
+  require_clock();
+  if (pin >= sharc_dai_enable_pins) { throw std::out_of_range("SHARC DAI enable pad"); }
+  const auto index = pin / fields;
+  const auto field = pin % fields;
+  const auto &pending = current_.pending[index];
+  return selector(current_.routes[index], field) == source &&
+         (!pending || selector(pending->target, field) == source);
 }
 
 std::optional<bool> SharcDaiEnable::output(unsigned int pin) const {

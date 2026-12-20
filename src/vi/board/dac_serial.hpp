@@ -35,6 +35,9 @@ public:
 
   [[nodiscard]] std::optional<DacSerialFrame> sample(DacSerialPins pins,
                                                      std::uint64_t timestamp) noexcept;
+  void synchronize_half(bool high) noexcept;
+  [[nodiscard]] std::optional<DacSerialFrame> begin_half(bool high) noexcept;
+  void complete_half(bool high, DacSerialHalfFrame half) noexcept;
 
 private:
   [[nodiscard]] std::optional<DacSerialFrame>

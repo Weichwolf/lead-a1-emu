@@ -303,6 +303,30 @@ void SharcSport::observe(SharcSportLines lines) {
   current_ = next;
 }
 
+std::optional<SharcStereoWordEvent> SharcSport::observe_stereo32(SharcSportLines lines,
+                                                                 bool synchronize) {
+  const bool rising = current_.lines.clock == false && lines.clock == true;
+  constexpr unsigned int last_bit = 31;
+  const bool completing = current_.word_active && current_.bit == last_bit;
+  if (rising && !sport_detail::stereo32_transmitter(current_)) {
+    throw std::runtime_error("Unsupported SPORT stereo word mode");
+  }
+  observe(lines);
+  if (!rising || !lines.frame) { return {}; }
+  using Stage = SharcStereoWordEvent::Stage;
+  if (synchronize) {
+    return SharcStereoWordEvent{.stage = Stage::synchronize, .high = *lines.frame};
+  }
+  if (completing && !current_.word_active) {
+    return SharcStereoWordEvent{
+        .stage = Stage::complete, .high = *lines.frame, .words = current_.shift};
+  }
+  if (current_.word_active && current_.bit == 1) {
+    return SharcStereoWordEvent{.stage = Stage::start, .high = *lines.frame};
+  }
+  return {};
+}
+
 std::uint64_t SharcSport::read(MemoryAccess access) {
   const auto word = register_word(access);
   require_clock();

@@ -28,6 +28,13 @@ struct SharcSportSignals {
   bool operator==(const SharcSportSignals &) const = default;
 };
 
+struct SharcStereoWordEvent {
+  enum class Stage : std::uint8_t { synchronize, start, complete };
+  Stage stage;
+  bool high;
+  std::array<std::uint32_t, 2> words{};
+};
+
 struct SharcSportState {
   // HWR B-4..9 family reset reference, not identified Nord board reset pins.
   std::array<std::uint32_t, 3> control{}; // SPCTL,SPCTLN,SPMCTL raw RW bits.
@@ -95,6 +102,8 @@ public:
   // Test whether a repeated wire sample has any serial-side effect.
   [[nodiscard]] bool can_repeat_sample(const SharcSportLines &lines) const;
   void observe(SharcSportLines lines);
+  [[nodiscard]] std::optional<SharcStereoWordEvent> observe_stereo32(SharcSportLines lines,
+                                                                     bool synchronize);
   [[nodiscard]] std::uint64_t read(MemoryAccess access) override;
   void write(MemoryAccess access, std::uint64_t value) override;
   void begin_instruction() override;

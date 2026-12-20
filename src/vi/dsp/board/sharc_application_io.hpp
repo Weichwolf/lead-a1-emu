@@ -45,6 +45,7 @@ public:
     void *owner;
     std::optional<bool> (*observe)(void *, SharcSportLines);
     void (*observe_dac)(void *, DacSerialPins, std::uint64_t) noexcept {};
+    void (*observe_dac_word)(void *, const SharcStereoWordEvent &, std::uint64_t) noexcept {};
     // Certify that repeating these samples leaves the external owner unchanged.
     std::optional<HeldSerialInput> (*held_input)(const void *,
                                                  SharcSportLines,
@@ -94,6 +95,8 @@ public:
   void acknowledge_sport_frame(unsigned int transport);
 
 private:
+  enum class DacWordPhase : std::uint8_t { detached, acquire, streaming };
+
   struct Device {
     Device(SharcIopBridge &bridge, SharcIoMapping mapping, MemoryDevice &target)
         : range(mapping), registers(target), port(bridge, mapping) {}
@@ -115,7 +118,9 @@ private:
                           std::uint64_t timestamp,
                           std::uint8_t phase);
   void sample_sport_clocks();
-  void observe_sports(bool transmitting);
+  void
+  observe_sports(bool transmitting, const SerialPeer *dac = nullptr, std::uint64_t timestamp = 0);
+  void require_dac_word_route() const;
   [[nodiscard]] SharcSportLines external_serial_lines() const;
   [[nodiscard]] DacSerialPins dac_pins() const;
   [[nodiscard]] bool can_repeat_serial() const;
@@ -153,6 +158,7 @@ private:
   SharcPcg pcg_{power_};
   SharcPicr picr_;
   static constexpr unsigned int sport_count = 4;
+  static constexpr unsigned int dac_sport = 2;
   std::array<SharcSport, sport_count> sports_;
   SharcSportPair sport01_{sports_[0], sports_[1]};
   SharcSportPair sport23_{sports_[2], sports_[3]};
@@ -169,6 +175,8 @@ private:
   std::array<SharcPcgSignals, 2> routed_pcg_{};
   std::array<SharcSportSignals, sport_count> routed_sport_{};
   std::optional<SharcDmaFabric> serial_dma_;
+  DacWordPhase dac_word_phase_{DacWordPhase::detached};
+  bool dac_word_route_dirty_{true};
 };
 
 }

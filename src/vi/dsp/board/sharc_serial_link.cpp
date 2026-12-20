@@ -174,7 +174,9 @@ void SharcApplicationIo::sample_sport_clocks() {
   }
 }
 
-void SharcApplicationIo::observe_sports(bool transmitting) {
+void SharcApplicationIo::observe_sports(bool transmitting,
+                                        const SerialPeer *dac,
+                                        std::uint64_t timestamp) {
   std::array<std::optional<bool>, 2 * std::size_t{sport_count}> data{};
   dai_data_.outputs(data);
   for (auto &sport : sports_) {
@@ -184,10 +186,43 @@ void SharcApplicationIo::observe_sports(bool transmitting) {
     const auto lane_a = 2 * std::size_t{port};
     lines.data = {data[lane_a], data[lane_a + 1]};
     try {
-      sport.observe(lines);
+      if (dac != nullptr && port == dac_sport) {
+        if (const auto word =
+                sport.observe_stereo32(lines, dac_word_phase_ == DacWordPhase::acquire)) {
+          dac_word_phase_ = DacWordPhase::streaming;
+          dac->observe_dac_word(dac->owner, *word, timestamp);
+        }
+      } else {
+        sport.observe(lines);
+      }
     } catch (const std::exception &error) {
       throw std::runtime_error("SHARC SPORT" + std::to_string(port) + ": " + error.what());
     }
+  }
+}
+
+void SharcApplicationIo::require_dac_word_route() const {
+  constexpr unsigned int pb05 = 4;
+  constexpr unsigned int pb06 = 5;
+  constexpr unsigned int pb07 = 6;
+  constexpr unsigned int pb08 = 7;
+  constexpr unsigned int enabled = 1;
+  constexpr unsigned int data_a = sport_data_source + (2 * dac_sport);
+  constexpr unsigned int enable_a = sport_enable_source + (4 * dac_sport);
+  constexpr SharcDaiTimingTap timing{.word = 0, .field = dac_sport};
+  if (!dai_pin_.routes_from({.pin = pb05, .source = data_a}) ||
+      !dai_pin_.routes_from({.pin = pb06, .source = data_a + 1}) ||
+      !dai_pin_.routes_from({.pin = pb07, .source = pcg_pin_clock_source}) ||
+      !dai_pin_.routes_from({.pin = pb08, .source = pcg_pin_frame_source}) ||
+      (!dai_enable_.routes_from({.pin = pb05, .source = enable_a}) &&
+       !dai_enable_.routes_from({.pin = pb05, .source = enabled})) ||
+      (!dai_enable_.routes_from({.pin = pb06, .source = enable_a + 1}) &&
+       !dai_enable_.routes_from({.pin = pb06, .source = enabled})) ||
+      !dai_enable_.routes_from({.pin = pb07, .source = enabled}) ||
+      !dai_enable_.routes_from({.pin = pb08, .source = enabled}) ||
+      !dai_clock_.routes_from(timing, pcg_timing_source) ||
+      !dai_frame_.routes_from(timing, pcg_timing_source)) {
+    throw std::runtime_error("Unsupported DAC word route from transport 0 SPORT2 and PCG A");
   }
 }
 
@@ -256,7 +291,10 @@ std::uint32_t SharcApplicationIo::quiet_serial_clocks(const SharcApplicationIo &
                                                       std::uint32_t limit) const {
   if (limit < 2 || external.held_input == nullptr || !source_clock_ || !peer.source_clock_ ||
       !serial_dma_ || !peer.serial_dma_ || memory_.active() || peer.memory_.active() ||
-      !power_.enabled(SharcClockGate::dai) || !peer.power_.enabled(SharcClockGate::dai)) {
+      !power_.enabled(SharcClockGate::dai) || !peer.power_.enabled(SharcClockGate::dai) ||
+      (external.observe_dac_word != nullptr &&
+       (dac_word_route_dirty_ || !sports_[dac_sport].clock_enabled() ||
+        !sports_[dac_sport].transmits()))) {
     return 0;
   }
   const auto clocks = std::min({limit,
@@ -267,7 +305,8 @@ std::uint32_t SharcApplicationIo::quiet_serial_clocks(const SharcApplicationIo &
       !peer.can_repeat_serial()) {
     return 0;
   }
-  const auto held = external.held_input(external.owner, peer.external_serial_lines(), dac_pins());
+  const auto pins = external.observe_dac != nullptr ? dac_pins() : DacSerialPins{};
+  const auto held = external.held_input(external.owner, peer.external_serial_lines(), pins);
   return held && pads_unchanged(peer, held->data) ? clocks : 0;
 }
 
@@ -307,6 +346,28 @@ void SharcApplicationIo::advance_serial_with(SharcApplicationIo &peer,
   if (memory_.active() || peer.memory_.active()) {
     throw std::logic_error("SHARC serial exchange during an active memory transaction");
   }
+  const bool dac_words = external.observe_dac_word != nullptr;
+  if (dac_words && (!power_.enabled(SharcClockGate::dai) || !sports_[dac_sport].clock_enabled() ||
+                    !sports_[dac_sport].transmits())) {
+    throw std::runtime_error("Inactive DAC word source on transport 0 SPORT2");
+  }
+  if (dac_words && dac_word_route_dirty_) {
+    require_dac_word_route();
+    // A posted write can outlive its instruction, and timing selectors take
+    // effect after delivery. Retain the check until both stages have settled.
+    dac_word_route_dirty_ = !iop_.can_advance_idle(0) ||
+                            dai_clock_.state().pending.front().has_value() ||
+                            dai_frame_.state().pending.front().has_value();
+  }
+  const auto *dac = dac_words && dac_word_phase_ != DacWordPhase::detached ? &external : nullptr;
+  if (!dac_words) {
+    dac_word_phase_ = DacWordPhase::detached;
+    dac_word_route_dirty_ = true;
+  } else if (dac == nullptr) {
+    // At attachment the receiver knows only the current level. Its first
+    // subsequent sample establishes a phase before accepting a full half.
+    dac_word_phase_ = DacWordPhase::acquire;
+  }
   auto &first_dma = *serial_dma_;
   auto &second_dma = *peer.serial_dma_;
   route_pcg_outputs();
@@ -315,7 +376,7 @@ void SharcApplicationIo::advance_serial_with(SharcApplicationIo &peer,
   sample_sport_clocks();
   peer.sample_sport_clocks();
 
-  observe_sports(true);
+  observe_sports(true, dac, timestamp);
   peer.observe_sports(true);
   route_sport_outputs();
   peer.route_sport_outputs();

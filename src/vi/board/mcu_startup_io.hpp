@@ -97,6 +97,10 @@ public:
     return mcasp_rx_serviced_ && mcasp_tx_serviced_;
   }
 
+  [[nodiscard]] std::uint64_t sharc_reference_serial_dispatches() const noexcept {
+    return sharc_reference_serial_dispatches_;
+  }
+
   void queue_uart1_receive(MidiSerialTiming timing, std::span<const std::uint8_t> bytes);
 
   void bind_uart1_read(void *owner, Uart::ReceiveReadSink sink) noexcept {
@@ -238,6 +242,9 @@ private:
   void service_mcasp();
   static std::optional<bool> exchange_mcasp_serial(void *owner, SharcSportLines lines);
   static void sample_dac(void *owner, DacSerialPins pins, std::uint64_t timestamp) noexcept;
+  static void
+  observe_dac_word(void *owner, const SharcStereoWordEvent &word, std::uint64_t timestamp) noexcept;
+  void publish_dac(const DacSerialFrame &frame, std::uint64_t timestamp) const noexcept;
   static void transfer_mcasp_dma(void *owner, const EdmaFifoFrame &request);
   [[nodiscard]] std::span<std::byte>
   mcasp_dma_memory(std::uint32_t address, std::size_t bytes, bool writing) const;
@@ -347,6 +354,7 @@ private:
   bool mcasp_tx_serviced_{};
   std::optional<SharcClockRatio> audio_clock_;
   std::optional<DspCadence> serial_cadence_;
+  std::uint64_t sharc_reference_serial_dispatches_{};
   std::uint64_t paired_grants_{};
   std::array<std::uint64_t, 2> paired_native_clocks_{};
   BoardTrace board_trace_{};

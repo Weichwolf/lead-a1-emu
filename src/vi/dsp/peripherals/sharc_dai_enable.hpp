@@ -10,6 +10,8 @@
 
 namespace lead_a1 {
 
+struct SharcDaiRoute;
+
 inline constexpr std::uint32_t sharc_dai_enable_first_word = 0x2478;
 inline constexpr std::uint32_t sharc_dai_enable_word_count = 4;
 inline constexpr unsigned int sharc_dai_enable_pins = 20;
@@ -43,6 +45,7 @@ public:
   [[nodiscard]] SharcDaiEnableState state() const;
   [[nodiscard]] SharcDaiEnableState snapshot() const;
   [[nodiscard]] SharcDaiEnableOutputs outputs() const;
+  [[nodiscard]] bool routes_from(SharcDaiRoute route) const;
   void source(unsigned int encoding, std::optional<bool> value);
   void advance_pclk(std::uint32_t clocks);
   void advance_half_pclk(std::uint32_t half_cycles);

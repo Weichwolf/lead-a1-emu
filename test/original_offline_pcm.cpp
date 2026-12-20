@@ -151,7 +151,10 @@ private:
   }
 
   void poll(McuStartupIo &board, std::uint64_t cycles) {
-    if (!queued_) { schedule(board, cycles); }
+    if (!queued_) {
+      startup_reference_serial_dispatches_ = board.sharc_reference_serial_dispatches();
+      schedule(board, cycles);
+    }
     if (trace_) { trace_->verify(); }
     if (bad_midi_) { throw std::runtime_error("Firmware consumed an unexpected MIDI byte"); }
     if (received_ == workload_.frames) {
@@ -168,6 +171,10 @@ private:
       std::clog << "Workload " << workload_.name << " pcm_seconds=" << seconds_pcm
                 << " startup_seconds=" << startup.count()
                 << " realtime_factor=" << seconds_pcm / elapsed.count() << '\n';
+      std::clog << "SHARC reference serial dispatches startup="
+                << startup_reference_serial_dispatches_ << " render="
+                << board.sharc_reference_serial_dispatches() - startup_reference_serial_dispatches_
+                << '\n';
       throw CaptureFinished{};
     }
   }
@@ -211,6 +218,7 @@ private:
   bool grouped_;
   const std::chrono::steady_clock::time_point launch_time_{std::chrono::steady_clock::now()};
   std::chrono::steady_clock::time_point ready_time_;
+  std::uint64_t startup_reference_serial_dispatches_{};
   std::uint64_t received_{};
   std::size_t reads_{};
   bool ready_{};

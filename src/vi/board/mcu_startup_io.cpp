@@ -781,6 +781,7 @@ void McuStartupIo::dispatch_sharc_serial(BoardEvent event) try {
   if (board_trace_.observe != nullptr) {
     for (auto &dsp : dsp_devices_) { dsp.dma_trace.tick = event.timestamp; }
   }
+  ++sharc_reference_serial_dispatches_;
   first.application.advance_serial_with(second.application, serial_peer(), event.timestamp);
   service_mcasp();
   if (audio_clock_ && !serial_cadence_) { serial_cadence_.emplace(*audio_clock_); }
@@ -1115,9 +1116,11 @@ McuStartupIo::PendingSharcPair McuStartupIo::run_application_grants(SharcPairWin
 }
 
 SharcApplicationIo::SerialPeer McuStartupIo::serial_peer() noexcept {
+  const bool reference_audio = board_trace_.observe != nullptr;
   return {.owner = this,
           .observe = exchange_mcasp_serial,
-          .observe_dac = dac_sink_ != nullptr ? sample_dac : nullptr,
+          .observe_dac = dac_sink_ != nullptr && reference_audio ? sample_dac : nullptr,
+          .observe_dac_word = dac_sink_ != nullptr && !reference_audio ? observe_dac_word : nullptr,
           .held_input = held_serial_input,
           .trace = board_trace_};
 }
@@ -1126,7 +1129,8 @@ std::optional<SharcApplicationIo::HeldSerialInput> McuStartupIo::held_serial_inp
     const void *owner, SharcSportLines lines, DacSerialPins pins) noexcept {
   const auto &board = *static_cast<const McuStartupIo *>(owner);
   const auto &mcasp = board.mcasp1_;
-  if ((board.dac_sink_ != nullptr && !board.dac_.can_repeat_sample(pins)) ||
+  if ((board.dac_sink_ != nullptr && board.board_trace_.observe != nullptr &&
+       !board.dac_.can_repeat_sample(pins)) ||
       mcasp.dma_requested(false) || mcasp.dma_requested(true) ||
       mcasp.interrupt_pending() != board.mcasp_irq_) {
     return {};
@@ -1161,12 +1165,35 @@ std::optional<bool> McuStartupIo::exchange_mcasp_serial(void *owner, SharcSportL
 void McuStartupIo::sample_dac(void *owner, DacSerialPins pins, std::uint64_t timestamp) noexcept {
   auto &board = *static_cast<McuStartupIo *>(owner);
   if (const auto frame = board.dac_.sample(pins, timestamp)) {
-    board.board_trace_.emit({.tick = timestamp,
-                             .value = frame->low.last_edge,
-                             .address = 0,
-                             .kind = BoardTraceKind::dac_delivery});
-    board.dac_sink_(board.dac_owner_, *frame);
+    board.publish_dac(*frame, timestamp);
   }
+}
+
+void McuStartupIo::observe_dac_word(void *owner,
+                                    const SharcStereoWordEvent &word,
+                                    std::uint64_t timestamp) noexcept {
+  auto &board = *static_cast<McuStartupIo *>(owner);
+  switch (word.stage) {
+    case SharcStereoWordEvent::Stage::synchronize: board.dac_.synchronize_half(word.high); break;
+    case SharcStereoWordEvent::Stage::start:
+      if (const auto frame = board.dac_.begin_half(word.high)) {
+        board.publish_dac(*frame, timestamp);
+      }
+      break;
+    case SharcStereoWordEvent::Stage::complete:
+      board.dac_.complete_half(word.high, {.words = word.words, .last_edge = timestamp});
+      break;
+    default: std::terminate();
+  }
+}
+
+void McuStartupIo::publish_dac(const DacSerialFrame &frame,
+                               std::uint64_t timestamp) const noexcept {
+  board_trace_.emit({.tick = timestamp,
+                     .value = frame.low.last_edge,
+                     .address = 0,
+                     .kind = BoardTraceKind::dac_delivery});
+  dac_sink_(dac_owner_, frame);
 }
 
 std::span<std::byte>
