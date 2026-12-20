@@ -2400,7 +2400,13 @@ ID  State    Current evidence / remaining work
              prefix. The concurrent fixture places the next serial and MIDI
              publications after that instruction and verifies the earlier
              boundary with the original calendar still unpublished.
-             Original replay and throughput of the overlap are open.
+             On SHARC 50ab4b2, the trace-enabled original replay at 9444617
+             reaches the same readiness tick and reproduces all 8,192
+             stamped PCM frames, 27 UART1 bytes and all 1,772,678 ordered
+             effects byte for byte. It logs at least 131,072 overlapping
+             ARM and SHARC windows before readiness. Rendering issues
+             42,002,712 SHARC and 1,009,825 serial dispatches and records
+             zero reference SPORT dispatches. Native objects emitted: zero.
              Two fresh normal JACK launches repeat that readiness and
              process nine MIDI bytes each. In both runs, 2,424 nonzero
              original stereo DAC frames match JACK exactly, and the
