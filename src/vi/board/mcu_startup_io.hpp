@@ -203,6 +203,7 @@ private:
   access_device(const Device &device, MemoryAccess access, bool writing, std::uint32_t &value);
   [[nodiscard]] bool null_leaf_bus_cycle(MemoryAccess access, bool writing, std::uint32_t &value);
   void dispatch(BoardEvent event, std::uint64_t horizon);
+  void service_buffered_word(std::uint64_t horizon);
   void start_private_dma(std::uint64_t horizon);
   void dispatch_due_events(std::uint64_t horizon, bool overlap_arm = false);
   void dispatch_cs3(BoardEvent event);

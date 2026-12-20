@@ -382,7 +382,18 @@ void McuStartupIo::arm_boundary(std::uint64_t cycles) {
   if (cs3_command_.remaining_bytes() != 0 && !scheduler_.state().sources[cs3_event].next) {
     scheduler_.rearm(cs3_event, cycles + cs3_strobe_cycles);
   }
-  if (word_serial_cursor_ && *word_serial_cursor_ <= cycles && mcasp1_.tdm_released() &&
+  service_buffered_word(cycles);
+  const auto next_arm_effect = arm_word_publication();
+  const bool overlap_arm = next_arm_effect && *next_arm_effect < future_sharc_counter_limit;
+  if (next_arm_effect && *next_arm_effect > cycles) {
+    if (overlap_arm) { start_private_dma(cycles); }
+    return;
+  }
+  dispatch_due_events(cycles, overlap_arm);
+}
+
+void McuStartupIo::service_buffered_word(std::uint64_t horizon) {
+  if (word_serial_cursor_ && *word_serial_cursor_ <= horizon && mcasp1_.tdm_released() &&
       mcasp1_.serial_fifo_service_pending() && !mcasp1_.serial_control_wait() &&
       !mcasp_service_due_ && !sharc_owners_running()) {
     // The FIFO belongs to the ARM. Move its buffered word at the first
@@ -395,13 +406,6 @@ void McuStartupIo::arm_boundary(std::uint64_t cycles) {
       schedule_word_serial();
     }
   }
-  const auto next_arm_effect = arm_word_publication();
-  const bool overlap_arm = next_arm_effect && *next_arm_effect < future_sharc_counter_limit;
-  if (next_arm_effect && *next_arm_effect > cycles) {
-    if (overlap_arm) { start_private_dma(cycles); }
-    return;
-  }
-  dispatch_due_events(cycles, overlap_arm);
 }
 
 void McuStartupIo::start_private_dma(std::uint64_t horizon) {
@@ -425,6 +429,7 @@ void McuStartupIo::start_private_dma(std::uint64_t horizon) {
 void McuStartupIo::dispatch_due_events(std::uint64_t horizon, bool overlap_arm) {
   static_cast<void>(finish_sharc_owners());
   while (!event_faulted() && !sharc_owners_running()) {
+    service_buffered_word(horizon);
     const auto next = scheduler_.next();
     if (!next || next->timestamp > horizon) { return; }
     // A word or controller publication can open the next ARM interval
