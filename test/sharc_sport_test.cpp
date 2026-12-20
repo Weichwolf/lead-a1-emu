@@ -701,6 +701,94 @@ void tdm_waits_for_the_first_known_frame_edge() {
   require(!f.first.dma(Channel::a).snapshot().transmit_shift);
 }
 
+void configure_tdm_word_fixture(Fixture &fixture, bool transmitting) {
+  constexpr std::uint32_t width32 = 31U << 4;
+  constexpr std::uint32_t tx = 1U << 25;
+  constexpr std::uint32_t tdm_ab = 0x00800001;
+  constexpr auto last_slot = 11U;
+  fixture.store(0, width32 | (transmitting ? tx : 0U));
+  fixture.store(1, 4);
+  fixture.store(2, tdm_ab | (last_slot << 5));
+  fixture.store(4, 1U | (1U << last_slot));
+  require(!fixture.first.tdm32_mode());
+  fixture.first.advance_sclk(3);
+  const auto mode = fixture.first.tdm32_mode();
+  require(mode && mode->slots == last_slot + 1U && mode->channels == 3 &&
+          mode->transmitting == transmitting && !mode->rising_sample);
+}
+
+void check_tdm_slot_effects(Fixture &word_path, Fixture &reference) {
+  const auto direct = word_path.first.snapshot();
+  const auto wired = reference.first.snapshot();
+  require(direct.dma == wired.dma);
+  require(direct.serial.slot == wired.serial.slot &&
+          direct.serial.frame_active == wired.serial.frame_active &&
+          direct.serial.word_active == wired.serial.word_active &&
+          direct.serial.core_interrupt == wired.serial.core_interrupt);
+  require(word_path.load(0) == reference.load(0) && word_path.load(2) == reference.load(2));
+}
+
+void tdm_word_transport_matches_reference() {
+  Fixture tx;
+  Fixture rx;
+  Fixture wire_tx;
+  Fixture wire_rx;
+  configure_tdm_word_fixture(tx, true);
+  configure_tdm_word_fixture(wire_tx, true);
+  configure_tdm_word_fixture(rx, false);
+  configure_tdm_word_fixture(wire_rx, false);
+  constexpr unsigned int tx_a = 24;
+  constexpr unsigned int tx_b = 26;
+  constexpr unsigned int rx_b = 27;
+  constexpr unsigned int last_slot = 11;
+  constexpr unsigned int bits = 32;
+  for (auto slot = 0U; slot <= last_slot; ++slot) {
+    const bool selected = slot == 0 || slot == last_slot;
+    const auto left = 0xa5318c7dU + slot;
+    const auto right = 0x3c942f86U ^ slot;
+    if (selected) {
+      tx.store(tx_a, left);
+      wire_tx.store(tx_a, left);
+      tx.store(tx_b, right);
+      wire_tx.store(tx_b, right);
+    }
+    if (slot == 0) {
+      wire_tx.frame(true);
+      wire_rx.frame(true);
+      require(wire_tx.first.snapshot().serial.word_active &&
+              !wire_rx.first.snapshot().serial.word_active);
+    }
+    const auto payload = tx.first.begin_tdm_slot(slot == 0);
+    const auto expected = selected ? lead_a1::SharcTdmWords{left, right} : lead_a1::SharcTdmWords{};
+    require(payload == expected);
+    require(rx.first.begin_tdm_slot(slot == 0) == lead_a1::SharcTdmWords{});
+    if (slot == 0) {
+      const auto before = rx.first.snapshot();
+      rejected([&] { rx.first.complete_tdm_slot({left, std::nullopt}); },
+               "Missing selected SPORT receive word");
+      require(rx.first.snapshot() == before);
+    }
+    for (auto bit = 0U; bit < bits; ++bit) {
+      wire_tx.edge(true);
+      wire_rx.edge(true);
+      const auto data = wire_tx.first.signals().data;
+      wire_tx.edge(false);
+      wire_rx.edge(false, data[0], data[1]);
+      wire_tx.lines.frame = false;
+      wire_rx.lines.frame = false;
+    }
+    tx.first.complete_tdm_slot();
+    rx.first.complete_tdm_slot(payload);
+    check_tdm_slot_effects(tx, wire_tx);
+    check_tdm_slot_effects(rx, wire_rx);
+    if (selected) {
+      require(rx.load(rx_a_word) == left && wire_rx.load(rx_a_word) == left &&
+              rx.load(rx_b) == right && wire_rx.load(rx_b) == right);
+    }
+  }
+  require(!tx.first.snapshot().serial.frame_active && !rx.first.snapshot().serial.frame_active);
+}
+
 void physical_pair_registers_and_clock_gate() {
   Fixture f;
   constexpr std::array<unsigned int, 2> select_bases{5, 9};
@@ -758,6 +846,7 @@ int main() try {
   check("early_transmit_overlapping_frame", early_transmit_overlapping_frame);
   check("unknown_frame_during_transfer", unknown_frame_during_transfer);
   check("tdm_waits_for_the_first_known_frame_edge", tdm_waits_for_the_first_known_frame_edge);
+  check("TDM word transport matches the reference", tdm_word_transport_matches_reference);
   check("physical_pair_registers_and_clock_gate", physical_pair_registers_and_clock_gate);
   std::cout << "SPORT control/linear-wire/DMA/frame/flush expectations pass\n";
   return 0;

@@ -2082,6 +2082,15 @@ ID  State    Current evidence / remaining work
              269.927 s after readiness. Shared render dispatches fall from
              28,797,015 to 28,051,146. Inter-SHARC and McASP dispatch
              elimination and the 4x requirement remain open.
+             The bidirectional SPORT0-to-SPORT1 TDM link advances at the
+             slot start, first falling sample and last sample. The
+             authored 12-slot replay compares both receive RAM banks and
+             every ordered DMA completion tick against the pin route.
+             It checks the first possible effect of a posted receiver
+             route change. A separate original-firmware diagnostic
+             observes CCLK positions 0, 6 and 378 in the 384-CCLK slots
+             before readiness and during playback. The full original
+             word-route replay is pending.
              On macOS, ORC links the prepared SHARC objects through one
              materialization worker. The link-only check resolves all 423
              objects from the image that exhausted the SHARC worker's stack

@@ -174,16 +174,19 @@ void drive(SharcSportState &state, const DmaStates &dma, Actions &actions) {
   }
 }
 
+unsigned int tdm_slots(const SharcSportState &state) {
+  constexpr unsigned int slot_mask = 127;
+  constexpr unsigned int slots_shift = 5;
+  return ((effective(state)[2] >> slots_shift) & slot_mask) + 1;
+}
+
 void finish_word(SharcSportState &state) {
   state.word_active = false;
   state.word_selected = false;
   state.bit = 0;
   if (tdm(state)) {
-    constexpr unsigned int slot_mask = 127;
-    constexpr unsigned int slots_shift = 5;
-    const auto slots = ((effective(state)[2] >> slots_shift) & slot_mask) + 1;
     ++state.slot;
-    if (state.slot == slots) {
+    if (state.slot == tdm_slots(state)) {
       state.slot = 0;
       state.frame_active = false;
     }
@@ -274,6 +277,23 @@ bool stereo32_transmitter(const SharcSportState &state) {
          channel_ready(state, 0) && channel_ready(state, 1);
 }
 
+std::optional<SharcTdmWordMode> tdm32_mode(const SharcSportState &state) {
+  constexpr unsigned int word_bits = 32;
+  const auto control = effective(state)[0];
+  if (!tdm(state) || length(state) != word_bits || frame_delay(state) != 0 ||
+      least_significant_first(state) || (control & low_frame) != 0 || !serial_ready(state)) {
+    return {};
+  }
+  unsigned int channels{};
+  for (unsigned int channel = 0; channel < state.shift.size(); ++channel) {
+    if (channel_ready(state, channel)) { channels |= 1U << channel; }
+  }
+  return SharcTdmWordMode{.slots = tdm_slots(state),
+                          .channels = channels,
+                          .transmitting = transmit(state),
+                          .rising_sample = (control & sample_rising) != 0};
+}
+
 Actions stereo_word(SharcSportState &state, const DmaStates &dma, bool start) {
   require_mode(state);
   Actions actions{};
@@ -284,6 +304,31 @@ Actions stereo_word(SharcSportState &state, const DmaStates &dma, bool start) {
   } else {
     complete_word(state, dma, actions);
   }
+  return actions;
+}
+
+Actions start_tdm_slot(SharcSportState &state, const DmaStates &dma, bool frame_start) {
+  require_mode(state);
+  if (state.word_active || state.frame_active == frame_start || state.pending_frame) {
+    throw std::logic_error("Unexpected SPORT TDM slot start");
+  }
+  if (frame_start) { start_frame(state); }
+  Actions actions{};
+  start_word(state, dma, actions);
+  return actions;
+}
+
+Actions finish_tdm_slot(SharcSportState &state, const DmaStates &dma, const SharcTdmWords &words) {
+  require_mode(state);
+  if (!state.word_active) { throw std::logic_error("Unexpected SPORT TDM slot completion"); }
+  for (unsigned int channel = 0; channel < words.size(); ++channel) {
+    if (transmit(state) || !state.word_selected || !channel_ready(state, channel)) { continue; }
+    const auto word = words[channel];
+    if (!word) { throw std::runtime_error("Missing selected SPORT receive word"); }
+    state.shift[channel] = *word;
+  }
+  Actions actions{};
+  complete_word(state, dma, actions);
   return actions;
 }
 

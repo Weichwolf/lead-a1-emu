@@ -177,6 +177,29 @@ std::optional<SharcStereoClockPhase> SharcPcg::stereo_a_phase() const {
   return SharcStereoClockPhase{.position = frame.position, .first_sample_offset = offset};
 }
 
+std::optional<SharcTdmDividerPhase> SharcPcg::tdm_b_phase() const {
+  idle();
+  require_clock();
+  using namespace pcg_detail;
+  constexpr auto unit = 1U;
+  if (!current_.paired[unit] || !enabled(current_, unit, 0) || !enabled(current_, unit, 1) ||
+      source(current_, {.unit = unit, .lane = 0}) !=
+          static_cast<unsigned int>(SharcPcgInput::pclk) ||
+      source(current_, {.unit = unit, .lane = 1}) !=
+          static_cast<unsigned int>(SharcPcgInput::clkin) ||
+      divider(current_, unit, 0) != SharcTdmDividerPhase::pclk_cycles_per_bit ||
+      divider(current_, unit, 1) != SharcTdmDividerPhase::clkin_cycles_per_frame ||
+      phase(current_, unit) != 0 || sync(current_, unit) != 4 ||
+      high_cycles(current_, unit, 1) != 1) {
+    return {};
+  }
+  const auto &[clock, frame] = current_.lanes[unit];
+  if (!clock.positioned || !frame.positioned || !clock.full_frame || !frame.full_frame) {
+    return {};
+  }
+  return SharcTdmDividerPhase{.clock_position = clock.position, .frame_position = frame.position};
+}
+
 SharcPcg::SourceLimits SharcPcg::quiet_limits(bool stereo_a) const {
   idle();
   require_clock();

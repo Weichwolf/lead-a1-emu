@@ -31,6 +31,7 @@ using DmaStates = std::array<std::reference_wrapper<const SharcSportDmaState>, 2
 [[nodiscard]] bool ready(const SharcSportState &state, unsigned int channel);
 [[nodiscard]] bool serial_ready(const SharcSportState &state);
 [[nodiscard]] bool stereo32_transmitter(const SharcSportState &state);
+[[nodiscard]] std::optional<SharcTdmWordMode> tdm32_mode(const SharcSportState &state);
 [[nodiscard]] unsigned int length(const SharcSportState &state);
 [[nodiscard]] std::uint32_t buffer_status(const DmaStates &dma);
 [[nodiscard]] SharcSportSignals outputs(const SharcSportState &state);
@@ -38,5 +39,9 @@ void validate(const SharcSportState &state);
 [[nodiscard]] Actions
 wire(SharcSportState &state, const SharcSportLines &lines, const DmaStates &dma);
 [[nodiscard]] Actions stereo_word(SharcSportState &state, const DmaStates &dma, bool start);
+[[nodiscard]] Actions
+start_tdm_slot(SharcSportState &state, const DmaStates &dma, bool frame_start);
+[[nodiscard]] Actions
+finish_tdm_slot(SharcSportState &state, const DmaStates &dma, const SharcTdmWords &words);
 
 }

@@ -180,18 +180,21 @@ std::optional<AccessKind> SharcApplicationIo::issue(std::uint32_t pc) {
   }
   const auto *access = access_at(pc);
   if (access == nullptr) { return {}; }
-  if (access->write && dac_word_phase_ != DacWordPhase::detached) {
-    constexpr std::array dac_routes{dai_pin_registers,
-                                    dai_enable_registers,
-                                    dai_clock_registers,
-                                    dai_frame_registers,
-                                    dai_data_registers,
-                                    pcg_registers,
-                                    sport23_registers};
-    dac_word_route_dirty_ |= std::ranges::any_of(dac_routes, [access](SharcIoMapping range) {
+  if (access->write && (dac_word_phase_ != DacWordPhase::detached || tdm_words_enabled_)) {
+    constexpr std::array serial_routes{dai_pin_registers,
+                                       dai_enable_registers,
+                                       dai_clock_registers,
+                                       dai_frame_registers,
+                                       dai_data_registers,
+                                       pcg_registers,
+                                       power_register};
+    const auto writes = [access](SharcIoMapping range) {
       return access->address >= range.first_word &&
              access->address - range.first_word < range.words;
-    });
+    };
+    const bool route_written = std::ranges::any_of(serial_routes, writes);
+    dac_word_route_dirty_ |= route_written || writes(sport23_registers);
+    tdm_word_route_dirty_ |= route_written || writes(sport01_registers);
   }
   const auto operation = access->write ? AccessKind::write : AccessKind::read;
   iop_.issue({.pc = pc,
