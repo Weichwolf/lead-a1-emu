@@ -737,15 +737,17 @@ struct PairedRamGrantFixture {
             "The replay did not retain the independently clocked DMA replacement");
   }
 
-  static void verify_retained_native_prefix() {
+  static void verify_retained_native_prefix(bool peer_refill) {
     McuStartupIo board(PllResetCause::power_on);
     std::array<sharc::Core, 2> cores;
     board.bind_dsps(cores);
-    constexpr auto peer_iop_pc = entry + long_prefix_clocks + 1;
+    const auto peer_iop_pc = peer_refill ? variable_iop_pc : entry + long_prefix_clocks + 1;
+    const auto peer_words = peer_refill ? std::span<const std::uint64_t>{refill_words}
+                                        : std::span<const std::uint64_t>{longer_words};
     const auto first_native = prepare(board, words, iop_pc);
-    const auto peer_native = prepare(board, longer_words, peer_iop_pc);
+    const auto peer_native = prepare(board, peer_words, peer_iop_pc);
     bind_owner(board, 0, first_native, words);
-    bind_owner(board, 1, peer_native, longer_words);
+    bind_owner(board, 1, peer_native, peer_words);
     couple(board);
     auto &[first, peer] = board.dsp_devices_;
     const auto calendar = board.scheduler_.state();
@@ -761,14 +763,21 @@ struct PairedRamGrantFixture {
                 board.sharc_pair_cut(pair) == io_deadline,
             "The first SHARC did not establish the earlier IOP deadline");
     const auto retained = cores[0].state();
+    const auto retained_peer = peer_refill ? cores[1].state() : initial[1];
+    const auto peer_value = peer_refill ? peer_word : 0U;
+    if (peer_refill) {
+      require(pair.progress[1].clocks == grouped_clocks &&
+                  pair.progress[1].last_issue == grouped_instructions - 1,
+              "The peer's final issue did not start before the cut and complete afterwards");
+    }
     const auto retry = board.prepare_sharc_pair_retry(pair, io_deadline);
     if (!retry) { throw std::runtime_error("The earlier IOP deadline did not admit a retry"); }
-    require(
-        *retry == std::array{false, true} && cores[0].state() == retained &&
-            cores[1].state() == initial[1] &&
-            first.memory.read({.address = ram + 1}) == first_word &&
-            peer.memory.read({.address = ram + 1}) == 0 && board.scheduler_.state() == calendar,
-        "The shorter window discarded the first owner's valid RAM journal or retained the peer");
+    require(*retry == std::array{false, !peer_refill} && cores[0].state() == retained &&
+                cores[1].state() == retained_peer &&
+                first.memory.read({.address = ram + 1}) == first_word &&
+                peer.memory.read({.address = ram + 1}) == peer_value &&
+                board.scheduler_.state() == calendar,
+            "The shorter window did not preserve the retirement prefix of each owner");
 
     board.execute_application_grants(pair, *retry);
     require(cores[0].state() == retained && peer.memory.read({.address = ram + 1}) == peer_word &&
@@ -788,10 +797,40 @@ struct PairedRamGrantFixture {
     require(repeat->window.before == io_deadline,
             "The normal paired scheduler did not shorten the asymmetric window");
     board.publish_sharc_pair(*repeat);
+    const auto peer_resume = peer_tick + ((peer_refill ? grouped_clocks : prefix_clocks) * 2U);
     require(first.memory.read({.address = ram + 1}) == first_word &&
                 peer.memory.read({.address = ram + 1}) == peer_word &&
-                board.next_event_cycle() == io_deadline,
-            "The reused prefix changed RAM publication or the tied IOP boundary");
+                board.next_event_cycle() == io_deadline &&
+                board.scheduler_.state().sources[peer_dsp_event].next == peer_resume,
+            "The reused prefix changed RAM publication or the peer resume deadline");
+  }
+
+  static void verify_one_issue_before_peer_effect() {
+    McuStartupIo board(PllResetCause::power_on);
+    std::array<sharc::Core, 2> cores;
+    board.bind_dsps(cores);
+    constexpr std::array short_code{nop, nop, read_absolute | dai_pin, nop};
+    constexpr auto first_iop = entry + 2;
+    constexpr auto peer_iop = entry + long_prefix_clocks + 1;
+    const auto first_native = prepare(board, short_code, first_iop);
+    const auto peer_native = prepare(board, longer_words, peer_iop);
+    bind_owner(board, 0, first_native, short_code);
+    bind_owner(board, 1, peer_native, longer_words);
+    couple(board);
+
+    constexpr auto cut = first_tick + 2;
+    const auto grant = board.speculate_sharc_pair(proposed_deadline);
+    if (!grant) { throw std::runtime_error("The scheduler rejected the shortened native window"); }
+    require(grant->window.before == cut && grant->window.advances[0].events == 1 &&
+                grant->window.advances[1].events == 1 && grant->progress[0].instructions == 1 &&
+                grant->progress[1].instructions == 1,
+            "The second owner did not retire its one private instruction before the IOP event");
+    board.publish_sharc_pair(*grant);
+    const auto &published = board.scheduler_.state().sources;
+    require(published[first_dsp_event].next == cut && published[peer_dsp_event].next == cut + 1 &&
+                cores.front().state().registers.pc == first_iop &&
+                board.dsp_devices_.back().memory.read({.address = ram + 1}) == 0,
+            "The shorter window moved the IOP deadline or retained a later SRAM store");
   }
 
   static void verify_held_read_publication() {
@@ -1323,7 +1362,9 @@ int main(int argc, char **argv) try {
   lead_a1::PairedRamGrantFixture::verify_arm_runs_during_sharc_windows(true);
   lead_a1::PairedRamGrantFixture::verify();
   lead_a1::PairedRamGrantFixture::verify_installed_wait();
-  lead_a1::PairedRamGrantFixture::verify_retained_native_prefix();
+  lead_a1::PairedRamGrantFixture::verify_retained_native_prefix(false);
+  lead_a1::PairedRamGrantFixture::verify_retained_native_prefix(true);
+  lead_a1::PairedRamGrantFixture::verify_one_issue_before_peer_effect();
   lead_a1::PairedRamGrantFixture::verify_held_read_publication();
   lead_a1::PairedRamGrantFixture::verify_single_native_owner(true);
   lead_a1::PairedRamGrantFixture::verify_single_native_owner(false);
