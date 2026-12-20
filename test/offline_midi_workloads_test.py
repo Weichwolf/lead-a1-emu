@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
 
+from argparse import Namespace
 from functools import cache
+import json
 from pathlib import Path
 import struct
 import subprocess
 import sys
 import tempfile
+from unittest.mock import patch
+import wave
 
-from offline_workload_matrix import WORKLOADS, Workload, portable_midi, verify_capture
+from offline_workload_matrix import (WORKLOADS, Workload, portable_midi, run_matrix,
+                                     verify_blofeld_capture, verify_capture)
 
 
 @cache
@@ -130,6 +135,51 @@ def verify_fixture_capture():
             raise AssertionError("Audible idle fixture was accepted")
 
 
+def verify_blofeld_fixture_capture():
+    workload = Workload("fixture", 8, ((0, 144, 60, 111),))
+    samples = b"\0" * 36 + b"\1\0\0\0\0\0"
+    output = ("Ready: original MIDI identity and PCM; musical origin=456000000 ticks\n"
+              "Rendered: 7 stereo frames, 0.000s at 44100Hz; preparation=0.716s "
+              "startup=0.903s startup-execution=0.903s active=0.021s total=1.640s; "
+              "frames/s=333.333 RTF=0.008x total-RTF=0.000x; device-underruns=0; "
+              "MIDI deadline deviation=unmeasured\n")
+    with tempfile.TemporaryDirectory() as directory:
+        wav, log = Path(directory) / "fixture.wav", Path(directory) / "fixture.log"
+        with wave.open(str(wav), "wb") as audio:
+            audio.setparams((2, 3, 44100, 0, "NONE", "not compressed"))
+            audio.writeframes(samples)
+        log.write_text(output)
+        result = verify_blofeld_capture(workload, wav, log)
+        assert result["pcm_frames"] == 7 and result["nonzero_stereo_frames"] == 1
+        assert result["realtime_factor"] == 0.008 and result["ready_tick"] == 456000000
+        for data, text in ((wav.read_bytes(), output.replace("device-underruns=0", "device-underruns=1")),
+                           (wav.read_bytes()[:-1], output)):
+            wav.write_bytes(data)
+            log.write_text(text)
+            try:
+                verify_blofeld_capture(workload, wav, log)
+            except ValueError:
+                continue
+            raise AssertionError("Invalid Blofeld fixture capture was accepted")
+
+
+def verify_matrix_repeats():
+    row = {"dac_sha256": "same", "pcm_seconds": 0.5, "ready_tick": 80,
+           "startup_seconds": 1.0, "render_seconds": 0.25, "realtime_factor": 2.0}
+    faster = dict(row, render_seconds=0.125, realtime_factor=4.0)
+    different = dict(faster, dac_sha256="changed")
+    with tempfile.TemporaryDirectory() as directory:
+        output = Path(directory)
+        args = Namespace(run=True, blofeld=None, output=output, repeat=3)
+        with patch("offline_workload_matrix.run_case", side_effect=[row, faster, different]):
+            assert run_matrix(args, [Workload("fixture", 24000, ())], [{}]) == [
+                "fixture (Lead A1, run 3)"]
+        summary, = json.loads((output / "summary.json").read_text())
+        assert (summary["verified"], summary["requested"], summary["median_realtime_factor"]
+                ) == (2, 3, 3.0)
+        assert json.loads((output / "repeats/3/fixture/result.json").read_text()) == different
+
+
 def main(binary):
     reference(binary)
     assert verify_workload(binary, "idle", 8192, 0, 0, set()) == []
@@ -153,6 +203,8 @@ def main(binary):
     assert bad.returncode and "Unknown MIDI workload" in bad.stderr
     verify_portable_midi(binary)
     verify_fixture_capture()
+    verify_blofeld_fixture_capture()
+    verify_matrix_repeats()
 
 
 if __name__ == "__main__":

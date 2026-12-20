@@ -2135,6 +2135,12 @@ ID  State    Current evidence / remaining work
              The shared four-note MIDI score gives a roughly 13,000x
              throughput gap against the Lead A1 diagnostic above. Patches,
              voice allocation and MIDI transport are instrument-specific.
+             The shared matrix can run both renderers sequentially and
+             report median and range for each repeated score. It checks full
+             stamped DAC or WAV identity and readiness within each engine.
+             The Blofeld verifier passed all 30 recorded Desktop OS 1.25
+             captures across six scores. Four-part Blofeld and four-slot
+             Lead A1 profiles require separate qualification.
              On macOS, ORC links the prepared SHARC objects through one
              materialization worker. The link-only check resolves all 423
              objects from the image that exhausted the SHARC worker's stack

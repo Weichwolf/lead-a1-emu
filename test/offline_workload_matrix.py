@@ -10,9 +10,11 @@ import math
 from pathlib import Path
 import platform
 import re
+from statistics import median
 import struct
 import subprocess
 import sys
+import wave
 
 from original_four_note_reference import RATE, verify as verify_four_note
 
@@ -24,6 +26,7 @@ SLOT_A_SETUP = (2048, 0xB0, 115, 8)
 DAC_FRAME = struct.Struct("<Q4I")
 DAC_PERIOD = 9500
 DAC_SAMPLE_MASK = 0xFFFFFF00
+BLOFELD_RATE = 44_100
 
 
 @dataclass(frozen=True)
@@ -123,8 +126,46 @@ def verify_capture(workload, dac, log):
     return result
 
 
-def run_case(args, workload, case, eeprom):
+def verify_blofeld_capture(workload, wav, log):
+    with wave.open(str(wav), "rb") as audio:
+        frames = workload.frames * BLOFELD_RATE // RATE
+        actual = (audio.getframerate(), audio.getnchannels(), audio.getsampwidth(),
+                  audio.getnframes())
+        if actual != (BLOFELD_RATE, 2, 3, frames):
+            raise ValueError(f"{workload.name}: unexpected Blofeld WAV format or duration")
+        samples = audio.readframes(frames)
+    if len(samples) != frames * 6:
+        raise ValueError(f"{workload.name}: incomplete Blofeld WAV")
+    active = sum(any(samples[offset:offset + 6]) for offset in range(0, len(samples), 6))
+    if bool(active) != bool(workload.events):
+        raise ValueError(f"{workload.name}: unexpected Blofeld playback or silence")
+
+    output = log.read_text()
+    ready = int(only_match(r"^Ready: original MIDI identity and PCM; musical origin=(\d+) ticks\b",
+                           output))
+    reported, rate, prep, startup, elapsed, factor = only_match(
+        r"^Rendered: (\d+) stereo frames, \S+s at (\d+)Hz; preparation=(\S+)s startup=(\S+)s "
+        r"startup-execution=\S+s active=(\S+)s total=\S+s; frames/s=\S+ RTF=(\S+)x "
+        r"total-RTF=\S+x; device-underruns=0;", output)
+    if (int(reported), int(rate)) != (frames, BLOFELD_RATE):
+        raise ValueError(f"{workload.name}: incorrect Blofeld completion record")
+    prep, startup, elapsed, factor = map(float, (prep, startup, elapsed, factor))
+    if not all(math.isfinite(value) and value > 0 for value in (prep, startup, elapsed, factor)):
+        raise ValueError(f"{workload.name}: invalid Blofeld host timing")
+    return {"wav_sha256": hashlib.sha256(wav.read_bytes()).hexdigest(), "ready_tick": ready,
+            "pcm_frames": frames, "pcm_seconds": frames / BLOFELD_RATE,
+            "nonzero_stereo_frames": active, "preparation_seconds": prep,
+            "startup_seconds": startup, "render_seconds": elapsed, "realtime_factor": factor}
+
+
+def run_logged(command, log):
+    with log.open("x") as stream:
+        subprocess.run(command, check=True, stdout=stream, stderr=subprocess.STDOUT)
+
+
+def run_case(args, workload, case, directory):
     firmware = args.run[0]
+    eeprom = args.multi_eeprom if workload.name in MULTI_CHANNEL else args.run[1]
     inputs = dict(case, firmware_sha256=hashlib.sha256(firmware.read_bytes()).hexdigest(),
                   eeprom_sha256=hashlib.sha256(eeprom.read_bytes()).hexdigest())
     reference = None
@@ -133,12 +174,8 @@ def run_case(args, workload, case, eeprom):
         for field in ("firmware_sha256", "eeprom_sha256", "lead_schedule_sha256", "pcm_frames"):
             if inputs[field] != reference[field]:
                 raise ValueError(f"{workload.name}: reference differs in {field}")
-    directory = args.output / workload.name
-    directory.mkdir()
     dac, log = directory / "render.dac", directory / "render.log"
-    with log.open("x") as stream:
-        subprocess.run([args.binary, "--workload", workload.name, firmware, eeprom, dac],
-                       check=True, stdout=stream, stderr=subprocess.STDOUT)
+    run_logged([args.binary, "--workload", workload.name, firmware, eeprom, dac], log)
     result = verify_capture(workload, dac, log)
     result.update(inputs)
     if reference is not None:
@@ -146,8 +183,67 @@ def run_case(args, workload, case, eeprom):
             if result[field] != reference[field]:
                 raise ValueError(f"{workload.name}: reference differs in {field}")
         result["matches_reference"] = True
-    (directory / "result.json").write_text(json.dumps(result, indent=2) + "\n")
     return result
+
+
+def run_blofeld_case(args, workload, case, directory):
+    binary, profile = args.blofeld
+    if workload.name in MULTI_CHANNEL:
+        profile = args.blofeld_multi_profile
+    wav, log = directory / "render.wav", directory / "render.log"
+    midi = args.output / f"{workload.name}.mid"
+    run_logged([binary, "--profile", profile, "--midi", midi, "--wav", wav, "--tail", "0"], log)
+    return dict(verify_blofeld_capture(workload, wav, log), midi_sha256=case["midi_sha256"],
+                profile_sha256=hashlib.sha256(profile.read_bytes()).hexdigest())
+
+
+def run_matrix(args, workloads, cases):
+    engines = {}
+    if args.run:
+        engines["Lead A1"] = (run_case, args.output, "dac_sha256")
+    if args.blofeld:
+        engines["Blofeld"] = (run_blofeld_case, args.output / "blofeld", "wav_sha256")
+    print("Workload          Engine   Verified   PCM (s)   Median startup (s)   "
+          "Median render (s)   RTF median [min, max]",
+          flush=True)
+    failures = []
+    summary = []
+    for workload, case in zip(workloads, cases):
+        for engine, (run, root, fingerprint) in engines.items():
+            rows = []
+            for attempt in range(1, args.repeat + 1):
+                directory = root / workload.name
+                if attempt > 1:
+                    directory = root / "repeats" / str(attempt) / workload.name
+                try:
+                    directory.mkdir(parents=True)
+                    result = run(args, workload, case, directory)
+                    (directory / "result.json").write_text(json.dumps(result, indent=2) + "\n")
+                    if rows and any(result[key] != rows[0][key]
+                                    for key in (fingerprint, "ready_tick")):
+                        raise ValueError("repeat differs in PCM or readiness")
+                    rows.append(result)
+                except (OSError, EOFError, ValueError, wave.Error, subprocess.CalledProcessError) as error:
+                    label = f"{workload.name} ({engine}, run {attempt})"
+                    failures.append(label)
+                    print(f"{label}: {error}. See {directory}", file=sys.stderr, flush=True)
+            if not rows:
+                continue
+            factors = [row["realtime_factor"] for row in rows]
+            pcm_seconds = rows[0]["pcm_seconds"]
+            startup = median(row["startup_seconds"] for row in rows)
+            render = median(row["render_seconds"] for row in rows)
+            middle, low, high = median(factors), min(factors), max(factors)
+            summary.append({"workload": workload.name, "engine": engine, "verified": len(rows),
+                            "requested": args.repeat, "pcm_seconds": pcm_seconds,
+                            "median_startup_seconds": startup,
+                            "median_render_seconds": render, "median_realtime_factor": middle,
+                            "min_realtime_factor": low, "max_realtime_factor": high})
+            print(f"{workload.name:16} {engine:7} {len(rows):3}/{args.repeat:<3} "
+                  f"{pcm_seconds:11.6f} {startup:20.3f} {render:19.3f} "
+                  f"{middle:12.8f} [{low:.8f}, {high:.8f}]", flush=True)
+    (args.output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
+    return failures
 
 
 def main():
@@ -161,6 +257,13 @@ def main():
     parser.add_argument("--cache-state", choices=("cold", "warm", "mixed"),
                         help="Starting state of the native object cache")
     parser.add_argument("--reference", type=Path, help="Baseline matrix to match exactly")
+    parser.add_argument("--blofeld", type=Path, nargs=2, metavar=("BINARY", "PROFILE"),
+                        help="Measure the same MIDI scores with the Blofeld offline renderer")
+    parser.add_argument("--blofeld-multi-profile", type=Path,
+                        help="Blofeld profile with four enabled parts on channels 1–4")
+    parser.add_argument("--blofeld-cache-state", choices=("cold", "warm", "mixed"),
+                        help="Starting state of the Blofeld native object cache")
+    parser.add_argument("--repeat", type=int, default=1, help="Render each selected load N times")
     args = parser.parse_args()
     names = tuple(dict.fromkeys(args.workload or WORKLOADS))
     if args.run and not args.cache_state:
@@ -169,7 +272,15 @@ def main():
         parser.error("running four-slot workloads requires --multi-eeprom")
     if args.reference and not args.run:
         parser.error("--reference requires --run")
+    if args.blofeld and not args.blofeld_cache_state:
+        parser.error("--blofeld requires --blofeld-cache-state")
+    if args.blofeld and any(name in MULTI_CHANNEL for name in names) and not args.blofeld_multi_profile:
+        parser.error("running Blofeld multi-part workloads requires --blofeld-multi-profile")
+    if args.repeat < 1:
+        parser.error("--repeat must be positive")
     args.binary = args.binary.resolve(strict=True)
+    if args.blofeld:
+        args.blofeld[0] = args.blofeld[0].resolve(strict=True)
 
     args.output.mkdir(parents=True)
     cases = []
@@ -187,20 +298,13 @@ def main():
     if args.run:
         manifest.update(platform=platform.platform(), cache_state_at_start=args.cache_state,
                         binary_sha256=hashlib.sha256(args.binary.read_bytes()).hexdigest())
+    if args.blofeld:
+        manifest.update(platform=platform.platform(), blofeld_pcm_hz=BLOFELD_RATE,
+                        blofeld_cache_state_at_start=args.blofeld_cache_state,
+                        blofeld_binary_sha256=hashlib.sha256(args.blofeld[0].read_bytes()).hexdigest())
     (args.output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
-    if args.run:
-        failures = []
-        print("Workload          PCM (s)   Startup (s)   Render (s)   Real-time factor", flush=True)
-        for workload, case in zip(workloads, cases):
-            eeprom = args.multi_eeprom if workload.name in MULTI_CHANNEL else args.run[1]
-            try:
-                row = run_case(args, workload, case, eeprom)
-            except (OSError, ValueError, subprocess.CalledProcessError) as error:
-                failures.append(workload.name)
-                print(f"{workload.name}: {error}", file=sys.stderr, flush=True)
-                continue
-            print(f"{workload.name:16} {row['pcm_seconds']:8.6f} {row['startup_seconds']:13.3f} "
-                  f"{row['render_seconds']:12.3f} {row['realtime_factor']:18.8f}", flush=True)
+    if args.run or args.blofeld:
+        failures = run_matrix(args, workloads, cases)
         if failures:
             parser.exit(1, f"Failed workloads: {', '.join(failures)}\n")
 

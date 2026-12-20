@@ -170,9 +170,29 @@ nonzero exit after the selected workloads have run.
     --cache-state warm --run doc/local/reference/firmware.bin \
     doc/local/references/vm-eeprom.bin
 
+Run one Lead A1 load directly with its original firmware and EEPROM.
+
   build/release/original-offline-ram --workload single \
     doc/local/reference/firmware.bin doc/local/references/vm-eeprom.bin \
     build/single.dac
+
+Add --blofeld BINARY PROFILE to measure both engines in the same sequential
+matrix. The Blofeld renderer uses the exported scores at 44.1 kHz. The
+matrix checks WAV length, readiness, silence during idle and nonzero PCM for
+note scores. Use --repeat N with warmed native caches to report the median
+and range per score. Every repeat must match its engine's first verified
+PCM and readiness. The output contains each capture, log and timing result
+plus a summary.json. Lead A1 startup includes native preparation. Blofeld
+reports preparation separately in each result. Use --blofeld-multi-profile
+PATH for the four-part scores.
+
+  python3 test/offline_workload_matrix.py build/release/original-offline-ram \
+    --output build/matched-offline-loads --repeat 3 \
+    --workload idle --workload four-note --workload midi-stress \
+    --cache-state warm --run doc/local/reference/firmware.bin \
+    doc/local/references/vm-eeprom.bin \
+    --blofeld /path/to/blofeld-headless /path/to/desktop.profile \
+    --blofeld-cache-state warm
 
 The default workload remains four-note. Use new output paths for every
 run. Compare the complete stamped DAC capture and original UART reads for
