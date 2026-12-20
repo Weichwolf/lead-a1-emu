@@ -18,6 +18,7 @@
 #include <llvm/Support/SHA256.h>
 #include <llvm/Support/raw_ostream.h>
 #include <memory>
+#include <span>
 #include <system_error>
 #include <unistd.h>
 #include <utility>
@@ -81,15 +82,16 @@ struct Record {
   std::filesystem::file_time_type written;
 };
 
-bool collect(const std::filesystem::path &target,
+bool collect(const std::filesystem::path &directory,
              std::vector<Record> &records,
              std::vector<std::filesystem::path> &stale,
-             std::uintmax_t &retained) {
+             std::uintmax_t &retained,
+             const std::filesystem::path &excluded) {
   std::error_code error;
-  auto file = std::filesystem::directory_iterator(target.parent_path(), error);
+  auto file = std::filesystem::directory_iterator(directory, error);
   const auto end = std::filesystem::directory_iterator{};
   while (file != end && !error) {
-    if (file->path() != target &&
+    if (file->path() != excluded &&
         file->symlink_status(error).type() == std::filesystem::file_type::regular) {
       const auto name = file->path().filename().string();
       const auto [record, temporary] = llvm::StringRef(name).split(".tmp-");
@@ -112,11 +114,13 @@ bool collect(const std::filesystem::path &target,
   return !error;
 }
 
-bool admit(const std::filesystem::path &target, std::uintmax_t incoming) {
+bool admit(const std::filesystem::path &directory,
+           std::uintmax_t incoming,
+           const std::filesystem::path &excluded = {}) {
   std::vector<Record> records;
   std::vector<std::filesystem::path> stale;
   std::uintmax_t retained{};
-  if (!collect(target, records, stale, retained)) { return false; }
+  if (!collect(directory, records, stale, retained, excluded)) { return false; }
   std::error_code error;
   // The caller holds the same lock used when creating these records.
   for (const auto &temporary : stale) {
@@ -176,11 +180,11 @@ std::unique_ptr<llvm::MemoryBuffer> NativeObjectCache::load(const Key &key) cons
   return load_record(legacy_root_, key);
 }
 
-void NativeObjectCache::store(const Key &key, const llvm::MemoryBuffer &object) const {
-  if (!enabled() || object.getBufferSize() > object_limit - record_header) { return; }
-  const Lock lock(root_);
-  const auto target = record_path(root_, key);
-  if (!lock.acquire() || !admit(target, object.getBufferSize() + record_header)) { return; }
+namespace {
+
+void write_record(const std::filesystem::path &target,
+                  const Key &key,
+                  const llvm::MemoryBuffer &object) {
   constexpr unsigned mode =
       unsigned{llvm::sys::fs::owner_read} | unsigned{llvm::sys::fs::owner_write};
   const auto path = target.string();
@@ -199,6 +203,52 @@ void NativeObjectCache::store(const Key &key, const llvm::MemoryBuffer &object) 
     return;
   }
   llvm::consumeError(file->keep(path));
+}
+
+}
+
+void NativeObjectCache::store(const Key &key, const llvm::MemoryBuffer &object) const {
+  if (!enabled() || object.getBufferSize() > object_limit - record_header) { return; }
+  const Lock lock(root_);
+  const auto target = record_path(root_, key);
+  if (!lock.acquire() || !admit(root_, object.getBufferSize() + record_header, target)) { return; }
+  write_record(target, key, object);
+}
+
+void NativeObjectCache::store_batch(std::span<const Write> entries, std::uintmax_t bytes) const {
+  const Lock lock(root_);
+  // Reserve the entire batch before writing. Until replaced, an existing
+  // record still consumes its space, including after a failed write.
+  if (!lock.acquire() || !admit(root_, bytes)) { return; }
+  for (const auto &entry : entries) {
+    write_record(record_path(root_, entry.key), entry.key, *entry.object);
+  }
+}
+
+void NativeObjectCache::Batch::add(const Key &key, const llvm::MemoryBuffer &object) {
+  if (!cache_.enabled() || object.getBufferSize() > object_limit - record_header) { return; }
+  constexpr std::uintmax_t batch_limit = std::uintmax_t{4} << 20U;
+  constexpr std::size_t maximum_entries = 64;
+  const auto bytes = object.getBufferSize() + record_header;
+  if (bytes > batch_limit - bytes_ || entries_.size() == maximum_entries) { publish(); }
+  if (bytes > batch_limit) {
+    cache_.store(key, object);
+    return;
+  }
+  entries_.push_back(
+      {.key = key, .object = llvm::MemoryBuffer::getMemBufferCopy(object.getBuffer())});
+  bytes_ += bytes;
+}
+
+void NativeObjectCache::Batch::publish() {
+  if (entries_.empty()) { return; }
+  if (entries_.size() == 1) {
+    cache_.store(entries_.front().key, *entries_.front().object);
+  } else {
+    cache_.store_batch(entries_, bytes_);
+  }
+  entries_.clear();
+  bytes_ = 0;
 }
 
 const NativeObjectCache &native_object_cache(NativeObjectCore core) {

@@ -206,7 +206,7 @@ private:
     if (cache.enabled()) {
       auto pipeline = self.use_scalar_pipeline_ ? scalar_pipeline : optimized_pipeline;
       if (bounded) { pipeline = bounded_darwin_pipeline; }
-      cache.store(self.key(name, pipeline), *object);
+      self.cache_batch_.add(self.key(name, pipeline), *object);
     }
     check(self.jit_->addObjectFile(std::move(object)));
     detail::release_compiler_heap();
@@ -214,6 +214,7 @@ private:
 
   static sharc::NativeSymbols finish(void *owner, std::span<const std::string> exports) {
     auto &self = *static_cast<SharcObjects *>(owner);
+    self.cache_batch_.publish();
     std::vector<sharc::NativeSymbol> symbols;
     symbols.reserve(exports.size());
     // Resolve inter-unit branches after all objects are available to the linker.
@@ -237,6 +238,8 @@ private:
                  .setJITTargetMachineBuilder(target_)
                  .setNumCompileThreads(target_.getTargetTriple().isMacOSX() ? 1U : 0U)
                  .create())};
+  detail::NativeObjectCache::Batch cache_batch_{
+      detail::native_object_cache(detail::NativeObjectCore::sharc)};
 };
 
 }

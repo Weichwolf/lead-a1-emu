@@ -83,7 +83,7 @@ private:
     auto object = self.compile(name, bitcode);
     compiled_objects.fetch_add(1, std::memory_order_relaxed);
     const auto &cache = detail::native_object_cache(detail::NativeObjectCore::armv5);
-    if (cache.enabled()) { cache.store(self.key(name), *object); }
+    if (cache.enabled()) { self.cache_batch_.add(self.key(name), *object); }
     check(self.jit_->addObjectFile(std::move(object)));
     detail::release_compiler_heap();
     self.record(name, unwrap(self.jit_->lookup(llvm::StringRef(name))));
@@ -148,6 +148,7 @@ private:
 
   static armv5::NativeSymbols finish(void *owner, std::span<const std::string> /*exports*/) {
     auto &self = *static_cast<ArmObjects *>(owner);
+    self.cache_batch_.publish();
     detail::release_compiler_heap();
     return {.symbols = self.symbols_, .lifetime = std::move(self.jit_), .report = {}};
   }
@@ -158,6 +159,8 @@ private:
   llvm::orc::TMOwningSimpleCompiler optimizing_compiler_{configure_optimized_machine(target_)};
   std::unique_ptr<llvm::orc::TMOwningSimpleCompiler> large_darwin_compiler_{
       configure_large_darwin_compiler(target_)};
+  detail::NativeObjectCache::Batch cache_batch_{
+      detail::native_object_cache(detail::NativeObjectCore::armv5)};
   std::vector<armv5::NativeSymbols::Symbol> symbols_;
 };
 

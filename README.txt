@@ -269,9 +269,11 @@ Native object cache
 The VM uses the lead-a1-emu folder in the platform's user cache directory.
 LEAD_A1_NATIVE_CACHE overrides that location. An empty value disables disk
 reuse for cold preparation measurements. The cache stores relocatable objects
-in armv5 and sharc subdirectories of lead-a1-native-v2. Matching objects skip IR generation. Cache identity includes
-the core, native target, compiler pipeline and prepared code. The cache validates
-each object before loading it and replaces invalid records during preparation.
+in armv5 and sharc subdirectories of lead-a1-native-v2. Matching objects skip
+IR generation. Cache identity includes the core, native target, compiler
+pipeline and prepared code. The cache validates each object before loading it
+and replaces invalid records during preparation. New objects are published
+individually by atomic rename after one retention check per bounded batch.
 Each processor family retains up to 2 GiB of records and evicts only its own
 older objects. The VM also reads matching records from the earlier shared
 directory. New writes go into the family subdirectories.
