@@ -139,6 +139,16 @@ bool SharcDaiPin::routes_from(SharcDaiRoute route) const {
          (!pending || direct_route(pending->target, route));
 }
 
+bool SharcDaiPin::may_route_from(SharcDaiRoute route) const {
+  require_clock();
+  if (route.pin >= sharc_dai_pins) { throw std::out_of_range("SHARC DAI output pad"); }
+  const auto index = route.pin / fields;
+  const auto &pending = current_.pending[index];
+  return selector(current_.routes[index], route.pin) == route.source ||
+         (pending && pending->half_periods >= earliest_effect &&
+          selector(pending->target, route.pin) == route.source);
+}
+
 SharcDaiPinDrive SharcDaiPin::drives(const SharcDaiEnable &enables, std::uint32_t mask) const {
   require_clock();
   enables.require_clock();

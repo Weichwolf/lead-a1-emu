@@ -8,6 +8,7 @@
 #include "vi/dsp/peripherals/sharc_dai_data.hpp"
 #include "vi/dsp/peripherals/sharc_dai_pin.hpp"
 #include "vi/dsp/peripherals/sharc_dai_timing.hpp"
+#include "vi/dsp/peripherals/sharc_pcg.hpp"
 #include "vi/dsp/peripherals/sharc_pdap.hpp"
 #include "vi/dsp/peripherals/sharc_power.hpp"
 #include "vi/dsp/peripherals/sharc_spi.hpp"
@@ -18,6 +19,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <limits>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -71,7 +73,9 @@ void SharcApplicationIo::start_serial_dma(SharcControl &control,
 }
 
 void SharcApplicationIo::route_pcg_outputs() {
-  for (unsigned int unit = 0; unit < routed_pcg_.size(); ++unit) {
+  for (auto unit = static_cast<unsigned int>(dac_next_boundary_.has_value());
+       unit < routed_pcg_.size();
+       ++unit) {
     const auto signals = pcg_.signals(unit);
     if (routed_pcg_[unit] == signals) { continue; }
     const auto [clock, frame] = signals;
@@ -86,6 +90,7 @@ void SharcApplicationIo::route_pcg_outputs() {
 void SharcApplicationIo::route_sport_outputs() {
   for (const auto &sport : sports_) {
     const auto port = sport.number();
+    if (port == dac_sport && dac_next_boundary_) { continue; }
     const auto signals = sport.clock_enabled() ? sport.signals() : SharcSportSignals{};
     if (routed_sport_[port] == signals) { continue; }
     for (unsigned int lane = 0; lane < signals.data.size(); ++lane) {
@@ -165,7 +170,7 @@ void SharcApplicationIo::sample_serial_pads(SharcApplicationIo &peer,
 void SharcApplicationIo::sample_sport_clocks() {
   for (auto &sport : sports_) {
     const auto port = sport.number();
-    if (!sport.clock_enabled()) { continue; }
+    if (!sport.clock_enabled() || (port == dac_sport && dac_next_boundary_)) { continue; }
     const SharcDaiTimingTap tap{.word = 0, .field = port};
     auto &lines = sport_lines_[port];
     lines.clock = dai_clock_.output(tap);
@@ -181,7 +186,10 @@ void SharcApplicationIo::observe_sports(bool transmitting,
   dai_data_.outputs(data);
   for (auto &sport : sports_) {
     const auto port = sport.number();
-    if (!sport.clock_enabled() || sport.transmits() != transmitting) { continue; }
+    if (!sport.clock_enabled() || sport.transmits() != transmitting ||
+        (port == dac_sport && dac_next_boundary_)) {
+      continue;
+    }
     auto &lines = sport_lines_[port];
     const auto lane_a = 2 * std::size_t{port};
     lines.data = {data[lane_a], data[lane_a + 1]};
@@ -191,6 +199,9 @@ void SharcApplicationIo::observe_sports(bool transmitting,
                 sport.observe_stereo32(lines, dac_word_phase_ == DacWordPhase::acquire)) {
           dac_word_phase_ = DacWordPhase::streaming;
           dac->observe_dac_word(dac->owner, *word, timestamp);
+          if (word->stage == SharcStereoWordEvent::Stage::start && dac->observe_dac == nullptr) {
+            schedule_dac_after_start();
+          }
         }
       } else {
         sport.observe(lines);
@@ -199,6 +210,105 @@ void SharcApplicationIo::observe_sports(bool transmitting,
       throw std::runtime_error("SHARC SPORT" + std::to_string(port) + ": " + error.what());
     }
   }
+}
+
+bool SharcApplicationIo::exclusive_dac_word_route() const {
+  constexpr auto dac_data_a = sport_data_source + (2 * dac_sport);
+  constexpr auto dac_data_b = dac_data_a + 1;
+  constexpr std::array dac_sources{
+      pcg_pin_clock_source, pcg_pin_frame_source, dac_data_a, dac_data_b};
+  const auto undriven = dai_pin_.drives(dai_enable_, linked_pad_mask).high_impedance;
+  for (const auto pin : linked_pads) {
+    if ((undriven & (1U << pin)) != 0) { continue; }
+    for (const auto source : dac_sources) {
+      if (dai_pin_.may_route_from({.pin = pin, .source = source})) { return false; }
+    }
+  }
+  constexpr auto sports_data_mask = ((1U << (2 * sport_count)) - 1) & ~(3U << (2 * dac_sport));
+  for (unsigned int port = 0; port < sports_.size(); ++port) {
+    if (port == dac_sport) { continue; }
+    const SharcDaiTimingTap tap{.word = 0, .field = port};
+    if (dai_clock_.may_route_from(tap, pcg_timing_source) ||
+        dai_frame_.may_route_from(tap, pcg_timing_source)) {
+      return false;
+    }
+  }
+  return ((dai_data_.routed_destinations(dac_data_a) | dai_data_.routed_destinations(dac_data_b)) &
+          sports_data_mask) == 0;
+}
+
+void SharcApplicationIo::schedule_dac_after_start() {
+  const auto phase = pcg_.stereo_a_phase();
+  using Phase = SharcStereoClockPhase;
+  if (phase && phase->position % Phase::source_cycles_per_word == phase->first_sample_offset &&
+      sports_[dac_sport].stereo32_settled() && exclusive_dac_word_route()) {
+    dac_next_boundary_ = phase->position + Phase::last_sample;
+  }
+}
+
+void SharcApplicationIo::advance_dac_boundary(SerialPeer external, std::uint64_t timestamp) {
+  if (!dac_next_boundary_) { return; }
+  const auto phase = pcg_.stereo_a_phase();
+  if (!phase) { throw std::runtime_error("Unqualified PCG A phase on transport 0 SPORT2"); }
+  if (phase->position != *dac_next_boundary_) { return; }
+  using Phase = SharcStereoClockPhase;
+  const auto offset = phase->position % Phase::source_cycles_per_word;
+  const bool start = offset == 0;
+  const bool first_sample = offset == phase->first_sample_offset;
+  const bool complete = offset == phase->first_sample_offset + Phase::last_sample;
+  const bool high = phase->position < Phase::source_cycles_per_word;
+  SharcStereoWordEvent event{.stage = SharcStereoWordEvent::Stage::start, .high = high};
+  if (start || complete) { event = sports_[dac_sport].advance_stereo32(high, start); }
+  *dac_next_boundary_ =
+      complete ? (phase->position - offset + Phase::source_cycles_per_word) % Phase::period
+               : phase->position + (first_sample ? Phase::last_sample : phase->first_sample_offset);
+  ++scheduled_dac_boundaries_;
+  if (external.observe_dac_word != nullptr && (first_sample || complete)) {
+    external.observe_dac_word(external.owner, event, timestamp);
+  }
+}
+
+std::uint32_t SharcApplicationIo::quiet_dac_samples() const {
+  if (!dac_next_boundary_) { return std::numeric_limits<std::uint32_t>::max(); }
+  const auto phase = pcg_.stereo_a_phase();
+  if (!phase || !source_clock_) { return 0; }
+  const auto rises = (*dac_next_boundary_ + SharcStereoClockPhase::period - phase->position) %
+                     SharcStereoClockPhase::period;
+  return source_clock_.value().samples_before_clkin_rise(static_cast<std::uint16_t>(rises));
+}
+
+void SharcApplicationIo::update_dac_word_route(SerialPeer external) {
+  if (dac_next_boundary_ && external.observe_dac != nullptr) {
+    throw std::logic_error("DAC pin observer attached to an active word producer");
+  }
+  const bool dac_words = external.observe_dac_word != nullptr || dac_next_boundary_.has_value();
+  if (!dac_words) {
+    dac_word_phase_ = DacWordPhase::detached;
+    dac_word_route_dirty_ = true;
+    return;
+  }
+  if (!power_.enabled(SharcClockGate::dai) || !sports_[dac_sport].clock_enabled() ||
+      !sports_[dac_sport].transmits()) {
+    throw std::runtime_error("Inactive DAC word source on transport 0 SPORT2");
+  }
+  if (!dac_word_route_dirty_) { return; }
+  require_dac_word_route();
+  if (dac_next_boundary_) {
+    if (!exclusive_dac_word_route()) {
+      throw std::runtime_error("DAC word source also feeds another live transport");
+    }
+    if (!sports_[dac_sport].stereo32_settled()) {
+      throw std::runtime_error("Unsettled DAC word source on transport 0 SPORT2");
+    }
+  }
+  const auto unsettled = [](const auto &device) {
+    return std::ranges::any_of(device.pending,
+                               [](const auto &effect) { return effect.has_value(); });
+  };
+  // Posted writes and their timed routing effects both precede the next admission.
+  dac_word_route_dirty_ = !iop_.can_advance_idle(0) || unsettled(dai_clock_.state()) ||
+                          unsettled(dai_frame_.state()) || unsettled(dai_data_.state()) ||
+                          unsettled(dai_pin_.state()) || unsettled(dai_enable_.state());
 }
 
 void SharcApplicationIo::require_dac_word_route() const {
@@ -248,13 +358,16 @@ DacSerialPins SharcApplicationIo::dac_pins() const {
 }
 
 bool SharcApplicationIo::can_repeat_serial() const {
-  for (unsigned int unit = 0; unit < routed_pcg_.size(); ++unit) {
+  for (auto unit = static_cast<unsigned int>(dac_next_boundary_.has_value());
+       unit < routed_pcg_.size();
+       ++unit) {
     if (routed_pcg_[unit] != pcg_.signals(unit)) { return false; }
   }
   std::array<std::optional<bool>, 2 * std::size_t{sport_count}> data{};
   dai_data_.outputs(data);
   for (const auto &sport : sports_) {
     const auto port = sport.number();
+    if (port == dac_sport && dac_next_boundary_) { continue; }
     const auto enabled = sport.clock_enabled();
     const auto signals = enabled ? sport.signals() : SharcSportSignals{};
     if (routed_sport_[port] != signals) { return false; }
@@ -292,14 +405,18 @@ std::uint32_t SharcApplicationIo::quiet_serial_clocks(const SharcApplicationIo &
   if (limit < 2 || external.held_input == nullptr || !source_clock_ || !peer.source_clock_ ||
       !serial_dma_ || !peer.serial_dma_ || memory_.active() || peer.memory_.active() ||
       !power_.enabled(SharcClockGate::dai) || !peer.power_.enabled(SharcClockGate::dai) ||
-      (external.observe_dac_word != nullptr &&
+      ((external.observe_dac_word != nullptr || dac_next_boundary_) &&
        (dac_word_route_dirty_ || !sports_[dac_sport].clock_enabled() ||
-        !sports_[dac_sport].transmits()))) {
+        !sports_[dac_sport].transmits())) ||
+      (dac_next_boundary_ &&
+       (external.observe_dac != nullptr || !sports_[dac_sport].stereo32_settled()))) {
     return 0;
   }
-  const auto clocks = std::min({limit,
-                                source_clock_->repeatable_samples(pcg_),
-                                peer.source_clock_->repeatable_samples(peer.pcg_)});
+  const auto clocks =
+      std::min({limit,
+                quiet_dac_samples(),
+                source_clock_->repeatable_samples(pcg_, dac_next_boundary_.has_value()),
+                peer.source_clock_->repeatable_samples(peer.pcg_)});
   if (clocks < 2 || !serial_dma_->can_advance_idle(clocks) ||
       !peer.serial_dma_->can_advance_idle(clocks) || !can_repeat_serial() ||
       !peer.can_repeat_serial()) {
@@ -331,7 +448,7 @@ void SharcApplicationIo::age_quiet_serial(SharcApplicationIo &peer, std::uint32_
     throw std::logic_error("SHARC quiet serial owners disappeared");
   }
   if (!serial_dma_->advance_idle(clocks) || !peer.serial_dma_->advance_idle(clocks) ||
-      !source_clock_->advance_after_samples(pcg_, clocks) ||
+      !source_clock_->advance_after_samples(pcg_, clocks, dac_next_boundary_.has_value()) ||
       !peer.source_clock_->advance_after_samples(peer.pcg_, clocks)) {
     throw std::logic_error("SHARC quiet serial interval changed after admission");
   }
@@ -346,24 +463,10 @@ void SharcApplicationIo::advance_serial_with(SharcApplicationIo &peer,
   if (memory_.active() || peer.memory_.active()) {
     throw std::logic_error("SHARC serial exchange during an active memory transaction");
   }
+  update_dac_word_route(external);
   const bool dac_words = external.observe_dac_word != nullptr;
-  if (dac_words && (!power_.enabled(SharcClockGate::dai) || !sports_[dac_sport].clock_enabled() ||
-                    !sports_[dac_sport].transmits())) {
-    throw std::runtime_error("Inactive DAC word source on transport 0 SPORT2");
-  }
-  if (dac_words && dac_word_route_dirty_) {
-    require_dac_word_route();
-    // A posted write can outlive its instruction, and timing selectors take
-    // effect after delivery. Retain the check until both stages have settled.
-    dac_word_route_dirty_ = !iop_.can_advance_idle(0) ||
-                            dai_clock_.state().pending.front().has_value() ||
-                            dai_frame_.state().pending.front().has_value();
-  }
   const auto *dac = dac_words && dac_word_phase_ != DacWordPhase::detached ? &external : nullptr;
-  if (!dac_words) {
-    dac_word_phase_ = DacWordPhase::detached;
-    dac_word_route_dirty_ = true;
-  } else if (dac == nullptr) {
+  if (dac_words && dac == nullptr) {
     // At attachment the receiver knows only the current level. Its first
     // subsequent sample establishes a phase before accepting a full half.
     dac_word_phase_ = DacWordPhase::acquire;
@@ -377,6 +480,7 @@ void SharcApplicationIo::advance_serial_with(SharcApplicationIo &peer,
   peer.sample_sport_clocks();
 
   observe_sports(true, dac, timestamp);
+  advance_dac_boundary(external, timestamp);
   peer.observe_sports(true);
   route_sport_outputs();
   peer.route_sport_outputs();

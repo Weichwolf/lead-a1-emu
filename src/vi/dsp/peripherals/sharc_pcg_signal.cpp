@@ -80,12 +80,12 @@ std::uint32_t quiet_limit(const SharcPcgState &state, Tap tap, bool initially_hi
   return (2 * rises_before_change) + std::uint32_t{initially_high};
 }
 
-SharcPcg::SourceEdges source_limit(const SharcPcgState &state, SharcPcgInput input) {
+SharcPcg::SourceEdges source_limit(const SharcPcgState &state, SharcPcgInput input, bool stereo_a) {
   const auto index = static_cast<unsigned int>(input);
   const auto level = state.inputs[index];
   if (!level) { return {}; }
   auto count = std::numeric_limits<std::uint32_t>::max();
-  for (unsigned int unit = 0; unit < units; ++unit) {
+  for (auto unit = static_cast<unsigned int>(stereo_a); unit < units; ++unit) {
     for (unsigned int lane = 0; lane < lanes; ++lane) {
       const Tap tap{.unit = unit, .lane = lane};
       if (source(state, tap) == index) { count = std::min(count, quiet_limit(state, tap, *level)); }
@@ -94,14 +94,25 @@ SharcPcg::SourceEdges source_limit(const SharcPcgState &state, SharcPcgInput inp
   return {.count = count, .initially_high = *level};
 }
 
+std::uint32_t rising_edges(SharcPcg::SourceEdges edges) {
+  return (edges.count / 2) +
+         static_cast<unsigned int>((edges.count & 1U) != 0 && !edges.initially_high);
+}
+
 bool advance_lane(SharcPcgState &state, Tap tap, SharcPcg::SourceEdges edges) {
   if (edges.count == 0) { return true; }
   if (edges.count > quiet_limit(state, tap, edges.initially_high)) { return false; }
   if (!enabled(state, tap.unit, tap.lane)) { return true; }
-  const auto rises = (edges.count / 2) +
-                     static_cast<unsigned int>((edges.count & 1U) != 0 && !edges.initially_high);
-  state.lanes[tap.unit][tap.lane].position += rises;
+  state.lanes[tap.unit][tap.lane].position += rising_edges(edges);
   return true;
+}
+
+void advance_stereo_a(SharcPcgState &state, SharcPcg::SourceEdges clkin) {
+  for (unsigned int lane = 0; lane < lanes; ++lane) {
+    auto &runtime = state.lanes[0][lane];
+    runtime.position = (runtime.position + rising_edges(clkin)) % divider(state, 0, lane);
+    runtime.output = runtime.position < high_cycles(state, 0, lane);
+  }
 }
 
 }
@@ -143,25 +154,49 @@ void edge(SharcPcgState &state,
 }
 
 namespace lead_a1 {
-SharcPcg::SourceLimits SharcPcg::quiet_limits() const {
+std::optional<SharcStereoClockPhase> SharcPcg::stereo_a_phase() const {
   idle();
   require_clock();
-  return {.pclk = pcg_detail::source_limit(current_, SharcPcgInput::pclk),
-          .clkin = pcg_detail::source_limit(current_, SharcPcgInput::clkin)};
+  using namespace pcg_detail;
+  constexpr unsigned int clock_divider = 4;
+  const auto frame_phase = phase(current_, 0);
+  if (!current_.paired[0] || !enabled(current_, 0, 0) || !enabled(current_, 0, 1) ||
+      source(current_, {.unit = 0, .lane = 0}) != 0 ||
+      source(current_, {.unit = 0, .lane = 1}) != 0 || divider(current_, 0, 0) != clock_divider ||
+      divider(current_, 0, 1) != SharcStereoClockPhase::period ||
+      frame_phase > SharcStereoClockPhase::period || sync(current_, 0) != 0 ||
+      high_cycles(current_, 0, 1) != SharcStereoClockPhase::source_cycles_per_word) {
+    return {};
+  }
+  const auto &[clock, frame] = current_.lanes[0];
+  const auto offset = frame_phase % clock_divider;
+  if (!clock.positioned || !frame.positioned || !clock.full_frame || !frame.full_frame ||
+      (clock.position + offset) % clock_divider != frame.position % clock_divider) {
+    return {};
+  }
+  return SharcStereoClockPhase{.position = frame.position, .first_sample_offset = offset};
 }
 
-bool SharcPcg::advance_quiet(SourceEdges pclk, SourceEdges clkin) {
+SharcPcg::SourceLimits SharcPcg::quiet_limits(bool stereo_a) const {
+  idle();
+  require_clock();
+  return {.pclk = pcg_detail::source_limit(current_, SharcPcgInput::pclk, stereo_a),
+          .clkin = pcg_detail::source_limit(current_, SharcPcgInput::clkin, stereo_a)};
+}
+
+bool SharcPcg::advance_quiet(SourceEdges pclk, SourceEdges clkin, bool stereo_a) {
   idle();
   require_clock();
   constexpr auto pclk_index = static_cast<unsigned int>(SharcPcgInput::pclk);
   constexpr auto clkin_index = static_cast<unsigned int>(SharcPcgInput::clkin);
   if ((pclk.count != 0 && current_.inputs[pclk_index] != pclk.initially_high) ||
-      (clkin.count != 0 && current_.inputs[clkin_index] != clkin.initially_high)) {
+      (clkin.count != 0 && current_.inputs[clkin_index] != clkin.initially_high) ||
+      (stereo_a && !stereo_a_phase())) {
     return false;
   }
   auto next = current_;
   if (next.active != 0) {
-    for (unsigned int unit = 0; unit < pcg_detail::units; ++unit) {
+    for (auto unit = static_cast<unsigned int>(stereo_a); unit < pcg_detail::units; ++unit) {
       for (unsigned int lane = 0; lane < pcg_detail::lanes; ++lane) {
         const pcg_detail::Tap tap{.unit = unit, .lane = lane};
         const auto source = pcg_detail::source(next, tap);
@@ -170,6 +205,7 @@ bool SharcPcg::advance_quiet(SourceEdges pclk, SourceEdges clkin) {
       }
     }
   }
+  if (stereo_a) { pcg_detail::advance_stereo_a(next, clkin); }
   if ((pclk.count & 1U) != 0) { next.inputs[pclk_index] = !pclk.initially_high; }
   if ((clkin.count & 1U) != 0) { next.inputs[clkin_index] = !clkin.initially_high; }
   current_ = next;

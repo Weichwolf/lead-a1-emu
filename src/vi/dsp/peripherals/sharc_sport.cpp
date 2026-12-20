@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <span>
 #include <stdexcept>
 
 namespace lead_a1 {
@@ -279,9 +280,19 @@ void SharcSport::observe(SharcSportLines lines) {
   auto next = current_;
   const sport_detail::DmaStates before{dma_[0].serial_state(), dma_[1].serial_state()};
   const auto actions = sport_detail::wire(next, lines, before);
+  apply_serial_actions(next, actions);
+  // A transmitter can start a frame or drive its first bit on a held clock.
+  held_timing_ =
+      lines.clock && lines.frame &&
+      (!transmits() || (next.frame_active && !next.frame_edge && next.pending_frame != 0));
+  current_ = next;
+}
+
+void SharcSport::apply_serial_actions(SharcSportState &next,
+                                      std::span<const sport_detail::Action, 2> actions) {
   for (unsigned int index = 0; index < actions.size(); ++index) {
     const auto action = actions[index];
-    const bool dma_enabled = before[index].get().mode.enabled;
+    const bool dma_enabled = dma_[index].serial_state().mode.enabled;
     switch (action.kind) {
       case sport_detail::ActionKind::none: break;
       case sport_detail::ActionKind::transmit_start:
@@ -296,11 +307,25 @@ void SharcSport::observe(SharcSportLines lines) {
       default: throw std::logic_error("Invalid SPORT serial action");
     }
   }
-  // A transmitter can start a frame or drive its first bit on a held clock.
-  held_timing_ =
-      lines.clock && lines.frame &&
-      (!transmits() || (next.frame_active && !next.frame_edge && next.pending_frame != 0));
+}
+
+bool SharcSport::stereo32_settled() const {
+  return clock_enabled() && sport_detail::stereo32_transmitter(current_) &&
+         std::ranges::all_of(current_.sampled,
+                             [this](const auto &sample) { return sample == current_.control; }) &&
+         !flush_pending();
+}
+
+SharcStereoWordEvent SharcSport::advance_stereo32(bool high, bool start) {
+  idle();
+  if (!stereo32_settled()) { throw std::runtime_error("Unsettled SPORT stereo word controls"); }
+  auto next = current_;
+  const sport_detail::DmaStates before{dma_[0].serial_state(), dma_[1].serial_state()};
+  const auto actions = sport_detail::stereo_word(next, before, start);
+  apply_serial_actions(next, actions);
   current_ = next;
+  using Stage = SharcStereoWordEvent::Stage;
+  return {.stage = start ? Stage::start : Stage::complete, .high = high, .words = current_.shift};
 }
 
 std::optional<SharcStereoWordEvent> SharcSport::observe_stereo32(SharcSportLines lines,

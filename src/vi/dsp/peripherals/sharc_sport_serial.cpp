@@ -274,6 +274,19 @@ bool stereo32_transmitter(const SharcSportState &state) {
          channel_ready(state, 0) && channel_ready(state, 1);
 }
 
+Actions stereo_word(SharcSportState &state, const DmaStates &dma, bool start) {
+  require_mode(state);
+  Actions actions{};
+  if (state.word_active == start) { throw std::logic_error("Unexpected SPORT word boundary"); }
+  if (start) {
+    start_frame(state);
+    start_word(state, dma, actions);
+  } else {
+    complete_word(state, dma, actions);
+  }
+  return actions;
+}
+
 unsigned int length(const SharcSportState &state) {
   constexpr unsigned int shift = 4;
   constexpr unsigned int mask = 31;

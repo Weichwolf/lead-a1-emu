@@ -55,6 +55,7 @@ public:
   [[nodiscard]] SharcDaiPinState snapshot() const;
   [[nodiscard]] SharcDaiPinOutputs outputs() const;
   [[nodiscard]] bool routes_from(SharcDaiRoute route) const;
+  [[nodiscard]] bool may_route_from(SharcDaiRoute route) const;
   // Mask of physical DAI pads sampled by the caller. Other pads return no drive bits.
   [[nodiscard]] SharcDaiPinDrive drives(const SharcDaiEnable &enables,
                                         std::uint32_t mask = (1U << sharc_dai_pins) - 1) const;

@@ -2062,6 +2062,26 @@ ID  State    Current evidence / remaining work
              SPORT2 with PCG A timing. The owned comparison checks complete
              sample values and delivery ticks against the pin reference from
              several attachment phases and rejects a conflicting route.
+             After a qualified SPORT2 word start, the DAC producer advances
+             the PCG A divider to the next word start or completion. It
+             leaves other serial consumers on their original deadlines.
+             The authored regression crosses internal bit deadlines and
+             matches complete PCM, delivery ticks and ordered SPORT DMA
+             completions against a separate pin-reference instance from
+             four attachment phases. With the original two-CLKIN phase,
+             SPORT2 takes the TX buffer at the frame change and publishes
+             the DAC boundary at the following first sample. The authored
+             checks cover both coincident and displaced deadlines.
+             Fractional clock cuts also match scalar PCG state. The
+             prepared-cache macOS four-note replay processes 49,155
+             scheduled DAC word boundaries and matches readiness, all
+             27 UART1 bytes and all 8,192 stamped DAC frames. It takes
+             274.890 s after readiness for 0.170667 s of PCM
+             (0.000620854x). Startup takes 234.018 s. A separate
+             trace-free run with the word producer inactive takes
+             269.927 s after readiness. Shared render dispatches fall from
+             28,797,015 to 28,051,146. Inter-SHARC and McASP dispatch
+             elimination and the 4x requirement remain open.
              On macOS, ORC links the prepared SHARC objects through one
              materialization worker. The link-only check resolves all 423
              objects from the image that exhausted the SHARC worker's stack

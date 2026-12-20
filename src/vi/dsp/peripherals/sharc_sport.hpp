@@ -9,8 +9,13 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <span>
 
 namespace lead_a1 {
+
+namespace sport_detail {
+struct Action;
+}
 
 enum class SharcSportChannel : std::uint8_t { a, b };
 
@@ -104,6 +109,8 @@ public:
   void observe(SharcSportLines lines);
   [[nodiscard]] std::optional<SharcStereoWordEvent> observe_stereo32(SharcSportLines lines,
                                                                      bool synchronize);
+  [[nodiscard]] bool stereo32_settled() const;
+  [[nodiscard]] SharcStereoWordEvent advance_stereo32(bool high, bool start);
   [[nodiscard]] std::uint64_t read(MemoryAccess access) override;
   void write(MemoryAccess access, std::uint64_t value) override;
   void begin_instruction() override;
@@ -112,6 +119,8 @@ public:
 
 private:
   void idle() const;
+  void apply_serial_actions(SharcSportState &next,
+                            std::span<const sport_detail::Action, 2> actions);
   void require_clock() const;
   [[nodiscard]] SharcSportState &working();
   [[nodiscard]] const SharcSportState &working() const;

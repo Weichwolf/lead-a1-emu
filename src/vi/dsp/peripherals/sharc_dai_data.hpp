@@ -42,6 +42,7 @@ public:
   [[nodiscard]] SharcDaiDataState snapshot() const;
   [[nodiscard]] SharcDaiDataOutputs outputs() const;
   void outputs(std::span<std::optional<bool>> result) const;
+  [[nodiscard]] std::uint64_t routed_destinations(unsigned int encoding) const;
   void source(unsigned int encoding, std::optional<bool> value);
   void advance_pclk(std::uint32_t clocks);
   void advance_half_pclk(std::uint32_t half_periods);
