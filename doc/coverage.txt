@@ -2032,6 +2032,11 @@ ID  State    Current evidence / remaining work
              An owned test checks their clock positions, requested keys,
              channel counts, and MIDI wire completion. Original firmware
              qualification of the added workloads remains open.
+             On macOS, ORC links the prepared SHARC objects through one
+             materialization worker. The link-only check resolves all 423
+             objects from the image that exhausted the SHARC worker's stack
+             during inline Mach-O linking. Firmware playback remains to be
+             qualified beyond that boundary.
              The verified Linux four-note run took 700.840 s after
              readiness for 0.170646 s of 48 kHz audio with detailed board
              tracing disabled, or 0.000243488x real time. A matched speed
