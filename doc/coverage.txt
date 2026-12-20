@@ -384,9 +384,11 @@ ID  State    Current evidence / remaining work
              Word- and frame-level serial progress and owner-local DMA
              windows still need original-workload qualification against the
              detailed reference.
-             Idle DMA intervals preserve bus phase, producer priority and the
-             first following grant. Pending control writes and active requests
-             retain clock-by-clock arbitration.
+             DMA intervals preserve bus phase, producer priority and the first
+             following grant. The quiet window also stops before an arbiter
+             launch, an SRAM grant or descriptor publication. The authored
+             chain check ages 21 of 27 CCLK in bounded advances and verifies
+             all four reads, publication and a held IOD1 request.
              SHARC SRAM keeps 32-bit physical word data and bit-knowledge
              masks in separate arrays. Aligned normal RAM transfers use one
              word while other views and instruction rollback share the same

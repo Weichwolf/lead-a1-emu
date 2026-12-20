@@ -74,6 +74,7 @@ public:
   // A pending descriptor needs both IOP buses once it wins arbitration.
   [[nodiscard]] bool locks_iop_buses() const;
   [[nodiscard]] std::optional<SharcMemoryRequest> request() const;
+  [[nodiscard]] std::optional<std::uint32_t> chain_completion_in() const;
   void service(SharcMemoryBus &bus);
   void advance_cclk(std::uint32_t clocks);
   // Serial owner supplies complete, actually formatted32-bit buffer words.

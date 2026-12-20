@@ -418,17 +418,15 @@ std::uint32_t SharcApplicationIo::quiet_serial_clocks(const SharcApplicationIo &
        (external.observe_dac != nullptr || !sports_[dac_sport].stereo32_settled()))) {
     return 0;
   }
-  const auto clocks =
+  const auto before_serial =
       std::min({limit,
                 quiet_dac_samples(),
                 quiet_tdm_samples(peer),
                 source_clock_->repeatable_samples(pcg_, dac_next_boundary_.has_value()),
                 peer.source_clock_->repeatable_samples(peer.pcg_)});
-  if (clocks < 2 || !serial_dma_->can_advance_idle(clocks) ||
-      !peer.serial_dma_->can_advance_idle(clocks) || !can_repeat_serial() ||
-      !peer.can_repeat_serial()) {
-    return 0;
-  }
+  const auto first = serial_dma_->quiet_prefix(before_serial);
+  const auto clocks = static_cast<std::uint32_t>(peer.serial_dma_->quiet_prefix(first));
+  if (clocks < 2 || !can_repeat_serial() || !peer.can_repeat_serial()) { return 0; }
   const auto pins = external.observe_dac != nullptr ? dac_pins() : DacSerialPins{};
   const auto held = external.held_input(external.owner, peer.external_serial_lines(), pins);
   return held && pads_unchanged(peer, held->data) ? clocks : 0;

@@ -223,6 +223,12 @@ bool SharcSportDma::locks_iop_buses() const {
   return current_.load.has_value();
 }
 
+std::optional<std::uint32_t> SharcSportDma::chain_completion_in() const {
+  const auto &load = serial_state().load;
+  if (!load || load->received != load->words.size()) { return {}; }
+  return chain_clocks - load->elapsed_cclk;
+}
+
 std::optional<SharcMemoryRequest> SharcSportDma::request() const {
   external_event();
   require_clock();

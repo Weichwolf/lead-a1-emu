@@ -391,12 +391,60 @@ void tcb_waits_for_an_already_launched_iod1_carry() {
   bus.request(Bus::io1, external);
   f.owner().tick();
   require(bus.state().carried[1] && !bus.grant(Bus::io1) && f.owner().snapshot().chain);
+  require(f.owner().quiet_prefix(32) == 0 && !f.owner().advance_idle(1));
   f.owner().tick();
   require(bus.grant(Bus::io1) == external && bus.execute(Bus::io1) == spi_data);
   require(must(f.sport(0).dma(Channel::a).snapshot().load).elapsed_cclk == 0);
   f.owner().tick();
   require(bus.state().io1_held &&
           must(f.sport(0).dma(Channel::a).snapshot().load).elapsed_cclk == 1);
+}
+
+void dma_windows_end_at_launch_reads_and_publication() {
+  Fixture f;
+  constexpr std::uint32_t top = 0x80044;
+  constexpr std::uint32_t target = 0x80065;
+  constexpr std::uint64_t long_window = 256;
+  constexpr std::uint64_t read_gap = 3;
+  constexpr std::uint64_t final_wait = 11;
+  const lead_a1::SharcMemoryRequest external{.access = {.address = spi_address}};
+  f.memory.write(external.access, spi_data);
+  f.write_chain(top, target);
+  queue_chain(f.sport(0), top);
+  f.bind();
+  require(f.owner().quiet_prefix(long_window) == 0);
+  f.owner().tick();
+  auto &bus = f.owner().memory_bus();
+  bus.request(Bus::io1, external);
+  const auto selected = f.owner().snapshot();
+  require(f.owner().quiet_prefix(long_window) == 1 && !f.owner().advance_idle(2));
+  require(f.owner().snapshot() == selected);
+  require(f.owner().advance_idle(1));
+  const auto &dma = f.sport(0).dma(Channel::a);
+  require(must(f.owner().snapshot().arbiter.transfer).remaining_half_pclk == 1);
+  require(must(dma.snapshot().load).elapsed_cclk == 1 && bus.state().io1_held);
+  for (const unsigned int reads : {1U, 2U, 3U, 4U}) {
+    require(f.owner().quiet_prefix(long_window) == 0);
+    f.owner().tick();
+    const auto load = must(dma.snapshot().load);
+    require(load.received == reads && load.elapsed_cclk == 2 + (4 * (reads - 1)));
+    const auto expected = reads == 4 ? final_wait : read_gap;
+    require(f.owner().quiet_prefix(long_window) == expected &&
+            !f.owner().advance_idle(expected + 1));
+    require(f.owner().advance_idle(expected) && bus.state().io1_held &&
+            bus.state().pending[1] == external && !bus.grant(Bus::io1));
+    require(must(dma.snapshot().load).received == reads);
+  }
+  require(must(dma.snapshot().load).elapsed_cclk == internal_tcb_clocks - 1);
+  f.owner().tick();
+  const auto completed = dma.snapshot();
+  require(!completed.load && completed.index == target && completed.active &&
+          !completed.interrupt_pending);
+  require(!f.owner().snapshot().chain && !bus.grant(Bus::io1));
+  require(f.owner().quiet_prefix(long_window) == 1 && f.owner().advance_idle(1));
+  require(!bus.state().io1_held && f.owner().quiet_prefix(long_window) == 0);
+  f.owner().tick();
+  require(bus.grant(Bus::io1) == external && bus.execute(Bus::io1) == spi_data);
 }
 
 void failed_tcb_word_restores_and_retries_without_time() {
@@ -559,6 +607,7 @@ int main() try {
   dai_event_masks_and_latch_clear_order();
   tcb_owns_both_buses_until_publication();
   tcb_waits_for_an_already_launched_iod1_carry();
+  dma_windows_end_at_launch_reads_and_publication();
   failed_tcb_word_restores_and_retries_without_time();
   malformed_bus_owner_pair();
   first_two_sport_pairs_can_own_the_fabric();
