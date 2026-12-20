@@ -110,6 +110,12 @@ def verify_fixture_capture():
         assert result["realtime_factor"] == 0.000625
         assert result["sharc_reference_serial_dispatches"] == {"startup": 11, "render": 22}
         assert result["scheduled_sharc_tdm_slots"] == {"startup": 33, "render": 44}
+        log.write_text(output + "Native objects built startup armv5=5 sharc=7\n"
+                       "Native objects built render armv5=0 sharc=2\n")
+        assert verify_capture(workload, dac, log)["native_objects_built"] == {
+            "startup": {"armv5": 5, "sharc": 7}, "render": {"armv5": 0, "sharc": 2},
+        }
+
         zero_periodic = ("Periodic dispatches startup sharc=0 serial=0 pru=0 auxclk=0\n"
                          "Periodic dispatches render sharc=0 serial=0 pru=0 auxclk=0\n")
         log.write_text(output + zero_periodic)

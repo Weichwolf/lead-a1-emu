@@ -6,6 +6,7 @@
 #include "host/native_object_key.hpp"
 
 #include <armv5/core.hpp>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <llvm/ADT/StringRef.h>
@@ -68,6 +69,8 @@ configure_large_darwin_compiler(llvm::orc::JITTargetMachineBuilder target) {
   return std::make_unique<llvm::orc::TMOwningSimpleCompiler>(std::move(machine));
 }
 
+std::atomic<std::uint64_t> compiled_objects{};
+
 class ArmObjects {
 public:
   armv5::NativeBuilder builder() noexcept {
@@ -78,6 +81,7 @@ private:
   static void emit(void *owner, std::string_view name, std::span<const std::byte> bitcode) {
     auto &self = *static_cast<ArmObjects *>(owner);
     auto object = self.compile(name, bitcode);
+    compiled_objects.fetch_add(1, std::memory_order_relaxed);
     const auto &cache = detail::native_object_cache(detail::NativeObjectCore::armv5);
     if (cache.enabled()) { cache.store(self.key(name), *object); }
     check(self.jit_->addObjectFile(std::move(object)));
@@ -163,6 +167,10 @@ armv5::NativeImage prepare_arm(const armv5::CodeImage &image,
                                const armv5::CompileOptions &options) {
   ArmObjects objects;
   return armv5::Core::compile(image, options, objects.builder());
+}
+
+std::uint64_t arm_native_objects_built() noexcept {
+  return compiled_objects.load(std::memory_order_relaxed);
 }
 
 }

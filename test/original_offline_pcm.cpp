@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "app/jack_dac_capture.hpp"
+#include "host/arm_native.hpp"
 #include "host/eeprom_file.hpp"
+#include "host/sharc_native.hpp"
 #include "offline_midi_workload.hpp"
 #include "vi/board/audio_clock.hpp"
 #include "vi/board/board_trace.hpp"
@@ -147,6 +149,8 @@ public:
 private:
   void mark_ready() {
     ready_time_ = std::chrono::steady_clock::now();
+    startup_arm_objects_ = arm_native_objects_built();
+    startup_sharc_objects_ = sharc_native_objects_built();
     ready_ = true;
   }
 
@@ -188,6 +192,7 @@ private:
       std::clog << "Scheduled inter-SHARC TDM slots startup=" << startup_sport_slots_
                 << " render=" << board.scheduled_sport_slots() - startup_sport_slots_ << '\n';
       report_periodic_dispatches(board.periodic_dispatches());
+      report_native_objects();
       throw CaptureFinished{};
     }
   }
@@ -239,12 +244,22 @@ private:
               << " auxclk=" << total.auxclk - startup_periodic_.auxclk << '\n';
   }
 
+  void report_native_objects() const {
+    std::clog << "Native objects built startup armv5=" << startup_arm_objects_
+              << " sharc=" << startup_sharc_objects_ << '\n';
+    std::clog << "Native objects built render armv5="
+              << arm_native_objects_built() - startup_arm_objects_
+              << " sharc=" << sharc_native_objects_built() - startup_sharc_objects_ << '\n';
+  }
+
   JackDacCapture capture_;
   std::optional<BoardTraceCapture> trace_;
   const OfflineMidiWorkload workload_;
   bool grouped_;
   const std::chrono::steady_clock::time_point launch_time_{std::chrono::steady_clock::now()};
   std::chrono::steady_clock::time_point ready_time_;
+  std::uint64_t startup_arm_objects_{};
+  std::uint64_t startup_sharc_objects_{};
   std::uint64_t startup_reference_serial_dispatches_{};
   std::uint64_t startup_sport_slots_{};
   McuStartupIo::PeriodicDispatches startup_periodic_{};

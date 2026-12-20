@@ -16,7 +16,8 @@ import subprocess
 import sys
 import wave
 
-from original_four_note_reference import RATE, periodic_dispatches, verify as verify_four_note
+from original_four_note_reference import (RATE, native_objects_built, periodic_dispatches,
+                                          verify as verify_four_note)
 
 
 WORKLOADS = ("idle", "single", "four-note", "chords-pedal", "multi-four", "voice-pressure",
@@ -128,6 +129,8 @@ def verify_capture(workload, dac, log, *, require_zero_sharc_reference_dispatche
     periodic = periodic_dispatches(output, require_zero=require_zero_periodic_dispatches)
     if periodic:
         result["periodic_dispatches"] = periodic
+    if builds := native_objects_built(output):
+        result["native_objects_built"] = builds
     if workload.name == "four-note":
         verify_four_note(dac, log)
     return result
@@ -249,6 +252,9 @@ def run_matrix(args, workloads, cases):
                             "median_startup_seconds": startup,
                             "median_render_seconds": render, "median_realtime_factor": middle,
                             "min_realtime_factor": low, "max_realtime_factor": high})
+            builds = [row["native_objects_built"] for row in rows if "native_objects_built" in row]
+            if builds:
+                summary[-1]["native_objects_built_per_run"] = builds
             print(f"{workload.name:16} {engine:7} {len(rows):3}/{args.repeat:<3} "
                   f"{pcm_seconds:11.6f} {startup:20.3f} {render:19.3f} "
                   f"{middle:12.8f} [{low:.8f}, {high:.8f}]", flush=True)

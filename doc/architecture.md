@@ -142,6 +142,9 @@ python3 test/offline_workload_matrix.py build/release/original-offline-ram \
 
 The two four-slot scores also require `--multi-eeprom` and
 `--blofeld-multi-profile` with parts mapped to MIDI channels 1–4.
+The manifest records the requested cache setup. The capture records native
+object builds for ARM and SHARC separately before and after readiness. A
+warm render has zero object builds during the timed render interval.
 
 The production scheduler target follows Blofeld's owner publication model.
 ARM and the two SHARCs each execute to the earliest of their own visible

@@ -60,7 +60,10 @@ sharc::NativeImage SportImageCache::get(sharc::CodeVariant variant,
     return existing->second.image;
   }
 
-  auto image = prepare_sharc({.variants = {variant}, .transitions = {}}, contexts);
+  const bool owner_boundaries = !variant.owner_boundaries.empty();
+  auto image = prepare_sharc(
+      {.variants = {variant}, .transitions = {}},
+      {.callbacks = {}, .mode1_contexts = contexts, .owner_io_boundaries = owner_boundaries});
   auto inserted = entries_.insert_or_assign(address,
                                             Entry{.variant = std::move(variant),
                                                   .contexts = std::move(contexts),

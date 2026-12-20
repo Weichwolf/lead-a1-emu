@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "vi/dsp/sharc_startup.hpp"
 
+#include "host/sharc_native.hpp"
 #include "vi/dsp/board/sharc_application_io.hpp"
 #include "vi/dsp/memory/sharc_memory.hpp"
 #include "vi/dsp/memory/sharc_memory_view.hpp"
@@ -624,8 +625,8 @@ void SharcStartup::start(sharc::Core &core) {
                                 .interrupt_vectors = {spi_interrupt},
                                 .layout = startup_layout(code_.size() / bytes_per_word),
                                 .owner_boundaries = {}};
-  const auto image = sharc::Core::compile({.variants = {boot}, .transitions = {}},
-                                          {.callbacks = {}, .mode1_context = boot_mode1});
+  const auto image = prepare_sharc({.variants = {boot}, .transitions = {}},
+                                   {.callbacks = {}, .mode1_context = boot_mode1});
   bind_memory(core);
   core.reset(boot_idle_successor);
   // The VM supplies the selected boot IRQ enables at the DMA handoff.
@@ -660,8 +661,8 @@ void SharcStartup::enter_loader(sharc::Core &core) {
   for (const auto range : ranges) { loader.spans.push_back(code_span(memory_, range)); }
   if (next == Stage::finalizer) { loader.interrupt_vectors.push_back(spi_interrupt); }
   const auto image =
-      sharc::Core::compile({.variants = {loader}, .transitions = {}},
-                           {.callbacks = {}, .mode1_context = core.state().registers.mode1});
+      prepare_sharc({.variants = {loader}, .transitions = {}},
+                    {.callbacks = {}, .mode1_context = core.state().registers.mode1});
   static_cast<void>(core.install(image, loader.id));
   stage_ = next;
 }
@@ -713,8 +714,8 @@ void SharcStartup::prepare_foreground(sharc::Core &core) {
       .layout = foreground_layout(code_.size() / bytes_per_word, control_),
       .deferred_loop = foreground_loop_,
       .owner_boundaries = {}};
-  const auto image = sharc::Core::compile({.variants = {variant}, .transitions = {}},
-                                          {.callbacks = {}, .mode1_context = registers.mode1});
+  const auto image = prepare_sharc({.variants = {variant}, .transitions = {}},
+                                   {.callbacks = {}, .mode1_context = registers.mode1});
   bind_word({.address = foreground_entry, .value = start});
   bind_word({.address = last, .value = end});
   static_cast<void>(core.install(image, variant.id));
@@ -802,7 +803,7 @@ void SharcStartup::prepare_visa(sharc::Core &core, unsigned int transport) {
   const auto variant_id = variant.id;
   sharc::CodeImage code{.variants = {std::move(variant)}, .transitions = {}};
   if (application) { application_boundaries(code, transport, {}); }
-  const auto image = sharc::Core::compile(
+  const auto image = prepare_sharc(
       code,
       {.callbacks = {}, .mode1_contexts = std::move(contexts), .owner_io_boundaries = application});
   if (!application) {

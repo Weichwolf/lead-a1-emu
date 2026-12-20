@@ -5,7 +5,7 @@
 #include "host/native_object_cache.hpp"
 #include "host/native_object_key.hpp"
 
-#include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <llvm/ADT/StringRef.h>
@@ -52,6 +52,8 @@ template <class T> T unwrap(llvm::Expected<T> result) {
   if (!result) { check(result.takeError()); }
   return std::move(*result);
 }
+
+std::atomic<std::uint64_t> compiled_objects{};
 
 constexpr std::string_view optimized_pipeline = "sharc-exact-streamed-o3-v1";
 constexpr std::string_view scalar_pipeline = "sharc-exact-streamed-scalar-v1";
@@ -173,6 +175,7 @@ private:
     optimize(*module, *self.machine_, self.use_scalar_pipeline_);
     auto &compile = self.jit_->getIRCompileLayer().getCompiler();
     auto object = unwrap(compile(*module));
+    compiled_objects.fetch_add(1, std::memory_order_relaxed);
     const auto &cache = detail::native_object_cache(detail::NativeObjectCore::sharc);
     if (cache.enabled()) {
       const auto pipeline = self.use_scalar_pipeline_ ? scalar_pipeline : optimized_pipeline;
@@ -209,16 +212,15 @@ private:
 }
 
 sharc::NativeImage prepare_sharc(const sharc::CodeImage &code,
-                                 const std::vector<std::uint32_t> &mode1_contexts) {
+                                 const sharc::CompileOptions &options) {
   SharcObjects objects;
-  const bool owner_boundaries = std::ranges::any_of(
-      code.variants, [](const auto &variant) { return !variant.owner_boundaries.empty(); });
-  auto native = sharc::Core::compile(
-      code,
-      {.callbacks = {}, .mode1_contexts = mode1_contexts, .owner_io_boundaries = owner_boundaries},
-      objects.builder());
+  auto native = sharc::Core::compile(code, options, objects.builder());
   detail::release_compiler_heap();
   return native;
+}
+
+std::uint64_t sharc_native_objects_built() noexcept {
+  return compiled_objects.load(std::memory_order_relaxed);
 }
 
 }

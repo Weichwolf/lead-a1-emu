@@ -36,6 +36,17 @@ def periodic_dispatches(output, *, require_zero=False):
     return report
 
 
+def native_objects_built(output):
+    rows = re.findall(r"^Native objects built (startup|render) armv5=(\d+) sharc=(\d+)$",
+                      output, re.MULTILINE)
+    if not rows:
+        return {}
+    report = {phase: {"armv5": int(arm), "sharc": int(sharc)} for phase, arm, sharc in rows}
+    if len(rows) != 2 or report.keys() != {"startup", "render"}:
+        raise ValueError("Expected one native object build report for startup and one for rendering")
+    return report
+
+
 def verify(capture, log, *, require_zero_periodic_dispatches=False):
     with capture.open("rb") as stream:
         data = stream.read(STAMPED_DAC_BYTES + 1)
@@ -79,6 +90,8 @@ def verify(capture, log, *, require_zero_periodic_dispatches=False):
     periodic = periodic_dispatches(output, require_zero=require_zero_periodic_dispatches)
     if periodic:
         result["periodic_dispatches"] = periodic
+    if builds := native_objects_built(output):
+        result["native_objects_built"] = builds
     return result
 
 
