@@ -261,6 +261,8 @@ private:
   [[nodiscard]] bool advance_sharc_application_pair(std::uint64_t horizon);
   void synchronize_sharc_access();
   void publish_mcasp_clock_for_access(std::uint32_t base);
+  [[nodiscard]] std::uint64_t sharc_grant_access_cycle(std::uint64_t before) const;
+  [[nodiscard]] bool stable_sharc_gpio_input(MemoryAccess access, std::uint64_t before) const;
   [[nodiscard]] std::optional<PendingSharcPair> speculate_sharc_pair(std::uint64_t before);
   [[nodiscard]] PendingSharcPair run_application_grants(SharcPairWindow window);
   void execute_application_grants(PendingSharcPair &pair, const std::array<bool, 2> &selected);

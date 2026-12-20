@@ -2341,6 +2341,20 @@ ID  State    Current evidence / remaining work
              exported note WAVs are byte-identical. Note-on to first PCM
              takes 9.611 and 9.600 s. The runs have 15,187 and 15,147
              underfilled callbacks and two and one JACK engine xrun lines.
+             The bounded GPIO handshake read retains the current paired
+             grant when all input levels are known. The original trace
+             identifies 502,074 preserved reads during startup and 69,531
+             during four-note playback. The candidate matches the full
+             typed reference trace and every stamped DAC frame. In one
+             Linux comparison with the same warm native cache, startup
+             takes 470.961 s against 545.647 s and rendering takes 588.755 s
+             against 602.918 s. The renderer admits the same 27 UART bytes.
+             Mean DSP0 CCLK per published paired window rises from 9.06
+             to 14.44 during startup and from 17.55 to 18.89 during render.
+             Two fresh JACK starts admit nine MIDI bytes each and match
+             2,418 and 2,424 nonzero stereo DAC frames. Note-on reaches
+             JACK after 7.936 and 9.579 s. The runs report 15,117 and
+             16,112 underfilled periods and zero and two VM callback xruns.
              JACK starts PCM after four playback
              periods are queued and accepts MIDI during that prefill.
              An isolated JACK check verifies the first four ordered PCM
