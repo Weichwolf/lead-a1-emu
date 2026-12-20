@@ -163,6 +163,67 @@ void quiet_clocks_preserve_delivery_history() {
           grouped.bus().snapshot().last_write == history.clocks + quiet);
 }
 
+void posted_write_prefix_preserves_delivery_order() {
+  Fixture scalar;
+  Fixture grouped;
+  constexpr unsigned int first_delay = 5;
+  constexpr unsigned int second_delay = 4;
+  constexpr unsigned int spacing = 2;
+  for (auto *fixture : {&scalar, &grouped}) {
+    fixture->issue(AccessKind::write, first_delay);
+    require(fixture->bus().quiet_prefix(first_delay) == 0);
+    write_word(fixture->memory, address, first_value);
+  }
+  scalar.ticks(spacing);
+  require(grouped.bus().advance_before_delivery(spacing));
+  require(grouped.bus().snapshot() == scalar.bus().snapshot());
+  for (auto *fixture : {&scalar, &grouped}) {
+    fixture->issue(AccessKind::write, second_delay, address + 1);
+    write_word(fixture->memory, address + 1, second_value);
+  }
+  constexpr auto first_due = first_delay - spacing;
+  const auto pending = grouped.bus().snapshot();
+  require(grouped.bus().quiet_prefix(first_due) == first_due - 1 &&
+          !grouped.bus().advance_before_delivery(first_due) && grouped.bus().snapshot() == pending);
+  scalar.ticks(first_due - 1);
+  require(grouped.bus().advance_before_delivery(first_due - 1) &&
+          grouped.bus().snapshot() == scalar.bus().snapshot() &&
+          grouped.target.current.writes == 0);
+  for (auto *fixture : {&scalar, &grouped}) { fixture->ticks(1); }
+  require(grouped.target.current.writes == 1 && grouped.target.current.words[0] == first_value &&
+          !grouped.bus().advance_before_delivery(1));
+  for (auto *fixture : {&scalar, &grouped}) { fixture->ticks(1); }
+  require(grouped.bus().snapshot() == scalar.bus().snapshot() &&
+          grouped.target.current == scalar.target.current && grouped.target.current.writes == 2 &&
+          grouped.target.current.words[1] == second_value);
+}
+
+void waiting_read_prefix_leaves_capture_to_delivery() {
+  constexpr unsigned int latency = 7;
+  constexpr unsigned int prefix = latency - 1;
+  Fixture scalar;
+  Fixture grouped;
+  for (auto *fixture : {&scalar, &grouped}) {
+    fixture->target.current.words[0] = first_value;
+    fixture->issue(AccessKind::read, latency);
+  }
+  scalar.ticks(prefix);
+  require(grouped.bus().quiet_prefix(latency) == prefix &&
+          grouped.bus().advance_before_delivery(prefix) &&
+          grouped.bus().snapshot() == scalar.bus().snapshot());
+  require(grouped.bus().waiting() && grouped.target.current.reads == 0 &&
+          !grouped.bus().advance_before_delivery(1));
+  for (auto *fixture : {&scalar, &grouped}) { fixture->bus().tick(address); }
+  require(grouped.bus().snapshot() == scalar.bus().snapshot() &&
+          grouped.target.current.reads == 0 && !grouped.bus().advance_before_delivery(1));
+  for (auto *fixture : {&scalar, &grouped}) { fixture->bus().tick(); }
+  require(grouped.bus().ready() && grouped.target.current.reads == 1 &&
+          !grouped.bus().advance_before_delivery(1));
+  require(read_word(grouped.memory, address) == first_value &&
+          read_word(scalar.memory, address) == first_value &&
+          grouped.bus().snapshot() == scalar.bus().snapshot());
+}
+
 void quiet_clock_overflow_and_transaction_refusal() {
   constexpr auto end = std::numeric_limits<std::uint64_t>::max();
   Fixture fixture({.clocks = end - 2});
@@ -175,6 +236,33 @@ void quiet_clock_overflow_and_transaction_refusal() {
   require(!fixture.bus().advance_idle(3) && fixture.bus().snapshot().clocks == end - 2);
   require(fixture.bus().advance_idle(2) && fixture.bus().snapshot().clocks == end);
   require(!fixture.bus().advance_idle(1) && fixture.bus().snapshot().clocks == end);
+}
+
+void jump_between_deliveries() {
+  Fixture fixture;
+  auto &iop = fixture.bus();
+  constexpr auto idle = 1'000'000U;
+  constexpr auto write_latency = 4U;
+  constexpr auto read_latency = 7U;
+  require(!iop.delivery_in());
+  iop.advance_to_boundary(idle);
+  require(iop.snapshot().clocks == idle);
+  fixture.issue(AccessKind::write, write_latency);
+  write_word(fixture.memory, address, first_value);
+  fixture.issue(AccessKind::read, read_latency);
+  const auto pending = iop.snapshot();
+  require(iop.delivery_in() == write_latency);
+  rejected([&] { iop.advance_to_boundary(write_latency + 1); }, "earlier delivery");
+  require(iop.snapshot() == pending && fixture.target.current.writes == 0);
+
+  iop.advance_to_boundary(write_latency);
+  require(iop.snapshot().clocks == idle + write_latency && iop.delivery_in() == read_latency);
+  require(fixture.target.current.writes == 1 && fixture.target.current.reads == 0);
+  iop.advance_to_boundary(read_latency, address);
+  require(iop.delivery_in() == 1 && fixture.target.current.reads == 0);
+  iop.advance_to_boundary(1);
+  require(!iop.delivery_in() && iop.ready() && fixture.target.current.reads == 1);
+  require(read_word(fixture.memory, address) == first_value);
 }
 
 void posted_write_and_no_ticket() {
@@ -614,7 +702,10 @@ void invalid_port_windows_and_offsets() {
 
 int main() try {
   quiet_clocks_preserve_delivery_history();
+  posted_write_prefix_preserves_delivery_order();
+  waiting_read_prefix_leaves_capture_to_delivery();
   quiet_clock_overflow_and_transaction_refusal();
+  jump_between_deliveries();
   posted_write_and_no_ticket();
   pipelined_write_spacing();
   read_capture_and_retry();

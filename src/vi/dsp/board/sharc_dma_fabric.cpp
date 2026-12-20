@@ -246,28 +246,57 @@ void SharcDmaFabric::tick() {
 }
 
 bool SharcDmaFabric::can_advance_idle(std::uint64_t clocks) const {
-  return clocks == 0 || (idle_producers() && bus_.can_advance_idle(clocks));
+  return clocks == 0 || quiet_prefix(clocks) == clocks;
 }
 
 bool SharcDmaFabric::advance_idle(std::uint64_t clocks) {
-  return clocks == 0 || (idle_producers() && bus_.advance_idle(clocks));
+  if (clocks == 0) { return true; }
+  if (!can_advance_idle(clocks) || !bus_.advance_idle(clocks, chain_.has_value())) { return false; }
+  arbiter_.advance_half_pclk(clocks);
+  if (chain_) {
+    // Descriptor reads or final publication bound every admitted chain interval.
+    const auto age = static_cast<std::uint32_t>(clocks);
+    sport_dma(chain_->first)->advance_cclk(age);
+    chain_->read_wait -= std::min(chain_->read_wait, age);
+  }
+  return true;
 }
 
-bool SharcDmaFabric::idle_producers() const try {
-  if (memory_.active() || chain_) { return false; }
-  const auto arbitration = arbiter_.snapshot();
-  if (arbitration.transfer) { return false; }
+std::uint64_t SharcDmaFabric::quiet_prefix(std::uint64_t limit) const try {
+  limit = bus_.quiet_prefix(limit, chain_.has_value());
+  if (limit == 0) { return 0; }
   const auto control = control_.snapshot();
+  if (std::ranges::any_of(control.dma_commands,
+                          [](const auto &command) { return command.has_value(); })) {
+    return 0;
+  }
+  const auto arbitration = arbiter_.snapshot();
+  if (arbitration.transfer && !arbitration.transfer->submitted) {
+    const auto until_launch = std::max(1U, arbitration.transfer->remaining_half_pclk);
+    limit = std::min<std::uint64_t>(limit, until_launch - 1);
+  }
+  if (chain_) {
+    const auto &dma = *sport_dma(chain_->first);
+    const auto pending = dma.request();
+    if (pending && !arbitration.transfer && !bus_.state().pending[0]) {
+      limit = std::min<std::uint64_t>(limit, chain_->read_wait);
+    }
+    if (const auto completion = dma.chain_completion_in()) {
+      limit = std::min<std::uint64_t>(limit, *completion - 1);
+    }
+    return limit;
+  }
+  if (arbitration.transfer) { return limit; }
   std::array<SharcDmaCandidate, 1> first{};
-  return arbitration.mode == control.dma_rotation &&
-         std::ranges::none_of(control.dma_commands,
-                              [](const auto &command) { return command.has_value(); }) &&
-         !pdap_.dma_discard_ready() && candidates(first) == 0;
+  return arbitration.mode == control.dma_rotation && !pdap_.dma_discard_ready() &&
+                 candidates(first) == 0
+             ? limit
+             : 0;
 } catch (const std::logic_error &) {
 
   // The exact tick owns fault ordering and diagnostics for an unavailable preview.
-  return false;
-} catch (const std::runtime_error &) { return false; }
+  return 0;
+} catch (const std::runtime_error &) { return 0; }
 
 void SharcDmaFabric::retry() {
   idle();

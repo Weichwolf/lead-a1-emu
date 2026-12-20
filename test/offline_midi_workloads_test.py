@@ -110,6 +110,38 @@ def verify_fixture_capture():
         assert result["realtime_factor"] == 0.000625
         assert result["sharc_reference_serial_dispatches"] == {"startup": 11, "render": 22}
         assert result["scheduled_sharc_tdm_slots"] == {"startup": 33, "render": 44}
+        log.write_text(output + "Native objects built startup armv5=5 sharc=7\n"
+                       "Native objects built render armv5=0 sharc=2\n")
+        assert verify_capture(workload, dac, log)["native_objects_built"] == {
+            "startup": {"armv5": 5, "sharc": 7}, "render": {"armv5": 0, "sharc": 2},
+        }
+
+        zero_periodic = ("Periodic dispatches startup sharc=0 serial=0 pru=0 auxclk=0\n"
+                         "Periodic dispatches render sharc=0 serial=0 pru=0 auxclk=0\n")
+        log.write_text(output + zero_periodic)
+        result = verify_capture(workload, dac, log, require_zero_periodic_dispatches=True)
+        zero_counts = {"sharc": 0, "serial": 0, "pru": 0, "auxclk": 0}
+        assert result["periodic_dispatches"] == {"startup": zero_counts, "render": zero_counts}
+        for report in ("", zero_periodic + zero_periodic,
+                       zero_periodic.replace("startup sharc=0", "startup sharc=1"),
+                       zero_periodic.replace("render sharc=0 serial=0", "render sharc=0 serial=1")):
+            log.write_text(output + report)
+            try:
+                verify_capture(workload, dac, log, require_zero_periodic_dispatches=True)
+            except ValueError as error:
+                assert "periodic" in str(error).lower()
+            else:
+                raise AssertionError("Invalid periodic dispatch report was accepted")
+        log.write_text(output.replace("startup=11 render=22", "startup=0 render=0"))
+        verify_capture(workload, dac, log, require_zero_sharc_reference_dispatches=True)
+        for dispatches in ("startup=11 render=0", "startup=0 render=22"):
+            log.write_text(output.replace("startup=11 render=22", dispatches))
+            try:
+                verify_capture(workload, dac, log, require_zero_sharc_reference_dispatches=True)
+            except ValueError as error:
+                assert "SHARC reference serial dispatches" in str(error)
+            else:
+                raise AssertionError("A reference serial dispatch was accepted")
         for data, text in ((records[:-1], output), (records[:24] * 3, output),
                            (records, output.replace("byte 60", "byte 61"))):
             dac.write_bytes(data)

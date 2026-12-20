@@ -27,6 +27,8 @@ public:
   };
 
   void sample_aclkx(std::optional<bool> input);
+  // Publish the last supplied clock level at a direct-transport ARM access.
+  void publish_aclkx_level(bool level) noexcept;
 
   struct SerialControlWait {
     unsigned int rising_edges{};

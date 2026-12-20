@@ -47,8 +47,9 @@ public:
   [[nodiscard]] SharcMemoryBus &memory_bus() { return bus_; }
 
   void tick();
-  // The owner guarantees that no external clock or producer changes can arrive
-  // in this interval. An outstanding local effect prevents a quiet advance.
+  // The owner holds external inputs constant. Age only up to the next
+  // local DMA launch, RAM grant, descriptor publication or producer selection.
+  [[nodiscard]] std::uint64_t quiet_prefix(std::uint64_t limit) const;
   [[nodiscard]] bool can_advance_idle(std::uint64_t clocks) const;
   [[nodiscard]] bool advance_idle(std::uint64_t clocks);
   void retry(); // Actual retained failed grant, with no extra clock or selection.
@@ -60,7 +61,6 @@ private:
   void validate_chain(const SharcDmaFabricState &initial, const SharcDmaChainState &chain) const;
   void select();
   void submit();
-  [[nodiscard]] bool idle_producers() const;
   void service(const SharcDmaCandidate &candidate);
   void service_chain(SharcDmaChainState &chain, SharcSportDma &dma);
   void idle() const;

@@ -28,7 +28,6 @@
 #include <span>
 #include <stdexcept>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 namespace {
@@ -388,10 +387,7 @@ std::uint32_t advance_application(Transport &source,
     return source.application.advance_quiet_application_with(
         peer.application, capture.endpoint(), limit);
   }
-  if (mode == ApplicationClockRun::scalar || !source.application.can_age_with_quiet_serial(limit) ||
-      !peer.application.can_age_with_quiet_serial(limit)) {
-    return 0;
-  }
+  if (mode == ApplicationClockRun::scalar) { return 0; }
   const auto held =
       source.application.advance_quiet_serial_with(peer.application, capture.endpoint(), limit);
   source.application.advance(held);
@@ -966,16 +962,29 @@ void arm_paired_dma(Transport &transport, std::array<std::uint32_t, 2> words) {
 enum class TdmProbeMode : std::uint8_t { wire, direct_windows };
 
 struct DacCalendarCapture {
-  lead_a1::DacSerial dac;
-  std::vector<lead_a1::DacSerialFrame> frames;
-  std::vector<std::uint64_t> delivery;
-  unsigned int direct_halves{};
+  struct Sample {
+    lead_a1::DacSerialFrame frame;
+    std::uint64_t tick;
+    bool operator==(const Sample &) const = default;
+  };
 
-  void append(std::optional<lead_a1::DacSerialFrame> frame, std::uint64_t tick) {
-    if (frame) {
-      frames.push_back(*frame);
-      delivery.push_back(tick);
+  lead_a1::DacSerial dac;
+  std::array<Sample, 8> records{};
+  std::size_t count{};
+  unsigned int direct_halves{};
+  bool overflow{};
+
+  [[nodiscard]] std::span<const Sample> samples() const noexcept {
+    return std::span(records).first(count);
+  }
+
+  void append(std::optional<lead_a1::DacSerialFrame> frame, std::uint64_t tick) noexcept {
+    if (!frame) { return; }
+    if (count == records.size()) {
+      overflow = true;
+      return;
     }
+    records[count++] = {.frame = *frame, .tick = tick};
   }
 };
 
@@ -1056,6 +1065,8 @@ struct McaspCalendarCapture {
   lead_a1::Mcasp mcasp;
   std::uint32_t word_starts{};
   std::uint32_t word_ends{};
+  std::uint32_t clock_callbacks{};
+  std::optional<bool> last_wire_clock;
   bool armed{};
 
   McaspCalendarCapture() {
@@ -1068,6 +1079,7 @@ struct McaspCalendarCapture {
   }
 
   [[nodiscard]] std::optional<bool> wire(lead_a1::SharcSportLines pins) {
+    last_wire_clock = pins.clock;
     const auto output =
         mcasp.observe({.clock = pins.clock, .frame = pins.frame, .receive = pins.data.front()});
     if (pins.clock && pins.frame) { arm(); }
@@ -1087,6 +1099,10 @@ struct McaspCalendarCapture {
   }
 
   void clock(bool level, bool rising, bool frame_known) {
+    require(!armed || mcasp.serial_control_wait().has_value() ||
+                mcasp.serial_fifo_service_pending(),
+            "The direct McASP endpoint sampled settled ACLKX");
+    ++clock_callbacks;
     if (mcasp.serial_fifo_service_pending()) { mcasp.service_serial_fifos(); }
     lead_a1::Mcasp::SerialControlWait elapsed{};
     if (const auto wait = mcasp.serial_control_wait()) {
@@ -1151,6 +1167,7 @@ struct FullSerialEndpoints {
   McaspCalendarCapture host;
   bool dac_attached{true};
   bool dac_phase_known{};
+  std::uint64_t pad_trace_events{};
 
   void synchronize_dac(bool high) noexcept {
     dac.dac.synchronize_half(high);
@@ -1188,7 +1205,11 @@ struct FullSerialEndpoints {
 
   [[nodiscard]] lead_a1::SharcApplicationIo::SerialPeer callbacks(TdmProbeMode mode) {
     const bool direct = mode != TdmProbeMode::wire;
-    const auto observe_pins = [](void *, const lead_a1::BoardTraceEvent &) noexcept {};
+    const auto observe_pins = [](void *owner, const lead_a1::BoardTraceEvent &event) noexcept {
+      if (event.kind == lead_a1::BoardTraceKind::sport_pad) {
+        ++static_cast<FullSerialEndpoints *>(owner)->pad_trace_events;
+      }
+    };
     return {.owner = this,
             .observe =
                 [](void *owner, lead_a1::SharcSportLines pins) {
@@ -1202,7 +1223,7 @@ struct FullSerialEndpoints {
                   }
                 },
             .observe_dac_word = direct ? word_dac : nullptr,
-            .trace = direct ? lead_a1::BoardTrace{} : lead_a1::BoardTrace{.observe = observe_pins},
+            .trace = {.owner = this, .observe = observe_pins},
             .word_transport = direct,
             .mcasp_clock =
                 [](void *owner, bool level, bool rising, bool frame_known) {
@@ -1229,6 +1250,8 @@ struct FullSerialEndpoints {
   }
 };
 
+constexpr std::array mcasp_clock_observations{9000U, 9001U, 9005U, 9006U, 9011U, 9012U};
+
 struct FullSerialResult {
   DacCalendarCapture stereo;
   TdmDmaCapture first;
@@ -1236,8 +1259,15 @@ struct FullSerialResult {
   std::vector<std::uint32_t> host_fifo;
   std::uint64_t paired_words{};
   std::uint32_t mcasp_words{};
+  std::uint32_t mcasp_clock_callbacks{};
+  std::uint32_t mcasp_pin_input{};
+  std::array<std::optional<bool>, mcasp_clock_observations.size()> published_clock;
   std::uint32_t longest_slice{};
+  std::uint32_t quiet_clocks{};
+  std::uint32_t single_clock_gaps{};
   std::uint64_t pin_dispatches{};
+  std::uint64_t pad_trace_events{};
+  bool serial_independent_of_posted_write{};
 };
 
 void advance_full_serial(Transport &first,
@@ -1250,15 +1280,41 @@ void advance_full_serial(Transport &first,
   constexpr std::uint32_t late_attach_stop = 36'000;
   const auto stop = attach ? late_attach_stop : continuous_stop;
   const auto callbacks = endpoints.callbacks(mode);
+  std::size_t observation{};
   for (std::uint32_t tick = 0; tick < stop;) {
     if (attach == tick) { endpoints.attach_dac(first.application, callbacks.word_transport); }
-    const auto next = attach && *attach > tick ? *attach : stop;
+    auto next = attach && *attach > tick ? *attach : stop;
+    if (observation < mcasp_clock_observations.size() &&
+        tick == mcasp_clock_observations[observation]) {
+      result.published_clock[observation++] = callbacks.word_transport
+                                                  ? first.application.published_mcasp_clock()
+                                                  : endpoints.host.last_wire_clock;
+    }
+    if (observation < mcasp_clock_observations.size()) {
+      next = std::min(next, mcasp_clock_observations[observation]);
+    }
+    constexpr std::uint32_t past_iop_delivery = 32;
+    if (callbacks.word_transport && !result.serial_independent_of_posted_write &&
+        next - tick >= past_iop_delivery &&
+        first.application.quiet_serial_clocks(peer.application, callbacks, past_iop_delivery) ==
+            past_iop_delivery) {
+      constexpr std::uint32_t dpi_enable_first_word = 0x1c20;
+      peer.post(dpi_enable_first_word, 0);
+      require(!peer.application.can_age_with_quiet_serial(past_iop_delivery),
+              "The DSP owner did not retain the posted IOP write");
+      require(first.application.quiet_serial_clocks(
+                  peer.application, callbacks, past_iop_delivery) == past_iop_delivery,
+              "The serial owner treated a posted DSP write as a serial deadline");
+      result.serial_independent_of_posted_write = true;
+    }
     const auto grouped = callbacks.word_transport
                              ? first.application.advance_quiet_application_with(
                                    peer.application, callbacks, next - tick)
                              : 0U;
     if (grouped != 0) {
       result.longest_slice = std::max(result.longest_slice, grouped);
+      result.quiet_clocks += grouped;
+      result.single_clock_gaps += static_cast<unsigned int>(grouped == 1);
       tick += grouped;
       continue;
     }
@@ -1290,17 +1346,29 @@ FullSerialResult replay_full_serial(TdmProbeMode mode,
   program_combined_clock(first, dac_phase);
   first.application.start_serial_dma(first.control, first.spi, {}, result.first.completions());
   peer.application.start_serial_dma(peer.control, peer.spi, {}, result.peer.completions());
-  constexpr std::size_t reserved_frames = 8;
-  endpoints.dac.frames.reserve(reserved_frames);
-  endpoints.dac.delivery.reserve(reserved_frames);
   advance_full_serial(first, peer, endpoints, mode, result, attach);
-  result.stereo = std::move(endpoints.dac);
+  require(!endpoints.dac.overflow, "The DAC fixture exceeded its capture limit");
+  result.stereo = endpoints.dac;
   result.paired_words = first.application.scheduled_sport_slots();
   result.pin_dispatches = first.application.reference_serial_dispatches();
+  result.pad_trace_events = endpoints.pad_trace_events;
   result.mcasp_words = endpoints.host.word_ends;
+  result.mcasp_clock_callbacks = endpoints.host.clock_callbacks;
   constexpr lead_a1::MemoryAccess receive_level{.address = 0x101c, .size = 4};
   result.host_fifo.resize(static_cast<std::size_t>(endpoints.host.mcasp.read(receive_level)));
   endpoints.host.mcasp.dma_read(result.host_fifo);
+  constexpr lead_a1::MemoryAccess pin_function{.address = 0x10, .size = 4};
+  constexpr lead_a1::MemoryAccess pin_direction{.address = 0x14, .size = 4};
+  constexpr lead_a1::MemoryAccess pin_input{.address = 0x1c, .size = 4};
+  constexpr std::uint32_t aclkx = 1U << 26;
+  endpoints.host.mcasp.write(pin_function, aclkx);
+  endpoints.host.mcasp.write(pin_direction, 0);
+  if (mode == TdmProbeMode::direct_windows) {
+    const auto clock = first.application.published_mcasp_clock();
+    if (!clock) { throw std::runtime_error("Missing direct ACLKX phase at the ARM read"); }
+    endpoints.host.mcasp.publish_aclkx_level(*clock);
+  }
+  result.mcasp_pin_input = static_cast<std::uint32_t>(endpoints.host.mcasp.read(pin_input));
   return result;
 }
 
@@ -1308,38 +1376,53 @@ void check_full_serial(unsigned int dac_phase) {
   const auto wire = replay_full_serial(TdmProbeMode::wire, {}, dac_phase);
   const auto words = replay_full_serial(TdmProbeMode::direct_windows, {}, dac_phase);
   constexpr std::uint32_t word_interior = 371;
-  require(wire.pin_dispatches != 0 && words.pin_dispatches == 0 && words.paired_words != 0 &&
-              words.mcasp_words != 0 && words.stereo.direct_halves != 0 &&
-              words.longest_slice == word_interior && !wire.stereo.frames.empty() &&
-              !wire.host_fifo.empty(),
+  constexpr std::uint32_t minimum_grouped_clocks = 12'900;
+  require(wire.pin_dispatches != 0 && wire.pad_trace_events != 0 && words.pin_dispatches == 0 &&
+              words.pad_trace_events == 0 && words.paired_words != 0 && words.mcasp_words != 0 &&
+              words.stereo.direct_halves != 0 && words.longest_slice == word_interior &&
+              !wire.stereo.samples().empty() && !wire.host_fifo.empty(),
           "The full serial test did not dispatch direct words and longer windows");
-  require(wire.host_fifo == words.host_fifo && wire.stereo.frames == words.stereo.frames &&
-              wire.stereo.delivery == words.stereo.delivery,
+  require(words.quiet_clocks >= minimum_grouped_clocks,
+          "Direct serial repeated sample work in a gap between scheduled words");
+  require(words.single_clock_gaps != 0,
+          "Direct serial did not project any single-clock gaps between owner effects");
+  require(words.serial_independent_of_posted_write,
+          "The direct fixture did not exercise separate serial and IOP deadlines");
+  require(wire.host_fifo == words.host_fifo &&
+              std::ranges::equal(wire.stereo.samples(), words.stereo.samples()),
           "The full serial calendar changed the McASP FIFO or timestamped PCM");
   compare_dma_grants(wire.first, words.first);
   compare_dma_grants(wire.peer, words.peer);
+  require(wire.mcasp_pin_input == words.mcasp_pin_input &&
+              wire.published_clock == words.published_clock &&
+              std::ranges::contains(wire.published_clock, std::optional{false}) &&
+              std::ranges::contains(wire.published_clock, std::optional{true}),
+          "The direct serial phase changed the ARM ACLKX pin read");
+  require(words.mcasp_clock_callbacks != 0, "The fixture did not exercise McASP control timing");
+  std::cout << "McASP control and FIFO callbacks " << words.mcasp_clock_callbacks << '\n';
   std::cout << "DAC phase " << dac_phase << ", full serial TDM words " << words.paired_words
             << ", McASP words " << words.mcasp_words << ", DAC halves "
             << words.stereo.direct_halves << ", longest slice " << words.longest_slice << " CCLK"
-            << '\n';
+            << ", grouped clocks " << words.quiet_clocks << '\n';
 }
 
 void check_dac_attachment() {
   const auto continuous = replay_full_serial(TdmProbeMode::wire).stereo;
-  require(!continuous.frames.empty(), "The wire reference did not generate a starter DAC frame");
-  const auto &first = continuous.frames.front();
+  require(!continuous.samples().empty(), "The wire reference did not generate a starter DAC frame");
+  const auto &first = continuous.samples().front().frame;
   constexpr std::uint64_t interior_offset = 96;
   const std::array cases{first.high.last_edge - interior_offset,
                          first.low.last_edge - interior_offset,
                          first.low.last_edge,
                          first.low.last_edge + 1,
-                         continuous.delivery.front()};
+                         continuous.samples().front().tick};
   for (const auto timestamp : cases) {
     const auto attach = static_cast<std::uint32_t>(timestamp);
     const auto wire = replay_full_serial(TdmProbeMode::wire, attach);
     const auto direct = replay_full_serial(TdmProbeMode::direct_windows, attach);
-    require(!wire.stereo.frames.empty() && wire.stereo.frames == direct.stereo.frames &&
-                wire.stereo.delivery == direct.stereo.delivery && direct.pin_dispatches == 0,
+    require(!wire.stereo.samples().empty() &&
+                std::ranges::equal(wire.stereo.samples(), direct.stereo.samples()) &&
+                direct.pin_dispatches == 0,
             "Attaching the DAC changed a complete frame or its timestamp");
   }
 }

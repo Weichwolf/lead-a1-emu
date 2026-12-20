@@ -10,14 +10,15 @@ Implement the instruction, state and device behavior exercised by this
 firmware. Use original execution, independent expectations and relevant
 device documentation as evidence. Model software-visible effects and timing
 where they affect the guest. Physical board models provide reference evidence.
-Advance the production VM at firmware-visible boundaries and use coarser
-device operations wherever they preserve the same guest and host observations.
-Use timestamped serial words and frames from startup through playback.
-Verify instrument operation by running the original firmware through this
-path with zero bit-edge dispatches. Each owner keeps its core and DMA effects against one canonical RAM
-backing and publishes effects before a peer can observe them. Preserve earlier deadlines for
-memory conflicts, status changes, interrupts and routing changes. Derive
-elapsed guest clocks from event timestamps.
+Run the production VM on firmware-visible events from the original entry
+through playback. Each owner runs native code to its next observable effect
+or an exclusive peer publication boundary. ARM and both SHARCs keep their
+core and DMA effects against canonical RAM. Publish effects at the first
+deadline at which a peer can observe a memory conflict, data transfer, status
+change, interrupt or routing change. Express serial transport as timestamped
+words and frames. Derive guest clock positions from timestamps. Verify the
+original replay with zero periodic CPU or device tick dispatches and zero
+bit-edge dispatches in the production schedule.
 Diagnose unsupported accesses with address, operation, PC and execution
 context. Preserve failures explicitly, including missing inputs and device
 behaviors that are still under investigation.
@@ -29,10 +30,13 @@ and K2 four-biquad workloads first, then K6 with matched run-bound and IRQ
 request density per output. Run pinned revisions on the same host with
 Clang/LLVM 19 Release and check complete output and guest-visible order.
 Check the original 48 kHz four-note PCM and the order of guest-visible
-effects. On macOS, the complete checked offline replay must produce at
-least four seconds of firmware PCM per second of measured render time after
-readiness. Report preparation and startup separately. The Blofeld firmware
-VM is the architectural reference. See Weichwolf/sharc#29 and Lead A1 #14.
+effects. The trace-free replay must produce at least two seconds of correct
+firmware PCM per second after readiness on Trixie's Linux host and four
+seconds per second on the Mac. Use the same workload and complete checked
+capture on both hosts. Pass the respective value as --min-realtime-factor
+to test/original_four_note_reference.py. Report preparation and startup
+separately. The Blofeld firmware VM is the architectural reference. See
+Weichwolf/sharc#29 and Lead A1 #14.
 
 1. Pin the official firmware and applicable manual and factory data by
    origin, size and SHA-256. Decode the original images and document the

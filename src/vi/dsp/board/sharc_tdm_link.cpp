@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "vi/board/board_trace.hpp"
 #include "vi/dsp/board/sharc_application_io.hpp"
 #include "vi/dsp/board/sharc_source_clock.hpp"
 #include "vi/dsp/peripherals/sharc_dai_pin.hpp"
@@ -9,8 +8,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cstdint>
-#include <limits>
 #include <stdexcept>
 
 namespace lead_a1 {
@@ -26,19 +23,12 @@ constexpr unsigned int pcg_b_timing = 29;
 constexpr unsigned int tx_data_source = 20;
 constexpr unsigned int tx_enable_source = 10;
 constexpr unsigned int drive = 1;
-constexpr auto sample_offset = SharcTdmClockPhase::clocks_per_bit / 2;
-constexpr auto last_sample = SharcTdmClockPhase::clocks_per_word - sample_offset;
 constexpr auto slots = SharcTdmClockPhase::clocks_per_frame / SharcTdmClockPhase::clocks_per_word;
 
 bool matches_link(const SharcSport &sport, bool transmitting) {
   const auto mode = sport.tdm32_mode();
   return mode && mode->slots == slots && mode->channels == 3 &&
          mode->transmitting == transmitting && !mode->rising_sample;
-}
-
-bool awaiting_frame(const SharcSport &sport) {
-  const auto state = sport.snapshot().serial;
-  return !state.frame_active && !state.word_active && !state.pending_frame;
 }
 
 }
@@ -108,26 +98,6 @@ bool SharcApplicationIo::tdm_link_routes(SharcApplicationIo &peer) const {
          tdm_link_endpoint(true) && peer.tdm_link_endpoint(false);
 }
 
-void SharcApplicationIo::update_tdm_link(SharcApplicationIo &peer, BoardTrace trace) {
-  if (!tdm_link_) {
-    if (trace.observe != nullptr || !source_clock_ || routed_pcg_[1].frame != false) { return; }
-    const auto phase = source_clock_->tdm_b_phase(pcg_);
-    if (!phase || phase->frame_clock != 0 || phase->bit_clock != 0 || !tdm_link_routes(peer) ||
-        !awaiting_frame(sports_[tx_port]) || !awaiting_frame(sports_[rx_port]) ||
-        !awaiting_frame(peer.sports_[tx_port]) || !awaiting_frame(peer.sports_[rx_port])) {
-      return;
-    }
-    tdm_link_ = TdmLink{};
-    tdm_words_enabled_ = true;
-    peer.tdm_words_enabled_ = true;
-  }
-  if (trace.observe != nullptr) {
-    throw std::logic_error("Pin reference attached to an active SHARC TDM word link");
-  }
-  validate_tdm_link_routes(peer);
-  if (tdm_link_->remaining == 0) { service_tdm_deadline(peer); }
-}
-
 void SharcApplicationIo::validate_tdm_link_routes(SharcApplicationIo &peer) {
   if (tdm_word_route_dirty_ || peer.tdm_word_route_dirty_) {
     if (!tdm_link_routes(peer)) { throw std::runtime_error("Unsupported SHARC TDM word link"); }
@@ -144,61 +114,6 @@ void SharcApplicationIo::validate_tdm_link_routes(SharcApplicationIo &peer) {
     tdm_word_route_dirty_ = unsettled(*this);
     peer.tdm_word_route_dirty_ = unsettled(peer);
   }
-}
-
-void SharcApplicationIo::service_tdm_deadline(SharcApplicationIo &peer) {
-  if (!tdm_link_ || !source_clock_) { throw std::logic_error("Missing SHARC TDM clock owner"); }
-  auto &link = *tdm_link_;
-  const auto phase = source_clock_->tdm_b_phase(pcg_);
-  const auto slot_clock = link.slot * SharcTdmClockPhase::clocks_per_word;
-  const auto now = phase ? phase->frame_clock : SharcTdmClockPhase::clocks_per_frame;
-  switch (link.next) {
-    case TdmDeadline::transmit: {
-      if (now != slot_clock) { throw std::runtime_error("Missed SHARC TDM transmit deadline"); }
-      const bool frame_start = link.slot == 0;
-      link.outgoing[0] = sports_[tx_port].begin_tdm_slot(frame_start);
-      link.outgoing[1] = peer.sports_[tx_port].begin_tdm_slot(frame_start);
-      link.remaining = sample_offset;
-      link.next = TdmDeadline::receive;
-      break;
-    }
-    case TdmDeadline::receive: {
-      if (now != slot_clock + sample_offset) {
-        throw std::runtime_error("Missed SHARC TDM receive deadline");
-      }
-      const bool frame_start = link.slot == 0;
-      static_cast<void>(sports_[rx_port].begin_tdm_slot(frame_start));
-      static_cast<void>(peer.sports_[rx_port].begin_tdm_slot(frame_start));
-      link.remaining = last_sample - sample_offset;
-      link.next = TdmDeadline::complete;
-      break;
-    }
-    case TdmDeadline::complete:
-      if (now != slot_clock + last_sample) {
-        throw std::runtime_error("Missed SHARC TDM completion deadline");
-      }
-      sports_[tx_port].complete_tdm_slot();
-      peer.sports_[tx_port].complete_tdm_slot();
-      sports_[rx_port].complete_tdm_slot(link.outgoing[1]);
-      peer.sports_[rx_port].complete_tdm_slot(link.outgoing[0]);
-      ++scheduled_sport_slots_;
-      link.slot = (link.slot + 1U) % slots;
-      link.remaining = sample_offset;
-      link.next = TdmDeadline::transmit;
-      break;
-    default: throw std::logic_error("Invalid SHARC TDM deadline");
-  }
-}
-
-void SharcApplicationIo::advance_tdm_clock(std::uint32_t clocks) {
-  if (!tdm_link_) { return; }
-  if (clocks > tdm_link_->remaining) { throw std::logic_error("SHARC TDM slot was skipped"); }
-  tdm_link_->remaining -= clocks;
-}
-
-std::uint32_t SharcApplicationIo::quiet_tdm_samples(const SharcApplicationIo &peer) const {
-  if (!tdm_link_) { return std::numeric_limits<std::uint32_t>::max(); }
-  return tdm_word_route_dirty_ || peer.tdm_word_route_dirty_ ? 0U : tdm_link_->remaining;
 }
 
 }

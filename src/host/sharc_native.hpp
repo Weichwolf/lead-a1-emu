@@ -3,11 +3,11 @@
 
 #include <cstdint>
 #include <sharc/core.hpp>
-#include <vector>
 
 namespace lead_a1 {
 
 [[nodiscard]] sharc::NativeImage prepare_sharc(const sharc::CodeImage &code,
-                                               const std::vector<std::uint32_t> &mode1_contexts);
+                                               const sharc::CompileOptions &options);
+[[nodiscard]] std::uint64_t sharc_native_objects_built() noexcept;
 
 }

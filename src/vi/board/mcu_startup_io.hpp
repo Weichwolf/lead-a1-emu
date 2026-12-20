@@ -94,14 +94,22 @@ public:
   [[nodiscard]] std::uint64_t longest_paired_native_grant() const noexcept;
 
   void select_audio_clock(std::uint32_t sample_rate);
-  void
-  select_sharc_execution(bool group_application, BoardTrace trace = {}, bool direct_serial = false);
+  void bind_board_trace(BoardTrace trace);
 
   [[nodiscard]] bool mcasp_streaming() const noexcept {
     return mcasp_rx_serviced_ && mcasp_tx_serviced_;
   }
 
   [[nodiscard]] std::uint64_t sharc_reference_serial_dispatches() const noexcept;
+
+  struct PeriodicDispatches {
+    std::uint64_t sharc{};
+    std::uint64_t serial{};
+    std::uint64_t pru{};
+    std::uint64_t auxclk{};
+  };
+
+  [[nodiscard]] PeriodicDispatches periodic_dispatches() const noexcept { return periodic_; }
 
   [[nodiscard]] std::uint64_t scheduled_dac_boundaries() const noexcept {
     return dsp_devices_.front().application.scheduled_dac_boundaries();
@@ -120,6 +128,7 @@ public:
   void bind_uart1_transmit(void *owner, Uart1TransmitSink sink) noexcept;
   void arm_boundary(std::uint64_t cycles);
   void publish_arm_grant(std::uint64_t core_start, std::uint64_t core_end) noexcept;
+  [[nodiscard]] armv5::RunResult run_arm_until(std::uint64_t deadline, armv5::InterruptLines lines);
   [[nodiscard]] std::optional<std::uint64_t> next_event_cycle() const;
   [[nodiscard]] std::optional<std::uint64_t> next_arm_event_cycle();
   [[nodiscard]] std::optional<std::uint64_t> cs3_write_completion() const;
@@ -139,7 +148,7 @@ public:
   [[nodiscard]] std::uint64_t completed() const noexcept { return completed_; }
 
   [[nodiscard]] std::array<std::optional<std::uint16_t>, 2> pru_running_pcs() const noexcept {
-    return {pru_controls_.front().running_pc(), pru_controls_.back().running_pc()};
+    return {prus_.front().running_pc(arm_cycles_), prus_.back().running_pc(arm_cycles_)};
   }
 
 private:
@@ -158,7 +167,14 @@ private:
     Dsp();
 
     struct Grant;
-    struct ApplicationGrant;
+
+    struct ApplicationGrant {
+      sharc::Core *core{};
+      SharcStartup *startup{};
+      std::uint32_t clocks{};
+      SharcStartup::ApplicationProgress result{};
+    };
+
     static void execute_application_grant(void *job);
     static void execute_grant(void *job);
     [[nodiscard]] SharcWorker &execution_owner();
@@ -208,39 +224,67 @@ private:
   void dispatch_psc1(BoardEvent event);
   void synchronize_pwm(std::uint64_t cycles);
   void dispatch_pru(BoardEvent event);
-  [[nodiscard]] bool advance_quiet_prus(std::uint64_t horizon);
+  void publish_pru_inputs(std::uint64_t timestamp, unsigned int source);
   void dispatch_sharc(BoardEvent event);
   void dispatch_sharc_serial(BoardEvent event);
-  [[nodiscard]] bool advance_quiet_sharc_serial(BoardEvent event, std::uint64_t horizon);
+  [[nodiscard]] std::uint64_t limit_on_next_peer(std::uint64_t before) const;
+  [[nodiscard]] bool advance_quiet_sharc_event(BoardEvent event, std::uint64_t horizon);
+  [[nodiscard]] bool word_serial_fence(unsigned int source) const noexcept;
+  [[nodiscard]] std::uint64_t word_serial_deadline();
+  void materialize_word_serial_before(std::uint64_t before);
+  void schedule_word_serial();
+  [[nodiscard]] bool sharc_application_inputs_published(unsigned int transport) const;
+  [[nodiscard]] std::uint32_t held_sharc_read_prefix(unsigned int transport,
+                                                     std::uint64_t limit) const;
 
-  struct SharcPairLimit {
-    std::uint64_t before;
-    std::array<bool, 2> quiet_prus;
+  struct SharcReadWait {
+    BoardIdleAdvance advance;
+    DspCadence cadence;
   };
 
-  [[nodiscard]] SharcPairLimit limit_sharc_pair_on_calendar(std::uint64_t before);
+  [[nodiscard]] std::optional<SharcReadWait> plan_held_sharc_read(BoardEvent event,
+                                                                  std::uint64_t before) const;
+  [[nodiscard]] bool advance_held_sharc_read(BoardEvent event, std::uint64_t before);
+
+  [[nodiscard]] std::uint64_t limit_sharc_pair_on_calendar(std::uint64_t before) const;
 
   struct SharcPairWindow {
     std::uint64_t before;
-    std::array<BoardIdleAdvance, 6> advances;
-    std::size_t count;
-    std::array<DspCadence, 3> cadences;
+    std::array<BoardIdleAdvance, 2> advances;
+    std::array<DspCadence, 2> cadences;
+    std::array<bool, 2> held_reads{};
   };
 
   [[nodiscard]] std::optional<SharcPairWindow> plan_sharc_application_pair(std::uint64_t before);
+  [[nodiscard]] std::optional<SharcPairWindow>
+  quiet_sharc_pair_schedule(std::uint64_t before) const;
 
   struct PendingSharcPair {
     SharcPairWindow window;
-    std::array<sharc::Snapshot, 2> initial;
+    std::array<std::optional<sharc::Snapshot>, 2> initial;
     std::array<SharcStartup::ApplicationProgress, 2> progress;
+    std::array<Dsp::ApplicationGrant, 2> jobs{};
+    std::array<bool, 2> running{};
   };
 
   [[nodiscard]] bool advance_sharc_application_pair(std::uint64_t horizon);
   void synchronize_sharc_access();
+  void publish_mcasp_clock_for_access(std::uint32_t base);
   [[nodiscard]] std::uint64_t sharc_grant_access_cycle(std::uint64_t before) const;
   [[nodiscard]] bool stable_sharc_gpio_input(MemoryAccess access, std::uint64_t before) const;
   [[nodiscard]] std::optional<PendingSharcPair> speculate_sharc_pair(std::uint64_t before);
-  [[nodiscard]] PendingSharcPair run_application_grants(SharcPairWindow window);
+  [[nodiscard]] std::optional<PendingSharcPair> speculate_sharc_pair(SharcPairWindow window);
+  [[nodiscard]] std::optional<SharcPairWindow>
+  certify_arm_sharc_window(const SharcPairWindow &window) const;
+  [[nodiscard]] PendingSharcPair snapshot_sharc_pair(SharcPairWindow window);
+  void start_application_grants(PendingSharcPair &pair, const std::array<bool, 2> &selected);
+  [[nodiscard]] std::exception_ptr
+  finish_application_grants(PendingSharcPair &pair, std::exception_ptr fault = {}) noexcept;
+  void finish_arm_sharc_window();
+  void execute_application_grants(PendingSharcPair &pair, const std::array<bool, 2> &selected);
+  [[nodiscard]] std::optional<std::array<bool, 2>> prepare_sharc_pair_retry(PendingSharcPair &pair,
+                                                                            std::uint64_t before);
+  void abort_sharc_owner(const PendingSharcPair &pair, std::size_t owner);
   [[nodiscard]] std::uint64_t sharc_pair_cut(const PendingSharcPair &pair) const;
   void stamp_sharc_pair(PendingSharcPair &pair) const;
   void publish_sharc_pair(const PendingSharcPair &pair);
@@ -248,12 +292,8 @@ private:
   void settle_sharc_pair(std::optional<std::uint64_t> through);
   [[nodiscard]] std::uint32_t application_grant_prefix(unsigned int transport,
                                                        std::uint64_t limit) const;
-  [[nodiscard]] SharcApplicationIo::SerialPeer serial_peer() noexcept;
-  static std::optional<SharcApplicationIo::HeldSerialInput>
-  held_serial_input(const void *owner, SharcSportLines lines, DacSerialPins pins) noexcept;
+  [[nodiscard]] SharcApplicationIo::WordPeer serial_peer() noexcept;
   void service_mcasp();
-  static std::optional<bool> exchange_mcasp_serial(void *owner, SharcSportLines lines);
-  static void sample_dac(void *owner, DacSerialPins pins, std::uint64_t timestamp) noexcept;
   static void
   observe_dac_word(void *owner, const SharcStereoWordEvent &word, std::uint64_t timestamp) noexcept;
   void publish_dac(const DacSerialFrame &frame, std::uint64_t timestamp) const noexcept;
@@ -272,7 +312,7 @@ private:
   void acknowledge_i2c(const I2c &controller, std::uint32_t prior, bool vector_read);
   void schedule_usb(std::uint64_t cycles);
   void schedule_spi(std::uint64_t cycles);
-  void publish_spi_access(std::uint32_t base, bool writing) noexcept;
+  void publish_device_access(std::uint32_t base, bool writing);
   void publish_spi_events(DspBoundary boundary);
   [[nodiscard]] bool advance_spi_dma(unsigned int transport);
   [[nodiscard]] bool sharc_release_level(unsigned int transport) const;
@@ -283,12 +323,12 @@ private:
   stable_arm_read(void *owner, armv5::StableWordRead request, std::uint32_t &value) noexcept;
   [[nodiscard]] bool event_faulted() const noexcept;
   [[nodiscard]] bool timer_clock_enabled() const noexcept;
-  [[nodiscard]] std::uint64_t quiet_auxclk_before(std::uint64_t first,
-                                                  std::uint64_t before) const noexcept;
-  [[nodiscard]] std::optional<BoardIdleAdvance> auxclk_advance(std::uint64_t before) const;
-  void age_quiet_timers(std::uint64_t clocks);
-  void advance_quiet_auxclk(std::uint64_t before);
-  void synchronize_auxclk_access(std::uint32_t base);
+  [[nodiscard]] std::optional<std::uint64_t> timer_match_deadline() const noexcept;
+  void schedule_timer_match();
+  void age_timers_through(std::uint64_t timestamp);
+  void dispatch_timer_match(BoardEvent event);
+  [[nodiscard]] std::uint64_t arm_access_cycle() const noexcept;
+  void synchronize_time_access(std::uint32_t base);
 
   static constexpr std::uint32_t pll_base = 0x01c11000;
   static constexpr std::uint32_t edma_base = 0x01c00000;
@@ -365,17 +405,18 @@ private:
   // The ARM0 handoff makes the configuration port accessible.
   Mcasp mcasp1_;
   std::span<const armv5::Memory::Region> mcasp_dma_ram_;
+  bool mcasp_service_due_{};
   bool mcasp_irq_{};
   bool mcasp_rx_serviced_{};
   bool mcasp_tx_serviced_{};
   std::optional<SharcClockRatio> audio_clock_;
   std::optional<DspCadence> serial_cadence_;
+  std::optional<std::uint64_t> word_serial_cursor_;
+  PeriodicDispatches periodic_{};
   std::uint64_t paired_grants_{};
   std::uint64_t longest_native_grant_{};
   std::array<std::uint64_t, 2> paired_native_clocks_{};
   BoardTrace board_trace_{};
-  bool group_sharc_application_{true};
-  bool direct_serial_{};
   bool direct_dac_phase_{};
   unsigned int mcasp_frame_words_{};
 
@@ -459,12 +500,14 @@ private:
   };
 
   ArmGrant arm_grant_{};
-  std::optional<std::uint64_t> quiet_auxclk_cut_;
+  std::optional<std::uint64_t> next_auxclk_;
   std::optional<std::uint64_t> quiet_sharc_cut_;
+  std::optional<SharcPairWindow> arm_sharc_window_;
   std::optional<PendingSharcPair> pending_sharc_pair_;
   std::array<std::uint64_t, 2> paired_ram_packets_{};
   std::uint64_t sharc_arm_grants_{};
   std::uint64_t sharc_arm_accesses_{};
+  std::uint64_t overlapping_arm_windows_{};
 };
 
 }

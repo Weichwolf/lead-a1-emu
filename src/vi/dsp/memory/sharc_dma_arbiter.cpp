@@ -159,12 +159,12 @@ SharcDmaArbiter::select(std::span<const SharcDmaCandidate> requests) try {
   throw std::runtime_error(message.str());
 }
 
-void SharcDmaArbiter::advance_half_pclk(unsigned int half_periods) {
+void SharcDmaArbiter::advance_half_pclk(std::uint64_t half_periods) {
   idle();
   auto &transfer = current_.transfer;
   if (!transfer || transfer->submitted) { return; }
   auto &remaining = transfer->remaining_half_pclk;
-  remaining = half_periods >= remaining ? 0U : remaining - half_periods;
+  remaining = half_periods >= remaining ? 0U : remaining - static_cast<unsigned int>(half_periods);
 }
 
 void SharcDmaArbiter::launch(SharcMemoryBus &bus) {

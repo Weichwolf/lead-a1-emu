@@ -404,7 +404,6 @@ void SharcMemory::write_cell(const Write &entry) {
 
 void SharcMemory::begin_ram_window(std::size_t maximum_writes) {
   if (active_ || window_) { throw std::logic_error("SHARC RAM window requires idle memory"); }
-  undo_.reserve(maximum_writes);
   window_ = RamWindow{.maximum_halfwords = maximum_writes, .pc = pc_};
 }
 

@@ -165,6 +165,11 @@ void Mcasp::service_serial_fifos() {
   }
 }
 
+void Mcasp::publish_aclkx_level(bool level) noexcept {
+  clock_ = level;
+  held_output_.reset();
+}
+
 void Mcasp::sample_aclkx(std::optional<bool> input) {
   const bool rising = clock_ == false && input == true;
   if (!input) {

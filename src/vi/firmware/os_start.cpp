@@ -144,18 +144,13 @@ class OsHostSession {
 public:
   OsHostSession(std::optional<OsHostIo> callbacks, McuStartupIo &board)
       : callbacks_(callbacks), board_(board) {
-    if (!callbacks_) {
-      board_.select_sharc_execution(true, {}, true);
-      return;
-    }
+    if (!callbacks_) { return; }
     if (callbacks_->start == nullptr || callbacks_->poll == nullptr ||
         callbacks_->frame == nullptr) {
       throw std::invalid_argument("Host I/O requires start, poll and frame callbacks");
     }
     board_.select_audio_clock(callbacks_->sample_rate);
-    board_.select_sharc_execution(callbacks_->group_sharc_application,
-                                  callbacks_->board_trace,
-                                  callbacks_->group_sharc_application);
+    board_.bind_board_trace(callbacks_->board_trace);
   }
 
   void poll(const OsRam &ram, const NativeProcessors &processors, std::uint64_t cycles) {
@@ -307,7 +302,7 @@ void run_os(std::span<const char> bundle, std::optional<OsHostIo> host, EepromIn
     // The calendar bounds new device events. MMIO that changes interrupt
     // delivery yields so the next grant can sample the lines again.
     const auto result =
-        deadline || lines.irq || lines.fiq ? mcu.run_until(grant, lines) : mcu.run(quantum);
+        deadline || lines.irq || lines.fiq ? io.run_arm_until(grant, lines) : mcu.run(quantum);
     if (result.execution == armv5::ExecutionState::transfer) {
       variant = mcu.state().transition.destination_variant;
       static_cast<void>(mcu.install(image, variant));

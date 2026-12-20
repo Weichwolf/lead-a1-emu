@@ -64,9 +64,36 @@ void check_write_route() {
   }
 }
 
+void check_reuses_boundaries() {
+  lead_a1::SportImageCache cache;
+  const auto code = program(true);
+  unsigned int declarations{};
+  const auto declare = [&declarations](sharc::CodeImage &image) {
+    ++declarations;
+    image.variants.front().owner_boundaries = {image.variants.front().entries.front()};
+  };
+  const auto plain = cache.get(code, {0});
+  const auto initial = cache.get(code, {0}, declare);
+  const auto repeated = cache.get(code, {0}, declare);
+  auto expected = code;
+  expected.owner_boundaries = {code.entries.front()};
+  const auto identity = sharc::Core::lower({.variants = {expected}, .transitions = {}},
+                                           {.callbacks = {},
+                                            .mode1_contexts = std::vector<std::uint32_t>{0},
+                                            .owner_io_boundaries = true});
+  if (declarations != 1 || plain.report().identity == identity.identity() ||
+      initial.report().identity != identity.identity() ||
+      repeated.report().identity != identity.identity()) {
+    throw std::runtime_error("The same SPORT inputs did not reuse the prepared owner boundaries");
+  }
 }
 
-int main() try { check_write_route(); } catch (const std::exception &error) {
+}
+
+int main() try {
+  check_write_route();
+  check_reuses_boundaries();
+} catch (const std::exception &error) {
 
   std::cerr << error.what() << '\n';
   return 1;

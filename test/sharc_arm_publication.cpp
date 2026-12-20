@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <exception>
 #include <iostream>
+#include <optional>
 #include <sharc/core.hpp>
 #include <stdexcept>
 
@@ -19,14 +20,17 @@ namespace lead_a1 {
 
 struct PairedArmGrantFixture {
   static void allow(McuStartupIo &board, std::uint64_t before) {
-    // Supply the exclusive cut that the two DSPs would publish. Use one
-    // real timer event to validate the ARM side independently of both cores.
+    // Supply the exclusive cut that the two DSPs would publish.
     board.quiet_sharc_cut_ = before;
   }
 
   static bool stopped_at(const McuStartupIo &board, std::uint64_t cycle) {
     return board.arm_cycles_ == cycle && !board.quiet_sharc_cut_;
   }
+
+  static bool mcasp_service_due(const McuStartupIo &board) { return board.mcasp_service_due_; }
+
+  static void service_mcasp(McuStartupIo &board) { board.service_mcasp(); }
 
   static void allow_gpio(McuStartupIo &board,
                          std::array<sharc::Core, 2> &dsps,
@@ -39,9 +43,8 @@ struct PairedArmGrantFixture {
     board.pending_sharc_pair_ = McuStartupIo::PendingSharcPair{
         .window = {.before = before,
                    .advances = {{{.source = 0, .events = 1, .last = before - 1, .next = before}}},
-                   .count = 1,
-                   .cadences = {cadence, cadence, cadence}},
-        .initial = {dsps[0].save(), dsps[1].save()},
+                   .cadences = {cadence, cadence}},
+        .initial = {dsps[0].save(), std::nullopt},
         .progress = {}};
     allow(board, before);
   }
@@ -62,7 +65,8 @@ constexpr std::uint32_t sharc_gpio_input = 0x01e2604a;
 constexpr std::uint32_t timer34_continuous = 1U << 23;
 constexpr std::size_t word_bytes = sizeof(std::uint32_t);
 constexpr std::uint64_t timer_edge = 19;
-constexpr std::uint64_t next_timer_edge = 38;
+constexpr std::uint64_t timer_limit = 1000;
+constexpr std::uint64_t timer_match = timer_edge * timer_limit;
 constexpr std::uint64_t callback_offset = 2;
 constexpr std::uint64_t arm_cut = 31;
 constexpr std::uint32_t next_value = 5;
@@ -122,7 +126,6 @@ void check_early_access(const armv5::NativeImage &native,
   core.set_registers(registers);
 
   constexpr auto timer_release = 6;
-  constexpr auto timer_limit = 1000;
   require(io.write(io.owner, timer_global, word_bytes, timer_release) &&
               io.write(io.owner, timer_period, word_bytes, timer_limit) &&
               io.write(io.owner, timer_control, word_bytes, timer34_continuous),
@@ -130,7 +133,7 @@ void check_early_access(const armv5::NativeImage &native,
   board.bind_core(core);
   const auto bus_wait = issue - callback_offset;
   board.arm_boundary(bus_wait);
-  require(board.next_event_cycle() == timer_edge, "First timer event changed phase");
+  require(board.next_event_cycle() == timer_match, "First compare changed phase");
   PairedArmGrantFixture::allow(board, arm_cut);
   board.publish_arm_grant(0, arm_cut - bus_wait);
 
@@ -141,14 +144,63 @@ void check_early_access(const armv5::NativeImage &native,
   require(core.registers().r[0] == expected && !board.fault() &&
               PairedArmGrantFixture::stopped_at(board, issue),
           "The ARM callback did not see the board at its issue timestamp");
-  require(board.next_event_cycle() == (expected != 0 ? next_timer_edge : timer_edge),
-          "The early callback retired the wrong board event");
+  require(board.next_event_cycle() == timer_match && board.periodic_dispatches().auxclk == 0,
+          "The early callback moved the scheduled compare or dispatched a timer tick");
 
   board.arm_boundary(result.progress.base_cycles + bus_wait);
   const auto resumed = core.run(1);
   require(resumed.execution == armv5::ExecutionState::ready && resumed.progress.instructions == 1 &&
               core.registers().r[2] == next_value && !board.fault(),
           "ARM could not resume after the early board synchronization");
+}
+
+void check_mcasp_dma_publication() {
+  constexpr std::uint32_t fifo_control = 0x01d05010;
+  constexpr std::uint32_t fifo_level = 0x01d05014;
+  constexpr std::uint32_t fifo_port = 0x01d06000;
+  constexpr std::uint32_t fifo_enabled_32_words = 0x12001;
+  constexpr std::uint32_t transmit_parameter = 0x01c04060;
+  constexpr std::uint32_t event_enable_set = 0x01c01030;
+  constexpr std::uint32_t transmit_event = 1U << 3U;
+  constexpr std::uint32_t ram_base = 0x100000;
+  constexpr std::size_t fifo_words = 64;
+  constexpr auto frame_words = fifo_words / 2;
+  std::array<std::byte, fifo_words * word_bytes> ram{};
+  const std::array regions{armv5::Memory::Region{.address = ram_base, .bytes = ram}};
+  McuStartupIo board(PllResetCause::power_on);
+  board.bind_mcasp_dma(regions);
+  const auto io = board.callbacks();
+  const auto write = [&io](std::uint32_t address, std::uint32_t value) {
+    require(io.write(io.owner, address, word_bytes, value), "McASP fixture MMIO write failed");
+  };
+  const auto level = [&io] {
+    std::uint32_t result{};
+    require(io.read(io.owner, fifo_level, word_bytes, result), "McASP FIFO level read failed");
+    return result;
+  };
+  write(fifo_control, fifo_enabled_32_words);
+  require(PairedArmGrantFixture::mcasp_service_due(board), "The FIFO write did not publish work");
+  PairedArmGrantFixture::service_mcasp(board);
+  require(level() == 0 && !PairedArmGrantFixture::mcasp_service_due(board),
+          "A disabled EDMA channel retained polling work or modified the FIFO");
+
+  constexpr unsigned int index_shift = 16;
+  constexpr auto frame_bytes = frame_words * word_bytes;
+  constexpr std::array<std::uint32_t, 8> transmit{
+      0x3206, ram_base, (1U << index_shift) | frame_bytes, fifo_port, 0, 0xffff, frame_bytes, 2};
+  auto parameter = transmit_parameter;
+  for (const auto word : transmit) {
+    write(parameter, word);
+    parameter += word_bytes;
+  }
+  write(event_enable_set, transmit_event);
+  require(PairedArmGrantFixture::mcasp_service_due(board), "EDMA enable did not publish work");
+  PairedArmGrantFixture::service_mcasp(board);
+  require(PairedArmGrantFixture::mcasp_service_due(board) && level() == frame_words,
+          "The first EDMA transfer did not publish the remaining request");
+  PairedArmGrantFixture::service_mcasp(board);
+  require(level() == fifo_words && !PairedArmGrantFixture::mcasp_service_due(board),
+          "The second transfer did not fill the FIFO and retire its request");
 }
 
 void check_gpio_input(const armv5::NativeImage &native, Code code, bool known) {
@@ -194,6 +246,7 @@ int main() try {
   lead_a1::check_early_access(native, bytes, lead_a1::timer_edge - 1, 0);
   lead_a1::check_early_access(native, bytes, lead_a1::timer_edge, 1);
   lead_a1::check_early_access(native, bytes, lead_a1::timer_edge + 1, 1);
+  lead_a1::check_mcasp_dma_publication();
   constexpr std::uint32_t load_halfword = 0xe1d100b0U; // LDRH R0, [R1]
   const auto halfword = lead_a1::program(load_halfword);
   const auto halfword_native = lead_a1::compile(halfword);

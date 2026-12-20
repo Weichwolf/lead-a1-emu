@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "app/jack_dac_capture.hpp"
+#include "host/arm_native.hpp"
 #include "host/eeprom_file.hpp"
+#include "host/sharc_native.hpp"
 #include "offline_midi_workload.hpp"
 #include "vi/board/audio_clock.hpp"
 #include "vi/board/board_trace.hpp"
@@ -111,13 +113,11 @@ class OfflinePcm {
 public:
   OfflinePcm(const std::filesystem::path &output,
              const std::optional<std::filesystem::path> &trace,
-             bool grouped,
              OfflineMidiWorkload workload)
       : capture_(output,
                  {.frames = static_cast<std::size_t>(workload.frames),
                   .midi_bytes = workload.messages.size() * midi_message_bytes}),
-        workload_(std::move(workload)),
-        grouped_(grouped) {
+        workload_(std::move(workload)) {
     if (trace) { trace_.emplace(*trace); }
   }
 
@@ -140,13 +140,14 @@ public:
                     }
                   }
                 },
-            .board_trace = trace_ ? trace_->observer() : BoardTrace{},
-            .group_sharc_application = grouped_};
+            .board_trace = trace_ ? trace_->observer() : BoardTrace{}};
   }
 
 private:
   void mark_ready() {
     ready_time_ = std::chrono::steady_clock::now();
+    startup_arm_objects_ = arm_native_objects_built();
+    startup_sharc_objects_ = sharc_native_objects_built();
     ready_ = true;
   }
 
@@ -154,6 +155,7 @@ private:
     if (!queued_) {
       startup_reference_serial_dispatches_ = board.sharc_reference_serial_dispatches();
       startup_sport_slots_ = board.scheduled_sport_slots();
+      startup_periodic_ = board.periodic_dispatches();
       schedule(board, cycles);
     }
     if (trace_) { trace_->verify(); }
@@ -163,8 +165,7 @@ private:
         throw std::runtime_error("The MIDI sequence was incomplete");
       }
       const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - ready_time_;
-      if (grouped_ &&
-          (board.sharc_reference_serial_dispatches() != 0 || board.direct_serial_words() == 0)) {
+      if (board.sharc_reference_serial_dispatches() != 0 || board.direct_serial_words() == 0) {
         throw std::runtime_error("Original playback missed the direct serial calendar");
       }
       std::clog << "Direct serial TDM words " << board.direct_serial_words() << ", pin dispatches "
@@ -186,6 +187,8 @@ private:
       std::clog << "Scheduled DAC word boundaries " << board.scheduled_dac_boundaries() << '\n';
       std::clog << "Scheduled inter-SHARC TDM slots startup=" << startup_sport_slots_
                 << " render=" << board.scheduled_sport_slots() - startup_sport_slots_ << '\n';
+      report_periodic_dispatches(board.periodic_dispatches());
+      report_native_objects();
       throw CaptureFinished{};
     }
   }
@@ -227,14 +230,34 @@ private:
     queued_ = true;
   }
 
+  void report_periodic_dispatches(McuStartupIo::PeriodicDispatches total) const {
+    std::clog << "Periodic dispatches startup sharc=" << startup_periodic_.sharc
+              << " serial=" << startup_periodic_.serial << " pru=" << startup_periodic_.pru
+              << " auxclk=" << startup_periodic_.auxclk << '\n';
+    std::clog << "Periodic dispatches render sharc=" << total.sharc - startup_periodic_.sharc
+              << " serial=" << total.serial - startup_periodic_.serial
+              << " pru=" << total.pru - startup_periodic_.pru
+              << " auxclk=" << total.auxclk - startup_periodic_.auxclk << '\n';
+  }
+
+  void report_native_objects() const {
+    std::clog << "Native objects built startup armv5=" << startup_arm_objects_
+              << " sharc=" << startup_sharc_objects_ << '\n';
+    std::clog << "Native objects built render armv5="
+              << arm_native_objects_built() - startup_arm_objects_
+              << " sharc=" << sharc_native_objects_built() - startup_sharc_objects_ << '\n';
+  }
+
   JackDacCapture capture_;
   std::optional<BoardTraceCapture> trace_;
   const OfflineMidiWorkload workload_;
-  bool grouped_;
   const std::chrono::steady_clock::time_point launch_time_{std::chrono::steady_clock::now()};
   std::chrono::steady_clock::time_point ready_time_;
+  std::uint64_t startup_arm_objects_{};
+  std::uint64_t startup_sharc_objects_{};
   std::uint64_t startup_reference_serial_dispatches_{};
   std::uint64_t startup_sport_slots_{};
+  McuStartupIo::PeriodicDispatches startup_periodic_{};
   std::uint64_t received_{};
   std::size_t reads_{};
   bool ready_{};
@@ -300,18 +323,16 @@ int main(int argc, char **argv) try {
     name = inputs[1];
     inputs = inputs.subspan(2);
   }
-  if (inputs.size() < 3 || inputs.size() > 5) {
+  if (inputs.size() < 3 || inputs.size() > 4) {
     throw std::invalid_argument(
-        "Usage: original-offline-ram [--workload NAME] BUNDLE EEPROM DAC [TRACE [scalar|paired]]");
+        "Usage: original-offline-ram [--workload NAME] BUNDLE EEPROM DAC [TRACE]");
   }
-  const std::string_view mode = inputs.size() == 5 ? inputs[4] : "paired";
-  if (mode != "scalar" && mode != "paired") { throw std::invalid_argument("Invalid SHARC mode"); }
   auto workload = lead_a1::offline_midi_workload(name);
   const auto firmware = lead_a1::read_bundle(inputs[0]);
   const auto eeprom = lead_a1::read_eeprom_image(inputs[1]);
   const auto trace =
       inputs.size() >= 4 ? std::optional<std::filesystem::path>{inputs[3]} : std::nullopt;
-  lead_a1::OfflinePcm session(inputs[2], trace, mode == "paired", std::move(workload));
+  lead_a1::OfflinePcm session(inputs[2], trace, std::move(workload));
   lead_a1::run_os(firmware, session.callbacks(), {.bytes = eeprom});
   throw std::runtime_error("The VM returned before completing the fixed MIDI render");
 } catch (const lead_a1::CaptureFinished &) { return 0; } catch (const std::exception &error) {

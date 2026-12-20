@@ -14,8 +14,8 @@ struct TimerMatches {
   bool timer34{};
 };
 
-// AM1705 Timer Plus from hardware reset. The board owns the AUXCLK cadence
-// and delivery of each period match to the interrupt and DMA fabric.
+// AM1705 Timer Plus. The caller derives elapsed AUXCLK time and publishes
+// compare deadlines to the interrupt and DMA fabric.
 class Timer64p final : public MemoryDevice {
 public:
   [[nodiscard]] bool clock_enabled() const noexcept;

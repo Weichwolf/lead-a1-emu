@@ -182,19 +182,22 @@ std::optional<SharcMemoryRequest> SharcMemoryBus::grant(SharcMemoryMaster master
   return state_.granted[index(master)];
 }
 
-bool SharcMemoryBus::can_advance_idle(std::uint64_t clocks) const {
-  return clocks == 0 ||
-         (!memory_.active() && !occupied(state_) &&
-          std::ranges::none_of(state_.pending,
-                               [](const auto &request) { return request.has_value(); }) &&
-          clocks <= std::numeric_limits<std::uint64_t>::max() - state_.clocks);
+std::uint64_t SharcMemoryBus::quiet_prefix(std::uint64_t limit, bool hold_io1) const {
+  if (memory_.active() || occupied(state_) || state_.carried[1] || state_.pending[2] ||
+      state_.pending[3]) {
+    return 0;
+  }
+  if (state_.pending[0] || (!hold_io1 && state_.pending[1])) {
+    limit = std::min<std::uint64_t>(limit, state_.next_phase == SharcPeripheralPhase::gap ? 1 : 0);
+  }
+  return std::min(limit, std::numeric_limits<std::uint64_t>::max() - state_.clocks);
 }
 
-bool SharcMemoryBus::advance_idle(std::uint64_t clocks) {
+bool SharcMemoryBus::advance_idle(std::uint64_t clocks, bool hold_io1) {
   if (clocks == 0) { return true; }
-  if (!can_advance_idle(clocks)) { return false; }
+  if (quiet_prefix(clocks, hold_io1) != clocks) { return false; }
   state_.clocks += clocks;
-  state_.io1_held = false;
+  state_.io1_held = hold_io1;
   if ((clocks & 1U) != 0) {
     state_.next_phase = state_.next_phase == SharcPeripheralPhase::active
                             ? SharcPeripheralPhase::gap

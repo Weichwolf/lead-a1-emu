@@ -20,7 +20,34 @@ MIDI = (176, 115, 8) + tuple(value for pitch in PITCHES for value in (144, pitch
 )
 
 
-def verify(capture, log):
+def periodic_dispatches(output, *, require_zero=False):
+    rows = re.findall(r"^Periodic dispatches (startup|render) sharc=(\d+) serial=(\d+) "
+                      r"pru=(\d+) auxclk=(\d+)$", output, re.MULTILINE)
+    if not rows and not require_zero:
+        return {}
+    categories = ("sharc", "serial", "pru", "auxclk")
+    report = {phase: dict(zip(categories, map(int, counts))) for phase, *counts in rows}
+    if len(rows) != 2 or report.keys() != {"startup", "render"}:
+        raise ValueError("Expected one periodic dispatch report for startup and one for rendering")
+    if require_zero:
+        for phase, counts in report.items():
+            if any(counts.values()):
+                raise ValueError(f"Periodic board dispatches during {phase} ({counts})")
+    return report
+
+
+def native_objects_built(output):
+    rows = re.findall(r"^Native objects built (startup|render) armv5=(\d+) sharc=(\d+)$",
+                      output, re.MULTILINE)
+    if not rows:
+        return {}
+    report = {phase: {"armv5": int(arm), "sharc": int(sharc)} for phase, arm, sharc in rows}
+    if len(rows) != 2 or report.keys() != {"startup", "render"}:
+        raise ValueError("Expected one native object build report for startup and one for rendering")
+    return report
+
+
+def verify(capture, log, *, require_zero_periodic_dispatches=False):
     with capture.open("rb") as stream:
         data = stream.read(STAMPED_DAC_BYTES + 1)
     if len(data) != STAMPED_DAC_BYTES:
@@ -60,6 +87,11 @@ def verify(capture, log):
     if dispatches:
         startup, render = map(int, dispatches[0])
         result["sharc_reference_serial_dispatches"] = {"startup": startup, "render": render}
+    periodic = periodic_dispatches(output, require_zero=require_zero_periodic_dispatches)
+    if periodic:
+        result["periodic_dispatches"] = periodic
+    if builds := native_objects_built(output):
+        result["native_objects_built"] = builds
     return result
 
 
@@ -71,12 +103,15 @@ def main():
                         help="Require this render rate. Measure with detailed tracing disabled.")
     parser.add_argument("--require-zero-sharc-reference-dispatches", action="store_true",
                         help="Require zero calls to the shared SHARC reference serial exchange.")
+    parser.add_argument("--require-zero-periodic-dispatches", action="store_true",
+                        help="Require zero periodic SHARC, serial, PRU and AUXCLK dispatches.")
     args = parser.parse_args()
     minimum = args.min_realtime_factor
     if minimum is not None and (not math.isfinite(minimum) or minimum <= 0):
         parser.error("The minimum real-time factor must be finite and positive")
     try:
-        result = verify(args.dac, args.log)
+        result = verify(args.dac, args.log,
+                        require_zero_periodic_dispatches=args.require_zero_periodic_dispatches)
     except (OSError, ValueError) as error:
         parser.exit(1, f"{error}\n")
     print(json.dumps(result, sort_keys=True))

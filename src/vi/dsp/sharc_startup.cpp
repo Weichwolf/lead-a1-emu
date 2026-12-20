@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "vi/dsp/sharc_startup.hpp"
 
+#include "host/sharc_native.hpp"
 #include "vi/dsp/board/sharc_application_io.hpp"
 #include "vi/dsp/memory/sharc_memory.hpp"
 #include "vi/dsp/memory/sharc_memory_view.hpp"
@@ -624,8 +625,8 @@ void SharcStartup::start(sharc::Core &core) {
                                 .interrupt_vectors = {spi_interrupt},
                                 .layout = startup_layout(code_.size() / bytes_per_word),
                                 .owner_boundaries = {}};
-  const auto image = sharc::Core::compile({.variants = {boot}, .transitions = {}},
-                                          {.callbacks = {}, .mode1_context = boot_mode1});
+  const auto image = prepare_sharc({.variants = {boot}, .transitions = {}},
+                                   {.callbacks = {}, .mode1_context = boot_mode1});
   bind_memory(core);
   core.reset(boot_idle_successor);
   // The VM supplies the selected boot IRQ enables at the DMA handoff.
@@ -660,8 +661,8 @@ void SharcStartup::enter_loader(sharc::Core &core) {
   for (const auto range : ranges) { loader.spans.push_back(code_span(memory_, range)); }
   if (next == Stage::finalizer) { loader.interrupt_vectors.push_back(spi_interrupt); }
   const auto image =
-      sharc::Core::compile({.variants = {loader}, .transitions = {}},
-                           {.callbacks = {}, .mode1_context = core.state().registers.mode1});
+      prepare_sharc({.variants = {loader}, .transitions = {}},
+                    {.callbacks = {}, .mode1_context = core.state().registers.mode1});
   static_cast<void>(core.install(image, loader.id));
   stage_ = next;
 }
@@ -713,8 +714,8 @@ void SharcStartup::prepare_foreground(sharc::Core &core) {
       .layout = foreground_layout(code_.size() / bytes_per_word, control_),
       .deferred_loop = foreground_loop_,
       .owner_boundaries = {}};
-  const auto image = sharc::Core::compile({.variants = {variant}, .transitions = {}},
-                                          {.callbacks = {}, .mode1_context = registers.mode1});
+  const auto image = prepare_sharc({.variants = {variant}, .transitions = {}},
+                                   {.callbacks = {}, .mode1_context = registers.mode1});
   bind_word({.address = foreground_entry, .value = start});
   bind_word({.address = last, .value = end});
   static_cast<void>(core.install(image, variant.id));
@@ -802,7 +803,7 @@ void SharcStartup::prepare_visa(sharc::Core &core, unsigned int transport) {
   const auto variant_id = variant.id;
   sharc::CodeImage code{.variants = {std::move(variant)}, .transitions = {}};
   if (application) { application_boundaries(code, transport, {}); }
-  const auto image = sharc::Core::compile(
+  const auto image = prepare_sharc(
       code,
       {.callbacks = {}, .mode1_contexts = std::move(contexts), .owner_io_boundaries = application});
   if (!application) {
@@ -873,9 +874,10 @@ void SharcStartup::prepare_sport_handler(sharc::Core &core,
     }
   }
   const auto variant_id = variant.id;
-  sharc::CodeImage code{.variants = {std::move(variant)}, .transitions = {}};
-  application_boundaries(code, transport, entry);
-  const auto image = sport_images_.get(std::move(code.variants.front()), std::move(contexts));
+  const auto image = sport_images_.get(
+      std::move(variant), std::move(contexts), [this, transport, entry](sharc::CodeImage &code) {
+        application_boundaries(code, transport, entry);
+      });
   if (!body_end) {
     bind_word({.address = sport_vector.first,
                .value = memory_.read({.address = sport_vector.first, .width = SharcWidth::wide48},
@@ -993,30 +995,56 @@ std::uint64_t SharcStartup::advance_finalizer_foreground(sharc::Core &core, Wind
   return admitted;
 }
 
-std::uint32_t SharcStartup::application_window_limit(const sharc::Core &core, Window window) const {
-  if (stage_ != Stage::application || window.cycles < 2 ||
-      window.cycles > std::numeric_limits<std::uint32_t>::max() ||
-      core.state().execution != sharc::ExecutionState::stopped || core.timer_expiry_in()) {
-    return 0;
+bool SharcStartup::settled_application_core(const sharc::Core &core, unsigned int transport) const {
+  if (stage_ != Stage::application || core.state().execution != sharc::ExecutionState::stopped ||
+      core.timer_expiry_in()) {
+    return false;
   }
-  const auto clocks = static_cast<std::uint32_t>(window.cycles);
-  if (!application_.can_age_with_quiet_serial(clocks) || application_.dai_low_p2_pending() ||
-      application_.sport_frame_pending(window.transport) ||
-      core.interrupt_latched(dai_interrupt.source)) {
-    return 0;
+  const bool dai_latched = core.interrupt_latched(dai_interrupt.source);
+  const auto sport_request = sport_interrupts.at(transport);
+  const bool sport_pending = application_.sport_frame_pending(transport);
+  if ((application_.dai_low_p2_pending() && !dai_latched) ||
+      (sport_pending && !core.interrupt_latched(sport_request.source))) {
+    return false;
+  }
+  // The native image returns at interrupt-control writes and interrupt
+  // returns. Sampled requests excluded by settled masks can wait until then.
+  if ((dai_latched && !core.interrupt_masked(dai_interrupt)) ||
+      (sport_pending && !core.interrupt_masked(sport_request))) {
+    return false;
   }
   const auto clock = clock_.state();
   if ((clock.control & pll_bypass) != 0 || clock.divider_remaining != 0 ||
       clock.pll_remaining != 0 || clock.bypass_reentry_remaining != 0) {
-    return 0;
+    return false;
   }
   const auto control = control_.snapshot();
-  if (control.delayed || std::ranges::any_of(control.dma_commands, [](const auto &command) {
-        return command.has_value();
-      })) {
+  return !control.delayed && std::ranges::none_of(control.dma_commands, [](const auto &command) {
+    return command.has_value();
+  });
+}
+
+std::uint32_t SharcStartup::application_window_limit(const sharc::Core &core, Window window) const {
+  if (window.cycles == 0 || window.cycles > std::numeric_limits<std::uint32_t>::max() ||
+      !settled_application_core(core, window.transport)) {
     return 0;
   }
-  return clocks;
+  return application_.quiet_application_clocks(static_cast<std::uint32_t>(window.cycles));
+}
+
+SharcStartup::ReadDelivery SharcStartup::advance_held_read(const sharc::Core &core,
+                                                           unsigned int transport) {
+  const auto pc = core.state().registers.pc;
+  if (!application_.read_pending_delivery(pc) || !settled_application_core(core, transport)) {
+    return ReadDelivery::deferred;
+  }
+  const auto progress = application_.before_instruction(pc);
+  if (progress == SharcApplicationIo::Cycle::read_response) { return ReadDelivery::ready; }
+  if (progress != SharcApplicationIo::Cycle::waiting) {
+    throw std::logic_error("The held SHARC IOP read lost its pending delivery");
+  }
+  clock_.advance({.core_cycles = 1});
+  return ReadDelivery::waiting;
 }
 
 SharcStartup::ApplicationProgress SharcStartup::run_application_window(sharc::Core &core,
@@ -1100,8 +1128,10 @@ void SharcStartup::age_application_foreground(std::uint32_t clocks) {
 
 std::uint64_t SharcStartup::advance(sharc::Core &core, Window window) try {
   const auto transport = window.transport;
-  prepare_at_pc(core, transport);
-  if (const auto clocks = service_interrupt(core, transport); clocks != 0) { return clocks; }
+  if (!window.delivered_read_response) {
+    prepare_at_pc(core, transport);
+    if (const auto clocks = service_interrupt(core, transport); clocks != 0) { return clocks; }
+  }
   const bool bypassed = (clock_.state().control & pll_bypass) != 0;
   clock_access_ = false;
   device_fault_ = {};
@@ -1111,8 +1141,12 @@ std::uint64_t SharcStartup::advance(sharc::Core &core, Window window) try {
   const auto pc = core.state().registers.pc;
   memory_.set_pc(pc);
   const auto arm_cycles_per_dsp_cycle = bypassed ? arm_cycles_per_clkin : 1U;
-  const auto application_io = stage_ == Stage::application ? application_.before_instruction(pc)
-                                                           : SharcApplicationIo::Cycle::instruction;
+  auto application_io = SharcApplicationIo::Cycle::instruction;
+  if (window.delivered_read_response) {
+    application_io = SharcApplicationIo::Cycle::read_response;
+  } else if (stage_ == Stage::application) {
+    application_io = application_.before_instruction(pc);
+  }
   if (application_io == SharcApplicationIo::Cycle::waiting) {
     clock_.advance({.core_cycles = 1, .clkin_cycles = bypassed ? 1U : 0U});
     if (!application_.has_serial_dma()) { control_.advance_half_pclk(1); }

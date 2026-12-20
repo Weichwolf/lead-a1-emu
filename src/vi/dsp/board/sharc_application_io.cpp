@@ -105,6 +105,17 @@ bool SharcApplicationIo::instruction_pending() const {
   return iop_.request().has_value();
 }
 
+bool SharcApplicationIo::waiting_read_at(std::uint32_t pc) const {
+  const auto request = iop_.request();
+  return request && request->pc == pc && request->operation == AccessKind::read &&
+         iop_.quiet_prefix(1) == 1;
+}
+
+bool SharcApplicationIo::read_pending_delivery(std::uint32_t pc) const {
+  const auto request = iop_.request();
+  return request && request->pc == pc && request->operation == AccessKind::read && iop_.waiting();
+}
+
 void SharcApplicationIo::acknowledge_sport_frame(unsigned int transport) {
   sports_.at(sport_frame_routes.at(transport).port).acknowledge_interrupt();
 }
@@ -213,23 +224,31 @@ SharcApplicationIo::Cycle SharcApplicationIo::before_instruction(std::uint32_t p
   return *operation == AccessKind::read && iop_.ready() ? Cycle::read_response : Cycle::waiting;
 }
 
-bool SharcApplicationIo::can_age_with_quiet_serial(std::uint32_t clocks) const {
-  if (!serial_dma_ || !iop_.can_advance_idle(clocks) || power_.state().remaining_pclk != 0 ||
+std::uint32_t SharcApplicationIo::quiet_application_clocks(std::uint32_t limit) const {
+  const auto clocks = static_cast<std::uint32_t>(iop_.quiet_prefix(limit));
+  if (clocks == 0 || !serial_dma_ || power_.state().remaining_pclk != 0 ||
       pdap_.state().flush_cclk != 0) {
-    return false;
+    return 0;
   }
   const auto settled = [](const auto &device) {
     return std::ranges::none_of(device.pending,
                                 [](const auto &effect) { return effect.has_value(); });
   };
   return settled(dai_data_.state()) && settled(dai_enable_.state()) && settled(dai_pin_.state()) &&
-         settled(dai_clock_.state()) && settled(dai_frame_.state()) && settled(dpi_pin_.state()) &&
-         settled(dpi_enable_.state()) && std::ranges::none_of(sports_, &SharcSport::flush_pending);
+                 settled(dai_clock_.state()) && settled(dai_frame_.state()) &&
+                 settled(dpi_pin_.state()) && settled(dpi_enable_.state()) &&
+                 std::ranges::none_of(sports_, &SharcSport::flush_pending)
+             ? clocks
+             : 0;
+}
+
+bool SharcApplicationIo::can_age_with_quiet_serial(std::uint32_t clocks) const {
+  return clocks != 0 && quiet_application_clocks(clocks) == clocks;
 }
 
 bool SharcApplicationIo::advance_quiet_application(std::uint32_t clocks) {
   if (clocks == 0) { return true; }
-  if (!can_age_with_quiet_serial(clocks) || !iop_.advance_idle(clocks)) { return false; }
+  if (!can_age_with_quiet_serial(clocks) || !iop_.advance_before_delivery(clocks)) { return false; }
   // Settled control routes and gates keep their values. SPORT still ages the
   // two-stage DMA status and applies its disabled-lane state on the first CCLK.
   for (auto &sport : sports_) {
@@ -241,49 +260,52 @@ bool SharcApplicationIo::advance_quiet_application(std::uint32_t clocks) {
   return true;
 }
 
-std::uint32_t SharcApplicationIo::advance_quiet_application_with(SharcApplicationIo &peer,
-                                                                 SerialPeer external,
-                                                                 std::uint32_t limit) {
-  if (limit < 2 || !can_age_with_quiet_serial(limit) || !peer.can_age_with_quiet_serial(limit)) {
-    return 0;
-  }
-  // With the bridges, routes and clock gates settled, the DSP-side clocks
-  // cannot change a producer or wire in the admitted serial interval.
-  const auto clocks = advance_quiet_serial_with(peer, external, limit);
-  if (!advance_quiet_application(clocks) || !peer.advance_quiet_application(clocks)) {
-    throw std::logic_error("SHARC application clocks changed after serial admission");
-  }
-  return clocks;
-}
-
 void SharcApplicationIo::advance(std::uint32_t cycles) {
-  for (std::uint32_t cycle = 0; cycle < cycles; ++cycle) {
-    // Age effects before each delivery. The new value starts with its full delay.
-    const bool dai_clock = power_.enabled(SharcClockGate::dai);
-    if (dai_clock) {
-      dai_data_.advance_half_pclk(1);
-      dai_enable_.advance_half_pclk(1);
-      dai_pin_.advance_half_pclk(1);
-      dai_clock_.advance_half_pclk(1);
-      dai_frame_.advance_half_pclk(1);
-      pdap_.advance_cclk(1);
-    }
-    if (!serial_dma_) { advance_source_clock(dai_clock); }
-    for (auto &sport : sports_) {
-      if (sport.clock_enabled()) {
-        sport.advance_cclk(1);
-        sport.advance_half_pclk(1);
+  while (cycles != 0) {
+    auto elapsed = cycles;
+    if (cycles > 1) {
+      if (!serial_dma_ || std::ranges::any_of(sports_, &SharcSport::flush_pending)) { elapsed = 1; }
+      const auto power = power_.state();
+      if (power.remaining_pclk != 0) {
+        const auto gate_changes_in = (power.remaining_pclk * 2U) - unsigned{power.half_elapsed};
+        elapsed = std::min(elapsed, gate_changes_in);
       }
+      const auto delivery = iop_.delivery_in().value_or(elapsed);
+      elapsed = static_cast<std::uint32_t>(std::min<std::uint64_t>(elapsed, delivery));
+      if (elapsed == 0) { iop_.advance_to_boundary(0); }
     }
-    dpi_pin_.advance_half_pclk(1);
-    dpi_enable_.advance_half_pclk(1);
-    power_.advance_half_pclk(1);
+    advance_peripheral_span(elapsed);
     // The original P6 handler can read CP while DMA is replacing the TCB.
     auto &sport0 = sports_.front();
     const bool loading =
         sport0.clock_enabled() && sport0.dma(SharcSportChannel::a).locks_iop_buses();
-    iop_.tick(loading ? std::optional{sport0a_chain_pointer} : std::nullopt);
+    iop_.advance_to_boundary(elapsed,
+                             loading ? std::optional{sport0a_chain_pointer} : std::nullopt);
+    cycles -= elapsed;
   }
+}
+
+void SharcApplicationIo::advance_peripheral_span(std::uint32_t elapsed) {
+  // An IOP delivery applies after elapsed device effects at the same timestamp.
+  const bool dai_clock = power_.enabled(SharcClockGate::dai);
+  if (dai_clock) {
+    dai_data_.advance_half_pclk(elapsed);
+    dai_enable_.advance_half_pclk(elapsed);
+    dai_pin_.advance_half_pclk(elapsed);
+    dai_clock_.advance_half_pclk(elapsed);
+    dai_frame_.advance_half_pclk(elapsed);
+    pdap_.advance_cclk(elapsed);
+  }
+  if (!serial_dma_) { advance_source_clock(dai_clock); }
+  for (auto &sport : sports_) {
+    if (sport.clock_enabled()) {
+      sport.advance_cclk(elapsed);
+      sport.advance_half_pclk(elapsed);
+    }
+  }
+  dpi_pin_.advance_half_pclk(elapsed);
+  dpi_enable_.advance_half_pclk(elapsed);
+  power_.advance_half_pclk(elapsed);
 }
 
 }

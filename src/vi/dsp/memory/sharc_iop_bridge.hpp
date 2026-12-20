@@ -64,11 +64,16 @@ public:
   // A genuine request wait; a failed due delivery needs retry_due, not time.
   [[nodiscard]] bool waiting() const;
   [[nodiscard]] bool bound_to(const SharcMemory &core, std::uint32_t address) const;
-  // One elapsed CCLK. A busy target can hold a read of its word for this cycle.
-  // A failed delivery retains its due request at this clock for retry_due.
+  [[nodiscard]] std::optional<std::uint64_t> delivery_in() const;
+  // Advance through at most the first delivery. Conflicting DMA can defer a
+  // read at that timestamp. A failed transfer remains due for retry_due.
+  void advance_to_boundary(std::uint64_t elapsed,
+                           std::optional<std::uint32_t> busy_read_word = std::nullopt);
   void tick(std::optional<std::uint32_t> busy_read_word = std::nullopt);
   [[nodiscard]] bool can_advance_idle(std::uint64_t clocks) const noexcept;
   [[nodiscard]] bool advance_idle(std::uint64_t clocks) noexcept;
+  [[nodiscard]] std::uint64_t quiet_prefix(std::uint64_t limit) const;
+  [[nodiscard]] bool advance_before_delivery(std::uint64_t clocks);
   void retry_due();
   [[nodiscard]] std::uint64_t read(MemoryAccess access) override;
   void write(MemoryAccess access, std::uint64_t value) override;

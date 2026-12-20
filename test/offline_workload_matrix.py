@@ -16,7 +16,8 @@ import subprocess
 import sys
 import wave
 
-from original_four_note_reference import RATE, verify as verify_four_note
+from original_four_note_reference import (RATE, native_objects_built, periodic_dispatches,
+                                          verify as verify_four_note)
 
 
 WORKLOADS = ("idle", "single", "four-note", "chords-pedal", "multi-four", "voice-pressure",
@@ -77,7 +78,8 @@ def only_match(pattern, output):
     return matches[0]
 
 
-def verify_capture(workload, dac, log):
+def verify_capture(workload, dac, log, *, require_zero_sharc_reference_dispatches=False,
+                   require_zero_periodic_dispatches=False):
     data = dac.read_bytes()
     if len(data) != workload.frames * DAC_FRAME.size:
         raise ValueError(f"{workload.name}: incomplete stamped DAC data")
@@ -112,6 +114,9 @@ def verify_capture(workload, dac, log):
         raise ValueError(f"{workload.name}: invalid host timing")
     start_dispatches, render_dispatches = map(int, only_match(
         r"^SHARC reference serial dispatches startup=(\d+) render=(\d+)$", output))
+    if require_zero_sharc_reference_dispatches and (start_dispatches or render_dispatches):
+        raise ValueError(f"{workload.name}: SHARC reference serial dispatches during "
+                         f"startup ({start_dispatches}) or rendering ({render_dispatches})")
     start_slots, render_slots = map(int, only_match(
         r"^Scheduled inter-SHARC TDM slots startup=(\d+) render=(\d+)$", output))
     result = {"dac_sha256": hashlib.sha256(data).hexdigest(), "ready_tick": ready,
@@ -121,6 +126,11 @@ def verify_capture(workload, dac, log):
               "sharc_reference_serial_dispatches": {"startup": start_dispatches,
                                                     "render": render_dispatches},
               "scheduled_sharc_tdm_slots": {"startup": start_slots, "render": render_slots}}
+    periodic = periodic_dispatches(output, require_zero=require_zero_periodic_dispatches)
+    if periodic:
+        result["periodic_dispatches"] = periodic
+    if builds := native_objects_built(output):
+        result["native_objects_built"] = builds
     if workload.name == "four-note":
         verify_four_note(dac, log)
     return result
@@ -176,7 +186,10 @@ def run_case(args, workload, case, directory):
                 raise ValueError(f"{workload.name}: reference differs in {field}")
     dac, log = directory / "render.dac", directory / "render.log"
     run_logged([args.binary, "--workload", workload.name, firmware, eeprom, dac], log)
-    result = verify_capture(workload, dac, log)
+    result = verify_capture(
+        workload, dac, log,
+        require_zero_sharc_reference_dispatches=args.require_zero_sharc_reference_dispatches,
+        require_zero_periodic_dispatches=args.require_zero_periodic_dispatches)
     result.update(inputs)
     if reference is not None:
         for field in ("dac_sha256", "ready_tick"):
@@ -239,6 +252,9 @@ def run_matrix(args, workloads, cases):
                             "median_startup_seconds": startup,
                             "median_render_seconds": render, "median_realtime_factor": middle,
                             "min_realtime_factor": low, "max_realtime_factor": high})
+            builds = [row["native_objects_built"] for row in rows if "native_objects_built" in row]
+            if builds:
+                summary[-1]["native_objects_built_per_run"] = builds
             print(f"{workload.name:16} {engine:7} {len(rows):3}/{args.repeat:<3} "
                   f"{pcm_seconds:11.6f} {startup:20.3f} {render:19.3f} "
                   f"{middle:12.8f} [{low:.8f}, {high:.8f}]", flush=True)
@@ -257,6 +273,10 @@ def main():
     parser.add_argument("--cache-state", choices=("cold", "warm", "mixed"),
                         help="Starting state of the native object cache")
     parser.add_argument("--reference", type=Path, help="Baseline matrix to match exactly")
+    parser.add_argument("--require-zero-sharc-reference-dispatches", action="store_true",
+                        help="Require the direct serial path throughout each Lead A1 replay")
+    parser.add_argument("--require-zero-periodic-dispatches", action="store_true",
+                        help="Require event-driven SHARC, serial, PRU and AUXCLK scheduling")
     parser.add_argument("--blofeld", type=Path, nargs=2, metavar=("BINARY", "PROFILE"),
                         help="Measure the same MIDI scores with the Blofeld offline renderer")
     parser.add_argument("--blofeld-multi-profile", type=Path,
@@ -272,6 +292,10 @@ def main():
         parser.error("running four-slot workloads requires --multi-eeprom")
     if args.reference and not args.run:
         parser.error("--reference requires --run")
+    if args.require_zero_sharc_reference_dispatches and not args.run:
+        parser.error("--require-zero-sharc-reference-dispatches requires --run")
+    if args.require_zero_periodic_dispatches and not args.run:
+        parser.error("--require-zero-periodic-dispatches requires --run")
     if args.blofeld and not args.blofeld_cache_state:
         parser.error("--blofeld requires --blofeld-cache-state")
     if args.blofeld and any(name in MULTI_CHANNEL for name in names) and not args.blofeld_multi_profile:
@@ -296,8 +320,11 @@ def main():
                       "lead_uart_bytes": len(workload.events) * 3})
     manifest = {"lead_pcm_hz": RATE, "cases": cases}
     if args.run:
-        manifest.update(platform=platform.platform(), cache_state_at_start=args.cache_state,
-                        binary_sha256=hashlib.sha256(args.binary.read_bytes()).hexdigest())
+        manifest.update(
+            platform=platform.platform(), cache_state_at_start=args.cache_state,
+            require_zero_sharc_reference_dispatches=args.require_zero_sharc_reference_dispatches,
+            require_zero_periodic_dispatches=args.require_zero_periodic_dispatches,
+            binary_sha256=hashlib.sha256(args.binary.read_bytes()).hexdigest())
     if args.blofeld:
         manifest.update(platform=platform.platform(), blofeld_pcm_hz=BLOFELD_RATE,
                         blofeld_cache_state_at_start=args.blofeld_cache_state,

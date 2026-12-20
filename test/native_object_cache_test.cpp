@@ -58,6 +58,26 @@ void check_integrity(const std::filesystem::path &root, const Cache &cache) {
   }
 }
 
+void check_batch(const Cache &cache) {
+  constexpr Cache::Key batch_first{2, 1};
+  constexpr Cache::Key batch_second{2, 2};
+  const auto a = llvm::MemoryBuffer::getMemBufferCopy("first owned batch object");
+  const auto b = llvm::MemoryBuffer::getMemBufferCopy("second owned batch object");
+  Cache::Batch batch(cache);
+  batch.add(batch_first, *a);
+  batch.add(batch_second, *b);
+  if (cache.load(batch_first) || cache.load(batch_second)) {
+    throw std::runtime_error("A native object batch was visible before publication");
+  }
+  batch.publish();
+  const auto cached_a = cache.load(batch_first);
+  const auto cached_b = cache.load(batch_second);
+  if (!cached_a || !cached_b || cached_a->getBuffer() != a->getBuffer() ||
+      cached_b->getBuffer() != b->getBuffer()) {
+    throw std::runtime_error("Batch publication did not preserve both cache records");
+  }
+}
+
 void check_retention(const std::filesystem::path &root, const Cache &cache) {
   using Clock = std::filesystem::file_time_type::clock;
   constexpr std::uintmax_t sparse_bytes = std::uintmax_t{1} << 28U;
@@ -166,6 +186,7 @@ int main() try {
   const Cache arm(root, Core::armv5);
   const auto legacy = root / "lead-a1-native-v2";
   check_integrity(legacy / "armv5", arm);
+  check_batch(arm);
   check_core_budgets(legacy, arm);
   check_legacy_read(legacy, arm);
 } catch (const std::exception &error) {

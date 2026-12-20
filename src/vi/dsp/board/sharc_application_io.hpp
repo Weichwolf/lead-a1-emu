@@ -59,6 +59,15 @@ public:
     bool (*mcasp_quiet)(const void *){};
   };
 
+  struct WordPeer {
+    void *owner;
+    void (*observe_dac_word)(void *, const SharcStereoWordEvent &, std::uint64_t) noexcept {};
+    void (*mcasp_clock)(void *, bool, bool, bool){};
+    std::optional<std::uint32_t> (*mcasp_word_start)(void *, bool, bool){};
+    void (*mcasp_word_finish)(void *, bool, std::optional<std::uint32_t>){};
+    bool (*mcasp_quiet)(const void *){};
+  };
+
   static constexpr std::uint32_t low_iop_zero_words = 2;
 
   SharcApplicationIo(SharcMemory &memory, SharcSpiPort &spi);
@@ -71,6 +80,7 @@ public:
   [[nodiscard]] Cycle before_instruction(std::uint32_t pc);
   void advance(std::uint32_t cycles);
   [[nodiscard]] bool serial_clock_running() const;
+  [[nodiscard]] std::optional<bool> published_mcasp_clock() const noexcept;
 
   [[nodiscard]] std::uint64_t scheduled_dac_boundaries() const noexcept {
     return scheduled_dac_boundaries_;
@@ -86,6 +96,14 @@ public:
                         SharcSpi &spi,
                         const SharcMemoryBusState &bus,
                         SharcMemoryBus::CompletionTrace trace = {});
+  void advance_word_serial(SharcApplicationIo &peer, WordPeer external, std::uint64_t timestamp);
+  [[nodiscard]] std::uint32_t quiet_word_serial_clocks(const SharcApplicationIo &peer,
+                                                       WordPeer external,
+                                                       std::uint32_t limit) const;
+  [[nodiscard]] bool
+  advance_quiet_words(SharcApplicationIo &peer, WordPeer external, std::uint32_t clocks);
+
+  // Reference paths linked only into the serial regression fixture.
   void advance_serial_with(SharcApplicationIo &peer, SerialPeer external, std::uint64_t timestamp);
   void advance_paired_dma(SharcApplicationIo &peer);
 
@@ -104,6 +122,7 @@ public:
   [[nodiscard]] std::uint32_t quiet_serial_clocks(const SharcApplicationIo &peer,
                                                   SerialPeer external,
                                                   std::uint32_t limit) const;
+  [[nodiscard]] std::uint32_t quiet_application_clocks(std::uint32_t limit) const;
   [[nodiscard]] bool can_age_with_quiet_serial(std::uint32_t clocks) const;
   // Advance owner-side CCLKs within an admitted quiet serial interval.
   [[nodiscard]] bool advance_quiet_application(std::uint32_t clocks);
@@ -114,6 +133,8 @@ public:
   [[nodiscard]] bool dai_low_p2_pending() const;
   [[nodiscard]] bool sport_frame_pending(unsigned int transport) const;
   [[nodiscard]] bool instruction_pending() const;
+  [[nodiscard]] bool waiting_read_at(std::uint32_t pc) const;
+  [[nodiscard]] bool read_pending_delivery(std::uint32_t pc) const;
   void acknowledge_sport_frame(unsigned int transport);
 
 private:
@@ -164,28 +185,29 @@ private:
     std::uint32_t clock{};
   };
 
-  void begin_dac_half();
-  void advance_dac_half(SerialPeer external, std::uint64_t timestamp);
-  void advance_word_serial(SharcApplicationIo &peer, SerialPeer external, std::uint64_t timestamp);
-  void sample_word_control_clocks(SharcApplicationIo &peer);
+  void begin_dac_half(SharcPcgSignals live);
+  void advance_dac_half(WordPeer external, std::uint64_t timestamp);
+  void sample_word_control_clocks(SharcApplicationIo &peer,
+                                  const std::array<SharcPcgSignals, 2> &live);
+  [[nodiscard]] std::uint32_t quiet_word_control_prefix(const SharcApplicationIo &peer,
+                                                        std::uint32_t limit) const;
 
   [[nodiscard]] bool dac_word_routes() const;
   [[nodiscard]] std::optional<PairedTdmFrame> project_paired_tdm_frame() const;
-  void begin_tdm_frame(SharcApplicationIo &peer);
+  void begin_tdm_frame(SharcApplicationIo &peer, SharcPcgSignals live);
   void drive_tdm_words(SharcApplicationIo &peer);
-  void exchange_mcasp_word(SerialPeer external, SharcPcgSignals previous_timing);
+  void exchange_mcasp_word(WordPeer external, SharcPcgSignals previous_timing);
   [[nodiscard]] static bool mcasp_word_routes(const SharcApplicationIo &peer);
   void sample_tdm_words(SharcApplicationIo &peer);
-  [[nodiscard]] std::uint32_t quiet_word_serial_clocks(const SharcApplicationIo &peer,
-                                                       SerialPeer external,
-                                                       std::uint32_t limit) const;
+  [[nodiscard]] std::uint32_t
+  quiet_frame_prefix(unsigned int unit, bool rising_only, std::uint32_t limit) const;
+  [[nodiscard]] std::uint32_t quiet_dac_word_prefix(std::uint32_t limit) const;
   [[nodiscard]] std::uint32_t quiet_tdm_word_prefix(std::uint32_t limit) const;
-  [[nodiscard]] bool can_age_word_serial(const SharcApplicationIo &peer,
-                                         std::uint32_t clocks) const;
-  void age_quiet_word_serial(SharcApplicationIo &peer, SerialPeer external, std::uint32_t clocks);
+  void age_quiet_word_serial(SharcApplicationIo &peer, std::uint32_t clocks);
 
   [[nodiscard]] const sharc::AbsoluteDataAccess *access_at(std::uint32_t pc) const noexcept;
   [[nodiscard]] std::optional<AccessKind> issue(std::uint32_t pc);
+  void advance_peripheral_span(std::uint32_t elapsed);
   void advance_source_clock(bool enabled);
   void route_pcg_outputs();
   void route_sport_outputs();
@@ -266,6 +288,8 @@ private:
   // to routing registers do not change the incoming electrical levels.
   std::array<std::optional<bool>, sharc_dai_pins> pad_levels_{};
   std::array<SharcPcgSignals, 2> routed_pcg_{};
+  // Word transfers retain phase and the last ARM-visible McASP clock level.
+  std::array<SharcPcgSignals, 2> word_pcg_{};
   std::array<SharcSportSignals, sport_count> routed_sport_{};
   std::optional<SharcDmaFabric> serial_dma_;
   DacWordPhase dac_word_phase_{DacWordPhase::detached};
