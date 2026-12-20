@@ -318,6 +318,11 @@ std::optional<std::uint64_t> McuStartupIo::next_arm_event_cycle() {
       return before;
     }
   }
+  if (group_sharc_application_ && event->source == sharc_serial_event &&
+      first < future_sharc_counter_limit - sharc_lookahead) {
+    quiet_sharc_cut_ = quiet_serial_deadline(*event, first + sharc_lookahead);
+    if (quiet_sharc_cut_) { return quiet_sharc_cut_; }
+  }
   return first;
 }
 
@@ -783,30 +788,54 @@ void McuStartupIo::dispatch_sharc_serial(BoardEvent event) try {
       .operation = "SHARC serial event", .access = {.size = 0}, .cause = std::current_exception()};
 }
 
-bool McuStartupIo::advance_quiet_sharc_serial(BoardEvent event, std::uint64_t horizon) try {
-  constexpr std::uint64_t reference_serial_slice = 128;
-  constexpr std::uint64_t maximum_word_slice = 512;
-  const auto maximum_serial_slice = direct_serial_ ? maximum_word_slice : reference_serial_slice;
-  constexpr auto counter_end = std::numeric_limits<std::uint64_t>::max();
-  if (scheduler_.state().active || event.timestamp >= horizon || horizon == counter_end) {
-    return false;
-  }
+std::uint64_t McuStartupIo::limit_serial_on_calendar(std::uint64_t before) const {
   const auto other = scheduler_.second();
-  const auto before = other ? std::min(horizon + 1, other->timestamp) : horizon + 1;
-  if (before - event.timestamp < 2) { return false; }
-  auto cadence = serial_cadence_.value_or(DspCadence({.numerator = 1}));
-  const auto limit =
-      std::min(maximum_serial_slice, 1 + cadence.cycles_fitting(before - event.timestamp - 1));
-  auto &[first, second] = dsp_devices_;
-  if (limit < 2 || !first.application.has_serial_dma() || !second.application.has_serial_dma() ||
-      first.spi.state().interrupt_pending || second.spi.state().interrupt_pending) {
-    return false;
+  return other ? std::min(before, other->timestamp) : before;
+}
+
+std::uint32_t McuStartupIo::quiet_serial_budget(BoardEvent event, std::uint64_t before) const {
+  constexpr std::uint32_t reference_serial_slice = 128;
+  constexpr std::uint32_t maximum_word_slice = 512;
+  constexpr auto end = std::numeric_limits<std::uint64_t>::max();
+  if (scheduler_.state().active || before <= event.timestamp || before - event.timestamp < 2) {
+    return 0;
   }
-  auto bound = cadence;
-  if (bound.advance(limit) > counter_end - event.timestamp) { return false; }
-  const auto clocks = first.application.advance_quiet_serial_with(
-      second.application, serial_peer(), static_cast<std::uint32_t>(limit));
+  auto cadence = serial_cadence_.value_or(DspCadence({.numerator = 1}));
+  const auto maximum = direct_serial_ ? maximum_word_slice : reference_serial_slice;
+  const auto limit =
+      std::min<std::uint64_t>(maximum, 1 + cadence.cycles_fitting(before - event.timestamp - 1));
+  const auto &[first, second] = dsp_devices_;
+  if (limit < 2 || !first.application.has_serial_dma() || !second.application.has_serial_dma() ||
+      first.spi.state().interrupt_pending || second.spi.state().interrupt_pending ||
+      cadence.advance(limit) > end - event.timestamp) {
+    return 0;
+  }
+  return static_cast<std::uint32_t>(limit);
+}
+
+std::optional<std::uint64_t> McuStartupIo::quiet_serial_deadline(BoardEvent event,
+                                                                 std::uint64_t before) {
+  before = limit_serial_on_calendar(before);
+  const auto limit = quiet_serial_budget(event, before);
+  if (limit == 0) { return {}; }
+  const auto &[first, second] = dsp_devices_;
+  const auto clocks =
+      first.application.quiet_serial_clocks(second.application, serial_peer(), limit);
+  if (clocks == 0) { return {}; }
+  auto cadence = serial_cadence_.value_or(DspCadence({.numerator = 1}));
+  return std::min(event.timestamp + cadence.advance(clocks), before);
+}
+
+bool McuStartupIo::advance_quiet_sharc_serial(BoardEvent event, std::uint64_t horizon) try {
+  if (horizon == std::numeric_limits<std::uint64_t>::max()) { return false; }
+  const auto before = limit_serial_on_calendar(horizon + 1);
+  const auto limit = quiet_serial_budget(event, before);
+  if (limit == 0) { return false; }
+  auto &[first, second] = dsp_devices_;
+  const auto clocks =
+      first.application.advance_quiet_serial_with(second.application, serial_peer(), limit);
   if (clocks == 0) { return false; }
+  auto cadence = serial_cadence_.value_or(DspCadence({.numerator = 1}));
   const auto last = event.timestamp + cadence.advance(clocks - 1);
   const auto next = last + cadence.advance(1);
   const std::array advanced{

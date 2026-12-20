@@ -147,8 +147,10 @@ The production scheduler target follows Blofeld's owner publication model.
 ARM and the two SHARCs each execute to the earliest of their own visible
 effect or a peer's published boundary. A cross-owner record carries its
 timestamp and data. Receiving owners may run through a published quiet
-interval and wait when an earlier effect can still arrive. The RAM that a
-core accesses is the same RAM its DMA accesses.
+interval and wait when an earlier effect can still arrive. A proven quiet
+serial interval can bound ARM execution even when neither SHARC has native
+work in that interval. The RAM that a core accesses is the same RAM its
+DMA accesses.
 
 Schedule UART and timer events, IOP deliveries, DMA memory effects, IRQs,
 serial words and PCM deliveries. Apply elapsed time in each owner at those
@@ -158,8 +160,8 @@ acceptance replay must have no recurring tick dispatch from ARM0 through the
 last PCM frame. The offline log counts the legacy SHARC, serial, PRU and
 AUXCLK dispatch paths separately before and after readiness. Timer64P
 publishes compare deadlines and derives counter and divider reads from
-elapsed time. Apply both
-scheduler checks when qualifying the four-note target.
+elapsed time. Apply both scheduler checks when qualifying the four-note
+target.
 
 ```sh
 python3 test/original_four_note_reference.py "$capture" "$log" \

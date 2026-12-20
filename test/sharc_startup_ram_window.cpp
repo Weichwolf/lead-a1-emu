@@ -385,6 +385,30 @@ struct PairedRamGrantFixture {
             "Timer64P did not publish its two compare deadlines without periodic dispatch");
   }
 
+  static void verify_serial_only_deadline() {
+    McuStartupIo board(PllResetCause::power_on);
+    std::array<sharc::Core, 2> cores;
+    board.bind_dsps(cores);
+    couple(board);
+    board.scheduler_.park(first_dsp_event);
+    board.scheduler_.park(peer_dsp_event);
+    constexpr std::uint64_t midi_deadline = first_tick + 6;
+    constexpr std::uint64_t last_quiet = midi_deadline - 2;
+    queue_midi(board, midi_deadline);
+    const auto initial = board.scheduler_.state();
+    require(board.next_event_cycle() == first_tick &&
+                board.next_arm_event_cycle() == midi_deadline &&
+                board.scheduler_.state() == initial && !board.pending_sharc_pair_,
+            "A quiet serial owner left ARM waiting at its first nominal clock");
+    board.arm_boundary(last_quiet);
+    const auto &published = board.scheduler_.state().sources;
+    require(published[serial_event].sequence == 3 &&
+                published[serial_event].next == midi_deadline &&
+                published[midi_event] == initial.sources[midi_event] && !board.fault() &&
+                board.periodic_dispatches().serial == 0,
+            "The serial prefix crossed the MIDI deadline or ran a periodic dispatch");
+  }
+
   static void verify_variable_calendar(bool fractional) {
     McuStartupIo board(PllResetCause::power_on);
     std::array<sharc::Core, 2> cores;
@@ -1038,6 +1062,7 @@ int main(int argc, char **argv) try {
   lead_a1::PairedRamGrantFixture::verify_calendar(true);
   lead_a1::PairedRamGrantFixture::verify_timed_entry();
   lead_a1::PairedRamGrantFixture::verify_timer_calendar();
+  lead_a1::PairedRamGrantFixture::verify_serial_only_deadline();
   lead_a1::PairedRamGrantFixture::verify_variable_calendar(false);
   lead_a1::PairedRamGrantFixture::verify_variable_calendar(true);
   lead_a1::PairedRamGrantFixture::verify_refill_calendar();

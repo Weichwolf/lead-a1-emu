@@ -220,6 +220,10 @@ private:
   void publish_pru_inputs(std::uint64_t timestamp, unsigned int source);
   void dispatch_sharc(BoardEvent event);
   void dispatch_sharc_serial(BoardEvent event);
+  [[nodiscard]] std::uint64_t limit_serial_on_calendar(std::uint64_t before) const;
+  [[nodiscard]] std::uint32_t quiet_serial_budget(BoardEvent event, std::uint64_t before) const;
+  [[nodiscard]] std::optional<std::uint64_t> quiet_serial_deadline(BoardEvent event,
+                                                                   std::uint64_t before);
   [[nodiscard]] bool advance_quiet_sharc_serial(BoardEvent event, std::uint64_t horizon);
 
   [[nodiscard]] std::uint64_t limit_sharc_pair_on_calendar(std::uint64_t before) const;
