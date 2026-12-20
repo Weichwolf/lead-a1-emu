@@ -29,6 +29,7 @@ namespace {
 
 // DAI PB01/02 and PB09/10 are the two data pairs. PB03/04 carry PCG B.
 constexpr std::array linked_pads{0U, 1U, 2U, 3U, 8U, 9U};
+constexpr auto linked_timing_pad_mask = (1U << 2) | (1U << 3);
 constexpr std::uint32_t linked_pad_mask = [] {
   std::uint32_t mask{};
   for (const auto pin : linked_pads) { mask |= 1U << pin; }
@@ -90,7 +91,7 @@ void SharcApplicationIo::route_pcg_outputs() {
 void SharcApplicationIo::route_sport_outputs() {
   for (const auto &sport : sports_) {
     const auto port = sport.number();
-    if (port == dac_sport && dac_next_boundary_) { continue; }
+    if ((port == dac_sport && dac_next_boundary_) || uses_sport_word_link(port)) { continue; }
     const auto signals = sport.clock_enabled() ? sport.signals() : SharcSportSignals{};
     if (routed_sport_[port] == signals) { continue; }
     for (unsigned int lane = 0; lane < signals.data.size(); ++lane) {
@@ -151,10 +152,11 @@ void SharcApplicationIo::sample_serial_pads(SharcApplicationIo &peer,
                   .phase = phase});
     }
   };
-  const auto first = dai_pin_.drives(dai_enable_, linked_pad_mask);
-  const auto second =
-      peer.dai_pin_.drives(peer.dai_enable_, linked_pad_mask | (1U << transport1_pb06));
+  const auto linked_mask = tdm_words_enabled_ ? linked_timing_pad_mask : linked_pad_mask;
+  const auto first = dai_pin_.drives(dai_enable_, linked_mask);
+  const auto second = peer.dai_pin_.drives(peer.dai_enable_, linked_mask | (1U << transport1_pb06));
   for (const auto pin : linked_pads) {
+    if ((linked_mask & (1U << pin)) == 0) { continue; }
     const auto value = pin_level(first, second, pin);
     sample(*this, 0, pin, value);
     sample(peer, 1, pin, value);
@@ -175,7 +177,9 @@ void SharcApplicationIo::sample_sport_clocks() {
     auto &lines = sport_lines_[port];
     lines.clock = dai_clock_.output(tap);
     lines.frame = dai_frame_.output(tap);
-    if (sport.serial_clock_level() == false && lines.clock == true) { sport.advance_sclk(1); }
+    if (!uses_sport_word_link(port) && sport.serial_clock_level() == false && lines.clock == true) {
+      sport.advance_sclk(1);
+    }
   }
 }
 
@@ -187,7 +191,7 @@ void SharcApplicationIo::observe_sports(bool transmitting,
   for (auto &sport : sports_) {
     const auto port = sport.number();
     if (!sport.clock_enabled() || sport.transmits() != transmitting ||
-        (port == dac_sport && dac_next_boundary_)) {
+        (port == dac_sport && dac_next_boundary_) || uses_sport_word_link(port)) {
       continue;
     }
     auto &lines = sport_lines_[port];
@@ -367,7 +371,7 @@ bool SharcApplicationIo::can_repeat_serial() const {
   dai_data_.outputs(data);
   for (const auto &sport : sports_) {
     const auto port = sport.number();
-    if (port == dac_sport && dac_next_boundary_) { continue; }
+    if ((port == dac_sport && dac_next_boundary_) || uses_sport_word_link(port)) { continue; }
     const auto enabled = sport.clock_enabled();
     const auto signals = enabled ? sport.signals() : SharcSportSignals{};
     if (routed_sport_[port] != signals) { return false; }
@@ -384,10 +388,12 @@ bool SharcApplicationIo::can_repeat_serial() const {
 
 bool SharcApplicationIo::pads_unchanged(const SharcApplicationIo &peer,
                                         std::optional<bool> external_data) const {
-  const auto first = dai_pin_.drives(dai_enable_, linked_pad_mask);
+  const auto linked_mask = tdm_words_enabled_ ? linked_timing_pad_mask : linked_pad_mask;
+  const auto first = dai_pin_.drives(dai_enable_, linked_mask);
   constexpr auto input_pin = 1U << transport1_pb06;
-  const auto second = peer.dai_pin_.drives(peer.dai_enable_, linked_pad_mask | input_pin);
+  const auto second = peer.dai_pin_.drives(peer.dai_enable_, linked_mask | input_pin);
   for (const auto pin : linked_pads) {
+    if ((linked_mask & (1U << pin)) == 0) { continue; }
     const auto level = pin_level(first, second, pin);
     if (pad_levels_[pin] != level || peer.pad_levels_[pin] != level) { return false; }
   }
@@ -415,6 +421,7 @@ std::uint32_t SharcApplicationIo::quiet_serial_clocks(const SharcApplicationIo &
   const auto clocks =
       std::min({limit,
                 quiet_dac_samples(),
+                quiet_tdm_samples(peer),
                 source_clock_->repeatable_samples(pcg_, dac_next_boundary_.has_value()),
                 peer.source_clock_->repeatable_samples(peer.pcg_)});
   if (clocks < 2 || !serial_dma_->can_advance_idle(clocks) ||
@@ -452,6 +459,7 @@ void SharcApplicationIo::age_quiet_serial(SharcApplicationIo &peer, std::uint32_
       !peer.source_clock_->advance_after_samples(peer.pcg_, clocks)) {
     throw std::logic_error("SHARC quiet serial interval changed after admission");
   }
+  advance_tdm_clock(clocks);
 }
 
 void SharcApplicationIo::advance_serial_with(SharcApplicationIo &peer,
@@ -464,6 +472,7 @@ void SharcApplicationIo::advance_serial_with(SharcApplicationIo &peer,
     throw std::logic_error("SHARC serial exchange during an active memory transaction");
   }
   update_dac_word_route(external);
+  update_tdm_link(peer, external.trace);
   const bool dac_words = external.observe_dac_word != nullptr;
   const auto *dac = dac_words && dac_word_phase_ != DacWordPhase::detached ? &external : nullptr;
   if (dac_words && dac == nullptr) {
@@ -500,6 +509,7 @@ void SharcApplicationIo::advance_serial_with(SharcApplicationIo &peer,
   // The shared serial event owns the source clocks after the DMA handoff.
   advance_source_clock(power_.enabled(SharcClockGate::dai));
   peer.advance_source_clock(peer.power_.enabled(SharcClockGate::dai));
+  advance_tdm_clock(1);
 }
 
 }

@@ -70,6 +70,10 @@ public:
     return scheduled_dac_boundaries_;
   }
 
+  [[nodiscard]] std::uint64_t scheduled_sport_slots() const noexcept {
+    return scheduled_sport_slots_;
+  }
+
   [[nodiscard]] bool has_serial_dma() const { return serial_dma_.has_value(); }
 
   void start_serial_dma(SharcControl &control,
@@ -100,6 +104,14 @@ public:
 
 private:
   enum class DacWordPhase : std::uint8_t { detached, acquire, streaming };
+  enum class TdmDeadline : std::uint8_t { transmit, receive, complete };
+
+  struct TdmLink {
+    std::array<SharcTdmWords, 2> outgoing;
+    std::uint32_t remaining{};
+    unsigned int slot{};
+    TdmDeadline next{TdmDeadline::transmit};
+  };
 
   struct Device {
     Device(SharcIopBridge &bridge, SharcIoMapping mapping, MemoryDevice &target)
@@ -130,6 +142,15 @@ private:
   void schedule_dac_after_start();
   void advance_dac_boundary(SerialPeer external, std::uint64_t timestamp);
   [[nodiscard]] std::uint32_t quiet_dac_samples() const;
+  [[nodiscard]] bool uses_sport_word_link(unsigned int port) const;
+  [[nodiscard]] bool tdm_link_routes(SharcApplicationIo &peer) const;
+  [[nodiscard]] bool tdm_link_endpoint(bool supplies_clock) const;
+  [[nodiscard]] bool tdm_link_pads_exclusive(const std::array<unsigned int, 2> &pads,
+                                             unsigned int data_source) const;
+  void update_tdm_link(SharcApplicationIo &peer, BoardTrace trace);
+  void service_tdm_deadline(SharcApplicationIo &peer);
+  void advance_tdm_clock(std::uint32_t clocks);
+  [[nodiscard]] std::uint32_t quiet_tdm_samples(const SharcApplicationIo &peer) const;
   [[nodiscard]] SharcSportLines external_serial_lines() const;
   [[nodiscard]] DacSerialPins dac_pins() const;
   [[nodiscard]] bool can_repeat_serial() const;
@@ -188,6 +209,10 @@ private:
   std::optional<unsigned int> dac_next_boundary_;
   std::uint64_t scheduled_dac_boundaries_{};
   bool dac_word_route_dirty_{true};
+  std::optional<TdmLink> tdm_link_;
+  std::uint64_t scheduled_sport_slots_{};
+  bool tdm_words_enabled_{};
+  bool tdm_word_route_dirty_{true};
 };
 
 }

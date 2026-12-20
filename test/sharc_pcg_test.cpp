@@ -531,6 +531,43 @@ void projected_stereo_word_deadlines(lead_a1::SharcClockRatio ratio, unsigned in
   }
 }
 
+void projected_tdm_word_clock() {
+  Fixture reference;
+  using Phase = lead_a1::SharcTdmClockPhase;
+  using Divider = lead_a1::SharcTdmDividerPhase;
+  constexpr auto override_clock_b_with_pclk = 0x40000U;
+  constexpr auto frame_pulse_b = 0x10000U;
+  reference.write(3, Divider::pclk_cycles_per_bit);
+  reference.write(4, frame_pulse_b);
+  reference.write(5, override_clock_b_with_pclk);
+  lead_a1::SharcSourceClock source({.numerator = Phase::clocks_per_clkin, .denominator = 1});
+  for (auto tick = 0U; tick < 4; ++tick) { source.advance(reference.pcg, true); }
+  reference.write(2, enable_both | Divider::clkin_cycles_per_frame);
+  std::optional<Phase> previous;
+  auto frame_count = 0U;
+  for (auto tick = 0U; tick < 3 * Phase::clocks_per_frame; ++tick) {
+    const auto signals = reference.pcg.signals(1);
+    source.advance(reference.pcg, true);
+    const auto now = reference.pcg.signals(1);
+    const auto phase = source.tdm_b_phase(reference.pcg);
+    if (!phase) { continue; }
+    if (previous) {
+      require(phase->frame_clock == (previous->frame_clock + 1U) % Phase::clocks_per_frame);
+      require(phase->bit_clock == (previous->bit_clock + 1U) % Phase::clocks_per_bit);
+    }
+    if (signals.clock == false && now.clock == true) { require(phase->bit_clock == 0); }
+    if (signals.clock == true && now.clock == false) {
+      require(phase->bit_clock == Phase::clocks_per_bit / 2);
+    }
+    if (signals.frame == false && now.frame == true) {
+      require(phase->frame_clock == 0 && phase->bit_clock == 0);
+      ++frame_count;
+    }
+    previous = phase;
+  }
+  require(frame_count == 2);
+}
+
 void source_clock_cuts() {
   constexpr std::array ratios{lead_a1::SharcClockRatio{.numerator = 15, .denominator = 2},
                               lead_a1::SharcClockRatio{.numerator = 8, .denominator = 1},
@@ -540,6 +577,7 @@ void source_clock_cuts() {
     projected_stereo_word_deadlines(ratio, 0);
     projected_stereo_word_deadlines(ratio, 2);
   }
+  projected_tdm_word_clock();
 
   const auto ceiling = std::numeric_limits<std::uint32_t>::max();
   Fixture bounded;

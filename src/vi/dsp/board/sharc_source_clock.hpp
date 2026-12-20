@@ -11,6 +11,16 @@
 
 namespace lead_a1 {
 
+struct SharcTdmClockPhase {
+  static constexpr unsigned int clocks_per_clkin = 18;
+  static constexpr unsigned int clocks_per_bit = 2 * SharcTdmDividerPhase::pclk_cycles_per_bit;
+  static constexpr unsigned int clocks_per_word = clocks_per_bit * 32;
+  static constexpr unsigned int clocks_per_frame =
+      clocks_per_clkin * SharcTdmDividerPhase::clkin_cycles_per_frame;
+  unsigned int frame_clock;
+  unsigned int bit_clock;
+};
+
 class SharcSourceClock {
 public:
   explicit SharcSourceClock(SharcClockRatio ratio) : ratio_(ratio) {
@@ -34,6 +44,19 @@ public:
 
   [[nodiscard]] std::uint32_t quiet_cycles(const SharcPcg &pcg) const {
     return quiet_cycles(pcg.quiet_limits());
+  }
+
+  [[nodiscard]] std::optional<SharcTdmClockPhase> tdm_b_phase(const SharcPcg &pcg) const {
+    using Phase = SharcTdmClockPhase;
+    if (ratio_.numerator != Phase::clocks_per_clkin * std::uint64_t{ratio_.denominator}) {
+      return {};
+    }
+    const auto phase = pcg.tdm_b_phase();
+    if (!phase) { return {}; }
+    const auto since_clkin =
+        static_cast<unsigned int>(phase_ / step()) + (clkin_ ? 0U : Phase::clocks_per_clkin / 2);
+    return Phase{.frame_clock = (phase->frame_position * Phase::clocks_per_clkin) + since_clkin,
+                 .bit_clock = (phase->clock_position * 2) + static_cast<unsigned int>(!pclk_)};
   }
 
   // Serial exchange samples the current outputs before ticking the sources.

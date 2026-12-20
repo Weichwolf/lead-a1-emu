@@ -165,6 +165,18 @@ std::uint64_t SharcDaiData::routed_destinations(unsigned int encoding) const {
   return source_masks_.at(encoding);
 }
 
+bool SharcDaiData::routes_from(unsigned int destination, unsigned int encoding) const {
+  require_clock();
+  if (destination >= sharc_dai_data_destinations) {
+    throw std::out_of_range("SHARC DAI data destination");
+  }
+  const auto index = destination / fields;
+  const auto &pending = current_.pending[index];
+  return selector(current_.routes[index], destination) == encoding &&
+         (!pending || pending->half_periods < earliest_effect ||
+          selector(pending->target, destination) == encoding);
+}
+
 void SharcDaiData::advance(std::uint64_t half_periods) {
   if (staged_) { throw std::logic_error("SHARC DAI data clock event during active instruction"); }
   require_clock();

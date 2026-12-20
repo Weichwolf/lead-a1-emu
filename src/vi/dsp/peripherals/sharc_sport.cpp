@@ -150,6 +150,21 @@ bool SharcSport::transmits() const {
   return (sport_detail::effective(current_)[0] & sport_detail::transmit_bit) != 0;
 }
 
+unsigned int SharcSport::receive_data_channels() const {
+  const auto receive_mask = [](auto control, const auto &previous) {
+    if ((control[0] & sport_detail::transmit_bit) != 0) { return 0U; }
+    control[2] =
+        (control[2] & ~sport_detail::tdm_enables) | (previous[2] & sport_detail::tdm_enables);
+    return static_cast<unsigned int>(sport_detail::enabled(control, 0)) |
+           (static_cast<unsigned int>(sport_detail::enabled(control, 1)) << 1);
+  };
+  // TDM lane enables take one more serial period to latch than direction.
+  const auto &sampled = current_.sampled;
+  return receive_mask(sampled[1], sampled[2]) | receive_mask(sampled[0], sampled[1]) |
+         receive_mask(current_.control, sampled[0]) |
+         receive_mask(current_.control, current_.control);
+}
+
 SharcSportSignals SharcSport::signals() const {
   require_clock();
   return sport_detail::outputs(current_);
@@ -309,11 +324,52 @@ void SharcSport::apply_serial_actions(SharcSportState &next,
   }
 }
 
-bool SharcSport::stereo32_settled() const {
-  return clock_enabled() && sport_detail::stereo32_transmitter(current_) &&
+bool SharcSport::controls_settled() const {
+  return clock_enabled() &&
          std::ranges::all_of(current_.sampled,
                              [this](const auto &sample) { return sample == current_.control; }) &&
          !flush_pending();
+}
+
+bool SharcSport::stereo32_settled() const {
+  return controls_settled() && sport_detail::stereo32_transmitter(current_);
+}
+
+std::optional<SharcTdmWordMode> SharcSport::tdm32_mode() const {
+  const auto at_select = [this](const auto &sample) { return sample == current_.select; };
+  const auto at_compand = [this](const auto &sample) { return sample == current_.compand; };
+  if (!controls_settled() || !std::ranges::all_of(current_.sampled_select, at_select) ||
+      !std::ranges::all_of(current_.sampled_compand, at_compand)) {
+    return {};
+  }
+  return sport_detail::tdm32_mode(current_);
+}
+
+SharcTdmWords SharcSport::begin_tdm_slot(bool frame_start) {
+  idle();
+  if (!tdm32_mode()) { throw std::runtime_error("Unsettled SPORT TDM word controls"); }
+  auto next = current_;
+  const sport_detail::DmaStates before{dma_[0].serial_state(), dma_[1].serial_state()};
+  const auto actions = sport_detail::start_tdm_slot(next, before, frame_start);
+  apply_serial_actions(next, actions);
+  current_ = next;
+  SharcTdmWords words{};
+  for (unsigned int channel = 0; channel < words.size(); ++channel) {
+    if (actions[channel].kind == sport_detail::ActionKind::transmit_start) {
+      words[channel] = next.shift[channel];
+    }
+  }
+  return words;
+}
+
+void SharcSport::complete_tdm_slot(const SharcTdmWords &words) {
+  idle();
+  if (!tdm32_mode()) { throw std::runtime_error("Unsettled SPORT TDM word controls"); }
+  auto next = current_;
+  const sport_detail::DmaStates before{dma_[0].serial_state(), dma_[1].serial_state()};
+  const auto actions = sport_detail::finish_tdm_slot(next, before, words);
+  apply_serial_actions(next, actions);
+  current_ = next;
 }
 
 SharcStereoWordEvent SharcSport::advance_stereo32(bool high, bool start) {

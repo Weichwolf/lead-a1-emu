@@ -59,6 +59,7 @@ add_library(lead_a1_vm STATIC
   src/vi/dsp/board/sharc_application_io.cpp
   src/vi/dsp/board/sharc_worker.cpp
   src/vi/dsp/board/sharc_serial_link.cpp
+  src/vi/dsp/board/sharc_tdm_link.cpp
   src/vi/dsp/sharc_startup.cpp
   src/vi/dsp/sport_image_cache.cpp
   src/vi/firmware/os_arm_profile.cpp

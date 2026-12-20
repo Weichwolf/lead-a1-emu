@@ -62,6 +62,13 @@ struct SharcStereoClockPhase {
   unsigned int first_sample_offset;
 };
 
+struct SharcTdmDividerPhase {
+  static constexpr unsigned int pclk_cycles_per_bit = 6;
+  static constexpr unsigned int clkin_cycles_per_frame = 256;
+  unsigned int clock_position;
+  unsigned int frame_position;
+};
+
 // Source-edge reference for PCG A..D, HWR15/A-189..197. Native24c0..24cb.
 // Raw register delivery supplies no input edge or source frequency. Sources
 // and elapsed half-periods are independent owner events, including disable.
@@ -84,6 +91,7 @@ public:
   };
 
   [[nodiscard]] std::optional<SharcStereoClockPhase> stereo_a_phase() const;
+  [[nodiscard]] std::optional<SharcTdmDividerPhase> tdm_b_phase() const;
   // When the caller owns PCG A word deadlines, only the other PCG outputs
   // constrain this interval. A's settled dividers advance arithmetically.
   [[nodiscard]] SourceLimits quiet_limits(bool stereo_a = false) const;

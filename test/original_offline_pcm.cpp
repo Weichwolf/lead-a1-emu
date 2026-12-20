@@ -153,6 +153,7 @@ private:
   void poll(McuStartupIo &board, std::uint64_t cycles) {
     if (!queued_) {
       startup_reference_serial_dispatches_ = board.sharc_reference_serial_dispatches();
+      startup_sport_slots_ = board.scheduled_sport_slots();
       schedule(board, cycles);
     }
     if (trace_) { trace_->verify(); }
@@ -176,6 +177,8 @@ private:
                 << board.sharc_reference_serial_dispatches() - startup_reference_serial_dispatches_
                 << '\n';
       std::clog << "Scheduled DAC word boundaries " << board.scheduled_dac_boundaries() << '\n';
+      std::clog << "Scheduled inter-SHARC TDM slots startup=" << startup_sport_slots_
+                << " render=" << board.scheduled_sport_slots() - startup_sport_slots_ << '\n';
       throw CaptureFinished{};
     }
   }
@@ -224,6 +227,7 @@ private:
   const std::chrono::steady_clock::time_point launch_time_{std::chrono::steady_clock::now()};
   std::chrono::steady_clock::time_point ready_time_;
   std::uint64_t startup_reference_serial_dispatches_{};
+  std::uint64_t startup_sport_slots_{};
   std::uint64_t received_{};
   std::size_t reads_{};
   bool ready_{};
