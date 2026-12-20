@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 
 namespace lead_a1 {
@@ -58,18 +59,53 @@ public:
         std::min(cycles, std::uint64_t{std::numeric_limits<std::uint32_t>::max()}));
   }
 
+  // Serial samples see the current PCG outputs before the next source tick.
+  // A projected edge is therefore visible after this many whole CCLKs.
+  [[nodiscard]] std::optional<std::uint64_t> sample_with_edge(SharcPcgInput input,
+                                                              std::uint64_t edge) const {
+    if (edge == 0) { return {}; }
+    if (input == SharcPcgInput::pclk) { return edge; }
+    if (input != SharcPcgInput::clkin) { return {}; }
+    if (edge > std::numeric_limits<std::uint64_t>::max() / ratio_.numerator) { return {}; }
+    const auto needed = (edge * ratio_.numerator) - phase_;
+    return (needed / step()) + static_cast<std::uint64_t>((needed % step()) != 0);
+  }
+
+  // Count one polarity of an already routed waveform in a CCLK interval.
+  // Samples are taken before the source advances on each CCLK.
+  [[nodiscard]] std::optional<std::uint32_t>
+  samples_of(const SharcPcg::SignalEdges &wave, bool rising, std::uint32_t clocks) const {
+    if (wave.source != SharcPcgInput::pclk && wave.source != SharcPcgInput::clkin) { return {}; }
+    const auto first = rising ? wave.first_rising : wave.first_falling;
+    if (first == 0 || wave.spacing == 0) { return {}; }
+    if (clocks == 0) { return 0; }
+    const auto steps = clocks - 1;
+    const auto supplied = wave.source == SharcPcgInput::pclk
+                              ? steps
+                              : static_cast<std::uint32_t>(
+                                    (phase_ + (std::uint64_t{steps} * step())) / ratio_.numerator);
+    if (supplied < first) { return 0; }
+    const auto periods = (supplied - first) / wave.spacing;
+    const auto edge = first + (periods * wave.spacing);
+    const auto last = sample_with_edge(wave.source, edge);
+    if (!last || *last >= clocks) { return {}; }
+    return periods + 1;
+  }
+
+  [[nodiscard]] std::optional<std::uint64_t>
+  sample_of(const SharcPcg::SignalEdges &wave, bool rising, std::uint32_t index) const {
+    const auto start = rising ? wave.first_rising : wave.first_falling;
+    if (start == 0 || wave.spacing == 0) { return {}; }
+    const auto edge = start + (std::uint64_t{index} * wave.spacing);
+    return sample_with_edge(wave.source, edge);
+  }
+
   [[nodiscard]] bool advance_quiet(SharcPcg &pcg, std::uint32_t cycles, bool stereo_a = false) {
-    const auto elapsed = phase_ + (std::uint64_t{cycles} * step());
-    const auto inputs = static_cast<std::uint32_t>(elapsed / ratio_.numerator);
-    if (!pcg.advance_quiet({.count = cycles, .initially_high = pclk_},
-                           {.count = inputs, .initially_high = clkin_},
-                           stereo_a)) {
-      return false;
-    }
-    phase_ = elapsed % ratio_.numerator;
-    if ((cycles & 1U) != 0) { pclk_ = !pclk_; }
-    if ((inputs & 1U) != 0) { clkin_ = !clkin_; }
-    return true;
+    return advance_sources<&SharcPcg::advance_quiet>(pcg, cycles, stereo_a);
+  }
+
+  [[nodiscard]] bool advance_internal(SharcPcg &pcg, std::uint32_t cycles) {
+    return advance_sources<&SharcPcg::advance_internal>(pcg, cycles);
   }
 
   [[nodiscard]] bool
@@ -85,6 +121,21 @@ public:
   bool operator==(const SharcSourceClock &) const = default;
 
 private:
+  template <auto advance_pcg, typename... Options>
+  [[nodiscard]] bool advance_sources(SharcPcg &pcg, std::uint32_t cycles, Options... options) {
+    const auto elapsed = phase_ + (std::uint64_t{cycles} * step());
+    const auto inputs = static_cast<std::uint32_t>(elapsed / ratio_.numerator);
+    if (!(pcg.*advance_pcg)({.count = cycles, .initially_high = pclk_},
+                            {.count = inputs, .initially_high = clkin_},
+                            options...)) {
+      return false;
+    }
+    phase_ = elapsed % ratio_.numerator;
+    if ((cycles & 1U) != 0) { pclk_ = !pclk_; }
+    if ((inputs & 1U) != 0) { clkin_ = !clkin_; }
+    return true;
+  }
+
   [[nodiscard]] std::uint32_t quiet_cycles(SharcPcg::SourceLimits limits) const {
     if (limits.pclk.initially_high != pclk_) { return 0; }
     const auto input_edges = limits.clkin.initially_high == clkin_ ? limits.clkin.count : 0;

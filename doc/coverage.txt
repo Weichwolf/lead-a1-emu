@@ -2130,12 +2130,27 @@ ID  State    Current evidence / remaining work
              run must finish with zero bit-edge dispatches.
              CS3 byte deadlines now deliver directly into PDAP's receive
              group. The fixture checks the configured route, the rejected
-             byte and the literal packed FIFO word. The SPI board calendar
+             byte and the literal packed FIFO word using SPORT3's output
+             enables for the strobes. Admission resolves those enables
+             from the current sampled SPORT controls before driving the
+             pads. The SPI board calendar
              exchanges complete NOR and SHARC characters at their deadlines.
              The checked SHARC fixture covers transmit ownership, 16-bit
              receive timing and assembly of a 32-bit word. The original SPI
-             workload still needs qualification. SPORT, McASP and DAC routing
-             still require direct word or frame events.
+             workload still needs qualification. The direct SPORT, McASP
+             and DAC word fixture checks FIFO and stamped audio output,
+             ordered RAM grants and a 371-CCLK quiet interval against the
+             bit-level reference. The Linux qualification on SHARC 96b0b76
+             reaches readiness at board tick 88,564,249, commits all 27
+             UART1 bytes and matches 8,192 stamped DAC frames. It processes
+             147,552 direct TDM slots with zero legacy SPORT pad dispatches.
+             The longest native DSP grant is 35 CCLK. Rendering takes
+             609.167 s, or 0.000280164x real time, with detailed tracing
+             disabled. The matched Linux reference takes 682.300 s.
+             The earlier startup trace matches 2,065 four-lane TDM slots
+             and 80,444 ordered FLAG and DMA publications through board
+             tick 51,218,650. Full event and JACK parity for the direct
+             path are pending qualification.
              VM 6d919ba repeats the Slot A E4 note and release after
              restart on isolated 48 kHz JACK dummy servers. Its two
              launches match 2,418 and 2,419 nonzero stereo DAC frames.

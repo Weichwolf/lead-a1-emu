@@ -38,5 +38,14 @@ void validate(const SharcSportState &state);
 [[nodiscard]] Actions
 wire(SharcSportState &state, const SharcSportLines &lines, const DmaStates &dma);
 [[nodiscard]] Actions stereo_word(SharcSportState &state, const DmaStates &dma, bool start);
+[[nodiscard]] Actions start_serial_word(SharcSportState &state,
+                                        bool starts_frame,
+                                        bool level,
+                                        const DmaStates &dma,
+                                        SharcSport::SerialWord &words);
+[[nodiscard]] Actions finish_serial_word(SharcSportState &state,
+                                         bool level,
+                                         const SharcSport::SerialWord &received,
+                                         const DmaStates &dma);
 
 }

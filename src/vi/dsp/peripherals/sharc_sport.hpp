@@ -90,6 +90,9 @@ public:
   [[nodiscard]] SharcSportSnapshot snapshot() const;
   [[nodiscard]] bool flush_pending() const;
   [[nodiscard]] bool transmits() const;
+  [[nodiscard]] bool serial_disabled() const;
+
+  [[nodiscard]] bool direct_word_controls_settled() const { return controls_settled(); }
 
   [[nodiscard]] std::optional<bool> serial_clock_level() const { return current_.lines.clock; }
 
@@ -111,6 +114,10 @@ public:
                                                                      bool synchronize);
   [[nodiscard]] bool stereo32_settled() const;
   [[nodiscard]] SharcStereoWordEvent advance_stereo32(bool high, bool start);
+  using SerialWord = std::array<std::optional<std::uint32_t>, 2>;
+  // The route owner schedules the drive and terminal sample separately.
+  [[nodiscard]] SerialWord start_serial_word(bool starts_frame, bool frame_level);
+  void finish_serial_word(bool frame_level, const SerialWord &received = {});
   [[nodiscard]] std::uint64_t read(MemoryAccess access) override;
   void write(MemoryAccess access, std::uint64_t value) override;
   void begin_instruction() override;
@@ -118,6 +125,7 @@ public:
   void abort_instruction() noexcept override;
 
 private:
+  [[nodiscard]] bool controls_settled() const;
   void idle() const;
   void apply_serial_actions(SharcSportState &next,
                             std::span<const sport_detail::Action, 2> actions);

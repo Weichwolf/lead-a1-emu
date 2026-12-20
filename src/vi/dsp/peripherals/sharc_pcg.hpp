@@ -88,6 +88,20 @@ public:
   // constrain this interval. A's settled dividers advance arithmetically.
   [[nodiscard]] SourceLimits quiet_limits(bool stereo_a = false) const;
   [[nodiscard]] bool advance_quiet(SourceEdges pclk, SourceEdges clkin, bool stereo_a = false);
+
+  struct SignalEdges {
+    SharcPcgInput source;
+    std::uint32_t first_rising;
+    std::uint32_t first_falling;
+    std::uint32_t spacing;
+  };
+
+  // The first edge of each kind and the spacing refer to alternating source
+  // half-periods, starting at one. An unsettled signal has no projection.
+  [[nodiscard]] std::optional<SignalEdges> settled_edges(unsigned int unit, bool frame) const;
+  // Age divided internal clocks during setup, steady operation or disable.
+  // The route owner separately schedules deadlines that observe these lanes.
+  [[nodiscard]] bool advance_internal(SourceEdges pclk, SourceEdges clkin);
   void observe(SharcPcgInput input, std::optional<bool> level);
   void advance_half_periods(SharcPcgInput input, std::uint32_t half_periods);
   void tick_source(SharcPcgInput input, bool level);
@@ -98,6 +112,10 @@ public:
   void abort_instruction() noexcept override;
 
 private:
+  enum class Advance : std::uint8_t { quiet, stereo_a, internal };
+  [[nodiscard]] bool advance_sources(SourceEdges pclk, SourceEdges clkin, Advance mode);
+  [[nodiscard]] static bool
+  advance_lanes(SharcPcgState &state, SourceEdges pclk, SourceEdges clkin, Advance mode);
   void idle() const;
   void require_clock() const;
   void observe_input(unsigned int index, std::optional<bool> level);

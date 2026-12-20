@@ -149,6 +149,16 @@ void SharcDaiData::outputs(std::span<std::optional<bool>> result) const {
   std::copy_n(resolved_.begin(), count, result.begin());
 }
 
+std::optional<unsigned int> SharcDaiData::settled_source(unsigned int destination) const {
+  require_clock();
+  if (destination >= sharc_dai_data_destinations) {
+    throw std::out_of_range("Nonexistent SHARC DAI data destination");
+  }
+  const auto word = destination / fields;
+  if (staged_ || current_.pending[word]) { return {}; }
+  return selector(current_.routes[word], destination);
+}
+
 void SharcDaiData::source(unsigned int encoding, std::optional<bool> value) {
   if (staged_) { throw std::logic_error("SHARC DAI data source event during active instruction"); }
   if (!dynamic_source(encoding)) {

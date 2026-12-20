@@ -2128,6 +2128,10 @@ void check_cs3_sharc_receiver() {
   constexpr unsigned int timing_field_shift = 15;
   constexpr unsigned int pb11 = 10;
   constexpr unsigned int pb12 = 11;
+  constexpr unsigned int dai_enable_width = 6;
+  constexpr unsigned int sport3a_enable = 22;
+  constexpr unsigned int sport3b_enable = 23;
+  constexpr auto sport3_strobes = sport3a_enable | (sport3b_enable << dai_enable_width);
   constexpr std::uint32_t synthetic_instruction_pc = 0x90000;
   constexpr std::uint32_t register_settle_clocks = 11;
   lead_a1::SharcMemory memory;
@@ -2149,7 +2153,8 @@ void check_cs3_sharc_receiver() {
     memory.commit_instruction();
     receiver.advance(register_settle_clocks);
   };
-  configure(dai_enable2, 0);
+  // Both SPORT3 output enables resolve low while the SPORT is a receiver.
+  configure(dai_enable2, sport3_strobes);
   configure(dai_enable3, 0);
   configure(dai_clock2, pb11 << timing_field_shift);
   configure(dai_frame2, pb12 << timing_field_shift);

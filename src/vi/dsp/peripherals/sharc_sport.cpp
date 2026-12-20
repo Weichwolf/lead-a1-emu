@@ -150,6 +150,16 @@ bool SharcSport::transmits() const {
   return (sport_detail::effective(current_)[0] & sport_detail::transmit_bit) != 0;
 }
 
+bool SharcSport::serial_disabled() const {
+  idle();
+  const auto disabled = [](const auto &control) {
+    return !sport_detail::enabled(control, 0) && !sport_detail::enabled(control, 1);
+  };
+  return disabled(current_.control) && std::ranges::all_of(current_.sampled, disabled) &&
+         !current_.frame_active && !current_.word_active && !current_.pending_frame &&
+         !flush_pending();
+}
+
 SharcSportSignals SharcSport::signals() const {
   require_clock();
   return sport_detail::outputs(current_);
@@ -178,18 +188,9 @@ void SharcSport::acknowledge_interrupt() {
 void SharcSport::advance_sclk(std::uint32_t periods) {
   idle();
   require_clock();
-  const auto at_control = [this](const auto &sample) { return sample == current_.control; };
-  const auto at_select = [this](const auto &sample) { return sample == current_.select; };
-  const auto at_compand = [this](const auto &sample) { return sample == current_.compand; };
   // A settled enabled lane has no control change to commit. A rising edge
   // still invalidates the held timing so observe() samples the new wire.
-  if (!dma_[0].staged_ && !dma_[1].staged_ &&
-      (sport_detail::enabled(current_.control, 0) || sport_detail::enabled(current_.control, 1)) &&
-      std::ranges::all_of(current_.sampled, at_control) &&
-      std::ranges::all_of(current_.sampled_select, at_select) &&
-      std::ranges::all_of(current_.sampled_compand, at_compand) &&
-      dma_[0].current_.mode == dma_mode(current_.control, 0) &&
-      dma_[1].current_.mode == dma_mode(current_.control, 1)) {
+  if (controls_settled()) {
     held_timing_ = false;
     return;
   }
@@ -326,6 +327,47 @@ SharcStereoWordEvent SharcSport::advance_stereo32(bool high, bool start) {
   current_ = next;
   using Stage = SharcStereoWordEvent::Stage;
   return {.stage = start ? Stage::start : Stage::complete, .high = high, .words = current_.shift};
+}
+
+bool SharcSport::controls_settled() const {
+  const auto control = [this](const auto &sampled) { return sampled == current_.control; };
+  const auto select = [this](const auto &sampled) { return sampled == current_.select; };
+  const auto compand = [this](const auto &sampled) { return sampled == current_.compand; };
+  return !dma_[0].staged_ && !dma_[1].staged_ &&
+         (sport_detail::enabled(current_.control, 0) ||
+          sport_detail::enabled(current_.control, 1)) &&
+         std::ranges::all_of(current_.sampled, control) &&
+         std::ranges::all_of(current_.sampled_select, select) &&
+         std::ranges::all_of(current_.sampled_compand, compand) &&
+         dma_[0].current_.mode == dma_mode(current_.control, 0) &&
+         dma_[1].current_.mode == dma_mode(current_.control, 1);
+}
+
+SharcSport::SerialWord SharcSport::start_serial_word(bool starts_frame, bool frame_level) {
+  idle();
+  require_clock();
+  if (!controls_settled()) { throw std::runtime_error("Unsettled SPORT serial controls"); }
+  auto next = current_;
+  const sport_detail::DmaStates before{dma_[0].serial_state(), dma_[1].serial_state()};
+  SerialWord words{};
+  const auto actions =
+      sport_detail::start_serial_word(next, starts_frame, frame_level, before, words);
+  apply_serial_actions(next, actions);
+  held_timing_ = false;
+  current_ = next;
+  return words;
+}
+
+void SharcSport::finish_serial_word(bool frame_level, const SerialWord &received) {
+  idle();
+  require_clock();
+  if (!controls_settled()) { throw std::runtime_error("Unsettled SPORT serial controls"); }
+  auto next = current_;
+  const sport_detail::DmaStates before{dma_[0].serial_state(), dma_[1].serial_state()};
+  const auto actions = sport_detail::finish_serial_word(next, frame_level, received, before);
+  apply_serial_actions(next, actions);
+  held_timing_ = false;
+  current_ = next;
 }
 
 std::optional<SharcStereoWordEvent> SharcSport::observe_stereo32(SharcSportLines lines,

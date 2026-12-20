@@ -3,6 +3,7 @@
 
 #include "vi/board/board_trace.hpp"
 #include "vi/dsp/board/sharc_dma_fabric.hpp"
+#include "vi/dsp/board/sharc_serial_timing.hpp"
 #include "vi/dsp/board/sharc_source_clock.hpp"
 #include "vi/dsp/memory/sharc_iop_bridge.hpp"
 #include "vi/dsp/memory/sharc_memory.hpp"
@@ -51,6 +52,11 @@ public:
                                                  SharcSportLines,
                                                  DacSerialPins) noexcept {};
     BoardTrace trace{};
+    bool word_transport{};
+    void (*mcasp_clock)(void *, bool, bool, bool){};
+    std::optional<std::uint32_t> (*mcasp_word_start)(void *, bool, bool){};
+    void (*mcasp_word_finish)(void *, bool, std::optional<std::uint32_t>){};
+    bool (*mcasp_quiet)(const void *){};
   };
 
   static constexpr std::uint32_t low_iop_zero_words = 2;
@@ -77,6 +83,16 @@ public:
                         const SharcMemoryBusState &bus,
                         SharcMemoryBus::CompletionTrace trace = {});
   void advance_serial_with(SharcApplicationIo &peer, SerialPeer external, std::uint64_t timestamp);
+  void advance_paired_dma(SharcApplicationIo &peer);
+
+  [[nodiscard]] std::uint64_t direct_tdm_words() const noexcept { return tdm_words_; }
+
+  [[nodiscard]] std::optional<bool> dac_partial_phase() const noexcept;
+
+  [[nodiscard]] std::uint64_t reference_serial_dispatches() const noexcept {
+    return reference_serial_dispatches_;
+  }
+
   // The caller bounds this interval by all other board events.
   [[nodiscard]] std::uint32_t
   advance_quiet_serial_with(SharcApplicationIo &peer, SerialPeer external, std::uint32_t limit);
@@ -109,6 +125,58 @@ private:
     MemoryDevice &registers;
     SharcIopPort port;
   };
+
+  struct PairedTdmWords {
+    SharcSport::SerialWord first_to_peer;
+    SharcSport::SerialWord peer_to_first;
+  };
+
+  [[nodiscard]] bool paired_tdm_route(const SharcApplicationIo &peer) const;
+  [[nodiscard]] PairedTdmWords
+  begin_paired_tdm_transmit(SharcApplicationIo &peer, bool starts_frame, bool frame_level);
+  void begin_paired_tdm_receive(SharcApplicationIo &peer, bool starts_frame, bool frame_level);
+  void finish_paired_tdm_transmit(SharcApplicationIo &peer, bool frame_level);
+  void finish_paired_tdm_receive(SharcApplicationIo &peer,
+                                 bool frame_level,
+                                 const PairedTdmWords &words);
+
+  struct PairedTdmFrame {
+    static constexpr std::uint32_t slots = 12;
+    std::array<SharcSerialWordBoundary, slots> boundaries{};
+    std::optional<PairedTdmWords> words;
+    std::optional<std::uint32_t> dsp_to_mcasp;
+    std::uint32_t mcasp_to_dsp{};
+    std::uint32_t clock{};
+    std::uint32_t slot{};
+  };
+
+  struct DacHalfPlan {
+    SharcSerialWordBoundary boundary;
+    SharcSport::SerialWord output;
+    bool high;
+    std::uint32_t clock{};
+  };
+
+  void begin_dac_half();
+  void advance_dac_half(SerialPeer external, std::uint64_t timestamp);
+  void advance_word_serial(SharcApplicationIo &peer, SerialPeer external, std::uint64_t timestamp);
+  void sample_word_control_clocks(SharcApplicationIo &peer);
+
+  [[nodiscard]] bool dac_word_routes() const;
+  [[nodiscard]] bool paired_tdm_controls(const SharcApplicationIo &peer) const;
+  [[nodiscard]] std::optional<PairedTdmFrame> project_paired_tdm_frame() const;
+  void begin_tdm_frame(SharcApplicationIo &peer);
+  void drive_tdm_words(SharcApplicationIo &peer);
+  void exchange_mcasp_word(SerialPeer external, SharcPcgSignals previous_timing);
+  [[nodiscard]] static bool mcasp_word_routes(const SharcApplicationIo &peer);
+  void sample_tdm_words(SharcApplicationIo &peer);
+  [[nodiscard]] std::uint32_t quiet_word_serial_clocks(const SharcApplicationIo &peer,
+                                                       SerialPeer external,
+                                                       std::uint32_t limit) const;
+  [[nodiscard]] std::uint32_t quiet_tdm_word_prefix(std::uint32_t limit) const;
+  [[nodiscard]] bool can_age_word_serial(const SharcApplicationIo &peer,
+                                         std::uint32_t clocks) const;
+  void age_quiet_word_serial(SharcApplicationIo &peer, SerialPeer external, std::uint32_t clocks);
 
   [[nodiscard]] const sharc::AbsoluteDataAccess *access_at(std::uint32_t pc) const noexcept;
   [[nodiscard]] std::optional<AccessKind> issue(std::uint32_t pc);
@@ -188,6 +256,10 @@ private:
   std::optional<unsigned int> dac_next_boundary_;
   std::uint64_t scheduled_dac_boundaries_{};
   bool dac_word_route_dirty_{true};
+  std::optional<PairedTdmFrame> paired_tdm_frame_;
+  std::optional<DacHalfPlan> dac_half_plan_;
+  std::uint64_t tdm_words_{};
+  std::uint64_t reference_serial_dispatches_{};
 };
 
 }

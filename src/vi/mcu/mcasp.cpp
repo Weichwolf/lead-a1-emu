@@ -179,19 +179,55 @@ void Mcasp::sample_aclkx(std::optional<bool> input) {
     if (rising) { --current_.sync_edges; }
     return;
   }
-  if (--current_.sync_ticks == 0) {
-    if (((latched_control_ ^ current_.requested_control) & receive_serializer) != 0) {
-      current_.receive_buffer.reset();
-      current_.receive_status &= ~status_data_ready;
-    }
-    if (((latched_control_ ^ current_.requested_control) & transmit_serializer) != 0) {
-      current_.transmit_buffer.reset();
-      current_.transmit_status =
-          (current_.transmit_status & ~status_data_ready) |
-          ((current_.requested_control & transmit_serializer) != 0 ? status_data_ready : 0);
-    }
-    latched_control_ = current_.requested_control;
+  if (--current_.sync_ticks == 0) { latch_serial_controls(); }
+}
+
+void Mcasp::latch_serial_controls() noexcept {
+  const auto changed = latched_control_ ^ current_.requested_control;
+  if ((changed & receive_serializer) != 0) {
+    current_.receive_buffer.reset();
+    current_.receive_status &= ~status_data_ready;
   }
+  if ((changed & transmit_serializer) != 0) {
+    current_.transmit_buffer.reset();
+    current_.transmit_status =
+        (current_.transmit_status & ~status_data_ready) |
+        ((current_.requested_control & transmit_serializer) != 0 ? status_data_ready : 0);
+  }
+  latched_control_ = current_.requested_control;
+}
+
+std::optional<Mcasp::SerialControlWait> Mcasp::serial_control_wait() const noexcept {
+  if (latched_control_ == current_.requested_control) { return {}; }
+  return SerialControlWait{.rising_edges = current_.sync_edges,
+                           .following_samples = current_.sync_ticks};
+}
+
+bool Mcasp::tdm_released() const noexcept {
+  return (latched_control_ & (receive_frame | transmit_frame)) != 0;
+}
+
+void Mcasp::advance_serial_controls(bool clock_level, SerialControlWait elapsed) {
+  if (pending_ || serial_fifo_service_pending()) {
+    throw std::runtime_error("McASP control clock crossed an earlier FIFO or MMIO boundary");
+  }
+  if (const auto wait = serial_control_wait()) {
+    if (elapsed.rising_edges > wait->rising_edges ||
+        elapsed.following_samples > wait->following_samples ||
+        (elapsed.following_samples != 0 && elapsed.rising_edges < wait->rising_edges)) {
+      throw std::runtime_error("McASP serial control clock crossed a synchronization deadline");
+    }
+    current_.sync_edges -= elapsed.rising_edges;
+    current_.sync_ticks -= elapsed.following_samples;
+    if (current_.sync_ticks == 0) { latch_serial_controls(); }
+  }
+  if ((latched_control_ & (receive_frame | transmit_frame)) == 0) {
+    tdm_.active = false;
+    tdm_.word_started = false;
+    tdm_.output = false;
+  }
+  clock_ = clock_level;
+  held_output_.reset();
 }
 
 std::optional<Mcasp::StableSerialOutput>

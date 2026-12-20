@@ -41,6 +41,7 @@ public:
   [[nodiscard]] SharcDaiDataState state() const;
   [[nodiscard]] SharcDaiDataState snapshot() const;
   [[nodiscard]] SharcDaiDataOutputs outputs() const;
+  [[nodiscard]] std::optional<unsigned int> settled_source(unsigned int destination) const;
   void outputs(std::span<std::optional<bool>> result) const;
   [[nodiscard]] std::uint64_t routed_destinations(unsigned int encoding) const;
   void source(unsigned int encoding, std::optional<bool> value);
