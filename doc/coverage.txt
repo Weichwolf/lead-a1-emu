@@ -2049,6 +2049,10 @@ ID  State    Current evidence / remaining work
              reproduce exact audio. Render time rises from 212.365 to
              304.980 s as earlier native cuts rise from 2,037,287 to
              6,227,020. Qualify throughput in a separate trace-free replay.
+             Direct McASP DMA service is requested by word and control
+             events or committed McASP and EDMA writes. An owned ARM-side
+             fixture enables a previously unserviced channel and checks two
+             ordered transfers into its FIFO. A full original run is pending.
              The normal macOS launch uses CoreAudio at 48 kHz for the main
              stereo pair on the default output. It prefills a bounded queue and
              supplies silence during host underruns. The authored tests

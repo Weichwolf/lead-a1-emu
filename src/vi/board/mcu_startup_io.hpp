@@ -277,7 +277,7 @@ private:
   void acknowledge_i2c(const I2c &controller, std::uint32_t prior, bool vector_read);
   void schedule_usb(std::uint64_t cycles);
   void schedule_spi(std::uint64_t cycles);
-  void publish_spi_access(std::uint32_t base, bool writing) noexcept;
+  void publish_device_access(std::uint32_t base, bool writing) noexcept;
   void publish_spi_events(DspBoundary boundary);
   [[nodiscard]] bool advance_spi_dma(unsigned int transport);
   [[nodiscard]] bool sharc_release_level(unsigned int transport) const;
@@ -370,6 +370,7 @@ private:
   // The ARM0 handoff makes the configuration port accessible.
   Mcasp mcasp1_;
   std::span<const armv5::Memory::Region> mcasp_dma_ram_;
+  bool mcasp_service_due_{};
   bool mcasp_irq_{};
   bool mcasp_rx_serviced_{};
   bool mcasp_tx_serviced_{};

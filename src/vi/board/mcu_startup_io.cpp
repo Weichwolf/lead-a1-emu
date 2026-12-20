@@ -804,7 +804,7 @@ void McuStartupIo::dispatch_sharc_serial(BoardEvent event) try {
     for (auto &dsp : dsp_devices_) { dsp.dma_trace.tick = event.timestamp; }
   }
   first.application.advance_serial_with(second.application, serial_peer(), event.timestamp);
-  service_mcasp();
+  if (!direct_serial_ || mcasp_service_due_) { service_mcasp(); }
   if (audio_clock_ && !serial_cadence_) { serial_cadence_.emplace(*audio_clock_); }
   const auto elapsed = serial_cadence_ ? serial_cadence_->advance(1) : 1;
   complete_event(event, event.timestamp + elapsed);
@@ -1232,12 +1232,16 @@ std::optional<SharcApplicationIo::HeldSerialInput> McuStartupIo::held_serial_inp
 void McuStartupIo::service_mcasp() {
   constexpr unsigned int receive_channel = 2;
   constexpr unsigned int transmit_channel = 3;
-  if (mcasp1_.dma_requested(false)) {
-    mcasp_rx_serviced_ |= edma_.transfer_fifo(receive_channel, this, transfer_mcasp_dma);
-  }
-  if (mcasp1_.dma_requested(true)) {
-    mcasp_tx_serviced_ |= edma_.transfer_fifo(transmit_channel, this, transfer_mcasp_dma);
-  }
+  const bool received = mcasp1_.dma_requested(false) &&
+                        edma_.transfer_fifo(receive_channel, this, transfer_mcasp_dma);
+  mcasp_rx_serviced_ |= received;
+  const bool transmitted = mcasp1_.dma_requested(true) &&
+                           edma_.transfer_fifo(transmit_channel, this, transfer_mcasp_dma);
+  mcasp_tx_serviced_ |= transmitted;
+  // An enabled DMA may expose another transfer. A disabled channel waits for
+  // a committed EDMA or McASP change before testing the same request again.
+  mcasp_service_due_ =
+      (received && mcasp1_.dma_requested(false)) || (transmitted && mcasp1_.dma_requested(true));
   // AM1705 SPRS657F Table 6-6 routes combined McASP RX/TX interrupts to source 54.
   constexpr unsigned int mcasp_source = 54;
   const bool interrupt = mcasp1_.interrupt_pending();
@@ -1273,6 +1277,7 @@ void McuStartupIo::advance_mcasp_word_clock(void *owner,
     }
   }
   mcasp.advance_serial_controls(level, elapsed);
+  board.mcasp_service_due_ = true;
 }
 
 std::optional<std::uint32_t>
@@ -1287,7 +1292,9 @@ McuStartupIo::start_mcasp_word(void *owner, bool starts_frame, bool /*frame*/) {
     board.mcasp_frame_words_ = slots;
   }
   if (board.mcasp_frame_words_ == 0) { return {}; }
-  return board.mcasp1_.begin_tdm_word(starts_frame);
+  const auto word = board.mcasp1_.begin_tdm_word(starts_frame);
+  board.mcasp_service_due_ = true;
+  return word;
 }
 
 void McuStartupIo::finish_mcasp_word(void *owner,
@@ -1297,14 +1304,14 @@ void McuStartupIo::finish_mcasp_word(void *owner,
   if (board.mcasp_frame_words_ == 0) { return; }
   board.mcasp1_.complete_tdm_word(received);
   --board.mcasp_frame_words_;
+  board.mcasp_service_due_ = true;
 }
 
 bool McuStartupIo::mcasp_word_clock_quiet(const void *owner) {
   const auto &board = *static_cast<const McuStartupIo *>(owner);
   const auto &mcasp = board.mcasp1_;
-  return !mcasp.serial_control_wait() && !mcasp.serial_fifo_service_pending() &&
-         !mcasp.dma_requested(false) && !mcasp.dma_requested(true) &&
-         mcasp.interrupt_pending() == board.mcasp_irq_;
+  return !board.mcasp_service_due_ && !mcasp.serial_control_wait() &&
+         !mcasp.serial_fifo_service_pending();
 }
 
 void McuStartupIo::observe_dac_word(void *owner,
@@ -1519,10 +1526,11 @@ void McuStartupIo::schedule_spi(std::uint64_t cycles) try {
                       .cause = std::current_exception()};
 }
 
-void McuStartupIo::publish_spi_access(std::uint32_t base, bool writing) noexcept {
+void McuStartupIo::publish_device_access(std::uint32_t base, bool writing) noexcept {
   // The serial event reschedules itself. ARM changes to SPI registers or
   // GPIO outputs are the other inputs to its deadline.
   spi_schedule_pending_ |= base == spi0_base || (writing && base == gpio_base);
+  mcasp_service_due_ |= writing && (base == mcasp1_base || base == edma_base);
 }
 
 bool McuStartupIo::advance_spi_dma(unsigned int transport) try {
@@ -1846,7 +1854,7 @@ bool McuStartupIo::access_device(MemoryAccess access, bool writing, std::uint32_
     throw;
   }
   registers.commit_instruction();
-  publish_spi_access(device->base, writing);
+  publish_device_access(device->base, writing);
   if (i2c != nullptr) {
     constexpr std::uint32_t interrupt_vector = 0x28;
     acknowledge_i2c(

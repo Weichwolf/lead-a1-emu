@@ -24,6 +24,10 @@ struct PairedArmGrantFixture {
   static bool stopped_at(const McuStartupIo &board, std::uint64_t cycle) {
     return board.arm_cycles_ == cycle && !board.quiet_sharc_cut_;
   }
+
+  static bool mcasp_service_due(const McuStartupIo &board) { return board.mcasp_service_due_; }
+
+  static void service_mcasp(McuStartupIo &board) { board.service_mcasp(); }
 };
 
 namespace {
@@ -125,6 +129,56 @@ void check_early_access(const armv5::NativeImage &native,
           "ARM could not resume after the early board synchronization");
 }
 
+void check_mcasp_dma_publication() {
+  constexpr std::uint32_t fifo_control = 0x01d05010;
+  constexpr std::uint32_t fifo_level = 0x01d05014;
+  constexpr std::uint32_t fifo_port = 0x01d06000;
+  constexpr std::uint32_t fifo_enabled_32_words = 0x12001;
+  constexpr std::uint32_t transmit_parameter = 0x01c04060;
+  constexpr std::uint32_t event_enable_set = 0x01c01030;
+  constexpr std::uint32_t transmit_event = 1U << 3U;
+  constexpr std::uint32_t ram_base = 0x100000;
+  constexpr std::size_t fifo_words = 64;
+  constexpr auto frame_words = fifo_words / 2;
+  std::array<std::byte, fifo_words * word_bytes> ram{};
+  const std::array regions{armv5::Memory::Region{.address = ram_base, .bytes = ram}};
+  McuStartupIo board(PllResetCause::power_on);
+  board.select_sharc_execution(true, {}, true);
+  board.bind_mcasp_dma(regions);
+  const auto io = board.callbacks();
+  const auto write = [&io](std::uint32_t address, std::uint32_t value) {
+    require(io.write(io.owner, address, word_bytes, value), "McASP fixture MMIO write failed");
+  };
+  const auto level = [&io] {
+    std::uint32_t result{};
+    require(io.read(io.owner, fifo_level, word_bytes, result), "McASP FIFO level read failed");
+    return result;
+  };
+  write(fifo_control, fifo_enabled_32_words);
+  require(PairedArmGrantFixture::mcasp_service_due(board), "The FIFO write did not publish work");
+  PairedArmGrantFixture::service_mcasp(board);
+  require(level() == 0 && !PairedArmGrantFixture::mcasp_service_due(board),
+          "A disabled EDMA channel retained polling work or modified the FIFO");
+
+  constexpr unsigned int index_shift = 16;
+  constexpr auto frame_bytes = frame_words * word_bytes;
+  constexpr std::array<std::uint32_t, 8> transmit{
+      0x3206, ram_base, (1U << index_shift) | frame_bytes, fifo_port, 0, 0xffff, frame_bytes, 2};
+  auto parameter = transmit_parameter;
+  for (const auto word : transmit) {
+    write(parameter, word);
+    parameter += word_bytes;
+  }
+  write(event_enable_set, transmit_event);
+  require(PairedArmGrantFixture::mcasp_service_due(board), "EDMA enable did not publish work");
+  PairedArmGrantFixture::service_mcasp(board);
+  require(PairedArmGrantFixture::mcasp_service_due(board) && level() == frame_words,
+          "The first EDMA transfer did not publish the remaining request");
+  PairedArmGrantFixture::service_mcasp(board);
+  require(level() == fifo_words && !PairedArmGrantFixture::mcasp_service_due(board),
+          "The second transfer did not fill the FIFO and retire its request");
+}
+
 }
 }
 
@@ -134,6 +188,7 @@ int main() try {
   lead_a1::check_early_access(native, bytes, lead_a1::timer_edge - 1, 0);
   lead_a1::check_early_access(native, bytes, lead_a1::timer_edge, 1);
   lead_a1::check_early_access(native, bytes, lead_a1::timer_edge + 1, 1);
+  lead_a1::check_mcasp_dma_publication();
 } catch (const std::exception &error) {
 
   std::cerr << error.what() << '\n';
