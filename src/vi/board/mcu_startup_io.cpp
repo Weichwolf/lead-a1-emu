@@ -377,13 +377,26 @@ void McuStartupIo::arm_boundary(std::uint64_t cycles) {
   if (cs3_command_.remaining_bytes() != 0 && !scheduler_.state().sources[cs3_event].next) {
     scheduler_.rearm(cs3_event, cycles + cs3_strobe_cycles);
   }
+  if (word_serial_cursor_ && *word_serial_cursor_ <= cycles && mcasp1_.tdm_released() &&
+      mcasp1_.serial_fifo_service_pending() && !mcasp1_.serial_control_wait() &&
+      !mcasp_service_due_ && !sharc_owners_running()) {
+    // The FIFO belongs to the ARM. Move its buffered word at the first
+    // unshared deadline. Keep EDMA and IRQ publication in scheduler order.
+    const auto at = *word_serial_cursor_;
+    const auto next = scheduler_.next();
+    if (next && next->timestamp == at && at < future_sharc_counter_limit &&
+        sharc_peer_deadline(at + 1) > at) {
+      mcasp1_.service_serial_fifos();
+      mcasp_service_due_ = mcasp1_.dma_requested(false) || mcasp1_.dma_requested(true) ||
+                           mcasp1_.interrupt_pending() != mcasp_irq_;
+      schedule_word_serial();
+    }
+  }
   const auto next_arm_effect = arm_word_publication();
   const bool overlap_arm = next_arm_effect && *next_arm_effect < future_sharc_counter_limit;
   // An ARM return inside a published word interval is private. Leave the
   // SHARC cursors intact until a word, peer event or MMIO observer needs them.
-  const auto serial = scheduler_.state().sources[sharc_serial_event].next;
-  if (next_arm_effect && *next_arm_effect > cycles && serial && *serial > cycles &&
-      word_serial_cursor_ && !mcasp_service_due_) {
+  if (next_arm_effect && *next_arm_effect > cycles && word_serial_cursor_ && serial_cadence_) {
     return;
   }
   dispatch_due_events(cycles, overlap_arm);
@@ -914,12 +927,15 @@ bool McuStartupIo::sharc_application_inputs_published(unsigned int transport) co
          sharc_release_level(transport) == ((core.state().registers.flags & flag0_sample) != 0);
 }
 
-std::uint64_t McuStartupIo::sharc_peer_deadline(std::uint64_t before) const {
+std::uint64_t McuStartupIo::sharc_peer_deadline(std::uint64_t before,
+                                                bool private_execution) const {
   const auto &sources = scheduler_.state().sources;
   for (unsigned int index = 0; index < sources.size(); ++index) {
-    if (!sharc_core_source(index) && index != sharc_serial_event) {
-      before = std::min(before, sources[index].next.value_or(before));
-    }
+    if (sharc_core_source(index) || index == sharc_serial_event) { continue; }
+    // ARM-local events stay ordered on the ARM thread. A private SHARC
+    // interval ends when an input can reach either DSP.
+    if (private_execution && word_serial_cursor_ && !word_serial_fence(index)) { continue; }
+    before = std::min(before, sources[index].next.value_or(before));
   }
   return before;
 }
@@ -950,7 +966,7 @@ std::uint32_t McuStartupIo::quiet_sharc_link(std::uint64_t before, std::uint64_t
 
 bool McuStartupIo::run_sharc_owners(std::uint64_t horizon, bool overlap_arm) try {
   if (dsps_ == nullptr || horizon >= future_sharc_counter_limit) { return false; }
-  const auto peer = sharc_peer_deadline(horizon + 1);
+  const auto peer = sharc_peer_deadline(horizon + 1, true);
   const auto before = sharc_input_deadline(peer);
   const auto link = quiet_sharc_link(before, peer);
   for (unsigned int index = 0; index < dsp_devices_.size(); ++index) {
@@ -985,7 +1001,8 @@ bool McuStartupIo::run_sharc_owners(std::uint64_t horizon, bool overlap_arm) try
     }
   }
   const auto serial = scheduler_.state().sources[sharc_serial_event].next;
-  if (overlap_arm && before > horizon && (!serial || *serial > horizon) && sharc_owners_running()) {
+  if (overlap_arm && before > horizon && (!serial || *serial > horizon) &&
+      sharc_peer_deadline(before) > horizon && sharc_owners_running()) {
     return true;
   }
   return finish_sharc_owners();
