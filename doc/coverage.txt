@@ -15,7 +15,9 @@ Each item records the current evidence and the remaining acceptance work.
    native code. Each SHARC has its own execution thread and canonical finite
    SRAM. PM, DM and local DMA share its physical 32-bit words. ARMv5, PRU and
    EDMA use the same ARM RAM backing. The serial runtime publishes whole
-   words and DMA effects. The authored serial test contains the pin oracle.
+   words and DMA effects. The serial pin oracle checks both DAC phases as the
+   quiet interval crosses a TDM receive start. It matches PCM, McASP FIFO,
+   ACLKX observations and DMA grants with a 374-clock longest interval.
    The overlapping-owner fixture checks both SHARCs during an ARM grant and
    rollback before an earlier ARM MMIO effect. The owner samples DAI and
    SPORT requests at native entry. The IDP fixture covers a masked request,

@@ -59,6 +59,8 @@ void SharcApplicationIo::begin_paired_tdm_receive(SharcApplicationIo &peer, bool
   constexpr unsigned int receiver = 1;
   static_cast<void>(sports_[receiver].begin_tdm_slot(starts_frame));
   static_cast<void>(peer.sports_[receiver].begin_tdm_slot(starts_frame));
+  constexpr unsigned int host_rx = 3;
+  static_cast<void>(peer.sports_[host_rx].begin_tdm_slot(starts_frame));
 }
 
 void SharcApplicationIo::finish_paired_tdm_transmit(SharcApplicationIo &peer) {
@@ -259,10 +261,7 @@ void SharcApplicationIo::sample_tdm_words(SharcApplicationIo &peer) {
   auto &plan = *paired_tdm_frame_;
   const auto word = plan.boundaries.at(plan.slot);
   constexpr unsigned int host_rx = 3;
-  if (plan.clock == word.receive_start) {
-    begin_paired_tdm_receive(peer, plan.slot == 0);
-    static_cast<void>(peer.sports_[host_rx].begin_tdm_slot(plan.slot == 0));
-  }
+  if (plan.clock == word.receive_start) { begin_paired_tdm_receive(peer, plan.slot == 0); }
   if (plan.clock == word.complete) {
     if (!plan.words) { throw std::logic_error("SPORT word completion lost its transmitter"); }
     finish_paired_tdm_receive(peer, *plan.words);
@@ -306,7 +305,7 @@ std::uint32_t SharcApplicationIo::quiet_tdm_word_prefix(std::uint32_t limit) con
   if (!paired_tdm_frame_) { return quiet_frame_prefix(pcg_b, true, limit); }
   const auto &plan = *paired_tdm_frame_;
   const auto word = plan.boundaries.at(plan.slot);
-  const std::array deadlines{word.transmit_start, word.receive_start, word.complete};
+  const std::array deadlines{word.transmit_start, word.complete};
   const auto *const next =
       std::ranges::find_if(deadlines, [&](auto deadline) { return deadline >= plan.clock; });
   if (next == deadlines.end()) { throw std::logic_error("Lost direct TDM quiet deadline"); }
@@ -359,7 +358,16 @@ void SharcApplicationIo::age_quiet_word_serial(SharcApplicationIo &peer, std::ui
     throw std::logic_error("Lost the last quiet McASP clock sample");
   }
   if (dac_half_plan_) { dac_half_plan_->clock += clocks; }
-  if (paired_tdm_frame_) { paired_tdm_frame_->clock += clocks; }
+  if (paired_tdm_frame_) {
+    auto &plan = *paired_tdm_frame_;
+    const auto start = plan.boundaries.at(plan.slot).receive_start;
+    // RX owns a partial word locally. Materialize its status before the next
+    // register observation. Only completion publishes data to DMA.
+    if (plan.clock <= start && start - plan.clock < clocks) {
+      begin_paired_tdm_receive(peer, plan.slot == 0);
+    }
+    plan.clock += clocks;
+  }
 }
 
 bool SharcApplicationIo::dac_word_routes() const {
