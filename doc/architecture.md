@@ -53,6 +53,12 @@ Readiness and release travel through GPIO and the SHARC FLAG pins. GPIO bank 3 p
 
 The original ARM uploader drives both independent SHARC boot DMA endpoints.
 Each SHARC enters its prepared boot vector and runs the uploaded program.
+During upload each SHARC executes the loader through SPI DMA status reads
+until a serial input, DMA grant or processor control change can affect it.
+Native SRAM callbacks commit the preceding instruction's stores before a
+new packet accesses memory. The ARM can execute private code across these
+packets and observes shared state at its original access time.
+
 The VM publishes the effective FLAG state for the original ARM release and
 readiness handshake. [Startup evidence](coverage.txt) · [SHARC adapter](../src/vi/dsp/sharc_startup.cpp)
 

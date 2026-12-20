@@ -39,6 +39,8 @@ Each item records the current evidence and the remaining acceptance work.
 3. Startup, restart and instrument behavior — partial
    The recorded OS 1.36 replay enters at ARM0, uploads and releases both
    SHARCs, and reaches the foreground MIDI listener at tick 88,564,249.
+   The Mac four-note replay records 1,756,684 SHARC control dispatches
+   and 253,866 serial dispatches before readiness.
    Fresh normal JACK processes reproduce that readiness and Slot A playback.
    Qualify slot routing, synthesis, effects, programs and performances in
    the feature matrix.
@@ -52,16 +54,16 @@ Each item records the current evidence and the remaining acceptance work.
    Qualify full firmware USB-MIDI and Sound Manager separately.
 
 5. Audio and performance — partial
-   VM f2affb4 with ARMv5 78aba61 and SHARC 5d0f94d matches the Mac
+   VM 959bb21 with ARMv5 78aba61 and SHARC 5d0f94d matches the Mac
    four-note PCM reference from VM 9444617. The replay contains 8,192
    stamped 48 kHz PCM frames, 27 UART1 bytes and 1,772,678 ordered effects. The
    full event trace matches the reference byte for byte.
    PCM SHA-256 5c926f100c046b2adde018f26138de6b65a374b160f467b904e3acf6e72ca896
    Trace SHA-256 a96a210107f59f6e7626821610ae66b849521590f40c26e8be703077fdad4e94
    On Mac17,5 (A18 Pro, macOS 27.2.1), LLVM 19.1.7 Release with a warmed
-   native object cache reached readiness in 62.0546 s. The trace-free
-   render took 32.1001 s for 0.170667 s of exact PCM (0.00531671x).
-   Another build shared the host during measurement. The traced and
+   native object cache reached readiness in 57.1081 s. The trace-free
+   render took 29.1289 s for 0.170667 s of exact PCM (0.00585901x).
+   A parallel build and tests shared the Mac. The traced and
    trace-free runs reused every native object and recorded 1,175,471 SHARC
    worker handoffs including 71,118 control and 1,104,353 native jobs.
    All native jobs made progress and 132,811 retired one clock.
