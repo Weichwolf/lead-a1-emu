@@ -2212,10 +2212,12 @@ ID  State    Current evidence / remaining work
              The trace stops before the final slot completes. In the
              render phase the calendar publishes 729,499 paired native
              windows and discards 2,347,066.
-             Two headless JACK launches of the direct-schedule prototype
-             match 2,417 nonzero stereo DAC frames each. The first signal
-             follows the host note by 14.155 s and 8.533 s. The VM reports
-             21,716 and 15,494 underfilled callbacks, respectively.
+             Two normal headless launches of the same VM reach exact
+             readiness after restart and admit nine MIDI bytes each.
+             The 48 kHz JACK stream matches 2,419 and 2,416 nonzero stereo
+             DAC frames. First signal follows Note-on by 9.803 s and
+             8.192 s. The VM reports 15,072/15,076 and 14,631/14,635
+             underfilled callbacks during the respective checks.
              VM 6d919ba repeats the Slot A E4 note and release after
              restart on isolated 48 kHz JACK dummy servers. Its two
              launches match 2,418 and 2,419 nonzero stereo DAC frames.
