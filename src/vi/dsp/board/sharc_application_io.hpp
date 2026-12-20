@@ -76,6 +76,10 @@ public:
     return scheduled_dac_boundaries_;
   }
 
+  [[nodiscard]] std::uint64_t scheduled_sport_slots() const noexcept {
+    return scheduled_sport_slots_;
+  }
+
   [[nodiscard]] bool has_serial_dma() const { return serial_dma_.has_value(); }
 
   void start_serial_dma(SharcControl &control,
@@ -84,8 +88,6 @@ public:
                         SharcMemoryBus::CompletionTrace trace = {});
   void advance_serial_with(SharcApplicationIo &peer, SerialPeer external, std::uint64_t timestamp);
   void advance_paired_dma(SharcApplicationIo &peer);
-
-  [[nodiscard]] std::uint64_t direct_tdm_words() const noexcept { return tdm_words_; }
 
   [[nodiscard]] std::optional<bool> dac_partial_phase() const noexcept;
 
@@ -116,6 +118,14 @@ public:
 
 private:
   enum class DacWordPhase : std::uint8_t { detached, acquire, streaming };
+  enum class TdmDeadline : std::uint8_t { transmit, receive, complete };
+
+  struct TdmLink {
+    std::array<SharcTdmWords, 2> outgoing;
+    std::uint32_t remaining{};
+    unsigned int slot{};
+    TdmDeadline next{TdmDeadline::transmit};
+  };
 
   struct Device {
     Device(SharcIopBridge &bridge, SharcIoMapping mapping, MemoryDevice &target)
@@ -127,18 +137,16 @@ private:
   };
 
   struct PairedTdmWords {
-    SharcSport::SerialWord first_to_peer;
-    SharcSport::SerialWord peer_to_first;
+    SharcTdmWords first_to_peer;
+    SharcTdmWords peer_to_first;
   };
 
-  [[nodiscard]] bool paired_tdm_route(const SharcApplicationIo &peer) const;
-  [[nodiscard]] PairedTdmWords
-  begin_paired_tdm_transmit(SharcApplicationIo &peer, bool starts_frame, bool frame_level);
-  void begin_paired_tdm_receive(SharcApplicationIo &peer, bool starts_frame, bool frame_level);
-  void finish_paired_tdm_transmit(SharcApplicationIo &peer, bool frame_level);
-  void finish_paired_tdm_receive(SharcApplicationIo &peer,
-                                 bool frame_level,
-                                 const PairedTdmWords &words);
+  [[nodiscard]] bool tdm_timing_pads(const SharcApplicationIo &peer) const;
+  [[nodiscard]] PairedTdmWords begin_paired_tdm_transmit(SharcApplicationIo &peer,
+                                                         bool starts_frame);
+  void begin_paired_tdm_receive(SharcApplicationIo &peer, bool starts_frame);
+  void finish_paired_tdm_transmit(SharcApplicationIo &peer);
+  void finish_paired_tdm_receive(SharcApplicationIo &peer, const PairedTdmWords &words);
 
   struct PairedTdmFrame {
     static constexpr std::uint32_t slots = 12;
@@ -152,7 +160,6 @@ private:
 
   struct DacHalfPlan {
     SharcSerialWordBoundary boundary;
-    SharcSport::SerialWord output;
     bool high;
     std::uint32_t clock{};
   };
@@ -163,7 +170,6 @@ private:
   void sample_word_control_clocks(SharcApplicationIo &peer);
 
   [[nodiscard]] bool dac_word_routes() const;
-  [[nodiscard]] bool paired_tdm_controls(const SharcApplicationIo &peer) const;
   [[nodiscard]] std::optional<PairedTdmFrame> project_paired_tdm_frame() const;
   void begin_tdm_frame(SharcApplicationIo &peer);
   void drive_tdm_words(SharcApplicationIo &peer);
@@ -198,6 +204,16 @@ private:
   void schedule_dac_after_start();
   void advance_dac_boundary(SerialPeer external, std::uint64_t timestamp);
   [[nodiscard]] std::uint32_t quiet_dac_samples() const;
+  [[nodiscard]] bool uses_sport_word_link(unsigned int port) const;
+  [[nodiscard]] bool tdm_link_routes(SharcApplicationIo &peer) const;
+  [[nodiscard]] bool tdm_link_endpoint(bool supplies_clock) const;
+  [[nodiscard]] bool tdm_link_pads_exclusive(const std::array<unsigned int, 2> &pads,
+                                             unsigned int data_source) const;
+  void update_tdm_link(SharcApplicationIo &peer, BoardTrace trace);
+  void validate_tdm_link_routes(SharcApplicationIo &peer);
+  void service_tdm_deadline(SharcApplicationIo &peer);
+  void advance_tdm_clock(std::uint32_t clocks);
+  [[nodiscard]] std::uint32_t quiet_tdm_samples(const SharcApplicationIo &peer) const;
   [[nodiscard]] SharcSportLines external_serial_lines() const;
   [[nodiscard]] DacSerialPins dac_pins() const;
   [[nodiscard]] bool can_repeat_serial() const;
@@ -256,9 +272,12 @@ private:
   std::optional<unsigned int> dac_next_boundary_;
   std::uint64_t scheduled_dac_boundaries_{};
   bool dac_word_route_dirty_{true};
+  std::optional<TdmLink> tdm_link_;
+  std::uint64_t scheduled_sport_slots_{};
+  bool tdm_words_enabled_{};
+  bool tdm_word_route_dirty_{true};
   std::optional<PairedTdmFrame> paired_tdm_frame_;
   std::optional<DacHalfPlan> dac_half_plan_;
-  std::uint64_t tdm_words_{};
   std::uint64_t reference_serial_dispatches_{};
 };
 

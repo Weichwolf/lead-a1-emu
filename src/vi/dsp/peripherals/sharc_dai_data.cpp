@@ -149,16 +149,6 @@ void SharcDaiData::outputs(std::span<std::optional<bool>> result) const {
   std::copy_n(resolved_.begin(), count, result.begin());
 }
 
-std::optional<unsigned int> SharcDaiData::settled_source(unsigned int destination) const {
-  require_clock();
-  if (destination >= sharc_dai_data_destinations) {
-    throw std::out_of_range("Nonexistent SHARC DAI data destination");
-  }
-  const auto word = destination / fields;
-  if (staged_ || current_.pending[word]) { return {}; }
-  return selector(current_.routes[word], destination);
-}
-
 void SharcDaiData::source(unsigned int encoding, std::optional<bool> value) {
   if (staged_) { throw std::logic_error("SHARC DAI data source event during active instruction"); }
   if (!dynamic_source(encoding)) {
@@ -173,6 +163,18 @@ void SharcDaiData::source(unsigned int encoding, std::optional<bool> value) {
 std::uint64_t SharcDaiData::routed_destinations(unsigned int encoding) const {
   require_clock();
   return source_masks_.at(encoding);
+}
+
+bool SharcDaiData::routes_from(unsigned int destination, unsigned int encoding) const {
+  require_clock();
+  if (destination >= sharc_dai_data_destinations) {
+    throw std::out_of_range("SHARC DAI data destination");
+  }
+  const auto index = destination / fields;
+  const auto &pending = current_.pending[index];
+  return selector(current_.routes[index], destination) == encoding &&
+         (!pending || pending->half_periods < earliest_effect ||
+          selector(pending->target, destination) == encoding);
 }
 
 void SharcDaiData::advance(std::uint64_t half_periods) {

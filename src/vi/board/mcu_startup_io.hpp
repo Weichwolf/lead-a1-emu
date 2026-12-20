@@ -107,6 +107,10 @@ public:
     return dsp_devices_.front().application.scheduled_dac_boundaries();
   }
 
+  [[nodiscard]] std::uint64_t scheduled_sport_slots() const noexcept {
+    return dsp_devices_.front().application.scheduled_sport_slots();
+  }
+
   void queue_uart1_receive(MidiSerialTiming timing, std::span<const std::uint8_t> bytes);
 
   void bind_uart1_read(void *owner, Uart::ReceiveReadSink sink) noexcept {

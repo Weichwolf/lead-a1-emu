@@ -2,11 +2,13 @@
 #include "vi/board/board_trace.hpp"
 #include "vi/board/dac_serial.hpp"
 #include "vi/dsp/board/sharc_application_io.hpp"
+#include "vi/dsp/board/sharc_source_clock.hpp"
 #include "vi/dsp/memory/sharc_memory.hpp"
 #include "vi/dsp/memory/sharc_memory_bus.hpp"
 #include "vi/dsp/peripherals/sharc_boot.hpp"
 #include "vi/dsp/peripherals/sharc_clock.hpp"
 #include "vi/dsp/peripherals/sharc_control.hpp"
+#include "vi/dsp/peripherals/sharc_pcg.hpp"
 #include "vi/dsp/peripherals/sharc_spi.hpp"
 #include "vi/dsp/peripherals/sharc_spi_port.hpp"
 #include "vi/dsp/peripherals/sharc_sport.hpp"
@@ -541,7 +543,7 @@ void reject_dac_route_change(Transport &source,
   }
 }
 
-struct DacDmaCapture {
+struct SerialDmaCapture {
   struct Completion {
     std::uint64_t tick{};
     lead_a1::SharcMemoryMaster master{};
@@ -550,7 +552,7 @@ struct DacDmaCapture {
     bool operator==(const Completion &) const = default;
   };
 
-  std::array<Completion, 128> records{};
+  std::array<Completion, 512> records{};
   std::uint64_t tick{};
   std::size_t count{};
 
@@ -560,7 +562,7 @@ struct DacDmaCapture {
                           lead_a1::SharcMemoryMaster master,
                           const lead_a1::SharcMemoryRequest &request,
                           std::uint64_t value) noexcept {
-              auto &capture = *static_cast<DacDmaCapture *>(owner);
+              auto &capture = *static_cast<SerialDmaCapture *>(owner);
               if (capture.count == capture.records.size()) { std::terminate(); }
               capture.records[capture.count++] = {
                   .tick = capture.tick, .master = master, .request = request, .value = value};
@@ -587,8 +589,8 @@ void compare_dac_word_delivery(DacAttachment attachment) {
   Transport peer;
   Transport reference;
   Transport reference_peer;
-  DacDmaCapture dma;
-  DacDmaCapture reference_dma;
+  SerialDmaCapture dma;
+  SerialDmaCapture reference_dma;
   configure_links(source, peer, dma.sink(), true, attachment.phase);
   configure_links(reference, reference_peer, reference_dma.sink(), true, attachment.phase);
   DacComparison capture;
@@ -642,6 +644,190 @@ void compare_dac_word_delivery(DacAttachment attachment) {
                                  std::span(reference_dma.records).first(reference_dma.count)),
           "Direct DAC scheduling changed SPORT DMA completions");
   reject_dac_route_change(source, peer, capture, final_clock);
+}
+
+constexpr unsigned int tdm_test_count = 64;
+constexpr std::uint32_t tdm_test_ram = 0x80000;
+
+struct TdmTestSample {
+  unsigned int lane;
+  unsigned int slot;
+};
+
+std::uint32_t tdm_test_word(bool first, TdmTestSample sample) {
+  const auto pattern = first ? stereo_words[sample.lane] : ~stereo_words[sample.lane];
+  return pattern ^ sample.slot;
+}
+
+void configure_tdm_ports(Transport &transport, bool first) {
+  constexpr std::uint32_t sport = 0xc00;
+  constexpr std::uint32_t indices = sport + 0x40;
+  constexpr std::uint32_t tx_dma32 = 0x021401f0;
+  constexpr std::uint32_t rx_dma32 = 0x001401f0;
+  constexpr std::uint32_t tdm_ab_12 = 0x800161;
+  constexpr auto tx_secondary = sport + 0x1a;
+  constexpr auto rx_secondary = sport + 0x1b;
+  constexpr auto rx_multichannel = sport + 0x17;
+  constexpr unsigned int frame_edge = 4;
+  constexpr std::uint32_t slots = 0xfff;
+  constexpr unsigned int channels = 4;
+  constexpr unsigned int lanes = 2;
+  transport.memory.map({.bank = 0,
+                        .halfwords = tdm_test_count * channels * 2,
+                        .name = "Owned bidirectional TDM RAM"});
+  for (auto channel = 0U; channel < channels; ++channel) {
+    const auto memory_base = tdm_test_ram + (channel * tdm_test_count);
+    const auto index_register = indices + (channel * 4U);
+    transport.store(index_register, memory_base);
+    transport.store(index_register + 1U, 1);
+    transport.store(index_register + 2U, tdm_test_count);
+    if (channel >= lanes) { continue; }
+    for (auto slot = 0U; slot < tdm_test_count; ++slot) {
+      transport.memory.write({.address = memory_base + slot},
+                             tdm_test_word(first, {.lane = channel, .slot = slot}));
+    }
+  }
+  transport.store(tx_secondary, frame_edge);
+  transport.store(rx_secondary, frame_edge);
+  transport.store(sport + 5U, slots);
+  transport.store(sport + 9U, slots);
+  transport.store(sport + 4U, tdm_ab_12);
+  transport.store(rx_multichannel, tdm_ab_12);
+  transport.store(sport, tx_dma32);
+  transport.store(sport + 1U, rx_dma32);
+}
+
+void configure_tdm_route(Transport &transport, bool first) {
+  constexpr unsigned int low = 126;
+  constexpr unsigned int clock_b = 57;
+  constexpr unsigned int frame_b = 59;
+  constexpr unsigned int tx_a = 20;
+  constexpr unsigned int tx_b = 21;
+  constexpr unsigned int data_low = 62;
+  constexpr std::uint32_t pin = 0x2460;
+  constexpr std::uint32_t enable = 0x2478;
+  constexpr std::uint32_t data = 0x2440;
+  constexpr std::uint32_t clock_register = 0x2430;
+  constexpr std::uint32_t frame_register = 0x2450;
+  constexpr std::uint32_t clock_routes = 0x252630c2;
+  constexpr std::uint32_t frame_routes = 0x2736b4e3;
+  constexpr unsigned int timing_bits = 5;
+  constexpr unsigned int data_bits = 6;
+  constexpr auto timing_mask = (1U << (2 * timing_bits)) - 1;
+  const auto clock = first ? 29U : 2U;
+  const auto frame = first ? 29U : 3U;
+  const auto input_a = first ? 0U : 8U;
+  const auto input_b = input_a + 1U;
+  transport.store(
+      pin, first ? pin_routes({low, low, clock_b, frame_b}) : pin_routes({tx_a, tx_b, low, low}));
+  transport.store(pin + 1U, pin_routes({low, low, low, low}));
+  transport.store(pin + 2U,
+                  first ? pin_routes({tx_a, tx_b, low, low}) : pin_routes({low, low, low, low}));
+  transport.store(enable, first ? enable_routes({0, 0, 1, 1, 0}) : enable_routes({1, 1, 0, 0, 0}));
+  transport.store(enable + 1U, first ? enable_routes({0, 0, 0, 1, 1}) : 0U);
+  transport.store(enable + 2U, 0);
+  transport.store(enable + 3U, 0);
+  transport.store(clock_register, (clock_routes & ~timing_mask) | clock | (clock << timing_bits));
+  transport.store(frame_register, (frame_routes & ~timing_mask) | frame | (frame << timing_bits));
+  // The firmware also selects these pads as data inputs to transmitting or
+  // inactive ports. Only SPORT1 reads them in this configuration.
+  transport.store(data,
+                  (1U << data_bits) | (input_a << (2 * data_bits)) | (input_b << (3 * data_bits)) |
+                      (8U << (4 * data_bits)));
+  transport.store(data + 1U, 9U | (data_low << data_bits) | (data_low << (2 * data_bits)));
+  configure_tdm_ports(transport, first);
+}
+
+unsigned int configure_tdm_clock(Transport &source) {
+  constexpr auto pcg_b_frame = 0x24c2U;
+  constexpr auto pcg_b_clock = 0x24c3U;
+  constexpr auto pulse_widths = 0x24c4U;
+  constexpr auto synchronizers = 0x24c5U;
+  constexpr auto enable_both = 0xc0000000U;
+  constexpr auto b_pulse = 1U << 16;
+  constexpr auto b_clock_pclk = 4U << 16;
+  // Deliver the enable on CCLK 45, after both source levels have advanced.
+  // The third PCLK and CLKIN rises then differ by four B bit periods.
+  source.store(pcg_b_clock, lead_a1::SharcTdmDividerPhase::pclk_cycles_per_bit);
+  source.store(pulse_widths, b_pulse);
+  source.store(synchronizers, b_clock_pclk);
+  constexpr auto alignment_clocks = 4U;
+  constexpr auto four_posted_stores = 48U;
+  source.application.advance(alignment_clocks);
+  source.store(pcg_b_frame, enable_both | lead_a1::SharcTdmDividerPhase::clkin_cycles_per_frame);
+  return four_posted_stores + alignment_clocks;
+}
+
+struct TdmPair {
+  static constexpr lead_a1::SharcClockRatio ratio{.numerator = 18, .denominator = 1};
+  Transport first{ratio};
+  Transport second{ratio};
+  SerialDmaCapture first_dma;
+  SerialDmaCapture second_dma;
+
+  TdmPair() {
+    second.application.advance(configure_tdm_clock(first));
+    configure_tdm_route(first, true);
+    configure_tdm_route(second, false);
+    first.application.start_serial_dma(first.control, first.spi, {}, first_dma.sink());
+    second.application.start_serial_dma(second.control, second.spi, {}, second_dma.sink());
+  }
+
+  void step(lead_a1::SharcApplicationIo::SerialPeer sink, std::uint64_t clock) {
+    first_dma.tick = clock;
+    second_dma.tick = clock;
+    step_dac_serial(first, second, sink, clock);
+  }
+};
+
+void compare_tdm_word_links() {
+  TdmPair candidate;
+  TdmPair reference;
+  const lead_a1::SharcApplicationIo::SerialPeer words{.owner = nullptr,
+                                                      .observe = DacComparison::peer};
+  const lead_a1::SharcApplicationIo::SerialPeer pins{
+      .owner = nullptr,
+      .observe = DacComparison::peer,
+      .trace = {.observe = [](void *, const lead_a1::BoardTraceEvent &) noexcept {}}};
+  constexpr auto scenario_clocks = 4U * lead_a1::SharcTdmClockPhase::clocks_per_frame;
+  constexpr auto slots = 36U;
+  for (auto clock = 0U; clock < scenario_clocks; ++clock) {
+    candidate.step(words, clock);
+    reference.step(pins, clock);
+  }
+  require(candidate.first.application.scheduled_sport_slots() >= slots &&
+              reference.first.application.scheduled_sport_slots() == 0,
+          "TDM links did not switch from the pin route on a frame deadline");
+  require(candidate.first_dma.records == reference.first_dma.records &&
+              candidate.first_dma.count == reference.first_dma.count &&
+              candidate.second_dma.records == reference.second_dma.records &&
+              candidate.second_dma.count == reference.second_dma.count,
+          "TDM word delivery changed ordered and timestamped SRAM DMA effects");
+  constexpr auto lanes = 2U;
+  for (auto lane = 0U; lane < lanes; ++lane) {
+    const auto address = tdm_test_ram + ((lanes + lane) * tdm_test_count);
+    for (auto slot = 0U; slot < slots; ++slot) {
+      require(candidate.first.memory.read({.address = address + slot}) ==
+                      tdm_test_word(false, {.lane = lane, .slot = slot}) &&
+                  candidate.second.memory.read({.address = address + slot}) ==
+                      tdm_test_word(true, {.lane = lane, .slot = slot}),
+              "Incorrect bidirectional TDM words in canonical SHARC SRAM");
+    }
+  }
+  constexpr auto dai_data_register = 0x2440U;
+  constexpr auto disconnect_inputs = 0x3efbefbeU;
+  candidate.second.post(dai_data_register, disconnect_inputs);
+  constexpr auto first_effect = scenario_clocks + 8;
+  for (auto clock = scenario_clocks; clock <= first_effect; ++clock) {
+    bool refused = false;
+    try {
+      candidate.step(words, clock);
+    } catch (const std::runtime_error &error) {
+      refused = std::string_view(error.what()) == "Unsupported SHARC TDM word link";
+    }
+    require(refused == (clock == first_effect),
+            "The TDM word link missed the first effect of a receiver-route change");
+  }
 }
 
 constexpr std::uint32_t sport01_base = 0xc00;
@@ -1002,6 +1188,7 @@ struct FullSerialEndpoints {
 
   [[nodiscard]] lead_a1::SharcApplicationIo::SerialPeer callbacks(TdmProbeMode mode) {
     const bool direct = mode != TdmProbeMode::wire;
+    const auto observe_pins = [](void *, const lead_a1::BoardTraceEvent &) noexcept {};
     return {.owner = this,
             .observe =
                 [](void *owner, lead_a1::SharcSportLines pins) {
@@ -1015,6 +1202,7 @@ struct FullSerialEndpoints {
                   }
                 },
             .observe_dac_word = direct ? word_dac : nullptr,
+            .trace = direct ? lead_a1::BoardTrace{} : lead_a1::BoardTrace{.observe = observe_pins},
             .word_transport = direct,
             .mcasp_clock =
                 [](void *owner, bool level, bool rising, bool frame_known) {
@@ -1107,7 +1295,7 @@ FullSerialResult replay_full_serial(TdmProbeMode mode,
   endpoints.dac.delivery.reserve(reserved_frames);
   advance_full_serial(first, peer, endpoints, mode, result, attach);
   result.stereo = std::move(endpoints.dac);
-  result.paired_words = first.application.direct_tdm_words();
+  result.paired_words = first.application.scheduled_sport_slots();
   result.pin_dispatches = first.application.reference_serial_dispatches();
   result.mcasp_words = endpoints.host.word_ends;
   constexpr lead_a1::MemoryAccess receive_level{.address = 0x101c, .size = 4};
@@ -1185,6 +1373,7 @@ int main() try {
       compare_dac_word_delivery({.clock = attach, .phase = phase});
     }
   }
+  compare_tdm_word_links();
   return 0;
 } catch (const std::exception &error) {
 

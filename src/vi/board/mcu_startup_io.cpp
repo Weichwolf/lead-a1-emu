@@ -239,7 +239,7 @@ std::uint64_t McuStartupIo::sharc_reference_serial_dispatches() const noexcept {
 }
 
 std::uint64_t McuStartupIo::direct_serial_words() const noexcept {
-  return dsp_devices_.front().application.direct_tdm_words();
+  return direct_serial_ ? scheduled_sport_slots() : 0;
 }
 
 std::uint64_t McuStartupIo::longest_paired_native_grant() const noexcept {

@@ -2027,8 +2027,11 @@ ID  State    Current evidence / remaining work
              reserve are pending qualification in Lead A1 #347.
              The normal macOS launch uses CoreAudio at 48 kHz for the main
              stereo pair on the default output. It prefills a bounded queue and
-             supplies silence during host underruns. The owned check verifies
-             DAC sample conversion, stereo order and underrun fill. The
+             supplies silence during host underruns. The authored tests
+             verify DAC conversion and stereo order at steady 64/128-frame
+             requests, variable 60/90-frame requests, queue backpressure,
+             wraparound and underrun recovery. A concurrent test passes
+             8,192 distinct stereo frames through the PCM queue. The
              default-device smoke check drains silent PCM on the MacBook
              Neo built-in stereo output. Live firmware playback and host
              MIDI qualification remain open.
@@ -2082,6 +2085,40 @@ ID  State    Current evidence / remaining work
              269.927 s after readiness. Shared render dispatches fall from
              28,797,015 to 28,051,146. Inter-SHARC and McASP dispatch
              elimination and the 4x requirement remain open.
+             The bidirectional SPORT0-to-SPORT1 TDM link advances at the
+             slot start, first falling sample and last sample. The
+             authored 12-slot replay compares both receive RAM banks and
+             every ordered DMA completion tick against the pin route.
+             It covers the firmware's redundant data selections on
+             transmitting and inactive ports and checks the first
+             possible effect of a posted receiver route change.
+             A separate original-firmware diagnostic
+             observes CCLK positions 0, 6 and 378 in the 384-CCLK slots
+             before readiness and during playback. The prepared-cache
+             macOS four-note diagnostic with local core compiler settings
+             executes 49,238 inter-SHARC word slots
+             through startup and 98,314 after readiness. All 8,192 stamped
+             DAC frames, 27 UART1 bytes and readiness match the reference.
+             Rendering takes 273.103 s (0.000624917x). Startup takes
+             349.620 s with concurrent build activity. Render reference
+             serial dispatches fall from 28,051,146 to 27,901,477. The
+             shared SPORT2/3 and McASP path still dispatches bit edges.
+             The workload matrix verifies idle silence and records the
+             word slot counts. Blofeld's SMF parser verifies the ordered
+             messages and cutoff of all eight exports at 48 and 44.1 kHz.
+             Blofeld 92f699f with its original Desktop 1.25 profile runs
+             the six single-channel exports on the same A18 Pro with
+             LLVM 19 Release and a zero-second tail. Cold AOT preparation
+             takes 559.145 s. Five warm replays per score match the full
+             stereo WAV and readiness. Idle produces 7,526 silent frames.
+             Median post-readiness factors with min–max are idle 8.079x
+             (7.986–8.303), single 8.082x (7.770–8.332), four-note 8.123x
+             (8.021–8.283), sustain 12.095x (11.988–12.307), voice pressure
+             8.105x (8.093–12.158) and MIDI stress 13.935x (12.212–16.252).
+             The short captures include the renderer's host polling time.
+             The shared four-note MIDI score gives a roughly 13,000x
+             throughput gap against the Lead A1 diagnostic above. Patches,
+             voice allocation and MIDI transport are instrument-specific.
              On macOS, ORC links the prepared SHARC objects through one
              materialization worker. The link-only check resolves all 423
              objects from the image that exhausted the SHARC worker's stack

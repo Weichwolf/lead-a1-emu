@@ -94,7 +94,8 @@ def verify_fixture_capture():
               "UART1 read byte 144\nUART1 read byte 60\nUART1 read byte 111\n"
               "Captured 3 stamped DAC frames with 3 original UART1 reads in 0.1 s after readiness\n"
               "Workload fixture pcm_seconds=6.25e-05 startup_seconds=1 realtime_factor=0.000625\n"
-              "SHARC reference serial dispatches startup=11 render=22\n")
+              "SHARC reference serial dispatches startup=11 render=22\n"
+              "Scheduled inter-SHARC TDM slots startup=33 render=44\n")
     with tempfile.TemporaryDirectory() as directory:
         dac, log = Path(directory) / "fixture.dac", Path(directory) / "fixture.log"
         dac.write_bytes(records)
@@ -103,6 +104,7 @@ def verify_fixture_capture():
         assert result["nonzero_frames_by_pair"] == [1, 0]
         assert result["realtime_factor"] == 0.000625
         assert result["sharc_reference_serial_dispatches"] == {"startup": 11, "render": 22}
+        assert result["scheduled_sharc_tdm_slots"] == {"startup": 33, "render": 44}
         for data, text in ((records[:-1], output), (records[:24] * 3, output),
                            (records, output.replace("byte 60", "byte 61"))):
             dac.write_bytes(data)
@@ -112,6 +114,20 @@ def verify_fixture_capture():
             except ValueError:
                 continue
             raise AssertionError("Invalid fixture capture was accepted")
+
+        idle = Workload("idle", 3, ())
+        silence = b"".join(struct.pack("<Q4I", at, 0, 0, 0, 0) for at in (100, 9600, 19100))
+        idle_log = output.replace("UART1 read byte 144\nUART1 read byte 60\nUART1 read byte 111\n", "")
+        log.write_text(idle_log.replace("with 3 original", "with 0 original").replace("fixture", "idle"))
+        dac.write_bytes(silence)
+        assert verify_capture(idle, dac, log)["nonzero_frames_by_pair"] == [0, 0]
+        dac.write_bytes(records)
+        try:
+            verify_capture(idle, dac, log)
+        except ValueError as error:
+            assert "expected silence" in str(error)
+        else:
+            raise AssertionError("Audible idle fixture was accepted")
 
 
 def main(binary):

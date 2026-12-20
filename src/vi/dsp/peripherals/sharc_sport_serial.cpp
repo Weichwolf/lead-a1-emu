@@ -30,10 +30,6 @@ bool left_justified(const SharcSportState &state) {
   return !tdm(state) && (effective(state)[0] & format) == format;
 }
 
-bool rising_sample(const SharcSportState &state) {
-  return left_justified(state) || (effective(state)[0] & sample_rising) != 0;
-}
-
 bool least_significant_first(const SharcSportState &state) {
   constexpr std::uint32_t lsb_first = 8;
   return !left_justified(state) && (effective(state)[0] & lsb_first) != 0;
@@ -161,14 +157,16 @@ void start_word(SharcSportState &state, const DmaStates &dma, Actions &actions) 
   }
 }
 
-void drive_data(SharcSportState &state) {
+void drive(SharcSportState &state, const DmaStates &dma, Actions &actions) {
+  if (state.pending_frame == 0) { start_frame(state); }
+  if (state.frame_active && !state.word_active) { start_word(state, dma, actions); }
   if (!state.word_active) {
     state.signals.enable.fill(std::nullopt);
     if (left_justified(state)) { state.signals.data.fill(std::nullopt); }
     return;
   }
   const auto index = least_significant_first(state) ? state.bit : length(state) - state.bit - 1;
-  for (unsigned int channel = 0; channel < state.shift.size(); ++channel) {
+  for (unsigned int channel = 0; channel < dma.size(); ++channel) {
     const bool active = channel_ready(state, channel) && state.word_selected;
     state.signals.enable[channel] = active;
     state.signals.data[channel] =
@@ -176,10 +174,10 @@ void drive_data(SharcSportState &state) {
   }
 }
 
-void drive(SharcSportState &state, const DmaStates &dma, Actions &actions) {
-  if (state.pending_frame == 0) { start_frame(state); }
-  if (state.frame_active && !state.word_active) { start_word(state, dma, actions); }
-  drive_data(state);
+unsigned int tdm_slots(const SharcSportState &state) {
+  constexpr unsigned int slot_mask = 127;
+  constexpr unsigned int slots_shift = 5;
+  return ((effective(state)[2] >> slots_shift) & slot_mask) + 1;
 }
 
 void finish_word(SharcSportState &state) {
@@ -187,11 +185,8 @@ void finish_word(SharcSportState &state) {
   state.word_selected = false;
   state.bit = 0;
   if (tdm(state)) {
-    constexpr unsigned int slot_mask = 127;
-    constexpr unsigned int slots_shift = 5;
-    const auto slots = ((effective(state)[2] >> slots_shift) & slot_mask) + 1;
     ++state.slot;
-    if (state.slot == slots) {
+    if (state.slot == tdm_slots(state)) {
       state.slot = 0;
       state.frame_active = false;
     }
@@ -255,17 +250,6 @@ void sample(SharcSportState &state, const DmaStates &dma, Actions &actions) {
   if (state.bit == length(state)) { complete_word(state, dma, actions); }
 }
 
-constexpr unsigned int direct_word_bits = 32;
-
-void require_direct_word(const SharcSportState &state) {
-  require_mode(state);
-  if ((!tdm(state) && !left_justified(state)) || length(state) != direct_word_bits ||
-      least_significant_first(state) || !serial_ready(state) || state.frame_edge ||
-      state.pending_frame || state.bit != 0) {
-    throw std::runtime_error("Unqualified SPORT word boundary");
-  }
-}
-
 }
 
 std::array<std::uint32_t, 3> effective(const SharcSportState &state) {
@@ -293,6 +277,23 @@ bool stereo32_transmitter(const SharcSportState &state) {
          channel_ready(state, 0) && channel_ready(state, 1);
 }
 
+std::optional<SharcTdmWordMode> tdm32_mode(const SharcSportState &state) {
+  constexpr unsigned int word_bits = 32;
+  const auto control = effective(state)[0];
+  if (!tdm(state) || length(state) != word_bits || frame_delay(state) != 0 ||
+      least_significant_first(state) || (control & low_frame) != 0 || !serial_ready(state)) {
+    return {};
+  }
+  unsigned int channels{};
+  for (unsigned int channel = 0; channel < state.shift.size(); ++channel) {
+    if (channel_ready(state, channel)) { channels |= 1U << channel; }
+  }
+  return SharcTdmWordMode{.slots = tdm_slots(state),
+                          .channels = channels,
+                          .transmitting = transmit(state),
+                          .rising_sample = (control & sample_rising) != 0};
+}
+
 Actions stereo_word(SharcSportState &state, const DmaStates &dma, bool start) {
   require_mode(state);
   Actions actions{};
@@ -306,60 +307,35 @@ Actions stereo_word(SharcSportState &state, const DmaStates &dma, bool start) {
   return actions;
 }
 
-unsigned int length(const SharcSportState &state) {
-  constexpr unsigned int shift = 4;
-  constexpr unsigned int mask = 31;
-  return ((effective(state)[0] >> shift) & mask) + 1;
-}
-
-Actions start_serial_word(SharcSportState &state,
-                          bool starts_frame,
-                          bool level,
-                          const DmaStates &dma,
-                          SharcSport::SerialWord &words) {
-  require_direct_word(state);
-  if (state.word_active || state.frame_active == starts_frame) {
-    throw std::runtime_error("SPORT word start is out of sequence");
+Actions start_tdm_slot(SharcSportState &state, const DmaStates &dma, bool frame_start) {
+  require_mode(state);
+  if (state.word_active || state.frame_active == frame_start || state.pending_frame) {
+    throw std::logic_error("Unexpected SPORT TDM slot start");
   }
-  if (starts_frame) { start_frame(state); }
-  state.lines = {.clock = !rising_sample(state), .frame = level};
+  if (frame_start) { start_frame(state); }
   Actions actions{};
   start_word(state, dma, actions);
-  if (transmit(state)) {
-    drive_data(state);
-    for (unsigned int lane = 0; lane < words.size(); ++lane) {
-      if (state.signals.enable[lane] == true) { words[lane] = state.shift[lane]; }
-    }
-  }
   return actions;
 }
 
-Actions finish_serial_word(SharcSportState &state,
-                           bool level,
-                           const SharcSport::SerialWord &received,
-                           const DmaStates &dma) {
-  require_direct_word(state);
-  if (!state.word_active) { throw std::runtime_error("SPORT completion has no open word"); }
-  state.lines = {.clock = rising_sample(state), .frame = level};
-  if (transmit(state)) {
-    if (std::ranges::any_of(received, [](const auto &word) { return word.has_value(); })) {
-      throw std::runtime_error("SPORT transmitter received data for its word");
-    }
-    state.bit = direct_word_bits - 1;
-    drive_data(state);
-  } else {
-    for (unsigned int lane = 0; lane < received.size(); ++lane) {
-      const auto word = received[lane];
-      if (word) { state.lines.data[lane] = (*word & 1U) != 0; }
-      if (state.word_selected && channel_ready(state, lane)) {
-        if (!word) { throw std::runtime_error("Unknown selected SPORT receive word"); }
-        state.shift[lane] = *word;
-      }
-    }
+Actions finish_tdm_slot(SharcSportState &state, const DmaStates &dma, const SharcTdmWords &words) {
+  require_mode(state);
+  if (!state.word_active) { throw std::logic_error("Unexpected SPORT TDM slot completion"); }
+  for (unsigned int channel = 0; channel < words.size(); ++channel) {
+    if (transmit(state) || !state.word_selected || !channel_ready(state, channel)) { continue; }
+    const auto word = words[channel];
+    if (!word) { throw std::runtime_error("Missing selected SPORT receive word"); }
+    state.shift[channel] = *word;
   }
   Actions actions{};
   complete_word(state, dma, actions);
   return actions;
+}
+
+unsigned int length(const SharcSportState &state) {
+  constexpr unsigned int shift = 4;
+  constexpr unsigned int mask = 31;
+  return ((effective(state)[0] >> shift) & mask) + 1;
 }
 
 std::uint32_t buffer_status(const DmaStates &dma) {
@@ -443,7 +419,8 @@ Actions wire(SharcSportState &state, const SharcSportLines &lines, const DmaStat
     if (state.pending_frame == 0) { drive(state, dma, actions); }
   }
   if (!before.clock || before.clock == lines.clock) { return actions; }
-  const bool sampling = *lines.clock == rising_sample(state);
+  const bool rising_sample = stereo || (control[0] & sample_rising) != 0;
+  const bool sampling = *lines.clock == rising_sample;
   if (sampling) {
     sample(state, dma, actions);
   } else if (transmit(state)) {

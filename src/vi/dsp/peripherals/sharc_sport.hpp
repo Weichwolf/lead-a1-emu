@@ -40,6 +40,15 @@ struct SharcStereoWordEvent {
   std::array<std::uint32_t, 2> words{};
 };
 
+struct SharcTdmWordMode {
+  unsigned int slots;
+  unsigned int channels;
+  bool transmitting;
+  bool rising_sample;
+};
+
+using SharcTdmWords = std::array<std::optional<std::uint32_t>, 2>;
+
 struct SharcSportState {
   // HWR B-4..9 family reset reference, not identified Nord board reset pins.
   std::array<std::uint32_t, 3> control{}; // SPCTL,SPCTLN,SPMCTL raw RW bits.
@@ -91,8 +100,7 @@ public:
   [[nodiscard]] bool flush_pending() const;
   [[nodiscard]] bool transmits() const;
   [[nodiscard]] bool serial_disabled() const;
-
-  [[nodiscard]] bool direct_word_controls_settled() const { return controls_settled(); }
+  [[nodiscard]] unsigned int receive_data_channels() const;
 
   [[nodiscard]] std::optional<bool> serial_clock_level() const { return current_.lines.clock; }
 
@@ -114,10 +122,9 @@ public:
                                                                      bool synchronize);
   [[nodiscard]] bool stereo32_settled() const;
   [[nodiscard]] SharcStereoWordEvent advance_stereo32(bool high, bool start);
-  using SerialWord = std::array<std::optional<std::uint32_t>, 2>;
-  // The route owner schedules the drive and terminal sample separately.
-  [[nodiscard]] SerialWord start_serial_word(bool starts_frame, bool frame_level);
-  void finish_serial_word(bool frame_level, const SerialWord &received = {});
+  [[nodiscard]] std::optional<SharcTdmWordMode> tdm32_mode() const;
+  [[nodiscard]] SharcTdmWords begin_tdm_slot(bool frame_start);
+  void complete_tdm_slot(const SharcTdmWords &words = {});
   [[nodiscard]] std::uint64_t read(MemoryAccess access) override;
   void write(MemoryAccess access, std::uint64_t value) override;
   void begin_instruction() override;
@@ -125,8 +132,8 @@ public:
   void abort_instruction() noexcept override;
 
 private:
-  [[nodiscard]] bool controls_settled() const;
   void idle() const;
+  [[nodiscard]] bool controls_settled() const;
   void apply_serial_actions(SharcSportState &next,
                             std::span<const sport_detail::Action, 2> actions);
   void require_clock() const;
