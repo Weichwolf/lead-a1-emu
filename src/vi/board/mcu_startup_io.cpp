@@ -307,8 +307,10 @@ bool McuStartupIo::sharc_window_source(unsigned int source) const noexcept {
 }
 
 bool McuStartupIo::word_serial_fence(unsigned int source) const noexcept {
-  return word_serial_cursor_ && (source == psc_event || source == spi_event ||
-                                 (source >= first_spi_dma_event && source <= sharc_serial_event));
+  // CS3 publishes directly into the SHARC PDAP queue serviced by serial DMA.
+  return word_serial_cursor_ &&
+         (source == psc_event || source == spi_event || source == cs3_event ||
+          (source >= first_spi_dma_event && source <= sharc_serial_event));
 }
 
 std::optional<std::uint64_t> McuStartupIo::next_arm_event_cycle() {

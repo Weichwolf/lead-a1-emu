@@ -2356,6 +2356,16 @@ ID  State    Current evidence / remaining work
              A separate typed run matches all 1,772,678 reference
              events and the complete 42,544,304-byte trace, including
              its header and cutoff record.
+             CS3 byte publication also bounds the direct serial forecast.
+             The fourth received byte can enable PDAP DMA before the
+             previously projected serial deadline. The Mac replay with
+             this boundary reproduces the complete trace and all 8,192
+             stamped PCM frames. It reaches readiness at tick 88,564,249,
+             admits 27 UART1 bytes and records zero legacy SPORT pad
+             dispatches and zero emitted native objects. With detailed
+             tracing enabled, startup takes 153.035 s and rendering takes
+             183.881 s for 0.170667 s of audio. The render still records
+             42,003,429 SHARC and 1,009,825 serial dispatches.
              Two fresh normal JACK launches repeat that readiness and
              process nine MIDI bytes each. In both runs, 2,424 nonzero
              original stereo DAC frames match JACK exactly, and the
