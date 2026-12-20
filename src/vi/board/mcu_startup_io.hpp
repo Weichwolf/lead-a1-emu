@@ -90,16 +90,18 @@ public:
 
   void bind_mcasp_dma(std::span<const armv5::Memory::Region> ram) noexcept;
   void bind_dac(void *owner, DacSink sink) noexcept;
+  [[nodiscard]] std::uint64_t direct_serial_words() const noexcept;
+  [[nodiscard]] std::uint64_t longest_paired_native_grant() const noexcept;
+
   void select_audio_clock(std::uint32_t sample_rate);
-  void select_sharc_execution(bool group_application, BoardTrace trace = {});
+  void
+  select_sharc_execution(bool group_application, BoardTrace trace = {}, bool direct_serial = false);
 
   [[nodiscard]] bool mcasp_streaming() const noexcept {
     return mcasp_rx_serviced_ && mcasp_tx_serviced_;
   }
 
-  [[nodiscard]] std::uint64_t sharc_reference_serial_dispatches() const noexcept {
-    return sharc_reference_serial_dispatches_;
-  }
+  [[nodiscard]] std::uint64_t sharc_reference_serial_dispatches() const noexcept;
 
   [[nodiscard]] std::uint64_t scheduled_dac_boundaries() const noexcept {
     return dsp_devices_.front().application.scheduled_dac_boundaries();
@@ -253,6 +255,10 @@ private:
   static void
   observe_dac_word(void *owner, const SharcStereoWordEvent &word, std::uint64_t timestamp) noexcept;
   void publish_dac(const DacSerialFrame &frame, std::uint64_t timestamp) const noexcept;
+  static void advance_mcasp_word_clock(void *owner, bool level, bool rising, bool frame_known);
+  static std::optional<std::uint32_t> start_mcasp_word(void *owner, bool starts_frame, bool frame);
+  static void finish_mcasp_word(void *owner, bool frame, std::optional<std::uint32_t> received);
+  static bool mcasp_word_clock_quiet(const void *owner);
   static void transfer_mcasp_dma(void *owner, const EdmaFifoFrame &request);
   [[nodiscard]] std::span<std::byte>
   mcasp_dma_memory(std::uint32_t address, std::size_t bytes, bool writing) const;
@@ -362,11 +368,15 @@ private:
   bool mcasp_tx_serviced_{};
   std::optional<SharcClockRatio> audio_clock_;
   std::optional<DspCadence> serial_cadence_;
-  std::uint64_t sharc_reference_serial_dispatches_{};
   std::uint64_t paired_grants_{};
+  std::uint64_t longest_native_grant_{};
   std::array<std::uint64_t, 2> paired_native_clocks_{};
   BoardTrace board_trace_{};
   bool group_sharc_application_{true};
+  bool direct_serial_{};
+  bool direct_dac_phase_{};
+  unsigned int mcasp_frame_words_{};
+
   DacSerial dac_;
   void *dac_owner_{};
   DacSink dac_sink_{};

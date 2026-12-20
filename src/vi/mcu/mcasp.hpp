@@ -27,6 +27,18 @@ public:
   };
 
   void sample_aclkx(std::optional<bool> input);
+
+  struct SerialControlWait {
+    unsigned int rising_edges{};
+    unsigned int following_samples{};
+    bool operator==(const SerialControlWait &) const = default;
+  };
+
+  [[nodiscard]] std::optional<SerialControlWait> serial_control_wait() const noexcept;
+  [[nodiscard]] bool tdm_released() const noexcept;
+  // The earlier serializer FIFO deadline is serviced before advancing the latch.
+  void advance_serial_controls(bool clock_level, SerialControlWait elapsed);
+
   // Certify a repeated sample that leaves the serializer and local FIFOs
   // unchanged. The board still owns DMA requests and interrupt publication.
   [[nodiscard]] std::optional<StableSerialOutput>
@@ -95,6 +107,7 @@ private:
   [[nodiscard]] std::optional<std::uint32_t> receive_fifo_input() const noexcept;
   [[nodiscard]] std::optional<bool> serial_output() const noexcept;
   [[nodiscard]] bool receives_current_slot() const noexcept;
+  void latch_serial_controls() noexcept;
   void start_serial_frame();
   void start_serial_word();
   void finish_serial_word(std::uint32_t received);

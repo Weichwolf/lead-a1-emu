@@ -43,7 +43,9 @@ flowchart LR
     Board -.-> PCM[Firmware PCM and host audio]
 ```
 
-Solid links show VM routing. Host MIDI and PCM integration remain open. Paired SPORT replay checks the bidirectional words staged by the original DSP programs. [Processor links](processor-links.txt) · [DSP roles](dsp-roles.txt)
+Solid links show VM routing. The headless Linux VM receives host MIDI and
+delivers firmware PCM through JACK. Paired SPORT replay checks the
+bidirectional words from the original DSP programs. [Processor links](processor-links.txt) · [DSP roles](dsp-roles.txt)
 
 The ARM drives the shared SPI bus through its original GPIO chip selects. Each transport keeps one SPI receiver across the 384-word boot DMA and the later loader transfers. Its registers, receive FIFO, DMA cursor and completion state belong to that receiver. The board schedules IOD0 grants when incoming SPI traffic or guest writes to the receiver registers make a word ready. The final grant commits the DMA write before the board publishes completion. The first completion starts the core through the supplied boot IRQ handoff. Later completions latch the maskable SPI source. During the finalizer's IDLE the scheduler parks the DSP and keeps servicing SPI and DMA. An eligible P1I wakes a parked DSP for its retained delay slot on the next ARM base cycle. The DMA bus and the core's normal-word and short-word views address the same SRAM cells. [SPI slave boot](spi-slave-boot.txt) · [SHARC memory views](sharc.txt)
 
@@ -75,9 +77,10 @@ Blofeld's `Coupling` and `PeerPort` are the reference for extending these
 windows. Blofeld publishes a timestamped prefix of effects, tests whether peer
 inputs remain valid, and rolls back an invalidated MCU window. Its DSP checks
 DMA, audio and timer crossings before granting further foreground work.
-The Lead A1 board submits up to 32 foreground CCLKs to each DSP owner
-and uses the earlier confirmed retirement boundary. The calendar fences
-visible FLAG, DMA and SPORT effects as well as the next ARM-visible event.
+The Lead A1 board caps each foreground grant at 512 CCLKs on the direct
+serial schedule and 32 CCLKs on the bit-level reference schedule. The
+calendar fences visible FLAG, DMA, SPORT and ARM events and uses the earlier
+confirmed retirement boundary from the two DSP owners.
 The VM owns the ARMv5 RAM backing used by the CPU, PRUs and McASP EDMA. Each
 SHARC owner executes against separate SRAM shared with its local DMA. The board journals eligible writes
 until it can commit both grants. An ARM exit before the last included event
@@ -85,16 +88,16 @@ or a shorter DSP retirement boundary restores both core snapshots and rolls
 back their uncommitted SRAM writes. Serial clocks keep their fractional phase.
 [Blofeld coupling](https://github.com/Weichwolf/blofeld-emu/blob/3317ffa3e7ce77ffafc198466adc6e056aa23306/src/vi/io/coupling.cpp) · [Lead A1 board](../src/vi/board/mcu_startup_io.cpp)
 
-For production serial I/O, schedule timestamped word and frame events from
-the configured clock and route. A peer transfer reads the producer's word at
-its DMA fetch boundary and delivers it to the consumer's independently owned
-RAM at the receive DMA boundary. A route to the DAC publishes the completed
-frame. Preserve firmware-visible counters, DMA arbitration, buffer status and
-interrupts, including earlier deadlines for IRQs, routing and contended RAM.
-Recalculate deadlines on clock and control changes. Unsupported production
-routes stop with execution context. Production acceptance requires an
-original replay with no individual bit-edge dispatch and correct PCM and
-guest-visible events. A separate pin and clock simulator is optional.
+The direct serial schedule projects word starts and final samples from the
+configured PCG edges and DAI routes. Each SPORT transmitter takes its word
+from its own DMA buffer and each receiver commits the completed word through
+its own DMA fabric. The McASP path keeps FIFO and control deadlines. The DAC
+receives timestamped stereo halves from SPORT2. A CS3 strobe resolves the
+shared pad enables from the sampled SPORT state before publishing a PDAP byte.
+Clock, routing, IRQ and RAM changes bound the open grant. Unsupported
+production routes stop with execution context. Production acceptance
+requires matching PCM and ordered guest-visible events from an original
+replay with zero legacy bit-edge dispatches.
 
 Bind PM instruction fetch, PM data and DM with their own address and access
 rules. Map shared physical banks to the same storage and give disjoint banks

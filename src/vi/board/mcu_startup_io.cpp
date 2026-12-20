@@ -223,8 +223,27 @@ void McuStartupIo::bind_mcasp_dma(std::span<const armv5::Memory::Region> ram) no
 
 void McuStartupIo::bind_dac(void *owner, DacSink sink) noexcept {
   dac_ = {};
+  direct_dac_phase_ = false;
+  if (direct_serial_ && sink != nullptr) {
+    if (const auto phase = dsp_devices_.front().application.dac_partial_phase()) {
+      dac_.synchronize_half(*phase);
+      direct_dac_phase_ = true;
+    }
+  }
   dac_owner_ = owner;
   dac_sink_ = sink;
+}
+
+std::uint64_t McuStartupIo::sharc_reference_serial_dispatches() const noexcept {
+  return dsp_devices_.front().application.reference_serial_dispatches();
+}
+
+std::uint64_t McuStartupIo::direct_serial_words() const noexcept {
+  return direct_serial_ ? scheduled_sport_slots() : 0;
+}
+
+std::uint64_t McuStartupIo::longest_paired_native_grant() const noexcept {
+  return longest_native_grant_;
 }
 
 void McuStartupIo::select_audio_clock(std::uint32_t sample_rate) {
@@ -255,11 +274,14 @@ SharcMemoryBus::CompletionTrace McuStartupIo::Dsp::DmaTrace::completions() noexc
           }};
 }
 
-void McuStartupIo::select_sharc_execution(bool group_application, BoardTrace trace) {
+void McuStartupIo::select_sharc_execution(bool group_application,
+                                          BoardTrace trace,
+                                          bool direct_serial) {
   if (arm_cycles_ != 0 || scheduler_.state().active) {
     throw std::logic_error("Select SHARC execution and tracing before board execution");
   }
   group_sharc_application_ = group_application;
+  direct_serial_ = direct_serial;
   board_trace_ = trace;
   for (std::size_t index = 0; index < dsp_devices_.size(); ++index) {
     auto &dsp = dsp_devices_[index];
@@ -781,7 +803,6 @@ void McuStartupIo::dispatch_sharc_serial(BoardEvent event) try {
   if (board_trace_.observe != nullptr) {
     for (auto &dsp : dsp_devices_) { dsp.dma_trace.tick = event.timestamp; }
   }
-  ++sharc_reference_serial_dispatches_;
   first.application.advance_serial_with(second.application, serial_peer(), event.timestamp);
   service_mcasp();
   if (audio_clock_ && !serial_cadence_) { serial_cadence_.emplace(*audio_clock_); }
@@ -797,7 +818,9 @@ void McuStartupIo::dispatch_sharc_serial(BoardEvent event) try {
 }
 
 bool McuStartupIo::advance_quiet_sharc_serial(BoardEvent event, std::uint64_t horizon) try {
-  constexpr std::uint64_t maximum_serial_slice = 128;
+  constexpr std::uint64_t reference_serial_slice = 128;
+  constexpr std::uint64_t maximum_word_slice = 512;
+  const auto maximum_serial_slice = direct_serial_ ? maximum_word_slice : reference_serial_slice;
   constexpr auto counter_end = std::numeric_limits<std::uint64_t>::max();
   if (scheduler_.state().active || event.timestamp >= horizon || horizon == counter_end) {
     return false;
@@ -883,7 +906,10 @@ McuStartupIo::SharcPairLimit McuStartupIo::limit_sharc_pair_on_calendar(std::uin
 
 std::optional<McuStartupIo::SharcPairWindow>
 McuStartupIo::plan_sharc_application_pair(std::uint64_t before) {
-  constexpr std::uint64_t maximum_application_slice = 32;
+  constexpr std::uint64_t reference_application_slice = 32;
+  constexpr std::uint64_t maximum_word_slice = 512;
+  const auto maximum_application_slice =
+      direct_serial_ ? maximum_word_slice : reference_application_slice;
   if (dsps_ == nullptr || !serial_cadence_ || scheduler_.state().active ||
       before >= future_sharc_counter_limit) {
     return {};
@@ -1061,6 +1087,9 @@ void McuStartupIo::publish_sharc_pair(const PendingSharcPair &pair) {
   paired_native_clocks_[1] += pair.progress[1].clocks;
   paired_ram_packets_[0] += pair.progress[0].ram_packets;
   paired_ram_packets_[1] += pair.progress[1].ram_packets;
+  longest_native_grant_ = std::max({longest_native_grant_,
+                                    std::uint64_t{pair.progress[0].clocks},
+                                    std::uint64_t{pair.progress[1].clocks}});
   if (std::has_single_bit(++paired_grants_)) {
     std::clog << "Paired SHARC grants " << paired_grants_ << " at board clock " << before
               << ", native CCLK " << paired_native_clocks_[0] << ' ' << paired_native_clocks_[1]
@@ -1116,13 +1145,18 @@ McuStartupIo::PendingSharcPair McuStartupIo::run_application_grants(SharcPairWin
 }
 
 SharcApplicationIo::SerialPeer McuStartupIo::serial_peer() noexcept {
-  const bool reference_audio = board_trace_.observe != nullptr;
+  const bool reference_audio = !direct_serial_ && board_trace_.observe != nullptr;
   return {.owner = this,
           .observe = exchange_mcasp_serial,
           .observe_dac = dac_sink_ != nullptr && reference_audio ? sample_dac : nullptr,
           .observe_dac_word = dac_sink_ != nullptr && !reference_audio ? observe_dac_word : nullptr,
           .held_input = held_serial_input,
-          .trace = board_trace_};
+          .trace = board_trace_,
+          .word_transport = direct_serial_,
+          .mcasp_clock = advance_mcasp_word_clock,
+          .mcasp_word_start = start_mcasp_word,
+          .mcasp_word_finish = finish_mcasp_word,
+          .mcasp_quiet = mcasp_word_clock_quiet};
 }
 
 std::optional<SharcApplicationIo::HeldSerialInput> McuStartupIo::held_serial_input(
@@ -1169,6 +1203,56 @@ void McuStartupIo::sample_dac(void *owner, DacSerialPins pins, std::uint64_t tim
   }
 }
 
+void McuStartupIo::advance_mcasp_word_clock(void *owner,
+                                            bool level,
+                                            bool rising,
+                                            bool /*frame_known*/) {
+  auto &board = *static_cast<McuStartupIo *>(owner);
+  auto &mcasp = board.mcasp1_;
+  if (mcasp.serial_fifo_service_pending()) { mcasp.service_serial_fifos(); }
+  Mcasp::SerialControlWait elapsed{};
+  if (const auto wait = mcasp.serial_control_wait()) {
+    if (wait->rising_edges != 0) {
+      elapsed.rising_edges = static_cast<unsigned int>(rising);
+    } else {
+      elapsed.following_samples = 1;
+    }
+  }
+  mcasp.advance_serial_controls(level, elapsed);
+}
+
+std::optional<std::uint32_t>
+McuStartupIo::start_mcasp_word(void *owner, bool starts_frame, bool /*frame*/) {
+  auto &board = *static_cast<McuStartupIo *>(owner);
+  constexpr unsigned int slots = 12;
+  if (starts_frame) {
+    if (!board.mcasp1_.tdm_released()) { return {}; }
+    if (board.mcasp_frame_words_ != 0) {
+      throw std::runtime_error("McASP started a frame with outstanding words");
+    }
+    board.mcasp_frame_words_ = slots;
+  }
+  if (board.mcasp_frame_words_ == 0) { return {}; }
+  return board.mcasp1_.begin_tdm_word(starts_frame);
+}
+
+void McuStartupIo::finish_mcasp_word(void *owner,
+                                     bool /*frame*/,
+                                     std::optional<std::uint32_t> received) {
+  auto &board = *static_cast<McuStartupIo *>(owner);
+  if (board.mcasp_frame_words_ == 0) { return; }
+  board.mcasp1_.complete_tdm_word(received);
+  --board.mcasp_frame_words_;
+}
+
+bool McuStartupIo::mcasp_word_clock_quiet(const void *owner) {
+  const auto &board = *static_cast<const McuStartupIo *>(owner);
+  const auto &mcasp = board.mcasp1_;
+  return !mcasp.serial_control_wait() && !mcasp.serial_fifo_service_pending() &&
+         !mcasp.dma_requested(false) && !mcasp.dma_requested(true) &&
+         mcasp.interrupt_pending() == board.mcasp_irq_;
+}
+
 void McuStartupIo::observe_dac_word(void *owner,
                                     const SharcStereoWordEvent &word,
                                     std::uint64_t timestamp) noexcept {
@@ -1176,6 +1260,11 @@ void McuStartupIo::observe_dac_word(void *owner,
   switch (word.stage) {
     case SharcStereoWordEvent::Stage::synchronize: board.dac_.synchronize_half(word.high); break;
     case SharcStereoWordEvent::Stage::start:
+      if (board.direct_serial_ && !board.direct_dac_phase_) {
+        board.dac_.synchronize_half(word.high);
+        board.direct_dac_phase_ = true;
+        break;
+      }
       if (const auto frame = board.dac_.begin_half(word.high)) {
         board.publish_dac(*frame, timestamp);
       }

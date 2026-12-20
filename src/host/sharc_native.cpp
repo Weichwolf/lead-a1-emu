@@ -29,6 +29,9 @@
 #include <llvm/Support/MemoryBufferRef.h>
 #include <llvm/Support/TargetSelect.h>
 #include <llvm/TargetParser/Triple.h>
+#include <llvm/Transforms/InstCombine/InstCombine.h>
+#include <llvm/Transforms/Scalar/EarlyCSE.h>
+#include <llvm/Transforms/Scalar/SROA.h>
 #include <memory>
 #include <sharc/core.hpp>
 #include <span>
@@ -50,7 +53,14 @@ template <class T> T unwrap(llvm::Expected<T> result) {
   return std::move(*result);
 }
 
-void optimize(llvm::Module &module, llvm::TargetMachine &machine) {
+constexpr std::string_view optimized_pipeline = "sharc-exact-streamed-o3-v1";
+constexpr std::string_view scalar_pipeline = "sharc-exact-streamed-scalar-v1";
+
+bool uses_scalar_pipeline(const llvm::Triple &target) {
+  return target.isOSLinux() && target.getArch() == llvm::Triple::x86_64;
+}
+
+void optimize(llvm::Module &module, llvm::TargetMachine &machine, bool use_scalar_pipeline) {
   llvm::LoopAnalysisManager loops;
   llvm::FunctionAnalysisManager functions;
   llvm::CGSCCAnalysisManager calls;
@@ -61,7 +71,16 @@ void optimize(llvm::Module &module, llvm::TargetMachine &machine) {
   passes.registerFunctionAnalyses(functions);
   passes.registerLoopAnalyses(loops);
   passes.crossRegisterProxies(loops, functions, calls, modules);
-  auto pipeline = passes.buildPerModuleDefaultPipeline(llvm::OptimizationLevel::O3);
+  auto pipeline = use_scalar_pipeline
+                      ? passes.buildO0DefaultPipeline(llvm::OptimizationLevel::O0)
+                      : passes.buildPerModuleDefaultPipeline(llvm::OptimizationLevel::O3);
+  if (use_scalar_pipeline) {
+    llvm::FunctionPassManager scalars;
+    scalars.addPass(llvm::SROAPass(llvm::SROAOptions::PreserveCFG));
+    scalars.addPass(llvm::InstCombinePass());
+    scalars.addPass(llvm::EarlyCSEPass());
+    pipeline.addPass(llvm::createModuleToFunctionPassAdaptor(std::move(scalars)));
+  }
   pipeline.run(module, modules);
 }
 
@@ -70,7 +89,11 @@ llvm::orc::JITTargetMachineBuilder configure_target() {
       !llvm::InitializeNativeTarget() && !llvm::InitializeNativeTargetAsmPrinter();
   if (!native_ready) { throw std::runtime_error("LLVM native target initialization failed"); }
   auto target = unwrap(llvm::orc::JITTargetMachineBuilder::detectHost());
-  target.setCodeGenOptLevel(llvm::CodeGenOptLevel::Aggressive);
+  // Large original SPORT units spend substantial startup time in LLVM
+  // optimization and register allocation on Linux x86-64.
+  target.setCodeGenOptLevel(uses_scalar_pipeline(target.getTargetTriple())
+                                ? llvm::CodeGenOptLevel::None
+                                : llvm::CodeGenOptLevel::Aggressive);
   return target;
 }
 
@@ -107,24 +130,29 @@ public:
   }
 
 private:
-  [[nodiscard]] detail::NativeObjectCache::Key key(std::string_view name) const {
+  [[nodiscard]] detail::NativeObjectCache::Key key(std::string_view name,
+                                                   std::string_view pipeline) const {
     return detail::native_object_key(
-        {.core = sharc::Core::compiler_identity(), .pipeline = "sharc-exact-streamed-o3-v1"},
-        target_,
-        name);
+        {.core = sharc::Core::compiler_identity(), .pipeline = pipeline}, target_, name);
   }
 
   static bool reuse(void *owner, std::string_view name) {
     auto &self = *static_cast<SharcObjects *>(owner);
     const auto &cache = detail::native_object_cache(detail::NativeObjectCore::sharc);
     if (!cache.enabled()) { return false; }
-    auto object = cache.load(self.key(name));
-    if (!object || !has_text_export(*object,
-                                    self.target_.getTargetTriple().getArch(),
-                                    self.jit_->mangle(name))) {
+    return self.reuse_cached(cache, name, optimized_pipeline) ||
+           (self.use_scalar_pipeline_ && self.reuse_cached(cache, name, scalar_pipeline));
+  }
+
+  [[nodiscard]] bool reuse_cached(const detail::NativeObjectCache &cache,
+                                  std::string_view name,
+                                  std::string_view pipeline) {
+    auto object = cache.load(key(name, pipeline));
+    if (!object ||
+        !has_text_export(*object, target_.getTargetTriple().getArch(), jit_->mangle(name))) {
       return false;
     }
-    if (auto error = self.jit_->addObjectFile(std::move(object))) {
+    if (auto error = jit_->addObjectFile(std::move(object))) {
       llvm::consumeError(std::move(error));
       return false;
     }
@@ -142,11 +170,14 @@ private:
     if (entry == nullptr || entry->isDeclaration() || !entry->hasPrefixData()) {
       throw std::runtime_error("Missing native SHARC entry or prefix: " + std::string(name));
     }
-    optimize(*module, *self.machine_);
+    optimize(*module, *self.machine_, self.use_scalar_pipeline_);
     auto &compile = self.jit_->getIRCompileLayer().getCompiler();
     auto object = unwrap(compile(*module));
     const auto &cache = detail::native_object_cache(detail::NativeObjectCore::sharc);
-    if (cache.enabled()) { cache.store(self.key(name), *object); }
+    if (cache.enabled()) {
+      const auto pipeline = self.use_scalar_pipeline_ ? scalar_pipeline : optimized_pipeline;
+      cache.store(self.key(name, pipeline), *object);
+    }
     check(self.jit_->addObjectFile(std::move(object)));
     detail::release_compiler_heap();
   }
@@ -164,6 +195,7 @@ private:
   }
 
   llvm::orc::JITTargetMachineBuilder target_{configure_target()};
+  const bool use_scalar_pipeline_{uses_scalar_pipeline(target_.getTargetTriple())};
   std::unique_ptr<llvm::TargetMachine> machine_{unwrap(target_.createTargetMachine())};
   // Dispatch dependent Mach-O objects off the SHARC owner's stack. The
   // single materialization worker queues further dependencies during linking.

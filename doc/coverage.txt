@@ -2183,18 +2183,41 @@ ID  State    Current evidence / remaining work
              and IRQs it drops from 1332.74 to 484.96 ns/output. The board
              fixture checks that a native load sees DMA, a subsequent load
              sees the journaled store, and discard restores the bank.
-             Finite bank binding and word/frame scheduling still need
-             original-workload throughput evidence. The current serial
-             calendar still dispatches bit edges. The production acceptance
-             run must finish with zero bit-edge dispatches.
+             The bit-level calendar supplies a comparison for the direct
+             word and frame schedule. Sustained workloads still need
+             throughput and event qualification.
              CS3 byte deadlines now deliver directly into PDAP's receive
              group. The fixture checks the configured route, the rejected
-             byte and the literal packed FIFO word. The SPI board calendar
-             exchanges complete NOR and SHARC characters at their deadlines.
+             byte and the literal packed FIFO word using SPORT3's output
+             enables for the strobes. Admission resolves those enables
+             from the current sampled SPORT controls before driving the
+             pads. The SPI board calendar exchanges complete NOR and SHARC
+             characters at their deadlines.
              The checked SHARC fixture covers transmit ownership, 16-bit
              receive timing and assembly of a 32-bit word. The original SPI
-             workload still needs qualification. SPORT, McASP and DAC routing
-             still require direct word or frame events.
+             workload still needs qualification. The direct SPORT, McASP
+             and DAC word fixture checks FIFO and stamped audio output,
+             ordered RAM grants and a 371-CCLK quiet interval against the
+             bit-level reference. With the whole-word SRAM journal and
+             SHARC 96b0b76, the Linux VM reaches readiness at board tick
+             88,564,249, commits 27 UART1 bytes and matches 8,192 stamped
+             DAC frames. It processes 147,552 direct TDM slots with zero
+             legacy SPORT pad dispatches. The longest native DSP grant is
+             35 CCLK. Rendering takes 613.679 s, or 0.000278104x real time,
+             with detailed tracing disabled. The earlier Linux reference
+             takes 682.300 s.
+             The detailed journal run matches 147,551 complete four-lane
+             TDM slots and 1,772,678 ordered FLAG, boot DMA, application
+             DMA, UART and DAC effects through board tick 166,395,810.
+             The trace stops before the final slot completes. In the
+             render phase the calendar publishes 729,499 paired native
+             windows and discards 2,347,066.
+             Two normal headless launches of the same VM reach exact
+             readiness after restart and admit nine MIDI bytes each.
+             The 48 kHz JACK stream matches 2,419 and 2,416 nonzero stereo
+             DAC frames. First signal follows Note-on by 9.803 s and
+             8.192 s. The VM reports 15,072/15,076 and 14,631/14,635
+             underfilled callbacks during the respective checks.
              VM 6d919ba repeats the Slot A E4 note and release after
              restart on isolated 48 kHz JACK dummy servers. Its two
              launches match 2,418 and 2,419 nonzero stereo DAC frames.

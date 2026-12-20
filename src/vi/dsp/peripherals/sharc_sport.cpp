@@ -165,6 +165,16 @@ unsigned int SharcSport::receive_data_channels() const {
          receive_mask(current_.control, current_.control);
 }
 
+bool SharcSport::serial_disabled() const {
+  idle();
+  const auto disabled = [](const auto &control) {
+    return !sport_detail::enabled(control, 0) && !sport_detail::enabled(control, 1);
+  };
+  return disabled(current_.control) && std::ranges::all_of(current_.sampled, disabled) &&
+         !current_.frame_active && !current_.word_active && !current_.pending_frame &&
+         !flush_pending();
+}
+
 SharcSportSignals SharcSport::signals() const {
   require_clock();
   return sport_detail::outputs(current_);

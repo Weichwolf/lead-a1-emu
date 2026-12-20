@@ -12,6 +12,7 @@
 #include "vi/dsp/peripherals/sharc_spi.hpp"
 #include "vi/dsp/peripherals/sharc_spi_port.hpp"
 #include "vi/dsp/peripherals/sharc_sport.hpp"
+#include "vi/mcu/mcasp.hpp"
 #include "vi/memory.hpp"
 
 #include <algorithm>
@@ -27,6 +28,7 @@
 #include <span>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -92,27 +94,34 @@ struct Transport {
   }
 };
 
-void configure_stereo_transmitter(Transport &dsp, bool dac_uses_sport2) {
+struct StereoDmaSource {
+  std::uint32_t sport_base = 0xc00;
+  std::uint32_t ram = 0x80000;
+  bool vary_samples{};
+};
+
+void configure_stereo_transmitter(Transport &dsp, StereoDmaSource layout = {}) {
   constexpr unsigned int words = 512;
-  constexpr std::uint32_t ram = 0x80000;
-  constexpr std::uint32_t sport0a_index = 0xc40;
-  constexpr std::uint32_t sport0_control = 0xc00;
-  constexpr std::uint32_t sport2_control = 0x400;
-  const auto control = dac_uses_sport2 ? sport2_control : sport0_control;
+  constexpr std::uint32_t lane_a_index = 0x40;
   constexpr std::uint32_t stereo_32_tx_ab_dma = 0x031609f1;
-  dsp.memory.map({.bank = 0, .halfwords = words * 4, .name = "Owned stereo source"});
+  constexpr std::uint32_t bank_base = 0x80000;
+  const auto first_halfword = (layout.ram - bank_base) * 2;
+  dsp.memory.map({.bank = 0,
+                  .first_halfword = first_halfword,
+                  .halfwords = words * 4,
+                  .name = "Owned stereo source"});
   for (unsigned int lane = 0; lane < stereo_words.size(); ++lane) {
-    const auto source = ram + (lane * words);
-    const auto index = control + (sport0a_index - sport0_control) + (lane * 4U);
+    const auto source = layout.ram + (lane * words);
+    const auto index = layout.sport_base + lane_a_index + (lane * 4U);
     for (unsigned int word = 0; word < words; ++word) {
       dsp.memory.write({.address = source + word},
-                       stereo_words[lane] ^ (dac_uses_sport2 ? word : 0U));
+                       stereo_words[lane] ^ (layout.vary_samples ? word : 0U));
     }
     dsp.store(index, source);
     dsp.store(index + 1U, 1);
     dsp.store(index + 2U, words);
   }
-  dsp.store(control, stereo_32_tx_ab_dma);
+  dsp.store(layout.sport_base, stereo_32_tx_ab_dma);
 }
 
 void configure_links(Transport &source,
@@ -154,7 +163,11 @@ void configure_links(Transport &source,
   peer.store(dai_enable_first + 2U, 0);
   peer.store(dai_enable_first + 3U, 0);
 
-  configure_stereo_transmitter(source, dac_uses_sport2);
+  constexpr std::uint32_t sport2_control = 0x400;
+  const auto layout = dac_uses_sport2
+                          ? StereoDmaSource{.sport_base = sport2_control, .vary_samples = true}
+                          : StereoDmaSource{};
+  configure_stereo_transmitter(source, layout);
   constexpr std::uint32_t pcg_a_frame_control = 0x24c0;
   constexpr std::uint32_t pcg_a_clock_control = 0x24c1;
   constexpr std::uint32_t pcg_b_frame_control = 0x24c2;
@@ -817,9 +830,525 @@ void compare_tdm_word_links() {
   }
 }
 
+constexpr std::uint32_t sport01_base = 0xc00;
+constexpr std::uint32_t dai_clock_base = 0x2430;
+constexpr std::uint32_t dai_frame_base = 0x2450;
+constexpr std::uint32_t dai_data_base = 0x2440;
+constexpr std::uint32_t dai_pin_base = 0x2460;
+constexpr std::uint32_t dai_enable_base = 0x2478;
+
+constexpr std::uint32_t timing_routes(unsigned int source) {
+  constexpr unsigned int width = 5;
+  constexpr unsigned int low = 30;
+  return source | (source << width) | (source << (2 * width)) | (source << (3 * width)) |
+         (low << (4 * width)) | (low << (5 * width));
+}
+
+void setup_paired_tdm_route(Transport &first, Transport &peer) {
+  constexpr unsigned int low = 126;
+  constexpr unsigned int clock_b = 57;
+  constexpr unsigned int frame_b = 59;
+  constexpr unsigned int sport0a = 20;
+  constexpr unsigned int sport0b = 21;
+  constexpr unsigned int sport0a_enable = 10;
+  constexpr unsigned int sport0b_enable = 11;
+  first.store(dai_pin_base, pin_routes({low, low, clock_b, frame_b}));
+  first.store(dai_pin_base + 2, pin_routes({sport0a, sport0b, low, low}));
+  first.store(dai_enable_base, enable_routes({0, 0, 1, 1, 0}));
+  first.store(dai_enable_base + 1, enable_routes({0, 0, 0, sport0a_enable, sport0b_enable}));
+  peer.store(dai_pin_base, pin_routes({sport0a, sport0b, low, low}));
+  peer.store(dai_enable_base, enable_routes({sport0a_enable, sport0b_enable, 0, 0, 0}));
+  peer.store(dai_enable_base + 1, 0);
+  first.store(dai_data_base, enable_routes({0, 0, 0, 1, 0}));
+  peer.store(dai_data_base, enable_routes({0, 0, 8, 9, 0}));
+  constexpr unsigned int pcg_b = 29;
+  constexpr unsigned int pb03 = 2;
+  constexpr unsigned int pb04 = 3;
+  first.store(dai_clock_base, timing_routes(pcg_b));
+  first.store(dai_frame_base, timing_routes(pcg_b));
+  peer.store(dai_clock_base, timing_routes(pb03));
+  peer.store(dai_frame_base, timing_routes(pb04));
+}
+
+void configure_paired_tdm(Transport &transport, bool dma, std::uint32_t slots) {
+  constexpr std::uint32_t control_32 = 31U << 4;
+  constexpr std::uint32_t transmit = 1U << 25;
+  constexpr std::uint32_t multi_dual = 0x800001;
+  constexpr unsigned int slot_count_shift = 5;
+  const auto configuration = multi_dual | ((slots - 1) << slot_count_shift);
+  constexpr std::uint32_t tdm_edge_frame = 4;
+  constexpr std::uint32_t first_multi = sport01_base + 4;
+  constexpr std::uint32_t second_multi = sport01_base + 0x17;
+  constexpr std::uint32_t first_slots = sport01_base + 5;
+  constexpr std::uint32_t second_slots = sport01_base + 9;
+  constexpr std::uint32_t first_secondary = sport01_base + 0x1a;
+  constexpr std::uint32_t second_secondary = sport01_base + 0x1b;
+  constexpr std::uint32_t enable_lane_dma = (1U << 18) | (1U << 20);
+  const auto dma_control = dma ? enable_lane_dma : 0U;
+  transport.store(sport01_base, control_32 | transmit | dma_control);
+  transport.store(sport01_base + 1, control_32 | dma_control);
+  for (const auto reg : {first_multi, second_multi}) { transport.store(reg, configuration); }
+  for (const auto reg : {first_slots, second_slots}) { transport.store(reg, 1); }
+  for (const auto reg : {first_secondary, second_secondary}) {
+    transport.store(reg, tdm_edge_frame);
+  }
+}
+
+struct TdmDmaCapture {
+  struct Grant {
+    std::uint32_t address{};
+    std::uint32_t value{};
+    std::uint32_t tick{};
+    bool operator==(const Grant &) const = default;
+  };
+
+  std::array<Grant, 64> writes{};
+  std::array<Grant, 64> reads{};
+  std::size_t count{};
+  std::size_t read_count{};
+  std::uint32_t now{};
+  bool invalid{};
+
+  [[nodiscard]] lead_a1::SharcMemoryBus::CompletionTrace completions() {
+    return {.owner = this,
+            .observe = [](void *context,
+                          lead_a1::SharcMemoryMaster master,
+                          const lead_a1::SharcMemoryRequest &access,
+                          std::uint64_t value) noexcept {
+              auto &capture = *static_cast<TdmDmaCapture *>(context);
+              const Grant grant{.address = access.access.address,
+                                .value = static_cast<std::uint32_t>(value),
+                                .tick = capture.now};
+              if (master == lead_a1::SharcMemoryMaster::io0) {
+                if (access.kind == lead_a1::AccessKind::write &&
+                    capture.count < capture.writes.size()) {
+                  capture.writes[capture.count++] = grant;
+                  return;
+                }
+                if (access.kind == lead_a1::AccessKind::read &&
+                    capture.read_count < capture.reads.size()) {
+                  capture.reads[capture.read_count++] = grant;
+                  return;
+                }
+              }
+              capture.invalid = true;
+            }};
+  }
+};
+
+constexpr std::array tx_dma_address{0x80010U, 0x80018U};
+constexpr std::array rx_dma_address{0x80020U, 0x80028U};
+constexpr std::array tx_dma_index{sport01_base + 0x40, sport01_base + 0x44};
+constexpr std::array rx_dma_index{sport01_base + 0x48, sport01_base + 0x4c};
+constexpr std::array tx_first_dma{0x56792abbU, 0xd3456879U};
+constexpr std::array tx_peer_dma{0xd63c8190U, 0x9dd0f518U};
+
+void arm_paired_dma(Transport &transport, std::array<std::uint32_t, 2> words) {
+  constexpr std::uint32_t slots = 12;
+  constexpr std::uint32_t frames = 8;
+  configure_paired_tdm(transport, true, slots);
+  constexpr unsigned int halfwords = 100;
+  transport.memory.map({.bank = 0, .halfwords = halfwords, .name = "Owned paired DMA words"});
+  for (std::size_t lane = 0; lane < words.size(); ++lane) {
+    for (std::uint32_t frame = 0; frame < frames; ++frame) {
+      transport.memory.write({.address = tx_dma_address[lane] + frame}, words[lane]);
+      transport.memory.write({.address = rx_dma_address[lane] + frame}, 0);
+    }
+    transport.store(tx_dma_index[lane], tx_dma_address[lane]);
+    transport.store(rx_dma_index[lane], rx_dma_address[lane]);
+    for (const auto index : {tx_dma_index[lane], rx_dma_index[lane]}) {
+      transport.store(index + 1, 1);
+      transport.store(index + 2, frames);
+    }
+  }
+}
+
+enum class TdmProbeMode : std::uint8_t { wire, direct_windows };
+
+struct DacCalendarCapture {
+  lead_a1::DacSerial dac;
+  std::vector<lead_a1::DacSerialFrame> frames;
+  std::vector<std::uint64_t> delivery;
+  unsigned int direct_halves{};
+
+  void append(std::optional<lead_a1::DacSerialFrame> frame, std::uint64_t tick) {
+    if (frame) {
+      frames.push_back(*frame);
+      delivery.push_back(tick);
+    }
+  }
+};
+
+void setup_combined_route(Transport &first, Transport &peer) {
+  setup_paired_tdm_route(first, peer);
+  constexpr unsigned int sport2a = 24;
+  constexpr unsigned int sport2b = 25;
+  constexpr unsigned int clock_a = 56;
+  constexpr unsigned int frame_a = 58;
+  constexpr unsigned int pcg_a = 28;
+  constexpr unsigned int pcg_b = 29;
+  constexpr unsigned int field = 5;
+  const auto timing = (timing_routes(pcg_b) & ~(31U << (2 * field))) | (pcg_a << (2 * field));
+  first.store(dai_pin_base + 1, pin_routes({sport2a, sport2b, clock_a, frame_a}));
+  first.store(dai_enable_base, enable_routes({0, 0, 1, 1, 1}));
+  // Both OS transports hold their inter-DSP output buffers enabled.
+  first.store(dai_enable_base + 1, enable_routes({1, 1, 1, 1, 1}));
+  first.store(dai_clock_base, timing);
+  first.store(dai_frame_base, timing);
+}
+
+void program_combined_clock(Transport &first, unsigned int dac_phase) {
+  constexpr std::uint32_t pcg_a_frame = 0x24c0;
+  constexpr std::uint32_t pcg_a_clock = 0x24c1;
+  constexpr std::uint32_t pcg_b_frame = 0x24c2;
+  constexpr std::uint32_t pcg_b_clock = 0x24c3;
+  constexpr std::uint32_t pcg_pulses = 0x24c4;
+  constexpr std::uint32_t pcg_sync = 0x24c5;
+  constexpr std::uint32_t frames = 0xc0000100U;
+  constexpr std::uint32_t tdm_pclk = 0x00040000U;
+  constexpr std::uint32_t tdm_frame_pulse = 1U << 16;
+  constexpr unsigned int phase_shift = 20;
+  first.store(pcg_a_clock, (dac_phase << phase_shift) | 4U);
+  first.store(pcg_b_clock, 6U);
+  first.store(pcg_pulses, tdm_frame_pulse);
+  first.store(pcg_sync, tdm_pclk);
+  first.store(pcg_a_frame, frames);
+  first.store(pcg_b_frame, frames);
+}
+
+void compare_dma_grants(const TdmDmaCapture &wire, const TdmDmaCapture &direct) {
+  require(!wire.invalid && !direct.invalid && wire.read_count == direct.read_count &&
+              wire.reads == direct.reads && wire.count == direct.count &&
+              wire.writes == direct.writes,
+          "Combined serial calendar changed an ordered DMA read or write");
+}
+
+void configure_mcasp_endpoint(lead_a1::Mcasp &device) {
+  constexpr unsigned int size = 4;
+  constexpr std::array<std::uint32_t, 6> format{0xffffffff, 0x80f0, 0x600, 0, 0, 0xff};
+  constexpr std::array<std::uint32_t, 2> format_bases{0x64, 0xa4};
+  for (auto address : format_bases) {
+    for (const auto field : format) {
+      device.write({.address = address, .size = size}, field);
+      address += size;
+    }
+  }
+  constexpr std::uint32_t transmit_pin = 1U << 11;
+  constexpr lead_a1::MemoryAccess pin_direction{.address = 0x14, .size = size};
+  constexpr lead_a1::MemoryAccess receive_serializer{.address = 0x1a8, .size = size};
+  constexpr lead_a1::MemoryAccess transmit_serializer{.address = 0x1ac, .size = size};
+  device.write(pin_direction, transmit_pin);
+  device.write(receive_serializer, 2);
+  device.write(transmit_serializer, 9);
+  constexpr std::array<std::uint32_t, 2> fifos{0x1010, 0x1018};
+  constexpr std::uint32_t fifo_config = 0x2001;
+  constexpr std::uint32_t enable = 1U << 16;
+  for (const auto address : fifos) {
+    device.write({.address = address, .size = size}, fifo_config);
+    device.write({.address = address, .size = size}, fifo_config | enable);
+  }
+}
+
+constexpr std::uint32_t host_payload = 0xa3456780;
+constexpr std::uint32_t dsp_payload = 0x32bb10c0;
+
+struct McaspCalendarCapture {
+  lead_a1::Mcasp mcasp;
+  std::uint32_t word_starts{};
+  std::uint32_t word_ends{};
+  bool armed{};
+
+  McaspCalendarCapture() {
+    configure_mcasp_endpoint(mcasp);
+    std::array<std::uint32_t, 32> words{};
+    for (std::uint32_t index = 0; index < words.size(); ++index) {
+      words[index] = host_payload + index;
+    }
+    mcasp.dma_write(words);
+  }
+
+  [[nodiscard]] std::optional<bool> wire(lead_a1::SharcSportLines pins) {
+    const auto output =
+        mcasp.observe({.clock = pins.clock, .frame = pins.frame, .receive = pins.data.front()});
+    if (pins.clock && pins.frame) { arm(); }
+    return output;
+  }
+
+  void arm() {
+    if (armed) { return; }
+
+    constexpr lead_a1::MemoryAccess rx_control{.address = 0x60, .size = 4};
+    constexpr lead_a1::MemoryAccess tx_control{.address = 0xa0, .size = 4};
+    constexpr std::uint32_t release_rx = 0x1f;
+    constexpr std::uint32_t release_tx = 0x1f00;
+    mcasp.write(rx_control, release_rx);
+    mcasp.write(tx_control, release_tx);
+    armed = true;
+  }
+
+  void clock(bool level, bool rising, bool frame_known) {
+    if (mcasp.serial_fifo_service_pending()) { mcasp.service_serial_fifos(); }
+    lead_a1::Mcasp::SerialControlWait elapsed{};
+    if (const auto wait = mcasp.serial_control_wait()) {
+      if (wait->rising_edges != 0) {
+        elapsed.rising_edges = static_cast<unsigned int>(rising);
+      } else {
+        elapsed.following_samples = 1;
+      }
+    }
+    mcasp.advance_serial_controls(level, elapsed);
+    if (frame_known) { arm(); }
+  }
+};
+
+void setup_mcasp_route(Transport &peer) {
+  constexpr unsigned int sport2a = 24;
+  constexpr unsigned int low = 126;
+  peer.store(dai_pin_base + 1, pin_routes({sport2a, low, low, low}));
+  peer.store(dai_enable_base, enable_routes({1, 1, 0, 0, 1}));
+  peer.store(dai_data_base + 1, enable_routes({0, 5, 0, 0, 0}));
+  constexpr std::uint32_t sport23 = 0x400;
+  constexpr std::uint32_t control_32 = 31U << 4;
+  constexpr std::uint32_t transmit = 1U << 25;
+  constexpr std::uint32_t dma_a = 1U << 18;
+  constexpr std::uint32_t tdm_12 = 0x161;
+  constexpr std::uint32_t slots = 0xfff;
+  constexpr std::uint32_t frame_edge = 4;
+  peer.store(sport23, control_32 | dma_a | transmit);
+  peer.store(sport23 + 1, control_32 | dma_a);
+  constexpr std::array multi{sport23 + 4, sport23 + 0x17};
+  constexpr std::array select{sport23 + 5, sport23 + 9};
+  constexpr std::array secondary{sport23 + 0x1a, sport23 + 0x1b};
+  for (const auto reg : multi) { peer.store(reg, tdm_12); }
+  for (const auto reg : select) { peer.store(reg, slots); }
+  for (const auto reg : secondary) { peer.store(reg, frame_edge); }
+
+  constexpr std::uint32_t tx_base = 0x80900;
+  constexpr std::uint32_t rx_base = 0x80980;
+  constexpr std::uint32_t memory_cell = 0x1200;
+  constexpr std::uint32_t memory_size = 512;
+  constexpr std::uint32_t words = 128;
+  peer.memory.map({.bank = 0,
+                   .first_halfword = memory_cell,
+                   .halfwords = memory_size,
+                   .name = "Owned DSP1 McASP words"});
+  for (std::uint32_t pos = 0; pos < words; ++pos) {
+    peer.memory.write({.address = tx_base + pos}, dsp_payload + pos);
+    peer.memory.write({.address = rx_base + pos}, 0);
+  }
+  constexpr std::uint32_t tx_index = sport23 + 0x40;
+  constexpr std::uint32_t rx_index = sport23 + 0x48;
+  peer.store(tx_index, tx_base);
+  peer.store(rx_index, rx_base);
+  for (const auto index : {tx_index, rx_index}) {
+    peer.store(index + 1, 1);
+    peer.store(index + 2, words);
+  }
+}
+
+struct FullSerialEndpoints {
+  DacCalendarCapture dac;
+  McaspCalendarCapture host;
+  bool dac_attached{true};
+  bool dac_phase_known{};
+
+  void synchronize_dac(bool high) noexcept {
+    dac.dac.synchronize_half(high);
+    dac_phase_known = true;
+  }
+
+  void attach_dac(const lead_a1::SharcApplicationIo &first, bool direct) {
+    if (direct) {
+      if (const auto phase = first.dac_partial_phase()) { synchronize_dac(*phase); }
+    }
+    dac_attached = true;
+  }
+
+  static void
+  word_dac(void *owner, const lead_a1::SharcStereoWordEvent &event, std::uint64_t tick) noexcept {
+    using Stage = lead_a1::SharcStereoWordEvent::Stage;
+    auto &endpoint = *static_cast<FullSerialEndpoints *>(owner);
+    if (!endpoint.dac_attached) { return; }
+    switch (event.stage) {
+      case Stage::synchronize: endpoint.synchronize_dac(event.high); break;
+      case Stage::start:
+        if (endpoint.dac_phase_known) {
+          endpoint.dac.append(endpoint.dac.dac.begin_half(event.high), tick);
+        } else {
+          endpoint.synchronize_dac(event.high);
+        }
+        break;
+      case Stage::complete:
+        endpoint.dac.dac.complete_half(event.high, {.words = event.words, .last_edge = tick});
+        ++endpoint.dac.direct_halves;
+        break;
+      default: std::terminate();
+    }
+  }
+
+  [[nodiscard]] lead_a1::SharcApplicationIo::SerialPeer callbacks(TdmProbeMode mode) {
+    const bool direct = mode != TdmProbeMode::wire;
+    const auto observe_pins = [](void *, const lead_a1::BoardTraceEvent &) noexcept {};
+    return {.owner = this,
+            .observe =
+                [](void *owner, lead_a1::SharcSportLines pins) {
+                  return static_cast<FullSerialEndpoints *>(owner)->host.wire(pins);
+                },
+            .observe_dac =
+                [](void *owner, lead_a1::DacSerialPins pins, std::uint64_t tick) noexcept {
+                  auto &endpoint = *static_cast<FullSerialEndpoints *>(owner);
+                  if (endpoint.dac_attached) {
+                    endpoint.dac.append(endpoint.dac.dac.sample(pins, tick), tick);
+                  }
+                },
+            .observe_dac_word = direct ? word_dac : nullptr,
+            .trace = direct ? lead_a1::BoardTrace{} : lead_a1::BoardTrace{.observe = observe_pins},
+            .word_transport = direct,
+            .mcasp_clock =
+                [](void *owner, bool level, bool rising, bool frame_known) {
+                  static_cast<FullSerialEndpoints *>(owner)->host.clock(level, rising, frame_known);
+                },
+            .mcasp_word_start =
+                [](void *owner, bool first, bool /*frame*/) {
+                  auto &host = static_cast<FullSerialEndpoints *>(owner)->host;
+                  ++host.word_starts;
+                  return host.mcasp.begin_tdm_word(first);
+                },
+            .mcasp_word_finish =
+                [](void *owner, bool /*frame*/, std::optional<std::uint32_t> word) {
+                  auto &host = static_cast<FullSerialEndpoints *>(owner)->host;
+                  host.mcasp.complete_tdm_word(word);
+                  ++host.word_ends;
+                },
+            .mcasp_quiet =
+                [](const void *owner) {
+                  const auto &host = static_cast<const FullSerialEndpoints *>(owner)->host;
+                  return host.armed && !host.mcasp.serial_control_wait() &&
+                         !host.mcasp.serial_fifo_service_pending();
+                }};
+  }
+};
+
+struct FullSerialResult {
+  DacCalendarCapture stereo;
+  TdmDmaCapture first;
+  TdmDmaCapture peer;
+  std::vector<std::uint32_t> host_fifo;
+  std::uint64_t paired_words{};
+  std::uint32_t mcasp_words{};
+  std::uint32_t longest_slice{};
+  std::uint64_t pin_dispatches{};
+};
+
+void advance_full_serial(Transport &first,
+                         Transport &peer,
+                         FullSerialEndpoints &endpoints,
+                         TdmProbeMode mode,
+                         FullSerialResult &result,
+                         std::optional<std::uint32_t> attach) {
+  constexpr std::uint32_t continuous_stop = 18'000;
+  constexpr std::uint32_t late_attach_stop = 36'000;
+  const auto stop = attach ? late_attach_stop : continuous_stop;
+  const auto callbacks = endpoints.callbacks(mode);
+  for (std::uint32_t tick = 0; tick < stop;) {
+    if (attach == tick) { endpoints.attach_dac(first.application, callbacks.word_transport); }
+    const auto next = attach && *attach > tick ? *attach : stop;
+    const auto grouped = callbacks.word_transport
+                             ? first.application.advance_quiet_application_with(
+                                   peer.application, callbacks, next - tick)
+                             : 0U;
+    if (grouped != 0) {
+      result.longest_slice = std::max(result.longest_slice, grouped);
+      tick += grouped;
+      continue;
+    }
+    result.first.now = result.peer.now = tick;
+    first.application.advance(1);
+    peer.application.advance(1);
+    first.application.advance_serial_with(peer.application, callbacks, tick);
+    ++tick;
+  }
+}
+
+FullSerialResult replay_full_serial(TdmProbeMode mode,
+                                    std::optional<std::uint32_t> attach = {},
+                                    unsigned int dac_phase = 0) {
+  constexpr lead_a1::SharcClockRatio clock_ratio{.numerator = 18};
+  Transport first(clock_ratio);
+  Transport peer(clock_ratio);
+  FullSerialResult result;
+  FullSerialEndpoints endpoints;
+  endpoints.dac_attached = !attach.has_value();
+  setup_combined_route(first, peer);
+  arm_paired_dma(first, tx_first_dma);
+  arm_paired_dma(peer, tx_peer_dma);
+  setup_mcasp_route(peer);
+
+  constexpr std::uint32_t sport2_base = 0x400;
+  constexpr std::uint32_t first_dac_word = 0x80100;
+  configure_stereo_transmitter(first, {.sport_base = sport2_base, .ram = first_dac_word});
+  program_combined_clock(first, dac_phase);
+  first.application.start_serial_dma(first.control, first.spi, {}, result.first.completions());
+  peer.application.start_serial_dma(peer.control, peer.spi, {}, result.peer.completions());
+  constexpr std::size_t reserved_frames = 8;
+  endpoints.dac.frames.reserve(reserved_frames);
+  endpoints.dac.delivery.reserve(reserved_frames);
+  advance_full_serial(first, peer, endpoints, mode, result, attach);
+  result.stereo = std::move(endpoints.dac);
+  result.paired_words = first.application.scheduled_sport_slots();
+  result.pin_dispatches = first.application.reference_serial_dispatches();
+  result.mcasp_words = endpoints.host.word_ends;
+  constexpr lead_a1::MemoryAccess receive_level{.address = 0x101c, .size = 4};
+  result.host_fifo.resize(static_cast<std::size_t>(endpoints.host.mcasp.read(receive_level)));
+  endpoints.host.mcasp.dma_read(result.host_fifo);
+  return result;
+}
+
+void check_full_serial(unsigned int dac_phase) {
+  const auto wire = replay_full_serial(TdmProbeMode::wire, {}, dac_phase);
+  const auto words = replay_full_serial(TdmProbeMode::direct_windows, {}, dac_phase);
+  constexpr std::uint32_t word_interior = 371;
+  require(wire.pin_dispatches != 0 && words.pin_dispatches == 0 && words.paired_words != 0 &&
+              words.mcasp_words != 0 && words.stereo.direct_halves != 0 &&
+              words.longest_slice == word_interior && !wire.stereo.frames.empty() &&
+              !wire.host_fifo.empty(),
+          "The full serial test did not dispatch direct words and longer windows");
+  require(wire.host_fifo == words.host_fifo && wire.stereo.frames == words.stereo.frames &&
+              wire.stereo.delivery == words.stereo.delivery,
+          "The full serial calendar changed the McASP FIFO or timestamped PCM");
+  compare_dma_grants(wire.first, words.first);
+  compare_dma_grants(wire.peer, words.peer);
+  std::cout << "DAC phase " << dac_phase << ", full serial TDM words " << words.paired_words
+            << ", McASP words " << words.mcasp_words << ", DAC halves "
+            << words.stereo.direct_halves << ", longest slice " << words.longest_slice << " CCLK"
+            << '\n';
+}
+
+void check_dac_attachment() {
+  const auto continuous = replay_full_serial(TdmProbeMode::wire).stereo;
+  require(!continuous.frames.empty(), "The wire reference did not generate a starter DAC frame");
+  const auto &first = continuous.frames.front();
+  constexpr std::uint64_t interior_offset = 96;
+  const std::array cases{first.high.last_edge - interior_offset,
+                         first.low.last_edge - interior_offset,
+                         first.low.last_edge,
+                         first.low.last_edge + 1,
+                         continuous.delivery.front()};
+  for (const auto timestamp : cases) {
+    const auto attach = static_cast<std::uint32_t>(timestamp);
+    const auto wire = replay_full_serial(TdmProbeMode::wire, attach);
+    const auto direct = replay_full_serial(TdmProbeMode::direct_windows, attach);
+    require(!wire.stereo.frames.empty() && wire.stereo.frames == direct.stereo.frames &&
+                wire.stereo.delivery == direct.stereo.delivery && direct.pin_dispatches == 0,
+            "Attaching the DAC changed a complete frame or its timestamp");
+  }
+}
+
 } // namespace
 
 int main() try {
+  for (const auto phase : {0U, 2U}) { check_full_serial(phase); }
+  check_dac_attachment();
   Transport source;
   Transport peer;
   configure_links(source, peer);

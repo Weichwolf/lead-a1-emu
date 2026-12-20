@@ -163,6 +163,13 @@ private:
         throw std::runtime_error("The MIDI sequence was incomplete");
       }
       const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - ready_time_;
+      if (grouped_ &&
+          (board.sharc_reference_serial_dispatches() != 0 || board.direct_serial_words() == 0)) {
+        throw std::runtime_error("Original playback missed the direct serial calendar");
+      }
+      std::clog << "Direct serial TDM words " << board.direct_serial_words() << ", pin dispatches "
+                << board.sharc_reference_serial_dispatches() << ", longest paired native grant "
+                << board.longest_paired_native_grant() << " CCLK" << '\n';
       capture_.flush();
       if (trace_) { trace_->finish(); }
       const std::chrono::duration<double> startup = ready_time_ - launch_time_;

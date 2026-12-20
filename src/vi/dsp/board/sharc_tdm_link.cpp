@@ -117,13 +117,18 @@ void SharcApplicationIo::update_tdm_link(SharcApplicationIo &peer, BoardTrace tr
         !awaiting_frame(peer.sports_[tx_port]) || !awaiting_frame(peer.sports_[rx_port])) {
       return;
     }
-    tdm_link_.emplace();
+    tdm_link_ = TdmLink{};
     tdm_words_enabled_ = true;
     peer.tdm_words_enabled_ = true;
   }
   if (trace.observe != nullptr) {
     throw std::logic_error("Pin reference attached to an active SHARC TDM word link");
   }
+  validate_tdm_link_routes(peer);
+  if (tdm_link_->remaining == 0) { service_tdm_deadline(peer); }
+}
+
+void SharcApplicationIo::validate_tdm_link_routes(SharcApplicationIo &peer) {
   if (tdm_word_route_dirty_ || peer.tdm_word_route_dirty_) {
     if (!tdm_link_routes(peer)) { throw std::runtime_error("Unsupported SHARC TDM word link"); }
     const auto pending = [](const auto &device) {
@@ -139,7 +144,6 @@ void SharcApplicationIo::update_tdm_link(SharcApplicationIo &peer, BoardTrace tr
     tdm_word_route_dirty_ = unsettled(*this);
     peer.tdm_word_route_dirty_ = unsettled(peer);
   }
-  if (tdm_link_->remaining == 0) { service_tdm_deadline(peer); }
 }
 
 void SharcApplicationIo::service_tdm_deadline(SharcApplicationIo &peer) {

@@ -144,13 +144,18 @@ class OsHostSession {
 public:
   OsHostSession(std::optional<OsHostIo> callbacks, McuStartupIo &board)
       : callbacks_(callbacks), board_(board) {
-    if (!callbacks_) { return; }
+    if (!callbacks_) {
+      board_.select_sharc_execution(true, {}, true);
+      return;
+    }
     if (callbacks_->start == nullptr || callbacks_->poll == nullptr ||
         callbacks_->frame == nullptr) {
       throw std::invalid_argument("Host I/O requires start, poll and frame callbacks");
     }
     board_.select_audio_clock(callbacks_->sample_rate);
-    board_.select_sharc_execution(callbacks_->group_sharc_application, callbacks_->board_trace);
+    board_.select_sharc_execution(callbacks_->group_sharc_application,
+                                  callbacks_->board_trace,
+                                  callbacks_->group_sharc_application);
   }
 
   void poll(const OsRam &ram, const NativeProcessors &processors, std::uint64_t cycles) {
@@ -167,7 +172,13 @@ public:
       started_ = true;
       std::clog << "OS 1.36 foreground and MIDI listener ready at board cycle " << cycles;
       append_sharc_state(std::clog, processors.dsps);
-      std::clog << '\n' << std::flush;
+      std::clog << '\n';
+      if (board_.direct_serial_words() != 0) {
+        std::clog << "Direct serial at readiness words=" << board_.direct_serial_words()
+                  << " pin_dispatches=" << board_.sharc_reference_serial_dispatches()
+                  << " longest_native_grant=" << board_.longest_paired_native_grant() << '\n';
+      }
+      std::clog << std::flush;
     }
     if (started_ && cycles >= next_poll_) {
       callbacks_->poll(callbacks_->owner, board_, cycles);
