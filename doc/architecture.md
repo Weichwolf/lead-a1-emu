@@ -136,9 +136,10 @@ The two four-slot scores also require `--multi-eeprom` and
 The manifest records the requested cache setup. The capture records native
 object builds for ARM and SHARC separately before and after readiness. A
 warm render has zero object builds during the timed render interval.
-On Apple Silicon, new oversized SHARC units use the short scalar pipeline
-and FastISel. Matching O3 and earlier O1 objects are reusable. Record native
-objects emitted and elapsed time separately for readiness and playback.
+On Apple Silicon, oversized SHARC units use the short scalar pipeline and
+FastISel. Large ARM units also select FastISel by bitcode size and control
+flow. Matching objects from the earlier pipelines are reusable. Record
+native objects emitted and elapsed time separately for readiness and playback.
 
 The production scheduler target follows Blofeld's owner publication model.
 ARM and the two SHARCs each execute to the earliest of their own visible

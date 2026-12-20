@@ -94,6 +94,9 @@ private:
     const auto &cache = detail::native_object_cache(detail::NativeObjectCore::armv5);
     if (!cache.enabled()) { return false; }
     auto object = cache.load(self.key(name));
+    if (!object && self.large_darwin_compiler_) {
+      object = cache.load(self.key(name, "arm-exact-bounded-less-1mib-fastisel-darwin-v1"));
+    }
     if (!object) { return false; }
     const auto transaction = self.jit_->getMainJITDylib().createResourceTracker();
     if (auto error = self.jit_->addObjectFile(transaction, std::move(object))) {
@@ -116,12 +119,16 @@ private:
         {.name = std::string(name), .address = static_cast<std::uintptr_t>(address.getValue())});
   }
 
-  [[nodiscard]] detail::NativeObjectCache::Key key(std::string_view name) {
-    const std::string_view pipeline = large_darwin_compiler_
-                                          ? "arm-exact-bounded-less-1mib-fastisel-darwin-v1"
-                                          : "arm-exact-bounded-less-1mib-v1";
+  [[nodiscard]] detail::NativeObjectCache::Key key(std::string_view name,
+                                                   std::string_view pipeline) {
     return detail::native_object_key(
         {.core = armv5::Core::compiler_identity(), .pipeline = pipeline}, target_, name);
+  }
+
+  [[nodiscard]] detail::NativeObjectCache::Key key(std::string_view name) {
+    return key(name,
+               large_darwin_compiler_ ? "arm-exact-bounded-less-fastisel-darwin-v2"
+                                      : "arm-exact-bounded-less-1mib-v1");
   }
 
   std::unique_ptr<llvm::MemoryBuffer> compile(std::string_view name,
@@ -138,11 +145,15 @@ private:
       throw std::runtime_error("Missing native ARM entry or prefix: " + std::string(name));
     }
     constexpr std::size_t maximum_optimized_bitcode = std::size_t{1} << 20U;
-    // Keep machine optimization bounded on large original AOT units.
+    constexpr std::size_t large_block_count = 1'024;
+    // On Darwin, dense control flow can dominate allocation even in small bitcode units.
+    if (large_darwin_compiler_ &&
+        (bitcode.size() > maximum_optimized_bitcode || entry->size() >= large_block_count)) {
+      return unwrap((*large_darwin_compiler_)(*module));
+    }
     if (bitcode.size() <= maximum_optimized_bitcode) {
       return unwrap(optimizing_compiler_(*module));
     }
-    if (large_darwin_compiler_) { return unwrap((*large_darwin_compiler_)(*module)); }
     return unwrap(jit_->getIRCompileLayer().getCompiler()(*module));
   }
 
