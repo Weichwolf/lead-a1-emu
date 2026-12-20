@@ -7,11 +7,13 @@
 #include <filesystem>
 #include <limits>
 #include <llvm/ADT/ArrayRef.h>
+#include <llvm/ADT/SmallString.h>
 #include <llvm/ADT/StringExtras.h>
 #include <llvm/ADT/StringRef.h>
 #include <llvm/Support/Error.h>
 #include <llvm/Support/FileSystem.h>
 #include <llvm/Support/MemoryBuffer.h>
+#include <llvm/Support/Path.h>
 #include <llvm/Support/Process.h>
 #include <llvm/Support/SHA256.h>
 #include <llvm/Support/raw_ostream.h>
@@ -200,7 +202,15 @@ void NativeObjectCache::store(const Key &key, const llvm::MemoryBuffer &object) 
 }
 
 const NativeObjectCache &native_object_cache(NativeObjectCore core) {
-  static const auto root = llvm::sys::Process::GetEnv("LEAD_A1_NATIVE_CACHE").value_or("");
+  static const auto root = []() -> std::filesystem::path {
+    if (const auto configured = llvm::sys::Process::GetEnv("LEAD_A1_NATIVE_CACHE")) {
+      return *configured;
+    }
+    llvm::SmallString<128> directory;
+    if (!llvm::sys::path::cache_directory(directory)) { return {}; }
+    llvm::sys::path::append(directory, "lead-a1-emu");
+    return directory.c_str();
+  }();
   if (core == NativeObjectCore::armv5) {
     static const NativeObjectCache arm(root, NativeObjectCore::armv5);
     return arm;
