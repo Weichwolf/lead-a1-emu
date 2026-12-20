@@ -197,7 +197,8 @@ armv5::Io McuStartupIo::callbacks() {
           .write = write,
           .swap = swap,
           .read_stable_word = stable_arm_read<sizeof(std::uint32_t)>,
-          .read_stable_halfword = stable_arm_read<sizeof(std::uint16_t)>};
+          .read_stable_halfword = stable_arm_read<sizeof(std::uint16_t)>,
+          .poll_bit = poll_gpio};
 }
 
 void McuStartupIo::bind_dsps(std::array<sharc::Core, 2> &dsps) {
@@ -991,7 +992,9 @@ std::uint32_t McuStartupIo::quiet_sharc_link(std::uint64_t before, std::uint64_t
   return link;
 }
 
-bool McuStartupIo::run_sharc_owners(std::uint64_t horizon, bool overlap_arm) try {
+bool McuStartupIo::run_sharc_owners(std::uint64_t horizon,
+                                    bool overlap_arm,
+                                    std::optional<unsigned> producer) try {
   if (dsps_ == nullptr || horizon >= future_sharc_counter_limit) { return false; }
   const auto peer = sharc_peer_deadline(horizon + 1, true);
   const auto before = sharc_input_deadline(peer);
@@ -1000,7 +1003,8 @@ bool McuStartupIo::run_sharc_owners(std::uint64_t horizon, bool overlap_arm) try
     auto &dsp = dsp_devices_[index];
     const auto start = scheduler_.state().sources[first_sharc_event + index].next;
     const auto cadence = dsp.cadence();
-    if (!start || *start >= before || !cadence || !sharc_application_inputs_published(index)) {
+    if (producer.value_or(index) != index || !start || *start >= before || !cadence ||
+        !sharc_application_inputs_published(index)) {
       continue;
     }
     const auto limit = 1 + cadence->cycles_fitting(before - *start - 1);
@@ -1606,6 +1610,67 @@ void McuStartupIo::publish_arm_interval(std::uint64_t core_start, std::uint64_t 
   }
 }
 
+armv5::WaitingPrefix McuStartupIo::poll_gpio(void *owner, armv5::BitPoll request) noexcept {
+  auto &board = *static_cast<McuStartupIo *>(owner);
+  try {
+    return board.poll_ready(request);
+  } catch (...) {
+    board.fault_ = McuIoFault{.operation = "GPIO input publication",
+                              .access = {.address = request.reads.address, .size = 0},
+                              .cause = std::current_exception()};
+    return {};
+  }
+}
+
+armv5::WaitingPrefix McuStartupIo::poll_ready(armv5::BitPoll request) {
+  constexpr auto input = gpio_base + 0x4a;
+  const auto &[reads, bit, expected] = request;
+  if (reads.address != input || (bit != 1 && bit != 3) || expected > 1 || !arm_io_deadline_ ||
+      fault_ || !word_serial_cursor_ || dsps_ == nullptr || reads.turn_cycles == 0 ||
+      reads.turns < 2 || reads.first_cycle < arm_interval_.begin ||
+      reads.first_cycle >= arm_interval_.end || !std::in_range<std::uint32_t>(reads.turns)) {
+    return {};
+  }
+  const auto first = reads.first_cycle + arm_interval_.bus_wait;
+  const auto end = std::min(*arm_io_deadline_, arm_interval_.end + arm_interval_.bus_wait);
+  if (first < arm_cycles_ || first >= end ||
+      reads.turns - 1 > (end - first - 1) / reads.turn_cycles) {
+    return {};
+  }
+  static_cast<void>(finish_sharc_owners());
+  const auto sample = gpio_.state().banks[dsp_handshake_bank].input;
+  if (sample.known != all_gpio_inputs || ((sample.value >> bit) & 1U) == expected) { return {}; }
+
+  // Only the selected producer can end the wait. Keep both the link and
+  // all external inputs ahead of its private execution. A FLAG change is
+  // published at its next issue, never inside the admitted prefix.
+  const unsigned producer = bit / 2;
+  const auto &sources = scheduler_.state().sources;
+  const auto &next = sources[first_sharc_event + producer].next;
+  const auto last = first + ((reads.turns - 1) * reads.turn_cycles);
+  const auto before =
+      std::min(sharc_peer_deadline(last + 1), sources[sharc_serial_event].next.value_or(last + 1));
+  if (!next || before <= first + reads.turn_cycles) { return {}; }
+  if (*next < before) { static_cast<void>(run_sharc_owners(before - 1, false, producer)); }
+  if (fault_ || !next || *next <= first) { return {}; }
+  const auto turns = 1 + ((std::min(before, *next) - first - 1) / reads.turn_cycles);
+  if (turns < 2) { return {}; }
+
+  // The final halfword also contains the other DSP's status. Bring that
+  // owner to the final read before materializing the full ARM result.
+  arm_cycles_ = first + ((turns - 1) * reads.turn_cycles);
+  dispatch_due_events(arm_cycles_);
+  if (fault_) { return {}; }
+  const auto result = gpio_.state().banks[dsp_handshake_bank].input;
+  if (result.known != all_gpio_inputs || ((result.value >> bit) & 1U) == expected) {
+    throw std::logic_error("GPIO changed during a certified ARM waiting prefix");
+  }
+  completed_ += turns;
+  ++handoffs_.gpio_batches;
+  handoffs_.gpio_turns += turns;
+  return {.turns = static_cast<std::uint32_t>(turns), .last = result.value};
+}
+
 template <unsigned int width>
 bool McuStartupIo::stable_arm_read(void *owner,
                                    armv5::StableRead request,
@@ -1689,6 +1754,7 @@ bool McuStartupIo::null_leaf_bus_cycle(MemoryAccess access, bool writing, std::u
 }
 
 bool McuStartupIo::access(MemoryAccess access, bool writing, std::uint32_t &value) noexcept try {
+  if (event_faulted()) { return false; }
   fault_.reset();
   if (const auto before = arm_io_deadline_) {
     const auto status = writing ? std::nullopt : stable_controller_status(access);

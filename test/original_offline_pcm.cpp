@@ -251,6 +251,8 @@ private:
               << " native=" << native << " control=" << control << " spi=" << spi
               << " parked=" << total.parked - start.parked
               << " local_dma=" << total.local_dma - start.local_dma
+              << " gpio_turns=" << total.gpio_turns - start.gpio_turns
+              << " gpio_batches=" << total.gpio_batches - start.gpio_batches
               << " arm_continued=" << total.arm_continued - start.arm_continued
               << " native_empty=" << total.empty - start.empty
               << " native_single=" << total.single - start.single

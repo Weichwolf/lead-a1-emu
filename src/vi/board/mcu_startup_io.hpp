@@ -109,6 +109,8 @@ public:
     std::uint64_t local_dma{};
     std::uint64_t native{};
     std::uint64_t arm_continued{};
+    std::uint64_t gpio_turns{};
+    std::uint64_t gpio_batches{};
     std::uint64_t parked{};
     std::uint64_t empty{};
     std::uint64_t single{};
@@ -226,7 +228,9 @@ private:
                                                   bool private_execution = false) const;
   [[nodiscard]] std::uint32_t quiet_sharc_link(std::uint64_t before, std::uint64_t peer);
   [[nodiscard]] std::uint64_t sharc_input_deadline(std::uint64_t before) const;
-  [[nodiscard]] bool run_sharc_owners(std::uint64_t horizon, bool overlap_arm = false);
+  [[nodiscard]] bool run_sharc_owners(std::uint64_t horizon,
+                                      bool overlap_arm = false,
+                                      std::optional<unsigned> producer = {});
   [[nodiscard]] bool sharc_owners_running() const noexcept;
   [[nodiscard]] bool finish_sharc_owners();
   void flush_sharc_waits();
@@ -263,6 +267,8 @@ private:
   void publish_sharc_ready(unsigned int transport, bool ready);
   [[nodiscard]] std::optional<unsigned int> advance_spi();
   void pulse_timer(TimerMatches matches, unsigned int source12);
+  static armv5::WaitingPrefix poll_gpio(void *owner, armv5::BitPoll request) noexcept;
+  [[nodiscard]] armv5::WaitingPrefix poll_ready(armv5::BitPoll request);
   template <unsigned int width>
   static bool
   stable_arm_read(void *owner, armv5::StableRead request, std::uint32_t &value) noexcept;
