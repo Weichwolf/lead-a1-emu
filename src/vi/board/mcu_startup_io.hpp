@@ -89,7 +89,7 @@ public:
   }
 
   void bind_mcasp_dma(std::span<const armv5::Memory::Region> ram) noexcept;
-  void bind_dac(void *owner, DacSink sink) noexcept;
+  void bind_dac(void *owner, DacSink sink);
   [[nodiscard]] std::uint64_t direct_serial_words() const noexcept;
   [[nodiscard]] std::uint64_t longest_paired_native_grant() const noexcept;
 

@@ -227,7 +227,10 @@ void McuStartupIo::bind_mcasp_dma(std::span<const armv5::Memory::Region> ram) no
   mcasp_dma_ram_ = ram;
 }
 
-void McuStartupIo::bind_dac(void *owner, DacSink sink) noexcept {
+void McuStartupIo::bind_dac(void *owner, DacSink sink) {
+  if (sink != nullptr && arm_cycles_ != std::numeric_limits<std::uint64_t>::max()) {
+    materialize_word_serial_before(arm_cycles_ + 1);
+  }
   dac_ = {};
   direct_dac_phase_ = false;
   if (sink != nullptr) {
@@ -966,12 +969,10 @@ bool McuStartupIo::advance_held_sharc_read(BoardEvent event, std::uint64_t befor
   auto &device = dsp_devices_.at(event.source - first_sharc_event);
   const auto &advance = wait->advance;
   const auto cut = std::min(before, advance.next);
-  materialize_word_serial_before(cut);
   device.startup.age_application_foreground(static_cast<std::uint32_t>(advance.events));
   const std::array advances{advance};
   scheduler_.advance_idle_sources(cut, advances);
   device.cadence = wait->cadence;
-  schedule_word_serial();
   return true;
 }
 
@@ -1172,7 +1173,7 @@ void McuStartupIo::settle_sharc_pair(std::optional<std::uint64_t> through) {
 void McuStartupIo::publish_sharc_pair(const PendingSharcPair &pair) {
   const auto &[before, advances, cadences, held_reads] = pair.window;
   auto &[first, peer] = dsp_devices_;
-  materialize_word_serial_before(before);
+  // The word owner settles elapsed phase at a transfer or a peer observation.
   for (std::size_t owner = 0; owner < held_reads.size(); ++owner) {
     const auto elapsed = held_reads[owner] ? static_cast<std::uint32_t>(advances[owner].events)
                                            : pair.progress[owner].clocks;
@@ -1189,7 +1190,6 @@ void McuStartupIo::publish_sharc_pair(const PendingSharcPair &pair) {
   }
   first.cadence = cadences[0];
   peer.cadence = cadences[1];
-  schedule_word_serial();
   paired_native_clocks_[0] += pair.progress[0].clocks;
   paired_native_clocks_[1] += pair.progress[1].clocks;
   paired_ram_packets_[0] += pair.progress[0].ram_packets;

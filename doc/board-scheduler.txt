@@ -32,7 +32,8 @@ access their own finite physical SRAM, shared with each local DMA fabric.
 ARMv5, PRU and EDMA share ARM RAM backing.
 
 Serial endpoints publish whole words and DMA commits. The guest-visible
-clock phase follows from the programmed route and event timestamp. Timer64P
+clock phase follows from the programmed route and event timestamp. The word
+owner settles elapsed phase at a transfer or a peer observation. Timer64P
 stores the next compare deadline and derives the counter and divider phase
 from elapsed time. The IOP bridge stages writes and releases a held read at
 its response deadline. UART1 admits timestamped MIDI bytes.

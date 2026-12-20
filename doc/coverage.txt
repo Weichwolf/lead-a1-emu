@@ -24,6 +24,8 @@ Each item records the current evidence and the remaining acceptance work.
    ending at a published MIDI deadline. The paired owner fixture checks
    retention of private SRAM work at an earlier peer IOP deadline, including
    a single issued packet and a refill that completes after that deadline.
+   Calendar fixtures check the independent word deadline across private
+   SHARC work and held IOP reads.
    Standalone SHARC Strict/Exact parity passed on matched K1, K2 and K6
    workloads (#14 and Weichwolf/sharc#29). The Linux LLVM 19 Release medians
    were 11.361, 33.567 and 49.789 ns/output for SHARC 98b09fe and 58.554,
