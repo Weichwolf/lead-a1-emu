@@ -2224,8 +2224,12 @@ ID  State    Current evidence / remaining work
              rendering. The single post-readiness measurement is 219.972 s
              for the baseline (0.000775856x) and 225.085 s for the candidate
              (0.000758232x). Startup takes 466.789 s and 173.268 s with
-             different starting cache contents. Warm repeats and the
-             standard compiler configuration remain to be verified.
+             different starting cache contents. The same candidate with
+             the standard LLVM 19 compiler configuration also matches
+             the full original capture, MIDI reads and readiness. It takes
+             547.494 s to reach readiness and renders in 280.221 s
+             (0.000609043x). The matching standard-compiler baseline
+             and a measured throughput benefit remain open.
              The detailed journal run matches 147,551 complete four-lane
              TDM slots and 1,772,678 ordered FLAG, boot DMA, application
              DMA, UART and DAC effects through board tick 166,395,810.
