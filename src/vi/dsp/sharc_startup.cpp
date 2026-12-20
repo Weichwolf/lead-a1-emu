@@ -1078,6 +1078,7 @@ SharcStartup::ApplicationProgress SharcStartup::run_native_until(sharc::Core &co
       clocks > std::numeric_limits<std::uint64_t>::max() - start) {
     return {};
   }
+  prepare_at_pc(core, grant.transport);
   if (application_.dai_low_p2_pending()) { core.latch_interrupt(dai_interrupt.source); }
   if (application_.sport_frame_pending(grant.transport)) {
     core.latch_interrupt(sport_interrupts.at(grant.transport).source);
