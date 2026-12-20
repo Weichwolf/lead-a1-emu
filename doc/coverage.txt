@@ -2047,8 +2047,17 @@ ID  State    Current evidence / remaining work
              On macOS, ORC links the prepared SHARC objects through one
              materialization worker. The link-only check resolves all 423
              objects from the image that exhausted the SHARC worker's stack
-             during inline Mach-O linking. Firmware playback remains to be
-             qualified beyond that boundary.
+             during inline Mach-O linking. A diagnostic macOS build then
+             completed the unchanged OS 1.36 four-note replay with the
+             reference serial route and local ARM and SHARC compiler
+             settings. Readiness is at tick 88,564,249. All 27 UART1 bytes
+             and 8,192 stamped DAC frames match the scalar reference,
+             including 5,908 active stereo frames. Startup including
+             preparation took 4,095.97 s. The timed bounded SHARC objects
+             account for 1,072.996 s of IR work and 346.007 s of code
+             generation before readiness. Rendering took 298.633 s for
+             0.170667 s of PCM, or 0.000571493x real time. Direct word-route
+             correctness and the 4x requirement remain open.
              The verified Linux four-note run took 700.840 s after
              readiness for 0.170646 s of 48 kHz audio with detailed board
              tracing disabled, or 0.000243488x real time. A matched speed
