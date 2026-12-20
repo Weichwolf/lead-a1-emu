@@ -506,8 +506,7 @@ std::uint32_t SharcApplicationIo::next_local_dma(std::uint32_t limit) const {
 void SharcApplicationIo::process_local_dma(std::uint32_t offset) {
   if (!serial_dma_) { throw std::logic_error("SHARC DMA requires an active fabric"); }
   const auto first = dma_ahead_;
-  if (dma_head_ != 0 || dma_count_ == dma_capacity || offset < first ||
-      !serial_dma_->advance_idle(offset - first)) {
+  if (!can_continue_dma() || offset < first || !serial_dma_->advance_idle(offset - first)) {
     throw std::logic_error("Invalid private SHARC DMA interval");
   }
   dma_ahead_ = offset + 1;
@@ -515,8 +514,10 @@ void SharcApplicationIo::process_local_dma(std::uint32_t offset) {
     serial_dma_->tick();
     return;
   }
-  auto &event = dma_events_[dma_count_];
-  event = {.offset = offset};
+  // A new native interval can append while an observer still owns the
+  // earlier completions. All offsets share the oldest outstanding origin.
+  auto &event = dma_events_[(dma_head_ + dma_count_) % dma_capacity];
+  event = {.offset = dma_consumed_ + offset};
   auto &bus = serial_dma_->memory_bus();
   bus.trace_completions({.owner = &event,
                          .observe = [](void *context,
@@ -535,7 +536,8 @@ void SharcApplicationIo::process_local_dma(std::uint32_t offset) {
 
 std::uint32_t SharcApplicationIo::dma_prefix(std::uint32_t limit) const {
   if (dma_count_ == 0) { return next_local_dma(limit); }
-  return std::min(limit, dma_events_[dma_head_].offset - dma_consumed_);
+  return static_cast<std::uint32_t>(
+      std::min<std::uint64_t>(limit, dma_events_[dma_head_].offset - dma_consumed_));
 }
 
 bool SharcApplicationIo::age_dma(std::uint32_t clocks) {
@@ -563,10 +565,9 @@ void SharcApplicationIo::publish_dma() {
     throw std::logic_error("Missing SHARC DMA completion");
   }
   dma_trace_.observe(dma_trace_.owner, event.master, *event.request, event.value);
-  ++dma_head_;
-  if (dma_head_ == dma_count_) {
+  dma_head_ = (dma_head_ + 1) % dma_capacity;
+  if (--dma_count_ == 0) {
     dma_head_ = 0;
-    dma_count_ = 0;
     dma_consumed_ = 0;
   }
 }

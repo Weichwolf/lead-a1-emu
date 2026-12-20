@@ -63,7 +63,7 @@ std::uint32_t SharcExecution::local_limit(const Interval &interval) const {
   if (needs_effect_ || !cadence_ || !application_.has_serial_dma() ||
       spi_.state().interrupt_pending ||
       ((application_.instruction_pending() || application_.timed_instruction(pc)) &&
-       !application_.waiting_read_at(pc) && !application_.local_chain_read(pc))) {
+       !application_.waiting_read_at(pc) && !application_.local_dma_read(pc))) {
     return 0;
   }
   return startup_.owner_window_limit(core,
@@ -136,6 +136,11 @@ bool SharcExecution::start(Interval interval) {
   if (work_) { throw std::logic_error("SHARC owner has an unpublished interval"); }
   interval.clocks = local_limit(interval);
   if (interval.clocks == 0) { return false; }
+  if (interval.dma && (!application_.can_continue_dma() ||
+                       (application_.instruction_pending() &&
+                        !application_.local_dma_read(interval.core.state().registers.pc)))) {
+    interval.dma.reset();
+  }
   auto &owner = worker();
   auto &work = work_.emplace(Work{.owner = *this, .interval = interval});
   try {
@@ -220,7 +225,7 @@ std::uint32_t SharcExecution::continue_dma(Work &work) {
   if (!work.interval.dma || !cadence_) { throw std::logic_error("Missing SHARC DMA interval"); }
   const auto &window = *work.interval.dma;
   const auto elapsed = work.progress.elapsed;
-  while (elapsed < window.clocks && !application_.dma_queue_full()) {
+  while (elapsed < window.clocks && application_.can_continue_dma()) {
     const auto offset = application_.next_local_dma(window.link);
     auto serial = window.cadence;
     const auto timestamp = window.cursor + serial.advance(offset);
@@ -253,7 +258,7 @@ void SharcExecution::execute(void *context) {
   auto deadline = interval.clocks;
   while (interval.clocks != 0) {
     if (owner.application_.waiting_read_at(core.state().registers.pc) &&
-        !owner.application_.local_chain_read(core.state().registers.pc)) {
+        !owner.application_.local_dma_read(core.state().registers.pc)) {
       owner.startup_.age_application_foreground(interval.clocks);
       elapsed += interval.clocks;
       return;

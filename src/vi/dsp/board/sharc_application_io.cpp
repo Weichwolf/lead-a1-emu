@@ -39,6 +39,12 @@ constexpr SharcIoMapping idp_dma_registers{.first_word = 0x2400, .words = 0x30};
 constexpr SharcIoMapping picr_registers{.first_word = 0x2200, .words = 4};
 constexpr std::uint32_t sport0a_chain_pointer = 0xc43;
 
+bool local_dma_parameter(std::uint32_t address) {
+  return address == sport0a_chain_pointer ||
+         (address >= idp_dma_registers.first_word &&
+          address - idp_dma_registers.first_word < idp_dma_registers.words);
+}
+
 struct SportFrameRoute {
   unsigned int port;
   unsigned int source;
@@ -105,22 +111,26 @@ bool SharcApplicationIo::instruction_pending() const {
   return iop_.request().has_value();
 }
 
-bool SharcApplicationIo::local_chain_read(std::uint32_t pc) const {
+bool SharcApplicationIo::local_dma_read(std::uint32_t pc) const {
   const auto pending = iop_.request();
   if (pending) {
-    return pending->address == sport0a_chain_pointer && read_pending_delivery(pc) &&
+    return local_dma_parameter(pending->address) && read_pending_delivery(pc) &&
            iop_.state().write_count == 0 && routes_settled();
   }
   const auto *access = access_at(pc);
-  return access != nullptr && !access->write && access->address == sport0a_chain_pointer &&
+  return access != nullptr && !access->write && local_dma_parameter(access->address) &&
          !iop_.delivery_in() && routes_settled();
 }
 
-std::uint32_t SharcApplicationIo::advance_chain_read(std::uint32_t limit) {
+std::uint32_t SharcApplicationIo::advance_dma_read(std::uint32_t limit) {
   const auto delivery = iop_.delivery_in();
-  if (!delivery || *delivery == 0) { throw std::logic_error("Missing SHARC chain read deadline"); }
+  const auto pending = iop_.request();
+  if (!pending || !delivery || *delivery == 0) {
+    throw std::logic_error("Missing SHARC DMA read deadline");
+  }
   auto &sport = sports_.front();
-  const bool held = sport.clock_enabled() && sport.dma(SharcSportChannel::a).locks_iop_buses();
+  const bool held = pending->address == sport0a_chain_pointer && sport.clock_enabled() &&
+                    sport.dma(SharcSportChannel::a).locks_iop_buses();
   const auto elapsed =
       held ? limit : static_cast<std::uint32_t>(std::min<std::uint64_t>(limit, *delivery));
   advance_peripheral_span(elapsed);

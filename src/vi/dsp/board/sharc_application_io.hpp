@@ -104,6 +104,10 @@ public:
 
   [[nodiscard]] bool dma_publication_pending() const noexcept { return dma_ahead_ != 0; }
 
+  [[nodiscard]] bool can_continue_dma() const noexcept {
+    return !dma_interrupt_ && !dma_queue_full();
+  }
+
   [[nodiscard]] bool dma_queue_full() const noexcept { return dma_count_ == dma_capacity; }
 
   [[nodiscard]] std::uint32_t next_local_dma(std::uint32_t limit) const;
@@ -150,8 +154,8 @@ public:
   [[nodiscard]] bool dai_low_p2_pending() const;
   [[nodiscard]] bool sport_frame_pending(unsigned int transport) const;
   [[nodiscard]] bool instruction_pending() const;
-  [[nodiscard]] bool local_chain_read(std::uint32_t pc) const;
-  [[nodiscard]] std::uint32_t advance_chain_read(std::uint32_t limit);
+  [[nodiscard]] bool local_dma_read(std::uint32_t pc) const;
+  [[nodiscard]] std::uint32_t advance_dma_read(std::uint32_t limit);
   [[nodiscard]] bool waiting_read_at(std::uint32_t pc) const;
   [[nodiscard]] bool read_pending_delivery(std::uint32_t pc) const;
   void acknowledge_sport_frame(unsigned int transport);
@@ -321,7 +325,7 @@ private:
 
   // The DSP owns SRAM effects. Observers consume their records in timeline order.
   struct DmaPublication {
-    std::uint32_t offset{};
+    std::uint64_t offset{};
     std::optional<SharcMemoryRequest> request{std::nullopt};
     std::uint64_t value{};
     SharcMemoryMaster master{};
@@ -331,7 +335,7 @@ private:
   std::array<DmaPublication, dma_capacity> dma_events_{};
   unsigned dma_head_{};
   unsigned dma_count_{};
-  std::uint32_t dma_consumed_{};
+  std::uint64_t dma_consumed_{};
   // Distance from the shared word cursor to the next unprocessed DMA position.
   std::uint32_t dma_ahead_{};
   bool dma_interrupt_{};

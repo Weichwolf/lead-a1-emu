@@ -453,6 +453,30 @@ struct SharcOwnerFixture {
             "An SRAM publication changed the other owner or the MIDI effect");
   }
 
+  static void verify_dma_read_window() {
+    McuStartupIo vm(PllResetCause::power_on);
+    couple(vm);
+    auto &io = vm.dsp_devices_.front().application();
+    constexpr std::uint32_t idp_index = 0x2400;
+    constexpr std::array accesses{
+        sharc::AbsoluteDataAccess{.pc = entry, .address = idp_index},
+        sharc::AbsoluteDataAccess{.pc = entry + 1, .address = idp_index, .write = true},
+        sharc::AbsoluteDataAccess{.pc = entry + 2, .address = dai_pin}};
+    io.bind_accesses(accesses);
+    require(io.local_dma_read(entry) && !io.local_dma_read(entry + 1) &&
+                !io.local_dma_read(entry + 2),
+            "Only DMA parameter reads may use the private read interval");
+    require(io.before_instruction(entry) == SharcApplicationIo::Cycle::waiting &&
+                io.local_dma_read(entry) && !io.local_dma_read(entry + 1),
+            "A pending IDP read lost its issuing instruction");
+    constexpr unsigned int remaining = 7;
+    require(io.advance_dma_read(prefix_clocks) == prefix_clocks && io.local_dma_read(entry),
+            "IDP read crossed the private execution boundary");
+    require(io.advance_dma_read(remaining) == remaining - prefix_clocks &&
+                !io.read_pending_delivery(entry) && io.iop_.ready(),
+            "IDP read did not stop at the response deadline");
+  }
+
   static void verify_serial_order() {
     McuStartupIo vm(PllResetCause::power_on);
     std::array<sharc::Core, 2> cores;
@@ -486,6 +510,7 @@ int main() try {
   lead_a1::SharcOwnerFixture::verify_sampled_requests_during_owner_window();
   lead_a1::SharcOwnerFixture::verify_installed_wait();
   lead_a1::SharcOwnerFixture::verify_owner_publication();
+  lead_a1::SharcOwnerFixture::verify_dma_read_window();
   lead_a1::SharcOwnerFixture::verify_serial_order();
 } catch (const std::exception &error) {
 

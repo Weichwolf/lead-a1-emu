@@ -978,8 +978,7 @@ bool McuStartupIo::run_sharc_owners(std::uint64_t horizon, bool overlap_arm) try
     if (!std::in_range<std::uint32_t>(limit)) { continue; }
     SharcExecution::Interval interval{
         .core = dsps_->at(index), .transport = index, .clocks = static_cast<std::uint32_t>(limit)};
-    if (link != 0 && serial_cadence_ && word_serial_cursor_ &&
-        !dsp.application().dma_publication_pending() && !dsp.application().instruction_pending()) {
+    if (link != 0 && serial_cadence_ && word_serial_cursor_) {
       auto serial = *serial_cadence_;
       const auto word = *word_serial_cursor_ + serial.advance(link);
       if (word >= before) {
