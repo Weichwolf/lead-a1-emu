@@ -52,6 +52,7 @@ public:
   void complete_tdm_word(std::optional<std::uint32_t> received);
   [[nodiscard]] bool serial_fifo_service_pending() const noexcept;
   void service_serial_fifos();
+  [[nodiscard]] unsigned private_tdm_words() const noexcept;
   [[nodiscard]] bool dma_requested(bool transmitting) const noexcept;
   [[nodiscard]] bool interrupt_pending() const noexcept;
   void dma_write(std::span<const std::uint32_t> words);

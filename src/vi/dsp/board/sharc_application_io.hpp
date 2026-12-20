@@ -82,7 +82,8 @@ public:
   void advance(std::uint32_t cycles);
   [[nodiscard]] bool serial_clock_running() const;
   [[nodiscard]] std::optional<bool> published_mcasp_clock() const noexcept;
-  [[nodiscard]] std::optional<std::uint32_t> mcasp_word_publication_in() const;
+  [[nodiscard]] std::optional<std::uint32_t>
+  mcasp_word_publication_in(unsigned private_words) const;
 
   [[nodiscard]] std::uint64_t scheduled_dac_boundaries() const noexcept {
     return scheduled_dac_boundaries_;

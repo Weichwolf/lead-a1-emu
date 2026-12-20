@@ -84,14 +84,18 @@ std::optional<bool> SharcApplicationIo::published_mcasp_clock() const noexcept {
   return word_pcg_[pcg_b].clock;
 }
 
-std::optional<std::uint32_t> SharcApplicationIo::mcasp_word_publication_in() const {
+std::optional<std::uint32_t>
+SharcApplicationIo::mcasp_word_publication_in(unsigned private_words) const {
   if (!paired_tdm_frame_) {
     constexpr unsigned int pcg_b = 1;
     if (!tdm_words_enabled_ || tdm_word_route_dirty_) { return {}; }
     return quiet_frame_prefix(pcg_b, true, std::numeric_limits<std::uint32_t>::max());
   }
   const auto &frame = *paired_tdm_frame_;
-  const auto &word = frame.boundaries[frame.slot];
+  if (private_words >= PairedTdmFrame::slots - frame.slot) {
+    return frame.boundaries.back().complete - frame.clock;
+  }
+  const auto &word = frame.boundaries[frame.slot + private_words];
   const auto next = frame.clock <= word.transmit_start ? word.transmit_start : word.complete;
   return next - frame.clock;
 }

@@ -309,7 +309,7 @@ std::optional<std::uint64_t> McuStartupIo::arm_word_publication() const {
     before = *word_serial_cursor_;
   } else if (word_serial_cursor_ && serial_cadence_) {
     const auto &serial = dsp_devices_.front().application();
-    const auto word = serial.mcasp_word_publication_in();
+    const auto word = serial.mcasp_word_publication_in(mcasp1_.private_tdm_words());
     if (!word) { return {}; }
     auto cadence = *serial_cadence_;
     const auto elapsed = cadence.advance(*word);
