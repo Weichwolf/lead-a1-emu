@@ -2226,6 +2226,28 @@ ID  State    Current evidence / remaining work
              23,279 underfilled periods and zero and 77 callback xruns.
              The complete driver logs report two and 85 timed xruns.
              See #347, comment 7874920853.
+             With ARMv5 786b48b and SHARC a9358ae, the Linux four-note
+             replay repeats readiness at board tick 88,564,249 with both
+             SHARCs running and both FLAG lines high. It admits all 27
+             UART1 bytes and matches all 8,192 stamped stereo DAC frames
+             at 48 kHz. It processes 147,552 direct TDM slots with zero
+             legacy SPORT pad dispatches and a maximum paired grant of
+             35 CCLK. Without detailed tracing, rendering takes 580.060 s
+             after readiness, or 0.000294222x real time. Startup takes
+             1,545.33 s including preparation of 2,048 SHARC objects under
+             the new compiler identity. All 18 scoped device and native
+             checks pass in Release, ASan/UBSan and TSan with LLVM 19.
+             A separate diagnostic run matches 147,551 complete four-lane
+             TDM slots and 1,772,678 ordered device effects through tick
+             166,395,810. Of the 2,347,066 discarded paired windows during
+             playback, 2,037,287 have an earlier DSP retirement boundary
+             and 309,779 cross an ARM boundary.
+             Two fresh normal JACK launches repeat that readiness and
+             process nine MIDI bytes each. In both runs, 2,424 nonzero
+             original stereo DAC frames match JACK exactly, and the
+             exported note WAVs are byte-identical. Note-on to first PCM
+             takes 9.611 and 9.600 s. The runs have 15,187 and 15,147
+             underfilled callbacks and two and one JACK engine xrun lines.
              JACK starts PCM after four playback
              periods are queued and accepts MIDI during that prefill.
              An isolated JACK check verifies the first four ordered PCM
