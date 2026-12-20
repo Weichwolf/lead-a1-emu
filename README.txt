@@ -156,8 +156,9 @@ voice allocation depend on the instrument.
 
 Measure the Lead A1 loads sequentially with the original firmware. The
 matrix records the inputs and startup and render times, checks continuous
-48 kHz DAC timestamps and exact UART reads, and reports nonzero DAC frame
-counts per stereo pair and the remaining SHARC reference dispatches.
+48 kHz DAC timestamps, exact UART reads and idle silence. It reports nonzero
+DAC frame counts per stereo pair, scheduled inter-SHARC slots and the
+remaining SHARC reference dispatches before and after readiness.
 Add --reference DIRECTORY to compare full stamped
 captures against an earlier matrix with matching firmware, EEPROM and MIDI
 schedule. Supply --multi-eeprom PATH when selecting either four-slot case.

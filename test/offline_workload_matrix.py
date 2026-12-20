@@ -87,6 +87,8 @@ def verify_capture(workload, dac, log):
         active[1] += bool((left_b | right_b) & DAC_SAMPLE_MASK)
     if workload.events and not any(active):
         raise ValueError(f"{workload.name}: no nonzero DAC samples")
+    if workload.name == "idle" and any(active):
+        raise ValueError("idle: expected silence on both DAC pairs")
 
     output = log.read_text()
     ready = int(only_match(r"^OS 1\.36 foreground and MIDI listener ready at board cycle (\d+)\b",
@@ -107,12 +109,15 @@ def verify_capture(workload, dac, log):
         raise ValueError(f"{workload.name}: invalid host timing")
     start_dispatches, render_dispatches = map(int, only_match(
         r"^SHARC reference serial dispatches startup=(\d+) render=(\d+)$", output))
+    start_slots, render_slots = map(int, only_match(
+        r"^Scheduled inter-SHARC TDM slots startup=(\d+) render=(\d+)$", output))
     result = {"dac_sha256": hashlib.sha256(data).hexdigest(), "ready_tick": ready,
               "first_dac_tick": first_tick, "nonzero_frames_by_pair": active,
               "uart1_bytes": len(actual_midi), "render_seconds": elapsed,
               "startup_seconds": startup, "realtime_factor": workload.frames / RATE / elapsed,
               "sharc_reference_serial_dispatches": {"startup": start_dispatches,
-                                                    "render": render_dispatches}}
+                                                    "render": render_dispatches},
+              "scheduled_sharc_tdm_slots": {"startup": start_slots, "render": render_slots}}
     if workload.name == "four-note":
         verify_four_note(dac, log)
     return result
