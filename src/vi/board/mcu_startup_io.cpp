@@ -1008,7 +1008,9 @@ McuStartupIo::plan_sharc_application_pair(std::uint64_t before) {
     before = *start + std::min(before - *start, elapsed);
   }
   auto window = quiet_sharc_pair_schedule(before);
-  if (!window) { return {}; }
+  if (!window || std::ranges::contains(window->advances, 1U, &BoardIdleAdvance::events)) {
+    return {};
+  }
   for (std::size_t owner = 0; owner < window->held_reads.size(); ++owner) {
     window->held_reads[owner] =
         window->advances[owner].events != 0 &&
@@ -1028,7 +1030,6 @@ McuStartupIo::quiet_sharc_pair_schedule(std::uint64_t before) const {
     const auto start = sources[sharc_pair_sources[index]].next;
     if (!start || *start >= before) { continue; }
     const auto count = 1 + cadences[index].cycles_fitting(before - *start - 1);
-    if (count < 2) { return {}; }
     const auto last = *start + plan.cadences[index].advance(count - 1);
     plan.advances[index] = {.source = sharc_pair_sources[index],
                             .events = count,
@@ -1106,7 +1107,10 @@ std::optional<std::array<bool, 2>> McuStartupIo::prepare_sharc_pair_retry(Pendin
     if (shortened->held_reads[owner]) { continue; }
     const auto &progress = pair.progress[owner];
     const auto clocks = shortened->advances[owner].events;
-    if (progress.clocks == clocks && progress.instructions != 0 && progress.last_issue < clocks) {
+    // A native instruction can issue before the peer boundary and complete
+    // its local refill afterwards. Every retired packet still belongs to
+    // the retained prefix when the final issue preceded the cut.
+    if (progress.clocks >= clocks && progress.instructions != 0 && progress.last_issue < clocks) {
       continue;
     }
     abort_sharc_owner(pair, owner);
