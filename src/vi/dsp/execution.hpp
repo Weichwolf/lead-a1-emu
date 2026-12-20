@@ -25,7 +25,6 @@ public:
     sharc::Core &core;
     unsigned int transport;
     std::uint32_t clocks;
-    bool waiting_for_io;
   };
 
   struct Effect {
@@ -41,8 +40,8 @@ public:
   };
 
   void bind();
-  void start(Interval interval);
-  [[nodiscard]] std::uint32_t finish();
+  [[nodiscard]] bool start(Interval interval);
+  [[nodiscard]] std::uint64_t finish();
   void publish_effect(Effect &effect);
   [[nodiscard]] SharcWorker &worker();
 
@@ -82,9 +81,10 @@ private:
   struct Work {
     SharcExecution &owner;
     Interval interval;
-    std::uint32_t elapsed{};
+    std::uint64_t elapsed{};
   };
 
+  [[nodiscard]] std::uint32_t local_limit(const Interval &interval) const;
   static void execute(void *context);
   void execute_effect(Effect &effect);
   std::optional<Work> work_;

@@ -158,11 +158,8 @@ private:
 
   struct NativeWork {
     SharcExecution *dsp;
-    sharc::Core *core;
     unsigned int transport;
     std::uint64_t start;
-    std::uint32_t clocks;
-    bool waiting_for_io;
     DspCadence cadence;
   };
 
@@ -209,7 +206,6 @@ private:
   void schedule_word_serial();
   [[nodiscard]] bool sharc_application_inputs_published(unsigned int transport) const;
   [[nodiscard]] std::uint64_t sharc_input_deadline(std::uint64_t before) const;
-  [[nodiscard]] std::array<std::optional<NativeWork>, 2> sharc_work(std::uint64_t before);
   [[nodiscard]] bool run_sharc_owners(std::uint64_t horizon, bool overlap_arm = false);
   [[nodiscard]] bool sharc_owners_running() const noexcept;
   [[nodiscard]] bool finish_sharc_owners();
@@ -218,8 +214,6 @@ private:
   [[nodiscard]] std::uint64_t arm_io_issue_cycle(std::uint64_t before) const;
   [[nodiscard]] std::optional<std::uint32_t>
   stable_controller_status(MemoryAccess access) const noexcept;
-  [[nodiscard]] std::uint32_t application_grant_prefix(unsigned int transport,
-                                                       std::uint64_t limit) const;
   [[nodiscard]] SharcApplicationIo::WordPeer serial_peer() noexcept;
   void service_mcasp();
   static void

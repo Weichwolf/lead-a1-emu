@@ -54,8 +54,22 @@ SharcWorker &SharcExecution::worker() {
   return *worker_;
 }
 
-void SharcExecution::start(Interval interval) {
+std::uint32_t SharcExecution::local_limit(const Interval &interval) const {
+  const auto &core = interval.core;
+  const auto pc = core.state().registers.pc;
+  if (!cadence_ || !application_.has_serial_dma() || spi_.state().interrupt_pending ||
+      ((application_.instruction_pending() || application_.timed_instruction(pc)) &&
+       !application_.waiting_read_at(pc))) {
+    return 0;
+  }
+  return startup_.application_window_limit(
+      core, {.transport = interval.transport, .cycles = interval.clocks});
+}
+
+bool SharcExecution::start(Interval interval) {
   if (work_) { throw std::logic_error("SHARC owner has an unpublished interval"); }
+  interval.clocks = local_limit(interval);
+  if (interval.clocks == 0) { return false; }
   auto &owner = worker();
   auto &work = work_.emplace(Work{.owner = *this, .interval = interval});
   try {
@@ -64,9 +78,10 @@ void SharcExecution::start(Interval interval) {
     work_.reset();
     throw;
   }
+  return true;
 }
 
-std::uint32_t SharcExecution::finish() {
+std::uint64_t SharcExecution::finish() {
   if (!work_) { throw std::logic_error("SHARC owner has no interval to publish"); }
   try {
     worker().complete();
@@ -134,16 +149,28 @@ void SharcExecution::execute_effect(Effect &effect) {
 
 void SharcExecution::execute(void *context) {
   auto &work = *static_cast<Work *>(context);
-  auto &[core, transport, clocks, waiting_for_io] = work.interval;
-  auto &startup = work.owner.startup_;
-  if (waiting_for_io) {
-    startup.age_application_foreground(clocks);
-    work.elapsed = clocks;
-    return;
+  auto &owner = work.owner;
+  auto &interval = work.interval;
+  auto &core = interval.core;
+  const auto flags = core.flag_outputs();
+  const auto deadline = interval.clocks;
+  while (interval.clocks != 0) {
+    if (owner.application_.waiting_read_at(core.state().registers.pc)) {
+      owner.startup_.age_application_foreground(interval.clocks);
+      work.elapsed += interval.clocks;
+      return;
+    }
+    const auto progress = owner.startup_.run_native_until(
+        core, {.transport = interval.transport, .cycles = interval.clocks});
+    if (progress.clocks == 0) { return; }
+    owner.startup_.age_application_foreground(progress.clocks);
+    work.elapsed += progress.clocks;
+    if (work.elapsed >= deadline || core.flag_outputs() != flags) { return; }
+    // A prepared image can end inside the same private SRAM interval.
+    // Recheck local interrupt and I/O admission before entering its successor.
+    interval.clocks = static_cast<std::uint32_t>(deadline - work.elapsed);
+    interval.clocks = owner.local_limit(interval);
   }
-  const auto progress = startup.run_native_until(core, {.transport = transport, .cycles = clocks});
-  if (progress.clocks != 0) { startup.age_application_foreground(progress.clocks); }
-  work.elapsed = progress.clocks;
 }
 
 }

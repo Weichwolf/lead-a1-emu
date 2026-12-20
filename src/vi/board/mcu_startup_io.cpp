@@ -832,23 +832,6 @@ void McuStartupIo::schedule_word_serial() {
   scheduler_.rearm(sharc_serial_event, deadline);
 }
 
-std::uint32_t McuStartupIo::application_grant_prefix(unsigned int transport,
-                                                     std::uint64_t limit) const {
-  const auto &dsp = dsp_devices_.at(transport);
-  const auto &core = dsps_->at(transport);
-  const auto pc = core.state().registers.pc;
-  // Dispatch a fresh IOP instruction at its issue clock. An already held read
-  // can leave the core untouched until its bridge reaches a delivery.
-  if (!dsp.cadence() || !dsp.application().has_serial_dma() ||
-      dsp.spi().state().interrupt_pending ||
-      ((dsp.application().instruction_pending() || dsp.application().timed_instruction(pc)) &&
-       !dsp.application().waiting_read_at(pc))) {
-    return 0;
-  }
-  if (!sharc_application_inputs_published(transport)) { return 0; }
-  return dsp.startup().application_window_limit(core, {.transport = transport, .cycles = limit});
-}
-
 bool McuStartupIo::sharc_application_inputs_published(unsigned int transport) const {
   const auto &core = dsps_->at(transport);
   const auto flags = core.flag_outputs();
@@ -869,42 +852,24 @@ std::uint64_t McuStartupIo::sharc_input_deadline(std::uint64_t before) const {
   return before;
 }
 
-std::array<std::optional<McuStartupIo::NativeWork>, 2>
-McuStartupIo::sharc_work(std::uint64_t before) {
-  std::array<std::optional<NativeWork>, 2> work;
-  for (unsigned int transport = 0; transport < work.size(); ++transport) {
-    auto &dsp = dsp_devices_[transport];
-    const auto start = scheduler_.state().sources[first_sharc_event + transport].next;
-    const auto cadence = dsp.cadence();
-    if (!start || *start >= before || !cadence) { continue; }
-    auto &core = dsps_->at(transport);
-    const auto limit = 1 + cadence->cycles_fitting(before - *start - 1);
-    const auto clocks = application_grant_prefix(transport, limit);
-    if (clocks == 0) { continue; }
-    work[transport] =
-        NativeWork{.dsp = &dsp,
-                   .core = &core,
-                   .transport = transport,
-                   .start = *start,
-                   .clocks = clocks,
-                   .waiting_for_io = dsp.application().waiting_read_at(core.state().registers.pc),
-                   .cadence = *cadence};
-  }
-  return work;
-}
-
 bool McuStartupIo::run_sharc_owners(std::uint64_t horizon, bool overlap_arm) try {
   if (dsps_ == nullptr || horizon >= future_sharc_counter_limit) { return false; }
   const auto before = sharc_input_deadline(horizon + 1);
-  auto work = sharc_work(before);
-  for (auto &local : work) {
-    if (!local) { continue; }
-    const auto index = local->transport;
-    local->dsp->start({.core = *local->core,
-                       .transport = index,
-                       .clocks = local->clocks,
-                       .waiting_for_io = local->waiting_for_io});
-    running_sharc_[index] = *local;
+  for (unsigned int index = 0; index < dsp_devices_.size(); ++index) {
+    auto &dsp = dsp_devices_[index];
+    const auto start = scheduler_.state().sources[first_sharc_event + index].next;
+    const auto cadence = dsp.cadence();
+    if (!start || *start >= before || !cadence || !sharc_application_inputs_published(index)) {
+      continue;
+    }
+    const auto limit = 1 + cadence->cycles_fitting(before - *start - 1);
+    if (!std::in_range<std::uint32_t>(limit)) { continue; }
+    if (dsp.start({.core = dsps_->at(index),
+                   .transport = index,
+                   .clocks = static_cast<std::uint32_t>(limit)})) {
+      running_sharc_[index] =
+          NativeWork{.dsp = &dsp, .transport = index, .start = *start, .cadence = *cadence};
+    }
   }
   if (overlap_arm && before > horizon && sharc_owners_running()) { return true; }
   return finish_sharc_owners();
