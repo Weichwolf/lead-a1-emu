@@ -1170,6 +1170,7 @@ struct FullSerialEndpoints {
   McaspCalendarCapture host;
   bool dac_attached{true};
   bool dac_phase_known{};
+  std::uint64_t pad_trace_events{};
 
   void synchronize_dac(bool high) noexcept {
     dac.dac.synchronize_half(high);
@@ -1207,7 +1208,11 @@ struct FullSerialEndpoints {
 
   [[nodiscard]] lead_a1::SharcApplicationIo::SerialPeer callbacks(TdmProbeMode mode) {
     const bool direct = mode != TdmProbeMode::wire;
-    const auto observe_pins = [](void *, const lead_a1::BoardTraceEvent &) noexcept {};
+    const auto observe_pins = [](void *owner, const lead_a1::BoardTraceEvent &event) noexcept {
+      if (event.kind == lead_a1::BoardTraceKind::sport_pad) {
+        ++static_cast<FullSerialEndpoints *>(owner)->pad_trace_events;
+      }
+    };
     return {.owner = this,
             .observe =
                 [](void *owner, lead_a1::SharcSportLines pins) {
@@ -1221,7 +1226,7 @@ struct FullSerialEndpoints {
                   }
                 },
             .observe_dac_word = direct ? word_dac : nullptr,
-            .trace = direct ? lead_a1::BoardTrace{} : lead_a1::BoardTrace{.observe = observe_pins},
+            .trace = {.owner = this, .observe = observe_pins},
             .word_transport = direct,
             .mcasp_clock =
                 [](void *owner, bool level, bool rising, bool frame_known) {
@@ -1262,6 +1267,7 @@ struct FullSerialResult {
   std::array<std::optional<bool>, mcasp_clock_observations.size()> published_clock;
   std::uint32_t longest_slice{};
   std::uint64_t pin_dispatches{};
+  std::uint64_t pad_trace_events{};
 };
 
 void advance_full_serial(Transport &first,
@@ -1329,6 +1335,7 @@ FullSerialResult replay_full_serial(TdmProbeMode mode,
   result.stereo = endpoints.dac;
   result.paired_words = first.application.scheduled_sport_slots();
   result.pin_dispatches = first.application.reference_serial_dispatches();
+  result.pad_trace_events = endpoints.pad_trace_events;
   result.mcasp_words = endpoints.host.word_ends;
   result.mcasp_clock_callbacks = endpoints.host.clock_callbacks;
   constexpr lead_a1::MemoryAccess receive_level{.address = 0x101c, .size = 4};
@@ -1353,10 +1360,10 @@ void check_full_serial(unsigned int dac_phase) {
   const auto wire = replay_full_serial(TdmProbeMode::wire, {}, dac_phase);
   const auto words = replay_full_serial(TdmProbeMode::direct_windows, {}, dac_phase);
   constexpr std::uint32_t word_interior = 371;
-  require(wire.pin_dispatches != 0 && words.pin_dispatches == 0 && words.paired_words != 0 &&
-              words.mcasp_words != 0 && words.stereo.direct_halves != 0 &&
-              words.longest_slice == word_interior && !wire.stereo.samples().empty() &&
-              !wire.host_fifo.empty(),
+  require(wire.pin_dispatches != 0 && wire.pad_trace_events != 0 && words.pin_dispatches == 0 &&
+              words.pad_trace_events == 0 && words.paired_words != 0 && words.mcasp_words != 0 &&
+              words.stereo.direct_halves != 0 && words.longest_slice == word_interior &&
+              !wire.stereo.samples().empty() && !wire.host_fifo.empty(),
           "The full serial test did not dispatch direct words and longer windows");
   require(wire.host_fifo == words.host_fifo &&
               std::ranges::equal(wire.stereo.samples(), words.stereo.samples()),

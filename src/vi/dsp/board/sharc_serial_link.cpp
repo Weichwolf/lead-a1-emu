@@ -654,10 +654,9 @@ std::uint32_t SharcApplicationIo::quiet_word_serial_clocks(const SharcApplicatio
                                                            std::uint32_t limit) const {
   constexpr unsigned int unused_first_sport = 3;
   if (!serial_dma_ || !peer.serial_dma_ || !source_clock_ || !peer.source_clock_ ||
-      tdm_word_route_dirty_ || peer.tdm_word_route_dirty_ || external.trace.observe != nullptr ||
-      external.mcasp_quiet == nullptr || external.mcasp_clock == nullptr ||
-      !external.mcasp_quiet(external.owner) || !dac_half_plan_ || !mcasp_word_routes(peer) ||
-      !dac_word_routes() || !sports_[dac_sport].stereo32_settled() ||
+      tdm_word_route_dirty_ || peer.tdm_word_route_dirty_ || external.mcasp_quiet == nullptr ||
+      external.mcasp_clock == nullptr || !external.mcasp_quiet(external.owner) || !dac_half_plan_ ||
+      !mcasp_word_routes(peer) || !dac_word_routes() || !sports_[dac_sport].stereo32_settled() ||
       !sports_[unused_first_sport].serial_disabled()) {
     return 0;
   }
@@ -668,6 +667,8 @@ std::uint32_t SharcApplicationIo::quiet_word_serial_clocks(const SharcApplicatio
   if (next == deadlines.end()) { throw std::logic_error("Lost direct DAC quiet deadline"); }
   const auto before_serial = quiet_tdm_word_prefix(std::min(limit, *next - dac.clock));
   const auto first = serial_dma_->quiet_prefix(before_serial);
+  // The trace records delivered effects. No word, DMA transfer or control
+  // sample can occur in the quiet interval being admitted here.
   const auto local_dma_prefix = static_cast<std::uint32_t>(peer.serial_dma_->quiet_prefix(first));
   if (local_dma_prefix < 2) { return 0; }
   const auto clocks = quiet_word_control_prefix(peer, local_dma_prefix);

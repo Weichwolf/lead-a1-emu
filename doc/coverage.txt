@@ -2198,7 +2198,12 @@ ID  State    Current evidence / remaining work
              workload still needs qualification. The direct SPORT, McASP
              and DAC word fixture checks FIFO and stamped audio output,
              ordered RAM grants and a 371-CCLK quiet interval against the
-             bit-level reference. The direct transport retains the last
+             bit-level reference. Observing committed effects preserves that
+             interval on the direct route. The authored trace fixture checks
+             both DAC phases, exact FIFO data, ordered DMA grants, stamped DAC
+             output and zero SPORT pad events in Release, ASan/UBSan and TSan.
+             A full original effect trace comparison remains open.
+             The direct transport retains the last
              divider phase for ARM ACLKX readback and samples pending serial
              controls at their deadlines. The reference route owns PCG pin
              propagation. Quiet windows stop at the earliest word boundary,
