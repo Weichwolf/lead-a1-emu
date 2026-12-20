@@ -197,6 +197,16 @@ serial interval can bound ARM execution even when neither SHARC has native
 work in that interval. The RAM that a core accesses is the same RAM its
 DMA accesses.
 
+The ARM owns buffered McASP words. It schedules FIFO service at the next
+cursor and publishes EDMA and interrupt effects in event order. Each SHARC
+can include the current DMA slot and issue through a simultaneous link
+transfer. A peer input cuts that interval before its timestamp. During
+private ARM execution the VM can submit a complete link interval to the
+SHARC owners and collect the results at the next shared observation.
+The replay counts each native job with a further ARM grant before collection
+once in `arm_continued`. This measures scheduling opportunities. Host CPU
+overlap requires a thread profile.
+
 Schedule UART and timer events, IOP deliveries, DMA memory effects, IRQs,
 serial words and PCM deliveries. Apply elapsed time in each owner at those
 boundaries. Compare against the recorded PCM and effect trace during the

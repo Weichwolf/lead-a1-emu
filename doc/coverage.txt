@@ -60,23 +60,22 @@ Each item records the current evidence and the remaining acceptance work.
    Qualify full firmware USB-MIDI and Sound Manager separately.
 
 5. Audio and performance — partial
-   VM 797db37 with ARMv5 f1f7ed7 and SHARC bc850e1 matches the Mac
+   VM 7700277 with ARMv5 f1f7ed7 and SHARC bc850e1 matches the Mac
    four-note PCM reference from VM 9444617. The replay contains 8,192
    stamped 48 kHz PCM frames, 27 UART1 bytes and 1,772,678 ordered effects. The
    full event trace matches the reference byte for byte.
    PCM SHA-256 5c926f100c046b2adde018f26138de6b65a374b160f467b904e3acf6e72ca896
    Trace SHA-256 a96a210107f59f6e7626821610ae66b849521590f40c26e8be703077fdad4e94
    Mac17,5 (A18 Pro, macOS 27.2.1), LLVM 19.1.7 Release. The traced run
-   built 412 large SHARC objects with other objects cached. Startup took
-   618.589 s. Three trace-free runs reused every native object.
-   Median startup was 28.4811 s. Rendering 0.170667 s of exact PCM took
-   9.27459, 9.17776 and 9.514 s (median 9.27459 s, 0.0184015x).
-   The traced and trace-free runs recorded 1,121,277 SHARC
-   worker handoffs including 42,226 control and 1,079,051 native jobs.
-   All native jobs made progress and 128,792 retired one clock.
-   Certified wait branches covered 130,825 intervals while parked.
-   SHARC owners processed 911,614 local DMA events during rendering.
-   The scheduler dispatched 373,083 word-service events and zero
+   and three trace-free runs reused every native object. Host load varied.
+   Median trace-free startup was 40.4026 s. Rendering 0.170667 s took
+   17.0188, 13.7043 and 13.1926 s (median 13.7043 s, 0.0124535x).
+   All four runs recorded 1,087,370 SHARC worker handoffs including
+   42,226 control and 1,045,144 native jobs. All native jobs made
+   progress and 94,139 retired one clock. The ARM received another grant
+   before collection of 1,458 native jobs. Certified wait branches covered
+   130,760 parked intervals. SHARC owners processed 916,139 local DMA
+   events. The scheduler dispatched 370,573 word-service events and zero
    periodic PRU events during rendering. Application DMA
    completes 622,669 reads and 495,791 writes at 712,873 timestamps. The
    DMA ranges occupy bank 0 on both DSPs. DSP0 reads 272 distinct word
