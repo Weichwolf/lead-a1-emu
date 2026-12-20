@@ -28,6 +28,7 @@ Each item records the current evidence and the remaining acceptance work.
    SHARC work and held IOP reads.
    The ARM calendar uses the completed private SRAM prefix through its IOP
    deadline, with rollback when ARM observes the board earlier.
+   Both I2C status fixtures preserve the SHARC grant during ARM polling.
    Standalone SHARC Strict/Exact parity passed on matched K1, K2 and K6
    workloads (#14 and Weichwolf/sharc#29). The Linux LLVM 19 Release medians
    were 11.361, 33.567 and 49.789 ns/output for SHARC 98b09fe and 58.554,
