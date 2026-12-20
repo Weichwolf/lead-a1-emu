@@ -38,8 +38,8 @@ public:
 
   // Serial exchange samples the current outputs before ticking the sources.
   // A settled source may therefore cross its first edge after the last sample.
-  [[nodiscard]] std::uint32_t repeatable_samples(const SharcPcg &pcg) const {
-    const auto limits = pcg.quiet_limits();
+  [[nodiscard]] std::uint32_t repeatable_samples(const SharcPcg &pcg, bool stereo_a = false) const {
+    const auto limits = pcg.quiet_limits(stereo_a);
     const auto quiet = quiet_cycles(limits);
     if (quiet == 0 || quiet == std::numeric_limits<std::uint32_t>::max() ||
         limits.clkin.count == 0 || limits.clkin.initially_high != clkin_) {
@@ -48,11 +48,22 @@ public:
     return quiet + 1;
   }
 
-  [[nodiscard]] bool advance_quiet(SharcPcg &pcg, std::uint32_t cycles) {
+  // Serial work observes the divider position before the source is advanced.
+  // This many samples leave the target rising edge for the next dispatch.
+  [[nodiscard]] std::uint32_t samples_before_clkin_rise(std::uint16_t rises) const {
+    if (rises == 0) { return 0; }
+    const auto edges = (2 * std::uint64_t{rises}) - static_cast<unsigned int>(!clkin_);
+    const auto cycles = ((edges * ratio_.numerator) - phase_ + step() - 1) / step();
+    return static_cast<std::uint32_t>(
+        std::min(cycles, std::uint64_t{std::numeric_limits<std::uint32_t>::max()}));
+  }
+
+  [[nodiscard]] bool advance_quiet(SharcPcg &pcg, std::uint32_t cycles, bool stereo_a = false) {
     const auto elapsed = phase_ + (std::uint64_t{cycles} * step());
     const auto inputs = static_cast<std::uint32_t>(elapsed / ratio_.numerator);
     if (!pcg.advance_quiet({.count = cycles, .initially_high = pclk_},
-                           {.count = inputs, .initially_high = clkin_})) {
+                           {.count = inputs, .initially_high = clkin_},
+                           stereo_a)) {
       return false;
     }
     phase_ = elapsed % ratio_.numerator;
@@ -61,9 +72,12 @@ public:
     return true;
   }
 
-  [[nodiscard]] bool advance_after_samples(SharcPcg &pcg, std::uint32_t samples) {
-    if (samples == 0 || advance_quiet(pcg, samples)) { return true; }
-    if (samples > repeatable_samples(pcg) || !advance_quiet(pcg, samples - 1)) { return false; }
+  [[nodiscard]] bool
+  advance_after_samples(SharcPcg &pcg, std::uint32_t samples, bool stereo_a = false) {
+    if (samples == 0 || advance_quiet(pcg, samples, stereo_a)) { return true; }
+    if (samples > repeatable_samples(pcg, stereo_a) || !advance_quiet(pcg, samples - 1, stereo_a)) {
+      return false;
+    }
     advance(pcg, true);
     return true;
   }

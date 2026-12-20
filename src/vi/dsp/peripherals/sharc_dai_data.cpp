@@ -160,6 +160,11 @@ void SharcDaiData::source(unsigned int encoding, std::optional<bool> value) {
   }
 }
 
+std::uint64_t SharcDaiData::routed_destinations(unsigned int encoding) const {
+  require_clock();
+  return source_masks_.at(encoding);
+}
+
 void SharcDaiData::advance(std::uint64_t half_periods) {
   if (staged_) { throw std::logic_error("SHARC DAI data clock event during active instruction"); }
   require_clock();

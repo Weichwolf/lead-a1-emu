@@ -54,6 +54,13 @@ struct SharcPcgSignals {
   bool operator==(const SharcPcgSignals &) const = default;
 };
 
+struct SharcStereoClockPhase {
+  static constexpr unsigned int source_cycles_per_word = 128;
+  static constexpr unsigned int last_sample = 124;
+  static constexpr unsigned int period = 2 * source_cycles_per_word;
+  unsigned int position;
+};
+
 // Source-edge reference for PCG A..D, HWR15/A-189..197. Native24c0..24cb.
 // Raw register delivery supplies no input edge or source frequency. Sources
 // and elapsed half-periods are independent owner events, including disable.
@@ -75,8 +82,11 @@ public:
     SourceEdges clkin;
   };
 
-  [[nodiscard]] SourceLimits quiet_limits() const;
-  [[nodiscard]] bool advance_quiet(SourceEdges pclk, SourceEdges clkin);
+  [[nodiscard]] std::optional<SharcStereoClockPhase> stereo_a_phase() const;
+  // When the caller owns PCG A word deadlines, only the other PCG outputs
+  // constrain this interval. A's settled dividers advance arithmetically.
+  [[nodiscard]] SourceLimits quiet_limits(bool stereo_a = false) const;
+  [[nodiscard]] bool advance_quiet(SourceEdges pclk, SourceEdges clkin, bool stereo_a = false);
   void observe(SharcPcgInput input, std::optional<bool> level);
   void advance_half_periods(SharcPcgInput input, std::uint32_t half_periods);
   void tick_source(SharcPcgInput input, bool level);

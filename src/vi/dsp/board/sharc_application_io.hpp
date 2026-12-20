@@ -66,6 +66,10 @@ public:
   void advance(std::uint32_t cycles);
   [[nodiscard]] bool serial_clock_running() const;
 
+  [[nodiscard]] std::uint64_t scheduled_dac_boundaries() const noexcept {
+    return scheduled_dac_boundaries_;
+  }
+
   [[nodiscard]] bool has_serial_dma() const { return serial_dma_.has_value(); }
 
   void start_serial_dma(SharcControl &control,
@@ -121,6 +125,11 @@ private:
   void
   observe_sports(bool transmitting, const SerialPeer *dac = nullptr, std::uint64_t timestamp = 0);
   void require_dac_word_route() const;
+  [[nodiscard]] bool exclusive_dac_word_route() const;
+  void update_dac_word_route(SerialPeer external);
+  void schedule_dac_after_start();
+  void advance_dac_boundary(SerialPeer external, std::uint64_t timestamp);
+  [[nodiscard]] std::uint32_t quiet_dac_samples() const;
   [[nodiscard]] SharcSportLines external_serial_lines() const;
   [[nodiscard]] DacSerialPins dac_pins() const;
   [[nodiscard]] bool can_repeat_serial() const;
@@ -176,6 +185,8 @@ private:
   std::array<SharcSportSignals, sport_count> routed_sport_{};
   std::optional<SharcDmaFabric> serial_dma_;
   DacWordPhase dac_word_phase_{DacWordPhase::detached};
+  std::optional<unsigned int> dac_next_boundary_;
+  std::uint64_t scheduled_dac_boundaries_{};
   bool dac_word_route_dirty_{true};
 };
 

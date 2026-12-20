@@ -495,11 +495,48 @@ void source_clock_cut_matches_scalar_exchange(lead_a1::SharcClockRatio ratio) {
   require(clkin_limited && pclk_limited && grouped_edge);
 }
 
+void projected_stereo_word_deadlines(lead_a1::SharcClockRatio ratio) {
+  Fixture reference;
+  lead_a1::SharcSourceClock scalar(ratio);
+  using Phase = lead_a1::SharcStereoClockPhase;
+  reference.write(1, 4);
+  reference.write(4, Phase::source_cycles_per_word);
+  reference.write(0, enable_both | Phase::period);
+  constexpr auto settle_limit = 64U;
+  constexpr auto unknown = Phase{.position = Phase::period};
+  for (auto tick = 0U; tick < settle_limit && !reference.pcg.stereo_a_phase(); ++tick) {
+    scalar.advance(reference.pcg, true);
+  }
+  require(reference.pcg.stereo_a_phase().value_or(unknown).position == 0);
+  Fixture projected(reference.pcg.snapshot());
+  auto batched = scalar;
+  constexpr std::array boundaries{Phase::last_sample,
+                                  Phase::source_cycles_per_word,
+                                  Phase::source_cycles_per_word + Phase::last_sample,
+                                  0U};
+  for (const auto target : boundaries) {
+    const auto current = projected.pcg.stereo_a_phase().value_or(unknown).position;
+    const auto rises = (target + Phase::period - current) % Phase::period;
+    const auto expected = batched.samples_before_clkin_rise(static_cast<std::uint16_t>(rises));
+    require(expected > 1);
+    for (auto tick = 0U; tick < expected; ++tick) {
+      require(reference.pcg.stereo_a_phase().value_or(unknown).position != target);
+      scalar.advance(reference.pcg, true);
+    }
+    require(reference.pcg.stereo_a_phase().value_or(unknown).position == target);
+    require(batched.advance_after_samples(projected.pcg, expected, true));
+    require(projected.pcg.snapshot() == reference.pcg.snapshot() && scalar == batched);
+  }
+}
+
 void source_clock_cuts() {
   constexpr std::array ratios{lead_a1::SharcClockRatio{.numerator = 15, .denominator = 2},
                               lead_a1::SharcClockRatio{.numerator = 8, .denominator = 1},
                               lead_a1::SharcClockRatio{.numerator = 2, .denominator = 1}};
-  for (const auto ratio : ratios) { source_clock_cut_matches_scalar_exchange(ratio); }
+  for (const auto ratio : ratios) {
+    source_clock_cut_matches_scalar_exchange(ratio);
+    projected_stereo_word_deadlines(ratio);
+  }
 
   const auto ceiling = std::numeric_limits<std::uint32_t>::max();
   Fixture bounded;

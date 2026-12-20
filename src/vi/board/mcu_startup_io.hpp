@@ -101,6 +101,10 @@ public:
     return sharc_reference_serial_dispatches_;
   }
 
+  [[nodiscard]] std::uint64_t scheduled_dac_boundaries() const noexcept {
+    return dsp_devices_.front().application.scheduled_dac_boundaries();
+  }
+
   void queue_uart1_receive(MidiSerialTiming timing, std::span<const std::uint8_t> bytes);
 
   void bind_uart1_read(void *owner, Uart::ReceiveReadSink sink) noexcept {

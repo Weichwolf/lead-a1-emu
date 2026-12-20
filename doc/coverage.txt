@@ -2062,6 +2062,14 @@ ID  State    Current evidence / remaining work
              SPORT2 with PCG A timing. The owned comparison checks complete
              sample values and delivery ticks against the pin reference from
              several attachment phases and rejects a conflicting route.
+             After a qualified SPORT2 word start, the DAC producer advances
+             the PCG A divider to the next word start or completion. It
+             leaves other serial consumers on their original deadlines.
+             The authored regression crosses internal bit deadlines and
+             matches complete PCM, delivery ticks and ordered SPORT DMA
+             completions against a separate pin-reference instance from
+             four attachment phases. Fractional clock cuts also match
+             scalar PCG state. Original replay qualification is pending.
              On macOS, ORC links the prepared SHARC objects through one
              materialization worker. The link-only check resolves all 423
              objects from the image that exhausted the SHARC worker's stack

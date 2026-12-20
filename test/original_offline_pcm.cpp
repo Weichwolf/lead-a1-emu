@@ -175,6 +175,7 @@ private:
                 << startup_reference_serial_dispatches_ << " render="
                 << board.sharc_reference_serial_dispatches() - startup_reference_serial_dispatches_
                 << '\n';
+      std::clog << "Scheduled DAC word boundaries " << board.scheduled_dac_boundaries() << '\n';
       throw CaptureFinished{};
     }
   }

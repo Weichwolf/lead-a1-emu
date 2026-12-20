@@ -21,6 +21,7 @@
 #include <optional>
 #include <ratio>
 #include <sharc/core.hpp>
+#include <span>
 #include <stdexcept>
 #include <string_view>
 #include <vector>
@@ -154,7 +155,7 @@ void configure_links(Transport &source,
   constexpr std::uint32_t pcg_b_clock_control = 0x24c3;
   constexpr std::uint32_t pcg_frame_widths = 0x24c4;
   constexpr std::uint32_t enable_clock_and_frame = 0xc0000000U;
-  source.store(pcg_b_clock_control, 4);
+  source.store(pcg_b_clock_control, dac_uses_sport2 ? 8U : 4U);
   source.store(pcg_frame_widths, (128U << 16U) | (dac_uses_sport2 ? 128U : 0U));
   source.store(pcg_b_frame_control, enable_clock_and_frame | 256U);
   if (dac_uses_sport2) {
@@ -460,6 +461,13 @@ struct DacComparison {
     return false;
   }
 
+  static std::optional<lead_a1::SharcApplicationIo::HeldSerialInput>
+  held(const void * /*owner*/,
+       lead_a1::SharcSportLines /*lines*/,
+       lead_a1::DacSerialPins /*pins*/) noexcept {
+    return lead_a1::SharcApplicationIo::HeldSerialInput{.data = false};
+  }
+
   static void bits(void *owner, lead_a1::DacSerialPins pins, std::uint64_t clock) noexcept {
     auto &capture = *static_cast<DacComparison *>(owner);
     capture.pin_frame = capture.pin_decoder.sample(pins, clock);
@@ -483,35 +491,10 @@ struct DacComparison {
   }
 };
 
-void compare_dac_word_delivery(std::uint64_t attach) {
-  Transport source;
-  Transport peer;
-  configure_links(source, peer, {}, true);
-  DacComparison capture;
-  constexpr std::uint64_t final_clock = 6'400;
-  std::uint64_t frames{};
-  for (std::uint64_t clock = 0; clock < final_clock; ++clock) {
-    const bool attached = clock >= attach;
-    source.application.advance(1);
-    peer.application.advance(1);
-    capture.pin_frame.reset();
-    capture.word_frame.reset();
-    source.application.advance_serial_with(
-        peer.application,
-        {.owner = &capture,
-         .observe = DacComparison::peer,
-         .observe_dac = attached ? DacComparison::bits : nullptr,
-         .observe_dac_word = attached ? DacComparison::words : nullptr},
-        clock);
-    require(capture.pin_frame == capture.word_frame,
-            "Direct DAC delivery changed complete sample bytes or publication time");
-    if (capture.word_frame) {
-      require(capture.word_frame->high.words != capture.word_frame->low.words,
-              "The fixture did not distinguish successive halves");
-      ++frames;
-    }
-  }
-  require(frames >= 3, "The direct DAC route did not deliver the authored PCM");
+void reject_dac_route_change(Transport &source,
+                             Transport &peer,
+                             DacComparison &capture,
+                             std::uint64_t final_clock) {
   constexpr std::uint32_t clock_routes = 0x2430;
   constexpr std::uint32_t reset_clock_routes = 0x252630c2;
   constexpr unsigned int timing_shift = 10;
@@ -520,7 +503,7 @@ void compare_dac_word_delivery(std::uint64_t attach) {
   source.post(clock_routes, (reset_clock_routes & ~timing_mask) | disabled_timing);
   // The write arrives on the fifth CCLK. The new selector can take effect
   // four half-PCLK periods later, which is the ninth serial dispatch.
-  constexpr auto first_affected = final_clock + 8;
+  const auto first_affected = final_clock + 8;
   for (auto clock = final_clock; clock <= first_affected; ++clock) {
     source.application.advance(1);
     peer.application.advance(1);
@@ -538,6 +521,104 @@ void compare_dac_word_delivery(std::uint64_t attach) {
     require(refused == (clock == first_affected),
             "The direct DAC path missed a timed route change");
   }
+}
+
+struct DacDmaCapture {
+  struct Completion {
+    std::uint64_t tick{};
+    lead_a1::SharcMemoryMaster master{};
+    lead_a1::SharcMemoryRequest request{};
+    std::uint64_t value{};
+    bool operator==(const Completion &) const = default;
+  };
+
+  std::array<Completion, 128> records{};
+  std::uint64_t tick{};
+  std::size_t count{};
+
+  lead_a1::SharcMemoryBus::CompletionTrace sink() noexcept {
+    return {.owner = this,
+            .observe = [](void *owner,
+                          lead_a1::SharcMemoryMaster master,
+                          const lead_a1::SharcMemoryRequest &request,
+                          std::uint64_t value) noexcept {
+              auto &capture = *static_cast<DacDmaCapture *>(owner);
+              if (capture.count == capture.records.size()) { std::terminate(); }
+              capture.records[capture.count++] = {
+                  .tick = capture.tick, .master = master, .request = request, .value = value};
+            }};
+  }
+};
+
+void step_dac_serial(Transport &source,
+                     Transport &peer,
+                     lead_a1::SharcApplicationIo::SerialPeer sink,
+                     std::uint64_t clock) {
+  source.application.advance(1);
+  peer.application.advance(1);
+  source.application.advance_serial_with(peer.application, sink, clock);
+}
+
+void compare_dac_word_delivery(std::uint64_t attach) {
+  Transport source;
+  Transport peer;
+  Transport reference;
+  Transport reference_peer;
+  DacDmaCapture dma;
+  DacDmaCapture reference_dma;
+  configure_links(source, peer, dma.sink(), true);
+  configure_links(reference, reference_peer, reference_dma.sink(), true);
+  DacComparison capture;
+  constexpr std::uint64_t final_clock = 6'400;
+  constexpr std::uint32_t max_batch = 32;
+  constexpr unsigned int dac_bit_half_period = 8;
+  std::uint64_t frames{};
+  bool crossed_bit{};
+  for (std::uint64_t clock = 0; clock < final_clock;) {
+    const bool attached = clock >= attach;
+    const lead_a1::SharcApplicationIo::SerialPeer words{
+        .owner = &capture,
+        .observe = DacComparison::peer,
+        .observe_dac_word = attached ? DacComparison::words : nullptr,
+        .held_input = DacComparison::held};
+    const lead_a1::SharcApplicationIo::SerialPeer pins{.owner = &capture,
+                                                       .observe = DacComparison::peer,
+                                                       .observe_dac = attached ? DacComparison::bits
+                                                                               : nullptr};
+    capture.word_frame.reset();
+    dma.tick = clock;
+    const auto skipped = attached ? source.application.advance_quiet_application_with(
+                                        peer.application,
+                                        words,
+                                        static_cast<std::uint32_t>(std::min<std::uint64_t>(
+                                            max_batch, final_clock - clock)))
+                                  : 0U;
+    if (skipped == 0) { step_dac_serial(source, peer, words, clock); }
+    crossed_bit |=
+        skipped > dac_bit_half_period && source.application.scheduled_dac_boundaries() != 0;
+    for (auto index = 0U; index < std::max(skipped, 1U); ++index) {
+      capture.pin_frame.reset();
+      reference_dma.tick = clock + index;
+      step_dac_serial(reference, reference_peer, pins, clock + index);
+      require(capture.pin_frame == capture.word_frame,
+              "Scheduled DAC delivery changed sample bytes or publication time");
+      if (capture.word_frame) {
+        require(capture.word_frame->high.words != capture.word_frame->low.words,
+                "The fixture did not distinguish successive halves");
+        ++frames;
+      }
+    }
+    clock += std::max(skipped, 1U);
+  }
+  require(frames >= 3, "The DAC route did not deliver the authored PCM");
+  require(source.application.scheduled_dac_boundaries() > frames,
+          "The DAC route did not enter the word calendar");
+  require(crossed_bit, "The DAC word calendar did not cross an internal bit deadline");
+  require(dma.count != 0 && dma.count == reference_dma.count &&
+              std::ranges::equal(std::span(dma.records).first(dma.count),
+                                 std::span(reference_dma.records).first(reference_dma.count)),
+          "Direct DAC scheduling changed SPORT DMA completions");
+  reject_dac_route_change(source, peer, capture, final_clock);
 }
 
 } // namespace

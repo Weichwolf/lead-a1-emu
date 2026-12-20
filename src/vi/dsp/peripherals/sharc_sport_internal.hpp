@@ -37,5 +37,6 @@ using DmaStates = std::array<std::reference_wrapper<const SharcSportDmaState>, 2
 void validate(const SharcSportState &state);
 [[nodiscard]] Actions
 wire(SharcSportState &state, const SharcSportLines &lines, const DmaStates &dma);
+[[nodiscard]] Actions stereo_word(SharcSportState &state, const DmaStates &dma, bool start);
 
 }
