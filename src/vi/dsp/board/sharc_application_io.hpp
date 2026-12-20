@@ -114,9 +114,12 @@ public:
   [[nodiscard]] bool
   advance_quiet_words(SharcApplicationIo &peer, WordPeer external, std::uint32_t clocks);
 
+  void advance_quiet_link(SharcApplicationIo &peer, std::uint32_t clocks);
+  [[nodiscard]] std::uint32_t advance_dma_prefix(SharcApplicationIo &peer, std::uint32_t limit);
+  void advance_paired_dma(SharcApplicationIo &peer);
+
   // Reference paths linked only into the serial regression fixture.
   void advance_serial_with(SharcApplicationIo &peer, SerialPeer external, std::uint64_t timestamp);
-  void advance_paired_dma(SharcApplicationIo &peer);
 
   [[nodiscard]] std::optional<bool> dac_partial_phase() const noexcept;
 

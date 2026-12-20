@@ -403,7 +403,7 @@ void McuStartupIo::dispatch_due_events(std::uint64_t horizon, bool overlap_arm) 
     }
     const auto pending = scheduler_.claim();
     if (!pending) { throw std::logic_error("Board event disappeared"); }
-    dispatch(pending->event);
+    dispatch(pending->event, horizon);
     if (!event_faulted() && word_visibility && next->source != sharc_serial_event) {
       schedule_word_serial();
     }
@@ -421,7 +421,7 @@ std::span<const std::byte> McuStartupIo::eeprom_image() const noexcept {
   return eeprom_ ? eeprom_->image() : std::span<const std::byte>{};
 }
 
-void McuStartupIo::dispatch(BoardEvent event) {
+void McuStartupIo::dispatch(BoardEvent event, std::uint64_t horizon) {
   switch (event.source) {
     case psc_event: dispatch_psc(event); return;
     case psc1_event: dispatch_psc1(event); return;
@@ -446,7 +446,7 @@ void McuStartupIo::dispatch(BoardEvent event) {
     dispatch_pru(event);
     return;
   } else if (event.source == sharc_serial_event) {
-    dispatch_sharc_serial(event);
+    dispatch_sharc_serial(event, horizon);
     return;
   } else if (event.source >= first_sharc_event) {
     dispatch_sharc(event);
@@ -740,7 +740,53 @@ void McuStartupIo::dispatch_sharc(BoardEvent event) {
   }
 }
 
-void McuStartupIo::dispatch_sharc_serial(BoardEvent event) try {
+bool McuStartupIo::publish_dma_interval(BoardEvent event, std::uint64_t horizon) {
+  if (!serial_cadence_ || !word_serial_cursor_ || mcasp_service_due_) { return false; }
+  // The next instruction or external source can change requests at its issue time.
+  auto through = horizon;
+  const auto &sources = scheduler_.state().sources;
+  for (unsigned index = 0; index < sources.size(); ++index) {
+    const auto at = sources[index].next.value_or(std::numeric_limits<std::uint64_t>::max());
+    if (index == sharc_serial_event) { continue; }
+    if (at <= event.timestamp) { return false; }
+    through = std::min(through, at - 1);
+  }
+  auto &[first, second] = dsp_devices_;
+  auto &left = first.application();
+  auto &right = second.application();
+  const auto limit = 1 + serial_cadence_->cycles_fitting(through - event.timestamp);
+  if (!std::in_range<std::uint32_t>(limit)) { return false; }
+  const auto clocks =
+      left.quiet_link_clocks(right, serial_peer(), static_cast<std::uint32_t>(limit));
+  if (clocks == 0) { return false; }
+  auto timestamp = event.timestamp;
+  std::uint32_t elapsed{};
+  // Merge the two DMA streams. Only an interrupt can shorten the quiet link interval.
+  while (elapsed < clocks) {
+    if (board_trace_.observe != nullptr) {
+      for (auto &dma : dsp_dma_trace_) { dma.tick = timestamp; }
+    }
+    left.advance_paired_dma(right);
+    ++elapsed;
+    if (first.spi().state().interrupt_pending || second.spi().state().interrupt_pending) { break; }
+    const auto idle = left.advance_dma_prefix(right, clocks - elapsed);
+    elapsed += idle;
+    timestamp += serial_cadence_->advance(1 + idle);
+  }
+  left.advance_quiet_link(right, elapsed);
+  const bool interrupt =
+      first.spi().state().interrupt_pending || second.spi().state().interrupt_pending;
+  word_serial_cursor_ = interrupt ? timestamp + serial_cadence_->advance(1) : timestamp;
+  complete_event(event, word_serial_deadline());
+  if (interrupt) {
+    for (unsigned transport = 0; transport < dsp_devices_.size(); ++transport) {
+      publish_spi_events({.transport = transport, .cycles = timestamp});
+    }
+  }
+  return true;
+}
+
+void McuStartupIo::dispatch_sharc_serial(BoardEvent event, std::uint64_t horizon) try {
   ++periodic_.serial;
   if (word_serial_cursor_ && *word_serial_cursor_ != event.timestamp) {
     throw std::logic_error("The direct serial cursor is not at its publication time");
@@ -760,6 +806,7 @@ void McuStartupIo::dispatch_sharc_serial(BoardEvent event) try {
       dsp.start_serial_dma(dma.completions());
     }
   }
+  if (publish_dma_interval(event, horizon)) { return; }
   if (board_trace_.observe != nullptr) {
     for (auto &dma : dsp_dma_trace_) { dma.tick = event.timestamp; }
   }

@@ -197,7 +197,7 @@ private:
   [[nodiscard]] bool access(MemoryAccess access, bool writing, std::uint32_t &value) noexcept;
   [[nodiscard]] bool access_device(MemoryAccess access, bool writing, std::uint32_t &value);
   [[nodiscard]] bool null_leaf_bus_cycle(MemoryAccess access, bool writing, std::uint32_t &value);
-  void dispatch(BoardEvent event);
+  void dispatch(BoardEvent event, std::uint64_t horizon);
   void dispatch_due_events(std::uint64_t horizon, bool overlap_arm = false);
   void dispatch_cs3(BoardEvent event);
   void dispatch_uart(BoardEvent event);
@@ -210,7 +210,8 @@ private:
   void dispatch_pru(BoardEvent event);
   void publish_pru_inputs(std::uint64_t timestamp, unsigned int source);
   void dispatch_sharc(BoardEvent event);
-  void dispatch_sharc_serial(BoardEvent event);
+  [[nodiscard]] bool publish_dma_interval(BoardEvent event, std::uint64_t horizon);
+  void dispatch_sharc_serial(BoardEvent event, std::uint64_t horizon);
   [[nodiscard]] bool word_serial_fence(unsigned int source) const noexcept;
   [[nodiscard]] std::optional<std::uint64_t> arm_word_publication() const;
   [[nodiscard]] std::uint64_t word_serial_deadline();

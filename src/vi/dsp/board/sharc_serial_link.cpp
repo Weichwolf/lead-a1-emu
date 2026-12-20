@@ -367,10 +367,23 @@ bool SharcApplicationIo::advance_quiet_words(SharcApplicationIo &peer,
 }
 
 void SharcApplicationIo::age_quiet_word_serial(SharcApplicationIo &peer, std::uint32_t clocks) {
-  if (!serial_dma_ || !peer.serial_dma_ || !source_clock_ || !peer.source_clock_) {
-    throw std::logic_error("Lost direct TDM quiet owners");
+  if (!age_dma(clocks) || !peer.age_dma(clocks)) {
+    throw std::logic_error("The admitted DMA interval changed before publication");
   }
-  if (!age_dma(clocks) || !peer.age_dma(clocks) ||
+  advance_quiet_link(peer, clocks);
+}
+
+std::uint32_t SharcApplicationIo::advance_dma_prefix(SharcApplicationIo &peer,
+                                                     std::uint32_t limit) {
+  const auto clocks = peer.dma_prefix(dma_prefix(limit));
+  if (clocks != 0 && (!age_dma(clocks) || !peer.age_dma(clocks))) {
+    throw std::logic_error("SHARC DMA changed during publication");
+  }
+  return clocks;
+}
+
+void SharcApplicationIo::advance_quiet_link(SharcApplicationIo &peer, std::uint32_t clocks) {
+  if (clocks == 0 || !source_clock_ || !peer.source_clock_ ||
       !peer.source_clock_->advance_internal(peer.pcg_, clocks)) {
     throw std::logic_error("The admitted TDM quiet interval changed before publication");
   }
