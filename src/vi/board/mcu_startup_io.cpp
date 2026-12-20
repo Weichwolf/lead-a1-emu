@@ -306,21 +306,9 @@ bool McuStartupIo::sharc_window_source(unsigned int source) const noexcept {
   return sharc_core_source(source) || (source == sharc_serial_event && !word_serial_cursor_);
 }
 
-bool McuStartupIo::word_serial_fence(unsigned int source) const {
-  if (!word_serial_cursor_) { return false; }
-  if (!sharc_core_source(source)) {
-    return source == sharc_serial_event || source == psc_event || source == spi_event ||
-           (source >= first_spi_dma_event && source < first_sharc_event);
-  }
-  const auto transport = source - first_sharc_event;
-  const auto &core = dsps_->at(transport);
-  const auto &dsp = dsp_devices_.at(transport);
-  constexpr auto settled = std::numeric_limits<std::uint32_t>::max();
-  // Register-only native code and fixed-point branches leave the transport
-  // projection intact while the owner's pending device state is settled.
-  return dsp.startup.application_window_limit(core, {.transport = transport, .cycles = settled}) !=
-             settled ||
-         (core.foreground_prefix() == 0 && core.fixed_point_branch_cycles() == 0);
+bool McuStartupIo::word_serial_fence(unsigned int source) const noexcept {
+  return word_serial_cursor_ && (source == psc_event || source == spi_event ||
+                                 (source >= first_spi_dma_event && source <= sharc_serial_event));
 }
 
 std::optional<std::uint64_t> McuStartupIo::next_arm_event_cycle() {
@@ -891,7 +879,18 @@ void McuStartupIo::materialize_word_serial_before(std::uint64_t before) {
   if (!std::in_range<std::uint32_t>(count) ||
       !first.application.advance_exact_quiet_serial_with(
           second.application, serial_peer(), static_cast<std::uint32_t>(count))) {
-    throw std::logic_error("A direct serial effect escaped its projected deadline");
+    const auto peer_event = scheduler_.next();
+    std::ostringstream detail;
+    detail << "Direct serial projection from " << *word_serial_cursor_ << " to " << *deadline
+           << " changed before " << before << " with " << count << " CCLK to materialize";
+    if (peer_event) {
+      detail << ", next owner " << peer_event->source << " at " << peer_event->timestamp;
+    }
+    if (dsps_ != nullptr) {
+      detail << std::hex << ", DSP0 PC 0x" << dsps_->front().state().registers.pc << ", DSP1 PC 0x"
+             << dsps_->back().state().registers.pc;
+    }
+    throw std::logic_error(detail.str());
   }
   *word_serial_cursor_ += cadence.advance(count);
   serial_cadence_ = cadence;
