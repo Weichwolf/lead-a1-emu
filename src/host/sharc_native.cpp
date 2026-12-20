@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <future>
 #include <llvm/ADT/StringRef.h>
 #include <llvm/Analysis/CGSCCPassManager.h>
 #include <llvm/Analysis/LoopAnalysisManager.h>
@@ -29,11 +30,13 @@
 #include <llvm/Support/MemoryBuffer.h>
 #include <llvm/Support/MemoryBufferRef.h>
 #include <llvm/Support/TargetSelect.h>
+#include <llvm/Support/thread.h>
 #include <llvm/TargetParser/Triple.h>
 #include <llvm/Transforms/InstCombine/InstCombine.h>
 #include <llvm/Transforms/Scalar/EarlyCSE.h>
 #include <llvm/Transforms/Scalar/SROA.h>
 #include <memory>
+#include <optional>
 #include <sharc/core.hpp>
 #include <span>
 #include <stdexcept>
@@ -58,8 +61,7 @@ std::atomic<std::uint64_t> compiled_objects{};
 
 constexpr std::string_view optimized_pipeline = "sharc-exact-streamed-o3-v1";
 constexpr std::string_view scalar_pipeline = "sharc-exact-streamed-scalar-v1";
-constexpr std::string_view bounded_darwin_pipeline = "sharc-exact-streamed-darwin-scalar-v1";
-constexpr std::string_view previous_darwin_pipeline = "sharc-preparation-pilot-o1-fastisel-v1";
+constexpr std::string_view bounded_darwin_pipeline = "sharc-exact-streamed-darwin-scalar-less-v1";
 
 bool uses_scalar_pipeline(const llvm::Triple &target) {
   return target.isOSLinux() && target.getArch() == llvm::Triple::x86_64;
@@ -104,7 +106,7 @@ llvm::orc::JITTargetMachineBuilder configure_target() {
 
 std::unique_ptr<llvm::orc::TMOwningSimpleCompiler>
 configure_bounded_darwin_compiler(llvm::orc::JITTargetMachineBuilder target) {
-  target.setCodeGenOptLevel(llvm::CodeGenOptLevel::None);
+  target.setCodeGenOptLevel(llvm::CodeGenOptLevel::Less);
   auto machine = unwrap(target.createTargetMachine());
   machine->setGlobalISel(false);
   return std::make_unique<llvm::orc::TMOwningSimpleCompiler>(std::move(machine));
@@ -154,8 +156,7 @@ private:
     const auto &cache = detail::native_object_cache(detail::NativeObjectCore::sharc);
     if (!cache.enabled()) { return false; }
     return self.reuse_cached(cache, name, optimized_pipeline) ||
-           (self.darwin_aarch64_ && (self.reuse_cached(cache, name, previous_darwin_pipeline) ||
-                                     self.reuse_cached(cache, name, bounded_darwin_pipeline))) ||
+           (self.darwin_aarch64_ && self.reuse_cached(cache, name, bounded_darwin_pipeline)) ||
            (self.use_scalar_pipeline_ && self.reuse_cached(cache, name, scalar_pipeline));
   }
 
@@ -174,6 +175,19 @@ private:
     return true;
   }
 
+  std::unique_ptr<llvm::MemoryBuffer> compile_bounded(llvm::Module &module) {
+    if (!bounded_compiler_) { bounded_compiler_ = configure_bounded_darwin_compiler(target_); }
+    // LLVM scalar evolution recurses through nested loop PHIs. Give cold
+    // compilation a dedicated stack, independent of the DSP owner stack.
+    constexpr unsigned int stack_bytes = 8U << 20U;
+    std::packaged_task<std::unique_ptr<llvm::MemoryBuffer>()> compile(
+        [&] { return unwrap((*bounded_compiler_)(module)); });
+    auto result = compile.get_future();
+    llvm::thread compiler(std::optional{stack_bytes}, [&] { compile(); });
+    compiler.join();
+    return result.get();
+  }
+
   static void emit(void *owner, std::string_view name, std::span<const std::byte> bitcode) {
     auto &self = *static_cast<SharcObjects *>(owner);
     llvm::LLVMContext context;
@@ -185,19 +199,16 @@ private:
     if (entry == nullptr || entry->isDeclaration() || !entry->hasPrefixData()) {
       throw std::runtime_error("Missing native SHARC entry or prefix: " + std::string(name));
     }
-    // Large Mach-O units spend startup time in the general IR pipeline and
-    // register allocator. Apply only the scalar cleanup needed by fast
-    // instruction selection. Use O3 for the ordinary units.
+    // Keep IR cleanup bounded for large Mach-O units. Optimized register
+    // allocation keeps live SHARC state across instruction boundaries and
+    // limits stack spills on the owner thread.
     constexpr auto bounded_bitcode_bytes = std::size_t{256} << 10U;
     constexpr std::size_t bounded_block_count = 1'024;
     const bool bounded = self.darwin_aarch64_ && (bitcode.size() >= bounded_bitcode_bytes ||
                                                   entry->size() >= bounded_block_count);
     optimize(*module, *self.machine_, self.use_scalar_pipeline_ || bounded);
-    if (bounded && !self.bounded_compiler_) {
-      self.bounded_compiler_ = configure_bounded_darwin_compiler(self.target_);
-    }
     auto &compile = self.jit_->getIRCompileLayer().getCompiler();
-    auto object = bounded ? unwrap((*self.bounded_compiler_)(*module)) : unwrap(compile(*module));
+    auto object = bounded ? self.compile_bounded(*module) : unwrap(compile(*module));
     compiled_objects.fetch_add(1, std::memory_order_relaxed);
     const auto &cache = detail::native_object_cache(detail::NativeObjectCore::sharc);
     if (cache.enabled()) {
