@@ -182,7 +182,10 @@ following transmit in one interval. The link checks the buffered values at
 publication and consumes each completed pair once. The next unknown input,
 interrupt or control change bounds local execution.
 
-Each DSP thread owns a single-writer buffer for its two lanes.
+Each direction has a single writer at a time. Before submission the VM
+publishes the first pair if the sender already holds all selected words
+for the next frame or the slot following an active word. Submission
+transfers write ownership to the DSP thread.
 Within a frame DMA may fill the following slot while the current pair
 is in flight. Once every enabled lane is buffered, the sender publishes
 the immutable pair and checks it at launch. Other pairs publish at launch.
