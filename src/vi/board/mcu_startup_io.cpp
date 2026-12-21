@@ -942,6 +942,7 @@ void McuStartupIo::dispatch_sharc_serial(BoardEvent event, std::uint64_t horizon
   }
   auto &[first, second] = dsp_devices_;
   if (!first.application().has_serial_dma()) {
+    flush_sharc_waits();
     const auto &sources = scheduler_.state().sources;
     for (unsigned int transport = 0; transport < dsp_devices_.size(); ++transport) {
       if (sources[first_spi_dma_event + transport].next) {
@@ -1611,7 +1612,9 @@ void McuStartupIo::publish_device_access(std::uint32_t base, bool writing) {
 }
 
 bool McuStartupIo::advance_spi_dma(unsigned int transport) try {
-  return dsp_devices_.at(transport).transfer_boot_word();
+  auto &dsp = dsp_devices_.at(transport);
+  if (dsps_ != nullptr) { dsp.flush_wait(dsps_->at(transport)); }
+  return dsp.transfer_boot_word();
 } catch (...) {
 
   fault_ = McuIoFault{.operation = "SHARC SPI DMA",

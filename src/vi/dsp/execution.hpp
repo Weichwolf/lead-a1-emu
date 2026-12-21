@@ -116,6 +116,7 @@ private:
 
   [[nodiscard]] SharcWorker &worker();
   std::uint64_t wait_clocks_{};
+  std::optional<std::uint32_t> boot_poll_entry_;
   bool needs_effect_{};
   [[nodiscard]] bool park(Work &work);
   void retire_wait(sharc::Core &core);
@@ -128,6 +129,7 @@ private:
   static void execute(void *context);
   [[nodiscard]] bool transfer_word(Work &work, SharcApplicationIo::LocalEvent &event);
   static void execute_interval(Work &work);
+  [[nodiscard]] bool park_before_serial(Effect &effect);
   void execute_effect(Effect &effect);
   std::optional<Work> work_;
   std::optional<SharcWorker> worker_;

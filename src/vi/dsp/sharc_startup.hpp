@@ -63,6 +63,7 @@ public:
   [[nodiscard]] ApplicationProgress execute_private_interval(sharc::Core &core, Window grant);
   [[nodiscard]] bool can_resume_native(const sharc::Core &core, unsigned transport) const;
   void age_application_foreground(std::uint32_t clocks);
+  [[nodiscard]] bool age_before_serial_poll(const sharc::Core &core, Window window);
 
 private:
   friend struct SharcOwnerFixture;

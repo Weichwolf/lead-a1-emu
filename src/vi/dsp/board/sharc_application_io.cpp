@@ -306,6 +306,25 @@ bool SharcApplicationIo::advance_quiet_application(std::uint32_t clocks) {
   return true;
 }
 
+bool SharcApplicationIo::can_age_before_serial(std::uint32_t clocks) const {
+  if (serial_dma_ || power_.state().remaining_pclk != 0 || iop_.quiet_prefix(clocks) != clocks ||
+      pdap_.state().flush_cclk != 0 || std::ranges::any_of(sports_, &SharcSport::flush_pending)) {
+    return false;
+  }
+  const auto settled = [](const auto &device) {
+    return std::ranges::none_of(device.pending,
+                                [](const auto &effect) { return effect.has_value(); });
+  };
+  if (!settled(dai_data_.state()) || !settled(dai_enable_.state()) || !settled(dai_pin_.state()) ||
+      !settled(dai_clock_.state()) || !settled(dai_frame_.state()) || !settled(dpi_pin_.state()) ||
+      !settled(dpi_enable_.state())) {
+    return false;
+  }
+  if (!source_clock_) { return true; }
+  return power_.enabled(SharcClockGate::dai) && !serial_clock_running() &&
+         source_clock_->quiet_cycles(pcg_) >= clocks;
+}
+
 void SharcApplicationIo::advance(std::uint32_t cycles) {
   // Posted writes can reach a device here, even after their instruction retired.
   routes_stable_ = false;
