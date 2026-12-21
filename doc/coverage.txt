@@ -91,6 +91,16 @@ Each item records the current evidence and the remaining acceptance work.
    the complete four-note UART1, stamped DAC and ordered device trace
    reference from the original ARM0 entry. A fresh chord/pedal replay
    matches all 12,288 stamped frames and 2,335,556 ordered device effects.
+   Published VM 95040a9 reached readiness at tick 88,564,249 in two
+   normal headless JACK processes. Each admitted nine UART1 MIDI bytes.
+   Host output matched 2,420 and 2,428 nonzero guest DAC stereo frames,
+   respectively. Note-on to first signal took 7.221 and 7.253 s. Playback
+   reported 12,158 and 12,313 underfilled periods. The JACK engine logged
+   one and two xruns. See #347 for the original captures and timing evidence.
+   ARMv5 f786207 and SHARC 4090fa3 on the Linux VM repeat the complete
+   original four-note replay from ARM0. Both DSPs are ready at tick
+   88,564,249. The 27 UART1 bytes, 8,192 stamped 48 kHz DAC frames and
+   1,772,678 ordered device effects match the retained reference.
    CoreAudio checks cover stereo order, bounded prefill, variable callback
    sizes, wraparound and underrun recovery. The device smoke test covers
    the MacBook Neo stereo output. The matched workload matrix provides
