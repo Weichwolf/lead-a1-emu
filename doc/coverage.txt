@@ -13,7 +13,8 @@ Each item records the current evidence and the remaining acceptance work.
 2. Processor ownership and native scheduling — partial
    The pinned ARMv5 core and both independent SHARC cores execute prepared
    native code. Each SHARC has its own execution thread and canonical finite
-   SRAM. PM, DM and local DMA share its physical 32-bit words. VISA fetches
+   SRAM. PM, DM and local DMA share its physical 32-bit words. Normal
+   accesses index the bank directly and check the mapped range. VISA fetches
    resolve each contiguous mapping once and check execution rights and
    known bits through the last requested parcel. Each SHARC rechecks live PM
    and the execution context before reusing a handler binding. ARMv5, PRU and
@@ -69,7 +70,7 @@ Each item records the current evidence and the remaining acceptance work.
    Qualify full firmware USB-MIDI and Sound Manager separately.
 
 5. Audio and performance — partial
-   VM 2af9676 with ARMv5 c0095aa and SHARC c67949a matches the Mac
+   VM b9259cf with ARMv5 c0095aa and SHARC c67949a matches the Mac
    four-note PCM reference from VM 9444617. The replay contains 8,192
    stamped 48 kHz PCM frames, 27 UART1 bytes and 1,772,678 ordered effects. The
    full event trace matches the reference byte for byte.
@@ -77,8 +78,8 @@ Each item records the current evidence and the remaining acceptance work.
    Trace SHA-256 a96a210107f59f6e7626821610ae66b849521590f40c26e8be703077fdad4e94
    Mac17,5 (A18 Pro, macOS 27.2.1), LLVM 19.1.7 Release. The traced run
    and three trace-free runs reused every native object. Median trace-free
-   startup was 20.2369 s. Rendering 0.170667 s took 6.33869, 6.48014 and
-   6.35529 s (median 6.35529 s, 0.0268543x) under shared host load.
+   startup was 22.4573 s. Rendering 0.170667 s took 5.52583, 5.45555 and
+   5.46217 s (median 5.46217 s, 0.0312452x) under shared host load.
    All four runs grouped 133,752 GPIO reads into 3,094 batches. Of 335,295
    SHARC worker handoffs, 31,216 were control and 304,079 native jobs.
    All native jobs made progress and 13,072 retired one clock. ARM received
@@ -135,7 +136,10 @@ Each item records the current evidence and the remaining acceptance work.
    clang-tidy and hardening. The word runtime passes Release checks for
    serial DMA/PCM, SRAM, the native owners, ARM/SHARC publication,
    the SHARC calendar and offline MIDI workloads. The concurrent runtime
-   uses separate ASan/UBSan and TSan configurations. Qualify the complete
+   uses separate ASan/UBSan and TSan configurations. Apple Clang 21
+   ASan/UBSan passes the standalone SRAM and worker fixtures. TSan passes
+   the worker fixture with 4,096 paired submissions, exception delivery
+   and shutdown with work outstanding. Qualify the complete
    pinned runtime release for #347.
 
 9. Reconstruction equivalence — partial
