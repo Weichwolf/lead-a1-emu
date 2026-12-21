@@ -450,8 +450,6 @@ void McuStartupIo::service_buffered_word(std::uint64_t horizon) {
 }
 
 void McuStartupIo::start_private_dma(std::uint64_t horizon) {
-  // Submit a complete link interval while the ARM continues. A partial
-  // interval would split the owner's DMA stream at an unrelated ARM return.
   const auto serial = scheduler_.state().sources[sharc_serial_event].next;
   if (!word_serial_cursor_ || !serial_cadence_ || !serial || *serial > horizon ||
       *word_serial_cursor_ > horizon || sharc_owners_running()) {
@@ -459,12 +457,12 @@ void McuStartupIo::start_private_dma(std::uint64_t horizon) {
   }
   const auto next = scheduler_.next();
   if (!next || !sharc_core_source(next->source)) { return; }
-  const auto available = serial_cadence_->cycles_fitting(horizon - *word_serial_cursor_);
-  if (!std::in_range<std::uint32_t>(available + 1)) { return; }
-  const auto &[first, second] = dsp_devices_;
-  const auto link = first.application().quiet_link_clocks(
-      second.application(), serial_peer(), static_cast<std::uint32_t>(available + 1));
-  if (link <= available) { static_cast<void>(run_sharc_owners(horizon, true)); }
+  // Overlap ARM execution once the DSPs can exchange a complete word.
+  // A launch alone only moves data into the sender's private buffer.
+  const auto word = dsp_devices_.front().application().mcasp_word_publication_in(1);
+  if (word && *word <= serial_cadence_->cycles_fitting(horizon - *word_serial_cursor_)) {
+    static_cast<void>(run_sharc_owners(horizon, true));
+  }
 }
 
 void McuStartupIo::dispatch_due_events(std::uint64_t horizon, bool overlap_arm) {
