@@ -356,7 +356,8 @@ private:
   Cs3CommandPort cs3_command_{std::uint8_t{0}};
   Spi spi0_{{.chip_selects = 1, .previous_hold = false}};
   bool spi_character_started_{};
-  bool spi_schedule_pending_{true};
+  enum class SpiUpdate : std::uint8_t { none, controller, routing };
+  SpiUpdate spi_update_{SpiUpdate::routing};
   SpiNorLink spi_nor_;
   SharcWordExchange exchange_;
   std::array<SharcExecution, 2> dsp_devices_;

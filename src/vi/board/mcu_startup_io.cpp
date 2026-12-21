@@ -414,7 +414,7 @@ void McuStartupIo::arm_boundary(std::uint64_t cycles) {
     next_auxclk_ = auxclk_after(cycles - (cycles % auxclk_period));
     schedule_timer_match();
   }
-  if (spi_schedule_pending_) { schedule_spi(cycles); }
+  if (spi_update_ != SpiUpdate::none) { schedule_spi(cycles); }
   if (event_faulted()) { return; }
   schedule_usb(cycles);
   schedule_prus(cycles);
@@ -1450,6 +1450,7 @@ void McuStartupIo::complete_event(BoardEvent event, std::optional<std::uint64_t>
   scheduler_.retire(event);
   scheduler_.complete(event, following);
   if (event.source == psc_event) {
+    spi_update_ = SpiUpdate::routing;
     schedule_spi(event.timestamp);
   } else if (event.source == spi_event) {
     for (unsigned int transport = 0; transport < dsp_devices_.size(); ++transport) {
@@ -1499,13 +1500,16 @@ void McuStartupIo::schedule_usb(std::uint64_t cycles) {
 }
 
 void McuStartupIo::schedule_spi(std::uint64_t cycles) try {
-  const auto reset = gpio_.drives()[dsp_reset_bank];
-  const bool released = (reset.enabled & reset.high & dsp_reset_signal) != 0;
-  if (released && !dsp_reset_released_) {
-    for (auto &dsp : dsp_devices_) { spi_bus_.release_receiver(dsp.spi()); }
-    dsp_reset_released_ = true;
-  } else if (!released && dsp_reset_released_) {
-    throw std::runtime_error("SHARC reset reasserted during the boot receive sequence");
+  const auto update = std::exchange(spi_update_, SpiUpdate::none);
+  if (update == SpiUpdate::routing) {
+    const auto reset = gpio_.drives()[dsp_reset_bank];
+    const bool released = (reset.enabled & reset.high & dsp_reset_signal) != 0;
+    if (released && !dsp_reset_released_) {
+      for (auto &dsp : dsp_devices_) { spi_bus_.release_receiver(dsp.spi()); }
+      dsp_reset_released_ = true;
+    } else if (!released && dsp_reset_released_) {
+      throw std::runtime_error("SHARC reset reasserted during the boot receive sequence");
+    }
   }
   const auto delay = spi0_.next_event();
   const auto scheduled = scheduler_.state().sources[spi_event].next;
@@ -1513,16 +1517,25 @@ void McuStartupIo::schedule_spi(std::uint64_t cycles) try {
     if (scheduled) { scheduler_.park(spi_event); }
     spi_character_started_ = false;
   }
+  // Only GPIO selects a DSP. Controller writes can change the flash
+  // selection and schedule a character while the DSP owns its SPI state.
   if (spi_character_started_) {
-    spi_bus_.check_character_selects();
+    if (update == SpiUpdate::routing) {
+      spi_bus_.check_character_selects();
+    } else if (spi_nor_.chip_selected() != spi_nor_.selected()) {
+      throw std::runtime_error("N25Q032 select changed during a character");
+    }
   } else if (spi_nor_.selected() || dsp_reset_released_ || delay) {
-    spi_bus_.observe_character_selects();
+    if (update == SpiUpdate::routing) {
+      spi_bus_.observe_character_selects();
+    } else {
+      spi_nor_.select_character_endpoint();
+    }
   }
   if (delay && !scheduled) {
     // The setup deadline precedes the character's receive deadline.
     scheduler_.rearm(spi_event, cycles + *delay);
   }
-  spi_schedule_pending_ = false;
 } catch (...) {
 
   fault_ = McuIoFault{.operation = "SPI route update",
@@ -1533,7 +1546,10 @@ void McuStartupIo::schedule_spi(std::uint64_t cycles) try {
 void McuStartupIo::publish_device_access(std::uint32_t base, bool writing) {
   // The serial event reschedules itself. ARM changes to SPI registers or
   // GPIO outputs are the other inputs to its deadline.
-  spi_schedule_pending_ |= writing && (base == spi0_base || base == gpio_base);
+  if (writing && base == gpio_base) { spi_update_ = SpiUpdate::routing; }
+  if (writing && base == spi0_base && spi_update_ == SpiUpdate::none) {
+    spi_update_ = SpiUpdate::controller;
+  }
   if (writing && (base == mcasp1_base || base == edma_base)) {
     mcasp_service_due_ = true;
     schedule_word_serial();
@@ -1663,8 +1679,11 @@ void McuStartupIo::synchronize_arm_access(std::uint32_t base) {
   arm_cycles_ = issue;
   // The ARM interval ends at the next timer, controller, interrupt or McASP
   // publication. Local register accesses can retire independently within it.
-  const bool local = base == aintc_base || base == timer0_base || base == timer1_base ||
-                     base == i2c0_base || base == i2c1_base;
+  // SPI and CS3 writes enqueue data on the ARM. Their scheduled transfers
+  // publish it to the DSP. A GPIO change still joins the selected receivers.
+  const bool local = base == spi0_base || base == cs3_command_base || base == aintc_base ||
+                     base == timer0_base || base == timer1_base || base == i2c0_base ||
+                     base == i2c1_base;
   if (!local) { dispatch_due_events(issue); }
   mcu_->request_yield();
 }
@@ -1771,15 +1790,14 @@ armv5::WaitingPrefix McuStartupIo::poll_ready(armv5::BitPoll request) {
   const auto sample = gpio_.state().banks[dsp_handshake_bank].input;
   if (sample.known != all_gpio_inputs || ((sample.value >> bit) & 1U) == expected) { return {}; }
 
-  // Only the selected producer can end the wait. Keep both the link and
-  // all external inputs ahead of its private execution. A FLAG change is
-  // published at its next issue, never inside the admitted prefix.
+  // Only the selected producer can end the wait. Its private DMA can
+  // continue to the first unbuffered input. A FLAG change is published
+  // at its next issue, never inside the admitted prefix.
   const unsigned producer = bit / 2;
   const auto &sources = scheduler_.state().sources;
   const auto &next = sources[first_sharc_event + producer].next;
   const auto last = first + ((reads.turns - 1) * reads.turn_cycles);
-  const auto before =
-      std::min(sharc_peer_deadline(last + 1), sources[sharc_serial_event].next.value_or(last + 1));
+  const auto before = sharc_peer_deadline(last + 1);
   if (!next || before <= first + reads.turn_cycles) { return {}; }
   if (*next < before) { static_cast<void>(run_sharc_owners(before - 1, false, producer)); }
   if (fault_ || !next || *next <= first) { return {}; }

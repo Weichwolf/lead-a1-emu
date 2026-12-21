@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "host/arm_native.hpp"
 #include "vi/board/mcu_startup_io.hpp"
+#include "vi/dsp/memory/sharc_memory.hpp"
 #include "vi/mcu/gpio.hpp"
 #include "vi/mcu/pll_reset_status.hpp"
 
@@ -16,6 +17,8 @@
 namespace lead_a1 {
 
 struct PairedArmIntervalFixture {
+  static auto &receiver_memory(McuStartupIo &board) { return board.dsp_devices_.front().memory(); }
+
   static void allow(McuStartupIo &board, std::uint64_t before) {
     // Supply the exclusive cut that the two DSPs would publish.
     board.arm_io_deadline_ = before;
@@ -141,6 +144,30 @@ void check_early_access(const armv5::NativeImage &native,
           "ARM could not resume after the early board synchronization");
 }
 
+void check_spi_controller_ownership() {
+  constexpr std::uint32_t bank4_direction = 0x01e26060;
+  constexpr std::uint32_t bank4_set = 0x01e26068;
+  constexpr std::uint32_t reset_line = 0x2000;
+  constexpr std::uint32_t other_inputs = 0xdfff;
+  constexpr std::uint32_t controller = 0x01c41000;
+  constexpr auto halfword = sizeof(std::uint16_t);
+  McuStartupIo board(PllResetCause::power_on);
+  const auto io = board.callbacks();
+  require(io.write(io.owner, bank4_set, halfword, reset_line) &&
+              io.write(io.owner, bank4_direction, halfword, other_inputs),
+          "Cannot release the SPI receivers");
+  board.arm_boundary(0);
+  require(!board.fault(), "SPI receiver release failed");
+  // Receiver selection requires an idle DSP. A controller-only update
+  // must leave an open DSP instruction untouched.
+  auto &memory = PairedArmIntervalFixture::receiver_memory(board);
+  memory.begin_instruction();
+  require(io.write(io.owner, controller, word_bytes, 1), "SPI controller write failed");
+  board.arm_boundary(1);
+  require(!board.fault() && memory.active(), "ARM controller write entered the DSP");
+  memory.abort_instruction();
+}
+
 void check_mcasp_dma_publication() {
   constexpr std::uint32_t fifo_control = 0x01d05010;
   constexpr std::uint32_t fifo_level = 0x01d05014;
@@ -260,6 +287,7 @@ int main() try {
   lead_a1::check_early_access(native, bytes, lead_a1::timer_edge - 1, 0);
   lead_a1::check_early_access(native, bytes, lead_a1::timer_edge, 1);
   lead_a1::check_early_access(native, bytes, lead_a1::timer_edge + 1, 1);
+  lead_a1::check_spi_controller_ownership();
   lead_a1::check_mcasp_dma_publication();
   constexpr std::uint32_t load_halfword = 0xe1d100b0U; // LDRH R0, [R1]
   const auto halfword = lead_a1::program(load_halfword);
