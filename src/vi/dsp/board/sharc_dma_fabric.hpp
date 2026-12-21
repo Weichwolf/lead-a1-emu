@@ -48,7 +48,8 @@ public:
 
   void tick();
   // The owner holds external inputs constant. Age only up to the next
-  // local DMA launch, RAM grant, descriptor publication or producer selection.
+  // RAM grant, descriptor event or producer selection. A queued word may
+  // enter the pending slot before its first eligible grant.
   [[nodiscard]] std::uint64_t quiet_prefix(std::uint64_t limit) const;
   [[nodiscard]] bool can_advance_idle(std::uint64_t clocks) const;
   [[nodiscard]] bool advance_idle(std::uint64_t clocks);

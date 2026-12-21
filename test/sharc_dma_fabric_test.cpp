@@ -516,6 +516,27 @@ void first_two_sport_pairs_can_own_the_fabric() {
            "unbound producer");
 }
 
+void queued_word_waits_for_sram() {
+  Fixture f;
+  f.sport_ready();
+  lead_a1::SharcDmaFabricState initial;
+  initial.memory_bus.next_phase = lead_a1::SharcPeripheralPhase::gap;
+  f.bind(initial);
+  f.owner().tick();
+  require(selected(f) == Group::sport01);
+  const auto selected_word = f.owner().snapshot();
+  require(f.owner().quiet_prefix(8) == 2 && !f.owner().advance_idle(3));
+  require(f.owner().snapshot() == selected_word);
+  require(f.owner().advance_idle(2));
+  const auto queued = f.owner().snapshot();
+  require(must(queued.arbiter.transfer).submitted && queued.memory_bus.pending[0] &&
+          !queued.memory_bus.granted[0] && !f.sport(1).interrupt_request());
+  require(f.owner().quiet_prefix(8) == 0);
+  f.owner().tick();
+  require(f.memory.read({.address = sport_address}) == sport_data &&
+          f.sport(1).interrupt_request() && !f.owner().snapshot().arbiter.transfer);
+}
+
 void idle_run_preserves_first_real_grant() {
   for (const unsigned clocks : {33U, 4096U}) {
     Fixture reference;
@@ -611,6 +632,7 @@ int main() try {
   failed_tcb_word_restores_and_retries_without_time();
   malformed_bus_owner_pair();
   first_two_sport_pairs_can_own_the_fabric();
+  queued_word_waits_for_sram();
   idle_run_preserves_first_real_grant();
   pair_refuses_the_second_fabric_before_advancing_the_first();
   idle_run_stops_at_pending_control_effect();

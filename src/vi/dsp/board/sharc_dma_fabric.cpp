@@ -253,6 +253,12 @@ bool SharcDmaFabric::advance_idle(std::uint64_t clocks) {
   if (clocks == 0) { return true; }
   if (!can_advance_idle(clocks) || !bus_.advance_idle(clocks, chain_.has_value())) { return false; }
   arbiter_.advance_half_pclk(clocks);
+  // A queued request becomes observable only at its SRAM grant. Retain the
+  // request if the owner stops between submission and that grant.
+  const auto transfer = arbiter_.snapshot().transfer;
+  if (transfer && !transfer->submitted && transfer->remaining_half_pclk == 0) {
+    arbiter_.launch(bus_);
+  }
   if (chain_) {
     // Descriptor reads or final publication bound every admitted chain interval.
     const auto age = static_cast<std::uint32_t>(clocks);
@@ -273,7 +279,9 @@ std::uint64_t SharcDmaFabric::quiet_prefix(std::uint64_t limit) const try {
   const auto arbitration = arbiter_.snapshot();
   if (arbitration.transfer && !arbitration.transfer->submitted) {
     const auto until_launch = std::max(1U, arbitration.transfer->remaining_half_pclk);
-    limit = std::min<std::uint64_t>(limit, until_launch - 1);
+    const auto gap = bus_.state().next_phase == SharcPeripheralPhase::gap;
+    const bool queued = !chain_ && !bus_.state().pending[0] && (gap == (until_launch % 2 != 0));
+    limit = std::min<std::uint64_t>(limit, queued ? until_launch : until_launch - 1);
   }
   if (chain_) {
     const auto &dma = *sport_dma(chain_->first);
