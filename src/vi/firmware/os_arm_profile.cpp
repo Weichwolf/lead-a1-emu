@@ -1348,6 +1348,70 @@ void add_contact_scan_callback(std::map<std::uint32_t, RuntimeGroup> &groups,
   }
 }
 
+void add_delay_update_dispatch(const RuntimePartition &partition,
+                               std::uint32_t callback_region,
+                               const auto &transfer) {
+  constexpr auto delay_update_callback = 0xc00801ecU;
+  constexpr auto apply_delay_update = 0xc007fd58U;
+  constexpr auto deferred_callback_return = 0xc0001594U;
+  const auto delay_callback_region = partition.variant(delay_update_callback);
+  // The deferred callback transfers to the timing update and shares the foreground return.
+  const auto apply_delay_region = partition.variant(apply_delay_update);
+  transfer(callback_region, delay_callback_region, delay_update_callback);
+  transfer(delay_callback_region, apply_delay_region, apply_delay_update);
+  transfer(apply_delay_region, callback_region, deferred_callback_return);
+  constexpr auto transition_delay_taps = 0xc007fc00U;
+  constexpr auto matching_taps_return = 0xc007fd88U;
+  constexpr auto ping_pong_taps_return = 0xc007fdf0U;
+  constexpr auto feedback_writer = 0xc00801f0U;
+  constexpr auto get_delay_processor = 0xc0134cd0U;
+  constexpr auto dispatch_delay_group = 0xc0134f84U;
+  constexpr auto busy_delay = 0xc0005ee8U;
+  const auto command_region = partition.variant(0xc0089c24U);
+  const auto dispatch_region = partition.variant(dispatch_delay_group);
+  const auto taps_region = partition.variant(transition_delay_taps);
+  transfer(apply_delay_region, taps_region, transition_delay_taps);
+  transfer(taps_region, apply_delay_region, matching_taps_return);
+  transfer(taps_region, apply_delay_region, ping_pong_taps_return);
+  // The DSP feedback writer also returns to the timing update through a tail call.
+  const auto feedback_region = partition.variant(feedback_writer);
+  transfer(feedback_region, apply_delay_region, matching_taps_return);
+  transfer(feedback_region, apply_delay_region, ping_pong_taps_return);
+  transfer(taps_region, partition.variant(busy_delay), busy_delay);
+  transfer(command_region, dispatch_region, get_delay_processor);
+  transfer(command_region, dispatch_region, dispatch_delay_group);
+  for (const auto entry :
+       {0xc0089c24U, 0xc008a898U, 0xc008b50cU, 0xc008c180U, 0xc008cdf4U, 0xc008da68U}) {
+    transfer(taps_region, command_region, entry);
+  }
+  for (const auto entry :
+       {0xc0089c34U, 0xc008a8a8U, 0xc008b51cU, 0xc008c190U, 0xc008ce04U, 0xc008da78U}) {
+    transfer(dispatch_region, command_region, entry);
+  }
+  for (const auto entry : {0xc0134fa8U, 0xc0134fb4U, 0xc0134fc0U, 0xc0134fccU, 0xc0134fd8U}) {
+    transfer(dispatch_region, dispatch_region, entry);
+  }
+  for (const auto entry : {0xc007fc44U,
+                           0xc007fc50U,
+                           0xc007fc64U,
+                           0xc007fcacU,
+                           0xc007fcb8U,
+                           0xc007fcc4U,
+                           0xc007fcd8U,
+                           0xc007fce4U,
+                           0xc007fcf0U,
+                           0xc007fcfcU,
+                           0xc007fd14U,
+                           0xc007fd20U,
+                           0xc007fd2cU,
+                           0xc007fd40U}) {
+    transfer(dispatch_region, taps_region, entry);
+  }
+  for (const auto entry : {0xc007fc58U, 0xc007fcccU, 0xc007fd34U, 0xc007fd48U}) {
+    transfer(partition.variant(busy_delay), taps_region, entry);
+  }
+}
+
 void add_application_timer_dispatch(std::map<std::uint32_t, RuntimeGroup> &groups,
                                     const RuntimePartition &partition,
                                     std::span<const std::byte> shared,
@@ -1404,6 +1468,7 @@ void add_application_timer_dispatch(std::map<std::uint32_t, RuntimeGroup> &group
   const auto callback_region = partition.variant(foreground_callback);
   transfer(foreground, callback_region, foreground_callback);
   transfer(callback_region, foreground, foreground_resume);
+  add_delay_update_dispatch(partition, callback_region, transfer);
   transfer(callback_region, callback_region, timer_queue_poll.end - instruction_bytes);
   transfer(callback_region, owner, timer_runtime_helper.end - instruction_bytes);
   constexpr auto panel_dispatch = 0xc0162690U;
@@ -1554,6 +1619,8 @@ armv5::NativeImage prepare_os_irq(const OsArmMemoryView &memory, OsArmProfile pr
     add_runtime_ranges(
         groups, memory.code, partition, arm_profile::a1r_foreground_timer_callback_ranges);
     add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_foreground_callback_ranges);
+    add_runtime_ranges(
+        groups, memory.code, partition, arm_profile::a1r_deferred_delay_update_ranges);
     add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_held_note_callback_ranges);
   }
   std::vector<armv5::CodeTransition> transitions;

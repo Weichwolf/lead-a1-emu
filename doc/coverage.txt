@@ -92,6 +92,10 @@ Each item records the current evidence and the remaining acceptance work.
    The Mac four-note replay records 387,679 SHARC control dispatches
    and 50,759 serial dispatches before readiness.
    Fresh normal JACK processes reproduce that readiness and Slot A playback.
+   A settled Note-on exercises the original deferred delay callback, the
+   PRU tap configuration writes and the DSP feedback return. The Linux
+   replay matches 14,336 stamped 48 kHz DAC frames, including 2,216 with
+   stereo signal, and the complete ordered effect trace.
    Qualify slot routing, synthesis, effects, programs and performances in
    the feature matrix.
 
