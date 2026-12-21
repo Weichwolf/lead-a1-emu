@@ -841,8 +841,20 @@ void McuStartupIo::dispatch_sharc(BoardEvent event) {
 
 void McuStartupIo::service_word_fifo() {
   mcasp1_.service_serial_fifos();
-  mcasp_service_due_ = mcasp1_.dma_requested(false) || mcasp1_.dma_requested(true) ||
-                       mcasp1_.interrupt_pending() != mcasp_irq_;
+  if (!mcasp1_.dma_requested(false) && !mcasp1_.dma_requested(true) &&
+      mcasp1_.interrupt_pending() == mcasp_irq_) {
+    return;
+  }
+  // An isolated FIFO deadline belongs to the ARM. Publish its EDMA frame
+  // and interrupt directly when neither DSP supplies a word at this time.
+  // A shared deadline stays with the ordered link publication.
+  const auto &[first, second] = dsp_devices_;
+  if (!scheduler_.state().active && mcasp_word_clock_quiet(this) &&
+      first.application().quiet_link_clocks(second.application(), serial_peer(), 1) != 0) {
+    service_mcasp();
+  } else {
+    mcasp_service_due_ = true;
+  }
 }
 
 bool McuStartupIo::publish_dma_span(std::uint32_t clocks, std::uint64_t &timestamp) {
