@@ -340,6 +340,44 @@ void check_interrupt_publication(const armv5::NativeImage &native, Code code, bo
   }
 }
 
+void check_i2c_transfer(const armv5::NativeImage &native, Code code, bool start) {
+  constexpr std::uint32_t mode = 0x01c22024;
+  constexpr std::uint32_t count = 0x01c22014;
+  constexpr std::uint32_t release = 0x20;
+  constexpr std::uint32_t transmit = 0x2620;
+  constexpr std::uint64_t instructions = 4;
+  McuStartupIo board(PllResetCause::power_on);
+  const auto io = board.callbacks();
+  require(io.write(io.owner, mode, word_bytes, release) && io.write(io.owner, count, word_bytes, 1),
+          "Cannot configure I2C transfer");
+  const std::array regions{armv5::Memory::Region{
+      .address = entry, .bytes = code, .writable = false, .executable = true}};
+  armv5::Core core({.regions = regions}, io);
+  static_cast<void>(core.install(native, 0));
+  core.reset(entry);
+  auto registers = core.registers();
+  registers.r[0] = start ? transmit : 2U;
+  registers.r[1] = start ? mode : count;
+  core.set_registers(registers);
+  board.bind_core(core);
+  PairedArmIntervalFixture::allow(board, arm_cut);
+  board.publish_arm_interval(0, instructions);
+  const auto result = core.run_until(instructions, board.interrupt_lines());
+  require(!board.fault(), "I2C transfer faulted");
+  if (start) {
+    require(result.execution == armv5::ExecutionState::yielded &&
+                result.progress.instructions == 3 && core.registers().r[2] == 0 &&
+                PairedArmIntervalFixture::stopped_at(board, callback_offset),
+            "I2C start missed its scheduling boundary");
+  } else {
+    require(result.execution == armv5::ExecutionState::ready &&
+                result.progress.instructions == instructions &&
+                core.registers().r[2] == next_value &&
+                PairedArmIntervalFixture::retains_sharc_grant(board, arm_cut),
+            "I2C count write interrupted private ARM work");
+  }
+}
+
 struct StatusRegister {
   std::uint32_t address;
   std::uint32_t reset;
@@ -382,6 +420,8 @@ int main() try {
   constexpr std::uint32_t store_word = 0xe5810000U; // STR R0, [R1]
   const auto store = lead_a1::program(store_word);
   const auto writer = lead_a1::compile(store);
+  lead_a1::check_i2c_transfer(writer, store, false);
+  lead_a1::check_i2c_transfer(writer, store, true);
   lead_a1::check_interrupt_publication(writer, store, false);
   lead_a1::check_interrupt_publication(writer, store, true);
   constexpr std::uint32_t aintc_control = 0xfffee004;
@@ -402,6 +442,10 @@ int main() try {
     lead_a1::check_controller_status(
         native, bytes, {.address = address, .reset = i2c_reset_status});
   }
+  constexpr std::uint32_t i2c_vector = 0x01c22028;
+  constexpr std::uint32_t i2c_receive = 0x01c22018;
+  lead_a1::check_controller_status(native, bytes, {.address = i2c_vector, .reset = 0});
+  lead_a1::check_controller_status(native, bytes, {.address = i2c_receive, .reset = 0});
   constexpr std::uint32_t spi_buffer = 0x01c41040;
   constexpr std::uint32_t empty = 0x80000000;
   lead_a1::check_controller_status(native, bytes, {.address = spi_buffer, .reset = empty});

@@ -1987,7 +1987,8 @@ bool McuStartupIo::access(MemoryAccess access, bool writing, std::uint32_t &valu
                                   ? local_gpio_write(gpio_base, access, value, word_serial_cursor_)
                                   : access.address == spi0_base + Spi::buffer_offset;
   if (arm_io_deadline_ && device != devices_.end() &&
-      (device->base == panel_base || device->base == aintc_base || local_transfer)) {
+      (device->base == panel_base || device->base == aintc_base ||
+       device->i2c_controller != nullptr || local_transfer)) {
     static_cast<void>(arm_io_issue_cycle(*arm_io_deadline_));
     return access_local(*device, access, writing, value);
   }
@@ -2021,6 +2022,15 @@ bool McuStartupIo::access_local(Device device,
                                 std::uint32_t &value) {
   // SPI completion and controller inputs already bound the ARM interval.
   // Buffered replies, panel selection and AINTC reads retire in program order.
+  if (const auto *controller = device.i2c_controller) {
+    // The pending completion already bounds this ARM interval. Consuming
+    // RX can start another byte, just as a mode write can cancel a transfer.
+    const bool active = controller->transfer().has_value();
+    device.yield_after_write = false;
+    const auto accepted = access_device(device, access, writing, value);
+    if (active != controller->transfer().has_value()) { synchronize_arm_access(device.base); }
+    return accepted;
+  }
   if (device.base == gpio_base) {
     device.yield_after_write = false;
     const auto accepted = access_device(device, access, writing, value);
