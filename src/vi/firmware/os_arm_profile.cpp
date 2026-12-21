@@ -1422,6 +1422,32 @@ void add_application_timer_dispatch(std::map<std::uint32_t, RuntimeGroup> &group
   for (auto &[id, group] : groups) { std::ranges::sort(group.entries); }
 }
 
+void add_application_uart_handler(RuntimeGroup &group,
+                                  const OsArmMemoryView &memory,
+                                  const RuntimePartition &partition,
+                                  std::span<const armv5::CodeTransition> transitions,
+                                  std::uint32_t id) {
+  for (const auto range : arm_profile::a1r_uart_receive_sram) {
+    group.spans.push_back(span(memory.shared, range, system, os_arm_shared_base));
+  }
+  for (const auto range : arm_profile::a1r_uart_receive_code) {
+    group.spans.push_back(span(memory.code, range, system));
+  }
+  // Keep declared foreground transfers and let other interrupted variants
+  // reach the queue helpers in the same variant as the receive handler.
+  constexpr auto queue_entry = arm_profile::a1r_uart_receive_critical_ranges.front().start;
+  if (std::ranges::any_of(transitions, [id](const auto &transfer) {
+        return transfer.source_variant == id && transfer.address == queue_entry;
+      })) {
+    return;
+  }
+  for (const auto range : arm_profile::a1r_uart_receive_critical_ranges) {
+    if (id != partition.variant(range.start)) {
+      group.spans.push_back(span(memory.code, range, system));
+    }
+  }
+}
+
 }
 
 armv5::NativeImage prepare_os_arm(std::span<const std::byte> code,
@@ -1566,19 +1592,7 @@ armv5::NativeImage prepare_os_irq(const OsArmMemoryView &memory, OsArmProfile pr
       group.spans.push_back(span(memory.shared, callback, system, os_arm_shared_base));
     }
     if (application_profile) {
-      for (const auto range : arm_profile::a1r_uart_receive_sram) {
-        group.spans.push_back(span(memory.shared, range, system, os_arm_shared_base));
-      }
-      for (const auto range : arm_profile::a1r_uart_receive_code) {
-        group.spans.push_back(span(memory.code, range, system));
-      }
-      // UART interrupts observed in the first runtime region update the queue
-      // locally. Existing foreground callers retain their separate transfer.
-      if (id == partition.variant(os_code_base)) {
-        for (const auto range : arm_profile::a1r_uart_receive_critical_ranges) {
-          group.spans.push_back(span(memory.code, range, system));
-        }
-      }
+      add_application_uart_handler(group, memory, partition, transitions, id);
     }
     variants.push_back(
         {.id = id, .spans = group.spans, .entries = group.entries, .mapping = os_runtime_mapping});
