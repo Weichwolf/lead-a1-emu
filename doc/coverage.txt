@@ -101,23 +101,23 @@ Each item records the current evidence and the remaining acceptance work.
    Firmware readiness and committed PCM frames trigger host service.
    JACK can also signal queued MIDI and endpoint errors. The offline
    replay checks that each service after readiness has fresh PCM.
-   VM 61eca05 with ARMv5 f786207 and SHARC 2f538c2 matches the Mac
+   VM e93d407 with ARMv5 f786207 and SHARC 2f538c2 matches the Mac
    four-note PCM reference from VM 9444617. The replay contains 8,192
    stamped 48 kHz PCM frames, 27 UART1 bytes and 1,772,678 ordered effects. The
    full event trace matches the reference byte for byte.
    PCM SHA-256 5c926f100c046b2adde018f26138de6b65a374b160f467b904e3acf6e72ca896
    Trace SHA-256 a96a210107f59f6e7626821610ae66b849521590f40c26e8be703077fdad4e94
    Mac17,5 (A18 Pro, macOS 27.2.1), LLVM 19.1.7 Release. Three trace-free
-   runs at 61eca05 reused every native object. Median trace-free
-   startup was 11.3866 s. Rendering 0.170667 s took 3.22506, 4.12218 and
-   3.06948 s (median 3.22506 s, 0.0529189x) under shared host load.
-   Process medians were 0.174935 frames per million host instructions
-   and 579.949 frames per billion host cycles. Median ARM collection
-   time was 44.58% of rendering. Median elapsed durations per column
+   runs at e93d407 reused every native object. Median trace-free
+   startup was 26.5754 s. Rendering 0.170667 s took 8.95063, 7.96569 and
+   7.40044 s (median 7.96569 s, 0.0214252x) under shared host load.
+   Process medians were 0.174870 frames per million host instructions
+   and 334.691 frames per billion host cycles. Median ARM collection
+   time was 48.16% of rendering. Median elapsed durations per column
    overlap across threads. See architecture.md for measurement boundaries.
    Worker    ARM collection (ms)    Peer wait (ms)    Idle (ms)
-   DSP0               1209.080           129.230     1909.586
-   DSP1                228.508            35.033     1829.632
+   DSP0               3236.913           184.651     4640.109
+   DSP1                585.668           131.000     4647.781
    Live VISA spans use a contiguous comparison before image reuse.
    Alternating three warm runs each (AB BA AB) gave median process
    instruction counts per frame of 6,172,106 at a699bd2 and
@@ -135,6 +135,15 @@ Each item records the current evidence and the remaining acceptance work.
    its wait and can resume on a frame interrupt inside the same job.
    All native jobs made progress and 1,744 retired one clock. ARM received
    another grant before collection of 9,381 native jobs.
+   At e93d407 a PCM-matched replay counted 1,925,426 private calls
+   in execute_private_interval. The 1,467,760 calls retiring at most
+   four instructions (76.23%) accounted for 2,489,320 instructions
+   (3.96%). The other 457,666 calls averaged 131.88 instructions.
+   DSP0 crossed 47,934 buffered launches in 48,038 extended grants.
+   DSP1 retained every launch boundary. Both DSPs together reported
+   62,844,716 instructions.
+   The change removed 43,004 calls inside the owners while retaining
+   82,720 worker handoffs.
    A PCM-matched probe at a699bd2 counted 1,968,430 calls to
    execute_private_interval. Of these, 1,189,841 reused the native
    admission checks. The 1,510,881 calls retiring zero to four instructions
