@@ -166,8 +166,10 @@ Each SHARC retains the posted I/O deadline, settled routing and gate
 state across private DMA events. At a RAM grant the owner checks the
 next instruction, pending requests and core timer before resuming.
 The first interval applies disabled-lane resets. Posted I/O
-delivery ends the interval and triggers a new check. DMA status follows
-each word through both stages before a register read can observe it.
+delivery ends the interval and triggers a new check. A committed change to channel
+activity or descriptor loading schedules a status update. The owner
+applies the two-stage delay across native intervals and skips status
+scans once all channels have settled. Gate changes restart delivery.
 
 The TDM schedule projects transmit starts and word completions from the
 configured timing and routes. Inside an active frame each SHARC can load
