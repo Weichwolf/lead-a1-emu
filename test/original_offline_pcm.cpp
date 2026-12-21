@@ -10,6 +10,12 @@
 #include "vi/board/pcm_output.hpp"
 #include "vi/firmware/os_start.hpp"
 
+#if defined(__APPLE__)
+#include <libproc.h>
+#include <sys/resource.h>
+#include <unistd.h>
+#endif
+
 #include <bit>
 #include <chrono>
 #include <cstddef>
@@ -40,6 +46,40 @@ std::uint64_t board_tick(std::uint64_t frame) noexcept {
 }
 
 struct CaptureFinished {};
+
+struct HostWork {
+  std::uint64_t cycles;
+  std::uint64_t instructions;
+};
+
+std::optional<HostWork> process_work() noexcept {
+#if defined(__APPLE__)
+  rusage_info_v4 usage{};
+  if (proc_pid_rusage(getpid(), RUSAGE_INFO_V4, reinterpret_cast<rusage_info_t *>(&usage)) == 0) {
+    return HostWork{.cycles = usage.ri_cycles, .instructions = usage.ri_instructions};
+  }
+#endif
+  return std::nullopt;
+}
+
+void report_host_work(std::optional<HostWork> start,
+                      std::optional<HostWork> end,
+                      std::uint64_t frames) {
+  if (!start || !end || frames == 0 || end->cycles <= start->cycles ||
+      end->instructions <= start->instructions) {
+    std::clog << "Host process render counters unavailable\n";
+    return;
+  }
+  constexpr double billion = 1'000'000'000.0;
+  const auto cycles = end->cycles - start->cycles;
+  const auto instructions = end->instructions - start->instructions;
+  const auto count = static_cast<double>(frames);
+  std::clog << "Host process render cycles=" << cycles << " instructions=" << instructions
+            << " cycles_per_frame=" << static_cast<double>(cycles) / count
+            << " instructions_per_frame=" << static_cast<double>(instructions) / count
+            << " frames_per_billion_cycles=" << billion * count / static_cast<double>(cycles)
+            << '\n';
+}
 
 template <typename Word> Word little_endian(Word value) noexcept {
   if constexpr (std::endian::native == std::endian::little) { return value; }
@@ -145,6 +185,7 @@ public:
 
 private:
   void mark_ready() {
+    ready_work_ = process_work();
     ready_time_ = std::chrono::steady_clock::now();
     startup_arm_objects_ = arm_native_objects_built();
     startup_sharc_objects_ = sharc_native_objects_built();
@@ -170,6 +211,7 @@ private:
         throw std::runtime_error("The MIDI sequence was incomplete");
       }
       const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - ready_time_;
+      const auto final_work = process_work();
       if (board.sharc_reference_serial_dispatches() != 0 || board.direct_serial_words() == 0) {
         throw std::runtime_error("Original playback missed the direct serial calendar");
       }
@@ -192,6 +234,7 @@ private:
       std::clog << "Scheduled DAC word boundaries " << board.scheduled_dac_boundaries() << '\n';
       std::clog << "Scheduled inter-SHARC TDM slots startup=" << startup_sport_slots_
                 << " render=" << board.scheduled_sport_slots() - startup_sport_slots_ << '\n';
+      report_host_work(ready_work_, final_work, workload_.frames);
       report_periodic_dispatches(board.periodic_dispatches());
       report_handoffs(board.sharc_handoffs(), board.periodic_dispatches().sharc);
       report_native_objects();
@@ -278,6 +321,7 @@ private:
   std::optional<BoardTraceCapture> trace_;
   const OfflineMidiWorkload workload_;
   const std::chrono::steady_clock::time_point launch_time_{std::chrono::steady_clock::now()};
+  std::optional<HostWork> ready_work_;
   std::chrono::steady_clock::time_point ready_time_;
   std::uint64_t startup_arm_objects_{};
   std::uint64_t startup_sharc_objects_{};
