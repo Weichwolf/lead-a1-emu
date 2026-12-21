@@ -981,9 +981,9 @@ std::uint64_t McuStartupIo::sharc_input_deadline(std::uint64_t before) const {
   return before;
 }
 
-SharcApplicationIo::OwnerSpan McuStartupIo::sharc_owner_span(std::uint64_t before,
-                                                             std::uint64_t peer) {
-  SharcApplicationIo::OwnerSpan link{};
+SharcApplicationIo::OwnerSpans McuStartupIo::sharc_owner_spans(std::uint64_t before,
+                                                               std::uint64_t peer) {
+  SharcApplicationIo::OwnerSpans link{};
   if (before < peer && word_serial_cursor_ && serial_cadence_ && *word_serial_cursor_ < peer &&
       !mcasp_service_due_) {
     // Include the DMA slot at the cursor. The first excluded slot can fall
@@ -991,7 +991,7 @@ SharcApplicationIo::OwnerSpan McuStartupIo::sharc_owner_span(std::uint64_t befor
     const auto projection = 1 + serial_cadence_->cycles_fitting(peer - *word_serial_cursor_ - 1);
     if (std::in_range<std::uint32_t>(projection)) {
       const auto &[first, second] = dsp_devices_;
-      link = first.application().owner_span(
+      link = first.application().owner_spans(
           second.application(), serial_peer(), static_cast<std::uint32_t>(projection));
     }
   }
@@ -1004,7 +1004,7 @@ bool McuStartupIo::run_sharc_owners(std::uint64_t horizon,
   if (dsps_ == nullptr || horizon >= future_sharc_counter_limit) { return false; }
   const auto peer = sharc_peer_deadline(horizon + 1, true);
   const auto before = sharc_input_deadline(peer);
-  const auto link = sharc_owner_span(before, peer);
+  const auto links = sharc_owner_spans(before, peer);
   for (unsigned int index = 0; index < dsp_devices_.size(); ++index) {
     auto &dsp = dsp_devices_[index];
     const auto start = scheduler_.state().sources[first_sharc_event + index].next;
@@ -1017,6 +1017,7 @@ bool McuStartupIo::run_sharc_owners(std::uint64_t horizon,
     if (!std::in_range<std::uint32_t>(limit)) { continue; }
     SharcExecution::Interval interval{
         .core = dsps_->at(index), .transport = index, .clocks = static_cast<std::uint32_t>(limit)};
+    const auto &link = links.at(index);
     if (link.limit != 0 && serial_cadence_ && word_serial_cursor_) {
       auto serial = *serial_cadence_;
       const auto word = *word_serial_cursor_ + serial.advance(link.limit);

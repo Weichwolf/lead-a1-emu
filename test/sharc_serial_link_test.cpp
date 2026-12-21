@@ -1270,6 +1270,7 @@ struct FullSerialResult {
   std::uint32_t second_word_end{};
   unsigned local_transmits{};
   unsigned local_completions{};
+  bool independent_stereo_deadline{};
   std::uint32_t longest_start{};
   std::uint32_t longest_slice{};
   std::uint32_t quiet_clocks{};
@@ -1310,7 +1311,10 @@ void stage_word(Transport &first,
   const lead_a1::SharcApplicationIo::WordPeer host{.owner = callbacks.owner,
                                                    .mcasp_clock = callbacks.mcasp_clock,
                                                    .mcasp_quiet = callbacks.mcasp_quiet};
-  const auto span = first.application.owner_span(peer.application, host, 1);
+  const auto spans = first.application.owner_spans(peer.application, host, 1);
+  require(spans.front().limit <= spans.back().limit, "Only the first DSP feeds the stereo sink");
+  result.independent_stereo_deadline |= spans.front().limit < spans.back().limit;
+  const auto &span = spans.front();
   if (span.transmit != 0 && span.completion != 0) { return; }
   // Alternate which owner acts before the shared publication.
   auto &count = span.completion == 0 ? result.local_completions : result.local_transmits;
@@ -1448,6 +1452,7 @@ void check_full_serial(unsigned int dac_phase) {
               words.stereo.direct_halves != 0 && !wire.stereo.samples().empty() &&
               !wire.host_fifo.empty(),
           "The full serial test did not dispatch direct words and longer windows");
+  require(words.independent_stereo_deadline, "Stereo output stalled both DSP owners");
   require(words.local_transmits >= 2 && wire.local_transmits == 0,
           "Both SHARC transmit owners must participate in the direct comparison");
   require(words.local_completions >= 2 && wire.local_completions == 0,

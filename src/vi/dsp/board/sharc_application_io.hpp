@@ -109,8 +109,9 @@ public:
     std::optional<std::uint32_t> completion{std::nullopt};
   };
 
-  [[nodiscard]] OwnerSpan
-  owner_span(const SharcApplicationIo &peer, WordPeer external, std::uint32_t limit) const;
+  using OwnerSpans = std::array<OwnerSpan, 2>;
+  [[nodiscard]] OwnerSpans
+  owner_spans(const SharcApplicationIo &peer, WordPeer external, std::uint32_t limit) const;
 
   [[nodiscard]] bool transmit_pending() const noexcept { return outgoing_.has_value(); }
 
@@ -221,6 +222,8 @@ private:
   [[nodiscard]] Outgoing take_transmit(bool starts_frame, bool host);
   [[nodiscard]] std::uint32_t
   stable_link_prefix(const SharcApplicationIo &peer, WordPeer external, std::uint32_t limit) const;
+  [[nodiscard]] OwnerSpan
+  tdm_span(const SharcApplicationIo &peer, WordPeer external, std::uint32_t stable) const;
   void begin_receive();
   void commit_word();
   void retire_word();

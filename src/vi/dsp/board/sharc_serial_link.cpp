@@ -375,20 +375,32 @@ std::uint32_t SharcApplicationIo::stable_link_prefix(const SharcApplicationIo &p
     limit = static_cast<std::uint32_t>(
         std::min<std::uint64_t>(limit, before_word_control_sample(pcg_b)));
   }
-  return quiet_word_control_prefix(peer, quiet_dac_word_prefix(limit));
+  return quiet_word_control_prefix(peer, limit);
 }
 
 std::uint32_t SharcApplicationIo::quiet_link_clocks(const SharcApplicationIo &peer,
                                                     WordPeer external,
                                                     std::uint32_t limit) const {
   const auto stable = stable_link_prefix(peer, external, limit);
-  return stable == 0 ? 0 : quiet_tdm_word_prefix(stable);
+  return stable == 0 ? 0 : quiet_tdm_word_prefix(quiet_dac_word_prefix(stable));
 }
 
-SharcApplicationIo::OwnerSpan SharcApplicationIo::owner_span(const SharcApplicationIo &peer,
-                                                             WordPeer external,
-                                                             std::uint32_t limit) const {
+SharcApplicationIo::OwnerSpans SharcApplicationIo::owner_spans(const SharcApplicationIo &peer,
+                                                               WordPeer external,
+                                                               std::uint32_t limit) const {
   const auto stable = stable_link_prefix(peer, external, limit);
+  if (stable == 0) { return {}; }
+  // The stereo sink observes the start without touching either DSP.
+  // Only the first owner supplies SPORT2 data at the half-frame boundaries.
+  const auto stereo =
+      dac_half_plan_ ? std::min(stable, dac_half_plan_->boundary.complete - dac_half_plan_->clock)
+                     : quiet_dac_word_prefix(stable);
+  return {tdm_span(peer, external, stereo), tdm_span(peer, external, stable)};
+}
+
+SharcApplicationIo::OwnerSpan SharcApplicationIo::tdm_span(const SharcApplicationIo &peer,
+                                                           WordPeer external,
+                                                           std::uint32_t stable) const {
   if (stable == 0) { return {}; }
   if (paired_tdm_frame_ && external.mcasp_quiet(external.owner)) {
     const auto &frame = *paired_tdm_frame_;

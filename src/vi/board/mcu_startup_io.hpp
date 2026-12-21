@@ -229,8 +229,8 @@ private:
   [[nodiscard]] bool sharc_application_inputs_published(unsigned int transport) const;
   [[nodiscard]] std::uint64_t sharc_peer_deadline(std::uint64_t before,
                                                   bool private_execution = false) const;
-  [[nodiscard]] SharcApplicationIo::OwnerSpan sharc_owner_span(std::uint64_t before,
-                                                               std::uint64_t peer);
+  [[nodiscard]] SharcApplicationIo::OwnerSpans sharc_owner_spans(std::uint64_t before,
+                                                                 std::uint64_t peer);
   [[nodiscard]] std::uint64_t sharc_input_deadline(std::uint64_t before) const;
   [[nodiscard]] bool run_sharc_owners(std::uint64_t horizon,
                                       bool overlap_arm = false,
