@@ -207,8 +207,13 @@ On Apple Silicon, large SHARC units use scalar IR cleanup and LLVM's
 Less code generation level for register allocation across guest instructions.
 Cold compilation of these units uses a separate 8 MiB stack for recursive
 loop analysis. The native cache keys include the compiler pipeline.
-Large ARM units select FastISel by bitcode size and control flow. Record
-native objects emitted and elapsed time separately for readiness and playback.
+Large ARM units on Apple Silicon use FastISel. Before code generation,
+the host maps dense integer PHI groups to function-local register slots.
+Each branch must supply one value per slot across all successors. Fields
+with conflicting values stay in SSA form. The compiler omits a store or
+moves a reload to its use only when every incoming path supplies the same
+value. Each invocation has private slots. The cache key identifies this
+pipeline. Record object counts and times separately for startup and playback.
 
 The production scheduler target follows Blofeld's owner publication model.
 ARM and the two SHARCs each execute to the earliest of their own visible
