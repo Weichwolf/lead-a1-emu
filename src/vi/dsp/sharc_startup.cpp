@@ -261,14 +261,38 @@ constexpr std::array transport1_sport_body{
     SportSection{.code = {.first = 0x1c5b08, .end = 0x1c5b0c},
                  .targets = {&visa_foreground_loop, 1},
                  .clear_mode = sport_handler_simd_bits}};
-constexpr std::array<std::span<const SportSection>, 2> sport_bodies{transport0_sport_body,
-                                                                    transport1_sport_body};
 
-const SportSection *sport_section_at(std::span<const SportSection> body, std::uint32_t address) {
-  const auto matches = [address](const auto &section) { return section.code.first == address; };
-  const auto entry = std::ranges::find_if(body, matches);
-  return entry == body.end() ? nullptr : &*entry;
+// A DMA continuation usually resumes inside the installed section. Index
+// exact entry PCs, leaving interior instructions and callbacks unmarked.
+template <const auto &Body> consteval auto section_index() {
+  constexpr auto first = Body.front().code.first;
+  constexpr auto last = Body.back().code.first;
+  static_assert(Body.size() <= std::numeric_limits<std::uint8_t>::max());
+  std::array<std::uint8_t, last - first + 1> entries{};
+  for (std::size_t index = 0; index < Body.size(); ++index) {
+    auto &entry = entries.at(Body[index].code.first - first);
+    if (entry != 0) { throw std::logic_error("Duplicate SHARC section entry"); }
+    entry = static_cast<std::uint8_t>(index + 1);
+  }
+  return entries;
 }
+
+struct SportProgram {
+  std::span<const SportSection> body;
+  std::span<const std::uint8_t> entries;
+
+  [[nodiscard]] constexpr const SportSection *section_at(std::uint32_t address) const {
+    const auto offset = address - body.front().code.first;
+    if (offset >= entries.size() || entries[offset] == 0) { return nullptr; }
+    return &body[entries[offset] - 1U];
+  }
+};
+
+template <const auto &Body> constexpr auto section_entries = section_index<Body>();
+template <const auto &Body>
+constexpr SportProgram sport_program{.body = Body, .entries = section_entries<Body>};
+constexpr std::array sport_programs{sport_program<transport0_sport_body>,
+                                    sport_program<transport1_sport_body>};
 
 auto visa_application_spans(CodeRange body) {
   return std::array{CodeRange{.first = visa_second_call, .end = visa_application_call_end}, body};
@@ -477,7 +501,7 @@ CodeAliases application_code_aliases(unsigned int transport, bool sport) {
     aliases.add(sport_handlers.at(transport), SharcWidth::short16);
     aliases.add(sport_phase_bank, SharcWidth::short16);
     aliases.add(sport_shaper_bank, SharcWidth::short16);
-    const auto body = sport_bodies.at(transport);
+    const auto body = sport_programs.at(transport).body;
     aliases.add(CodeRange{.first = body.front().code.first, .end = body.back().code.end},
                 SharcWidth::short16);
     for (const auto &section : body) { aliases.add(section.targets, SharcWidth::short16); }
@@ -815,7 +839,7 @@ void SharcStartup::application_boundaries(sharc::CodeImage &image,
     for (const auto entry : application_mode_entries.at(transport)) { declare(entry); }
   } else {
     if (*sport_entry != visa_application_foreground) { declare(visa_application_foreground); }
-    for (const auto &section : sport_bodies.at(transport)) {
+    for (const auto &section : sport_programs.at(transport).body) {
       if (section.code.first != *sport_entry) { declare(section.code.first); }
     }
   }
@@ -944,7 +968,7 @@ void SharcStartup::prepare_sport_handler(sharc::Core &core,
     variant.entries.push_back(idp_block_count);
     append_visa_span(memory_, idp_block_callbacks, variant);
   } else {
-    const auto *section = sport_section_at(sport_bodies.at(transport), entry);
+    const auto *section = sport_programs.at(transport).section_at(entry);
     if (section == nullptr || section->code.end != *body_end) {
       throw std::logic_error("Missing SPORT section");
     }
@@ -967,7 +991,7 @@ void SharcStartup::prepare_sport_handler(sharc::Core &core,
     }
   }
   const auto next = body_end.value_or(sport_handlers.at(transport).end);
-  if (sport_section_at(sport_bodies.at(transport), next) != nullptr) {
+  if (sport_programs.at(transport).section_at(next) != nullptr) {
     variant.owner_boundaries.push_back(next);
   }
   if (entry != visa_application_foreground) {
@@ -1017,7 +1041,7 @@ void SharcStartup::prepare_at_pc(sharc::Core &core, unsigned int transport) {
               std::ranges::contains(application_mode_entries.at(transport), entry))) {
     prepare_visa(core, transport);
   } else if (sport_entry_ != 0 && sport_entry_ != entry) {
-    const auto *section = sport_section_at(sport_bodies.at(transport), entry);
+    const auto *section = sport_programs.at(transport).section_at(entry);
     if (section != nullptr || entry == visa_application_foreground) {
       const auto end = section == nullptr ? std::nullopt : std::optional{section->code.end};
       prepare_sport_handler(core, transport, end);
@@ -1201,7 +1225,7 @@ SharcStartup::ReadDelivery SharcStartup::advance_held_read(const sharc::Core &co
 
 bool SharcStartup::section_transfer(std::uint32_t pc, unsigned transport) const {
   return sport_entry_ != 0 && sport_entry_ != pc &&
-         sport_section_at(sport_bodies.at(transport), pc) != nullptr;
+         sport_programs.at(transport).section_at(pc) != nullptr;
 }
 
 namespace {
