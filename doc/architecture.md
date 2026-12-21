@@ -153,8 +153,10 @@ An uncontended DMA word stays with its SHARC until the first eligible
 SRAM access. The owner retains a queued request across intervening stops.
 The SRAM access commits before the receiver raises its interrupt.
 
-Each SHARC retains settled routing and gate state across private DMA
-events. The first interval applies disabled-lane resets. Posted I/O
+Each SHARC retains the posted I/O deadline, settled routing and gate
+state across private DMA events. At a RAM grant the owner checks the
+next instruction, pending requests and core timer before resuming.
+The first interval applies disabled-lane resets. Posted I/O
 delivery ends the interval and triggers a new check. DMA status follows
 each word through both stages before a register read can observe it.
 
