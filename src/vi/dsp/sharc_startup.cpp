@@ -1110,13 +1110,9 @@ bool SharcStartup::stable_application_io() const {
 }
 
 std::uint32_t SharcStartup::owner_window_limit(const sharc::Core &core, Window window) const {
-  if (application_.local_dma_read(core.state().registers.pc)) {
-    return settled_application_core(core, window.transport, false) &&
-                   std::in_range<std::uint32_t>(window.cycles)
-               ? static_cast<std::uint32_t>(window.cycles)
-               : 0;
-  }
-  if (!application_.sport_frame_pending(window.transport) || application_.instruction_pending()) {
+  const bool local_read = application_.local_dma_read(core.state().registers.pc);
+  if (!local_read &&
+      (!application_.sport_frame_pending(window.transport) || application_.instruction_pending())) {
     return application_window_limit(core, window);
   }
   // The receiving owner samples and acknowledges its own frame interrupt.
@@ -1127,12 +1123,12 @@ std::uint32_t SharcStartup::owner_window_limit(const sharc::Core &core, Window w
       !stable_application_io() || !std::in_range<std::uint32_t>(window.cycles)) {
     return 0;
   }
-  return application_.quiet_application_clocks(static_cast<std::uint32_t>(window.cycles));
+  const auto clocks = static_cast<std::uint32_t>(window.cycles);
+  return local_read ? clocks : application_.quiet_application_clocks(clocks);
 }
 
 std::uint32_t SharcStartup::application_window_limit(const sharc::Core &core, Window window) const {
   const auto pc = core.state().registers.pc;
-  if (sport_entry_ != 0 && pc == sport_vectors.at(window.transport).first) { return 0; }
   const bool sample_requests = !application_.waiting_read_at(pc);
   if (window.cycles == 0 || window.cycles > std::numeric_limits<std::uint32_t>::max() ||
       !settled_application_core(core, window.transport, sample_requests)) {
@@ -1162,6 +1158,17 @@ bool SharcStartup::section_transfer(std::uint32_t pc, unsigned transport) const 
          sport_section_at(sport_bodies.at(transport), pc) != nullptr;
 }
 
+namespace {
+void latch_application_requests(sharc::Core &core,
+                                const SharcApplicationIo &application,
+                                unsigned transport) {
+  if (application.dai_low_p2_pending()) { core.latch_interrupt(dai_interrupt.source); }
+  if (application.sport_frame_pending(transport)) {
+    core.latch_interrupt(sport_interrupts.at(transport).source);
+  }
+}
+}
+
 SharcStartup::ApplicationProgress SharcStartup::execute_private_interval(sharc::Core &core,
                                                                          Window grant) {
   const auto pc = core.state().registers.pc;
@@ -1169,6 +1176,9 @@ SharcStartup::ApplicationProgress SharcStartup::execute_private_interval(sharc::
     if (!application_.instruction_pending()) {
       return {.clocks = static_cast<std::uint32_t>(advance(core, grant))};
     }
+    // A held read prevents interrupt entry. Latch requests that arrived
+    // at the preceding DMA boundary before advancing to the response.
+    latch_application_requests(core, application_, grant.transport);
     const auto elapsed = application_.advance_dma_read(static_cast<std::uint32_t>(grant.cycles));
     const bool ready = !application_.read_pending_delivery(pc);
     const auto prefix = elapsed - static_cast<unsigned int>(ready);
@@ -1182,11 +1192,12 @@ SharcStartup::ApplicationProgress SharcStartup::execute_private_interval(sharc::
             .instructions =
                 static_cast<std::uint32_t>(core.state().progress.instructions - issued)};
   }
-  const bool check_interrupt =
-      application_.sport_frame_pending(grant.transport) &&
-      (!interrupt_window_clear(core, grant.transport, true) ||
-       (sport_entry_ != 0 && pc == sport_vectors.at(grant.transport).first));
-  if (!check_interrupt && !section_transfer(pc, grant.transport)) {
+  const bool check_interrupt = application_.sport_frame_pending(grant.transport) &&
+                               !interrupt_window_clear(core, grant.transport, true);
+  // The vector transfer uses the owner's installed image and SRAM. Its
+  // successor rebinds the handler inside this same publication interval.
+  const bool vector_entry = sport_entry_ != 0 && pc == sport_vectors.at(grant.transport).first;
+  if (!vector_entry && !check_interrupt && !section_transfer(pc, grant.transport)) {
     auto progress = run_native_until(core, grant);
     if (progress.clocks != 0) {
       age_application_foreground(progress.clocks);
@@ -1221,10 +1232,7 @@ SharcStartup::ApplicationProgress SharcStartup::run_native_until(sharc::Core &co
     return {};
   }
   prepare_at_pc(core, grant.transport);
-  if (application_.dai_low_p2_pending()) { core.latch_interrupt(dai_interrupt.source); }
-  if (application_.sport_frame_pending(grant.transport)) {
-    core.latch_interrupt(sport_interrupts.at(grant.transport).source);
-  }
+  latch_application_requests(core, application_, grant.transport);
   device_fault_ = {};
   RamPacket packet{.core = core, .packet = {}};
   ram_packet_ = &packet;

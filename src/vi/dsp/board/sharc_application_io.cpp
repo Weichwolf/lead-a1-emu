@@ -38,9 +38,10 @@ constexpr SharcIoMapping dpi_enable_registers{.first_word = 0x1c20, .words = 3};
 constexpr SharcIoMapping idp_dma_registers{.first_word = 0x2400, .words = 0x30};
 constexpr SharcIoMapping picr_registers{.first_word = 0x2200, .words = 4};
 constexpr std::uint32_t sport0a_chain_pointer = 0xc43;
+constexpr std::uint32_t sport2a_chain_pointer = 0x443;
 
 bool local_dma_parameter(std::uint32_t address) {
-  return address == sport0a_chain_pointer ||
+  return address == sport0a_chain_pointer || address == sport2a_chain_pointer ||
          (address >= idp_dma_registers.first_word &&
           address - idp_dma_registers.first_word < idp_dma_registers.words);
 }

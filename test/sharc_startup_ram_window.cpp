@@ -299,10 +299,11 @@ struct SharcOwnerFixture {
 
   static sharc::NativeImage prepare(McuStartupIo &board,
                                     std::span<const std::uint64_t> instructions,
-                                    std::uint32_t owner_pc) {
+                                    std::uint32_t owner_pc,
+                                    std::uint32_t address = dai_pin) {
     auto image = program(instructions);
     board.dsp_devices_.front().application().add_layout(image.variants.front().layout, 1);
-    const sharc::AbsoluteDataAccess access{.pc = owner_pc, .address = dai_pin};
+    const sharc::AbsoluteDataAccess access{.pc = owner_pc, .address = address};
     const auto operands = sharc::Core::absolute_data_accesses(image);
     require(operands.size() == 1 && operands.front() == access,
             "The static absolute operand scan included an indexed RAM access");
@@ -458,13 +459,17 @@ struct SharcOwnerFixture {
     couple(vm);
     auto &io = vm.dsp_devices_.front().application();
     constexpr std::uint32_t idp_index = 0x2400;
+    constexpr std::uint32_t stereo_chain = 0x443;
     constexpr std::array accesses{
         sharc::AbsoluteDataAccess{.pc = entry, .address = idp_index},
         sharc::AbsoluteDataAccess{.pc = entry + 1, .address = idp_index, .write = true},
-        sharc::AbsoluteDataAccess{.pc = entry + 2, .address = dai_pin}};
+        sharc::AbsoluteDataAccess{.pc = entry + 2, .address = dai_pin},
+        sharc::AbsoluteDataAccess{.pc = entry + 3, .address = stereo_chain},
+        sharc::AbsoluteDataAccess{.pc = entry + 4, .address = stereo_chain, .write = true}};
     io.bind_accesses(accesses);
     require(io.local_dma_read(entry) && !io.local_dma_read(entry + 1) &&
-                !io.local_dma_read(entry + 2),
+                !io.local_dma_read(entry + 2) && io.local_dma_read(entry + 3) &&
+                !io.local_dma_read(entry + 4),
             "Only DMA parameter reads may use the private read interval");
     require(io.before_instruction(entry) == SharcApplicationIo::Cycle::waiting &&
                 io.local_dma_read(entry) && !io.local_dma_read(entry + 1),
@@ -475,6 +480,40 @@ struct SharcOwnerFixture {
     require(io.advance_dma_read(remaining) == remaining - prefix_clocks &&
                 !io.read_pending_delivery(entry) && io.iop_.ready(),
             "IDP read did not stop at the response deadline");
+  }
+
+  static void verify_interrupt_during_dma_read() {
+    constexpr std::uint32_t stereo_chain = 0x443;
+    constexpr std::array code{nop, read_absolute | stereo_chain, nop};
+    constexpr std::uint32_t read_pc = entry + 1;
+    McuStartupIo vm(PllResetCause::power_on);
+    std::array<sharc::Core, 2> cores;
+    vm.bind_dsps(cores);
+    const auto native = prepare(vm, code, read_pc, stereo_chain);
+    bind_owner(vm, 0, native, code);
+    couple(vm);
+    auto &core = cores.front();
+    auto &owner = vm.dsp_devices_.front();
+    auto &io = owner.application();
+    constexpr std::uint8_t source = 13;
+    constexpr std::uint32_t interrupt_enable = 1U << 12;
+    constexpr std::uint32_t idp0_event = 1U << 10;
+    constexpr std::uint32_t dai_route = 12U << 10;
+    auto registers = core.registers();
+    registers.mode1 |= interrupt_enable;
+    registers.imask |= 1U << source;
+    core.set_registers(registers);
+    io.dai_interrupt_.write({.address = 4, .size = 4}, idp0_event);
+    io.picr_.write({.address = 0, .size = 4}, dai_route);
+    require(io.before_instruction(read_pc) == SharcApplicationIo::Cycle::waiting,
+            "The stereo chain read did not issue");
+    io.dai_interrupt_.complete_idp_dma(1);
+    require(!core.interrupt_latched(source) &&
+                owner.start({.core = core, .transport = 0, .clocks = prefix_clocks}),
+            "A new interrupt forced publication during a private read");
+    require(owner.finish().elapsed == prefix_clocks && core.interrupt_latched(source) &&
+                core.registers().pc == read_pc && io.read_pending_delivery(read_pc),
+            "The owner must latch the request and defer entry through the held read");
   }
 
   static void verify_serial_order() {
@@ -511,6 +550,7 @@ int main() try {
   lead_a1::SharcOwnerFixture::verify_installed_wait();
   lead_a1::SharcOwnerFixture::verify_owner_publication();
   lead_a1::SharcOwnerFixture::verify_dma_read_window();
+  lead_a1::SharcOwnerFixture::verify_interrupt_during_dma_read();
   lead_a1::SharcOwnerFixture::verify_serial_order();
 } catch (const std::exception &error) {
 
