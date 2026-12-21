@@ -350,7 +350,9 @@ private:
     SharcMemoryMaster master{};
   };
 
-  static constexpr unsigned dma_capacity = 16;
+  // The owner can cross the transmit deadline while the observer still
+  // holds completions from the preceding word.
+  static constexpr unsigned dma_capacity = 32;
   std::array<DmaPublication, dma_capacity> dma_events_{};
   unsigned dma_head_{};
   unsigned dma_count_{};
