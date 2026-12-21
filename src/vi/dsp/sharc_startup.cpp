@@ -16,6 +16,7 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <exception>
 #include <initializer_list>
 #include <ios>
@@ -915,7 +916,9 @@ bool SharcStartup::restore_sport_handler(sharc::Core &core, SportImageCache::Bin
       const auto &bank = native_banks_.at(layout.storage_id - first_sram_storage);
       const auto expected = std::as_bytes(std::span(span.parcels));
       const auto live = std::as_bytes(bank.words).subspan(layout.byte_offset, expected.size());
-      if (!std::ranges::equal(live, expected)) { return false; }
+      if (!expected.empty() && std::memcmp(live.data(), expected.data(), expected.size()) != 0) {
+        return false;
+      }
       continue;
     }
     auto pc = span.address;
