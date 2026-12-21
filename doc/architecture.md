@@ -171,7 +171,8 @@ and long views retain their part of the same physical word data.
 At application handoff, the native PM and DM read views bind the largest
 fully known normal-word range of each physical mapping. They share the
 owner's SRAM bytes with DMA and the other views. Owner callbacks retain
-writes for code-alias checks and instruction retirement. Stores update the
+writes for code-alias checks and instruction retirement. A bitmap per bank
+marks prepared instruction halfwords across PM and DM views. Stores update the
 owner-local backing in issue order. A failed instruction restores its own
 writes. Changing the width of a bound bank requires a new layout.
 
