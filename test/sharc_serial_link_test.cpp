@@ -1269,6 +1269,7 @@ struct FullSerialResult {
   std::array<std::optional<bool>, mcasp_clock_observations.size()> published_clock;
   std::uint32_t second_word_end{};
   unsigned local_transmits{};
+  unsigned local_completions{};
   std::uint32_t longest_start{};
   std::uint32_t longest_slice{};
   std::uint32_t quiet_clocks{};
@@ -1301,23 +1302,29 @@ void record_pin_word(FullSerialResult &result,
   }
 }
 
-void stage_transmit(Transport &first,
-                    Transport &peer,
-                    const lead_a1::SharcApplicationIo::SerialPeer &callbacks,
-                    FullSerialResult &result) {
+void stage_word(Transport &first,
+                Transport &peer,
+                const lead_a1::SharcApplicationIo::SerialPeer &callbacks,
+                FullSerialResult &result) {
   if (!callbacks.word_transport) { return; }
   const lead_a1::SharcApplicationIo::WordPeer host{.owner = callbacks.owner,
                                                    .mcasp_clock = callbacks.mcasp_clock,
                                                    .mcasp_quiet = callbacks.mcasp_quiet};
   const auto span = first.application.owner_span(peer.application, host, 1);
-  if (span.transmit != 0) { return; }
-  // Alternate which DSP has already sampled its private transmit buffers
-  // when the link takes the word. The other DSP uses the shared deadline.
-  const unsigned owner = result.local_transmits % 2;
+  if (span.transmit != 0 && span.completion != 0) { return; }
+  // Alternate which owner acts before the shared publication.
+  auto &count = span.completion == 0 ? result.local_completions : result.local_transmits;
+  const unsigned owner = count % 2;
   auto &io = owner == 0 ? first.application : peer.application;
-  io.process_local_dma(0, owner);
-  require(io.transmit_pending(), "The owner lost its unpublished TDM word");
-  ++result.local_transmits;
+  const auto event = io.next_local_event(span);
+  using Kind = lead_a1::SharcApplicationIo::LocalEvent::Kind;
+  const auto expected = span.completion == 0 ? Kind::completion : Kind::transmit;
+  require(event.offset == 0 && event.kind == expected, "The owner lost its TDM deadline");
+  io.process_local_dma(event, owner);
+  require(io.transmit_pending() == (expected == Kind::transmit) &&
+              io.next_local_event(span).offset == span.limit,
+          "The TDM effect must retire once before publication");
+  ++count;
 }
 
 void advance_full_serial(Transport &first,
@@ -1369,7 +1376,7 @@ void advance_full_serial(Transport &first,
     result.first.now = result.peer.now = tick;
     first.application.advance(1);
     peer.application.advance(1);
-    stage_transmit(first, peer, callbacks, result);
+    stage_word(first, peer, callbacks, result);
     first.application.advance_serial_with(peer.application, callbacks, tick);
     require(!first.application.transmit_pending() && !peer.application.transmit_pending(),
             "TDM publication must consume the staged words exactly once");
@@ -1443,6 +1450,8 @@ void check_full_serial(unsigned int dac_phase) {
           "The full serial test did not dispatch direct words and longer windows");
   require(words.local_transmits >= 2 && wire.local_transmits == 0,
           "Both SHARC transmit owners must participate in the direct comparison");
+  require(words.local_completions >= 2 && wire.local_completions == 0,
+          "Both SHARCs must commit received words during direct comparison");
   require(words.quiet_clocks >= minimum_grouped_clocks,
           "Direct serial repeated sample work in a gap between scheduled words");
   require(words.single_clock_gaps != 0,

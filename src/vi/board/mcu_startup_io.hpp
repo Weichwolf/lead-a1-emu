@@ -108,6 +108,7 @@ public:
   struct SharcHandoffs {
     std::uint64_t local_dma{};
     std::uint64_t local_transmits{};
+    std::uint64_t local_completions{};
     std::uint64_t native{};
     std::uint64_t arm_continued{};
     std::uint64_t gpio_turns{};

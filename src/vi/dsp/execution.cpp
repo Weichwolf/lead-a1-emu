@@ -11,7 +11,6 @@
 #include <cstdint>
 #include <exception>
 #include <limits>
-#include <optional>
 #include <sharc/core.hpp>
 #include <stdexcept>
 #include <utility>
@@ -227,13 +226,8 @@ std::uint32_t SharcExecution::continue_dma(Work &work) {
   const auto &window = *work.interval.dma;
   const auto elapsed = work.progress.elapsed;
   while (elapsed < window.clocks && application_.can_continue_dma()) {
-    const auto launch = window.link.transmit;
-    auto offset = application_.next_local_dma(window.link.limit);
-    std::optional<unsigned> transmit;
-    if (launch && *launch <= offset && !application_.transmit_pending()) {
-      offset = *launch;
-      transmit = work.interval.transport;
-    }
+    const auto event = application_.next_local_event(window.link);
+    const auto offset = event.offset;
     auto serial = window.cadence;
     const auto timestamp = window.cursor + serial.advance(offset);
     if (timestamp < window.start) { throw std::logic_error("Late private DMA publication"); }
@@ -244,8 +238,10 @@ std::uint32_t SharcExecution::continue_dma(Work &work) {
       return static_cast<std::uint32_t>(std::min<std::uint64_t>(through, window.clocks));
     }
     if (offset >= window.link.limit) { break; }
-    application_.process_local_dma(offset, transmit);
-    work.progress.transmits += static_cast<unsigned>(transmit.has_value());
+    application_.process_local_dma(event, work.interval.transport);
+    using Kind = SharcApplicationIo::LocalEvent::Kind;
+    work.progress.transmits += static_cast<unsigned>(event.kind == Kind::transmit);
+    work.progress.completions += static_cast<unsigned>(event.kind == Kind::completion);
     ++work.progress.dma_events;
     if (spi_.state().interrupt_pending) {
       application_.mark_dma_interrupt();

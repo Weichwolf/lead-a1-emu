@@ -106,6 +106,7 @@ public:
   struct OwnerSpan {
     std::uint32_t limit{};
     std::optional<std::uint32_t> transmit{std::nullopt};
+    std::optional<std::uint32_t> completion{std::nullopt};
   };
 
   [[nodiscard]] OwnerSpan
@@ -122,7 +123,15 @@ public:
   [[nodiscard]] bool dma_queue_full() const noexcept { return dma_count_ == dma_capacity; }
 
   [[nodiscard]] std::uint32_t next_local_dma(std::uint32_t limit) const;
-  void process_local_dma(std::uint32_t offset, std::optional<unsigned> transmit);
+
+  struct LocalEvent {
+    enum class Kind : std::uint8_t { dma, transmit, completion };
+    std::uint32_t offset;
+    Kind kind{Kind::dma};
+  };
+
+  [[nodiscard]] LocalEvent next_local_event(OwnerSpan span) const;
+  void process_local_dma(LocalEvent event, unsigned transport);
 
   void mark_dma_interrupt() noexcept { dma_interrupt_ = true; }
 
@@ -193,9 +202,12 @@ private:
     SharcIopPort port;
   };
 
-  struct PairedTdmWords {
-    SharcTdmWords first_to_peer;
-    SharcTdmWords peer_to_first;
+  struct Incoming {
+    enum class State : std::uint8_t { latched, receiving, committed };
+    SharcTdmWords peer;
+    std::optional<std::uint32_t> host{std::nullopt};
+    bool starts_frame{};
+    State state{State::latched};
   };
 
   [[nodiscard]] bool tdm_timing_pads(const SharcApplicationIo &peer) const;
@@ -209,14 +221,13 @@ private:
   [[nodiscard]] Outgoing take_transmit(bool starts_frame, bool host);
   [[nodiscard]] std::uint32_t
   stable_link_prefix(const SharcApplicationIo &peer, WordPeer external, std::uint32_t limit) const;
-  void begin_paired_tdm_receive(SharcApplicationIo &peer, bool starts_frame);
-  void finish_paired_tdm_transmit(SharcApplicationIo &peer);
-  void finish_paired_tdm_receive(SharcApplicationIo &peer, const PairedTdmWords &words);
+  void begin_receive();
+  void commit_word();
+  void retire_word();
 
   struct PairedTdmFrame {
     static constexpr std::uint32_t slots = 12;
     std::array<SharcSerialWordBoundary, slots> boundaries{};
-    std::optional<PairedTdmWords> words;
     std::optional<std::uint32_t> dsp_to_mcasp;
     std::uint32_t mcasp_to_dsp{};
     std::uint32_t clock{};
@@ -370,6 +381,7 @@ private:
   bool tdm_words_enabled_{};
   bool tdm_word_route_dirty_{true};
   std::optional<Outgoing> outgoing_;
+  std::optional<Incoming> incoming_;
   std::optional<PairedTdmFrame> paired_tdm_frame_;
   std::optional<DacHalfPlan> dac_half_plan_;
   std::uint64_t reference_serial_dispatches_{};

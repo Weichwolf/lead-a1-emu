@@ -56,6 +56,7 @@ public:
     bool parked{};
     unsigned dma_events{};
     unsigned transmits{};
+    unsigned completions{};
   };
 
   [[nodiscard]] Retirement finish();

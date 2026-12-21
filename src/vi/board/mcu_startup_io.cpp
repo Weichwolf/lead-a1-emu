@@ -1062,7 +1062,8 @@ bool McuStartupIo::finish_sharc_owners() {
     const auto work = std::exchange(running, {});
     if (!work) { continue; }
     try {
-      const auto [elapsed, parked, dma_events, transmits] = work->dsp->finish();
+      const auto [elapsed, parked, dma_events, transmits, completions] = work->dsp->finish();
+      handoffs_.local_completions += completions;
       handoffs_.local_transmits += transmits;
       handoffs_.local_dma += dma_events;
       reschedule_dma |= dma_events != 0;
