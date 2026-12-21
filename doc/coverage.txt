@@ -89,6 +89,12 @@ Each item records the current evidence and the remaining acceptance work.
    ARM assembles each SPI word from two halfwords and retains the DSP
    reply across both transfers. The DSP samples its transmit register
    at launch and receives a full 32-bit word at completion.
+   Before serial DMA starts, SHARC clock spans preserve the source phase
+   and end at the next PCG output, SPORT flush, power gate or IOP delivery.
+   The setup fixture compares posted writes, gate changes and divider state
+   against single-clock advancement. The Linux four-note replay reduces
+   peripheral span calls from 13,274,715 to 793,679 with identical stamped
+   DAC frames and ordered effects.
    The Mac four-note replay records 387,679 SHARC control dispatches
    and 50,759 serial dispatches before readiness.
    Fresh normal JACK processes reproduce that readiness and Slot A playback.

@@ -312,7 +312,14 @@ void SharcApplicationIo::advance(std::uint32_t cycles) {
   while (cycles != 0) {
     auto elapsed = cycles;
     if (cycles > 1) {
-      if (!serial_dma_ || std::ranges::any_of(sports_, &SharcSport::flush_pending)) { elapsed = 1; }
+      if (std::ranges::any_of(sports_, &SharcSport::flush_pending)) { elapsed = 1; }
+      if (!serial_dma_ && source_clock_ && elapsed > 1) {
+        // Keep the source phase while the next output edge still needs
+        // individual publication. The power and IOP deadlines apply below.
+        const auto quiet =
+            power_.enabled(SharcClockGate::dai) ? source_clock_->quiet_cycles(pcg_) : 0U;
+        elapsed = std::min(elapsed, std::max(1U, quiet));
+      }
       const auto power = power_.state();
       if (power.remaining_pclk != 0) {
         const auto gate_changes_in = (power.remaining_pclk * 2U) - unsigned{power.half_elapsed};
@@ -322,7 +329,7 @@ void SharcApplicationIo::advance(std::uint32_t cycles) {
       elapsed = static_cast<std::uint32_t>(std::min<std::uint64_t>(elapsed, delivery));
       if (elapsed == 0) { iop_.advance_to_boundary(0); }
     }
-    advance_peripheral_span(elapsed);
+    advance_peripheral_span(elapsed, true);
     // The original P6 handler can read CP while DMA is replacing the TCB.
     auto &sport0 = sports_.front();
     const bool loading =
@@ -333,7 +340,7 @@ void SharcApplicationIo::advance(std::uint32_t cycles) {
   }
 }
 
-void SharcApplicationIo::advance_peripheral_span(std::uint32_t elapsed) {
+void SharcApplicationIo::advance_peripheral_span(std::uint32_t elapsed, bool batch_source_clock) {
   // An IOP delivery applies after elapsed device effects at the same timestamp.
   const bool dai_clock = power_.enabled(SharcClockGate::dai);
   if (dai_clock) {
@@ -344,7 +351,13 @@ void SharcApplicationIo::advance_peripheral_span(std::uint32_t elapsed) {
     dai_frame_.advance_half_pclk(elapsed);
     pdap_.advance_cclk(elapsed);
   }
-  if (!serial_dma_) { advance_source_clock(dai_clock); }
+  if (!serial_dma_) {
+    if (!batch_source_clock || elapsed == 1) {
+      advance_source_clock(dai_clock);
+    } else if (source_clock_ && (!dai_clock || !source_clock_->advance_quiet(pcg_, elapsed))) {
+      throw std::logic_error("SHARC setup clock span crossed a PCG output edge");
+    }
+  }
   for (auto &sport : sports_) {
     if (sport.clock_enabled()) {
       sport.advance_cclk(elapsed);
