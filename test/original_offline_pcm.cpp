@@ -74,9 +74,12 @@ void report_host_work(std::optional<HostWork> start,
   const auto cycles = end->cycles - start->cycles;
   const auto instructions = end->instructions - start->instructions;
   const auto count = static_cast<double>(frames);
+  constexpr double million = 1'000'000.0;
   std::clog << "Host process render cycles=" << cycles << " instructions=" << instructions
             << " cycles_per_frame=" << static_cast<double>(cycles) / count
             << " instructions_per_frame=" << static_cast<double>(instructions) / count
+            << " frames_per_million_instructions="
+            << million * count / static_cast<double>(instructions)
             << " frames_per_billion_cycles=" << billion * count / static_cast<double>(cycles)
             << '\n';
 }
@@ -202,6 +205,7 @@ private:
       startup_sport_slots_ = board.scheduled_sport_slots();
       startup_periodic_ = board.periodic_dispatches();
       startup_handoffs_ = board.sharc_handoffs();
+      board.measure_sharc_waits();
       schedule(board, cycles);
     }
     if (trace_) { trace_->verify(); }
@@ -211,6 +215,7 @@ private:
         throw std::runtime_error("The MIDI sequence was incomplete");
       }
       const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - ready_time_;
+      const auto waits = board.sharc_waits();
       const auto final_work = process_work();
       if (board.sharc_reference_serial_dispatches() != 0 || board.direct_serial_words() == 0) {
         throw std::runtime_error("Original playback missed the direct serial calendar");
@@ -234,6 +239,13 @@ private:
       std::clog << "Scheduled DAC word boundaries " << board.scheduled_dac_boundaries() << '\n';
       std::clog << "Scheduled inter-SHARC TDM slots startup=" << startup_sport_slots_
                 << " render=" << board.scheduled_sport_slots() - startup_sport_slots_ << '\n';
+      unsigned dsp{};
+      for (const auto &wait : waits) {
+        std::clog << "Host waits dsp=" << dsp++ << " collection_count=" << wait.collection.count
+                  << " collection_ns=" << wait.collection.elapsed.count()
+                  << " peer_count=" << wait.peer.count << " peer_ns=" << wait.peer.elapsed.count()
+                  << " idle_ns=" << wait.idle.elapsed.count() << '\n';
+      }
       report_host_work(ready_work_, final_work, workload_.frames);
       report_periodic_dispatches(board.periodic_dispatches());
       report_handoffs(board.sharc_handoffs(), board.periodic_dispatches().sharc);

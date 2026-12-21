@@ -106,6 +106,14 @@ public:
 
   [[nodiscard]] PeriodicDispatches periodic_dispatches() const noexcept { return periodic_; }
 
+  void measure_sharc_waits() {
+    for (auto &dsp : dsp_devices_) { dsp.measure_waits(); }
+  }
+
+  [[nodiscard]] auto sharc_waits() {
+    return std::array{dsp_devices_.front().waits(), dsp_devices_.back().waits()};
+  }
+
   struct SharcHandoffs {
     std::uint64_t local_dma{};
     std::uint64_t local_transmits{};

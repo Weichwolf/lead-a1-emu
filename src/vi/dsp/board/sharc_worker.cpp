@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "vi/dsp/board/sharc_worker.hpp"
 
+#include "vi/dsp/board/sharc_wait.hpp"
+
 #if defined(__APPLE__) && __has_include(<os/os_sync_wait_on_address.h>)
 #include <os/os_sync_wait_on_address.h>
 #endif
@@ -57,9 +59,26 @@ std::uint32_t SharcWorker::await_change(std::uint32_t current) noexcept {
   return state_.load(std::memory_order_acquire) & ~waiting;
 }
 
+void SharcWorker::measure_waits() noexcept {
+  measuring_ = true;
+  waits_ = {};
+  idle_since_ = SharcWait::Clock::now();
+}
+
+SharcWorker::Waits SharcWorker::waits() const noexcept {
+  auto total = waits_;
+  if (measuring_ && !submitted_) { total.idle.record(idle_since_); }
+  return total;
+}
+
 void SharcWorker::submit(Work work) {
   if (work.execute == nullptr || submitted_) {
     throw std::logic_error("SHARC worker requires valid work and an empty slot");
+  }
+  timed_job_ = measuring_;
+  if (timed_job_) {
+    waits_.idle.record(idle_since_);
+    job_peer_ = {};
   }
   work_ = work;
   submitted_ = true;
@@ -67,8 +86,19 @@ void SharcWorker::submit(Work work) {
 }
 
 void SharcWorker::complete() {
+  const bool pending =
+      submitted_ && timed_job_ && state_.load(std::memory_order_acquire) == published;
+  const auto start = pending ? SharcWait::Clock::now() : SharcWait::Clock::time_point{};
   if (!submitted_ || await_change(published) != retired) {
     throw std::logic_error("SHARC worker has no retired work to collect");
+  }
+  if (pending) { waits_.collection.record(start); }
+  if (measuring_) {
+    if (timed_job_) {
+      waits_.peer.count += job_peer_.count;
+      waits_.peer.elapsed += job_peer_.elapsed;
+    }
+    idle_since_ = timed_job_ ? retired_at_ : SharcWait::Clock::now();
   }
   submitted_ = false;
   if (fault_) { std::rethrow_exception(std::exchange(fault_, {})); }
@@ -79,6 +109,7 @@ void SharcWorker::execute() {
     try {
       work_.execute(work_.context);
     } catch (...) { fault_ = std::current_exception(); }
+    if (timed_job_) { retired_at_ = SharcWait::Clock::now(); }
     publish(retired);
   }
 }

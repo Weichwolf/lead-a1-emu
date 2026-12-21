@@ -124,10 +124,10 @@ Each item records the current evidence and the remaining acceptance work.
    its wait and can resume on a frame interrupt inside the same job.
    All native jobs made progress and 1,744 retired one clock. ARM received
    another grant before collection of 9,381 native jobs.
-   At d622f1e in a PCM-matched render, 1,320,303 of 1,968,394 calls to
-   execute_private_interval reached a deadline inside a DMA window.
-   Of these, 1,245,506 preserved the pending DMA schedule. Combining
-   intervals also requires proof of ordered SRAM reads and writes.
+   A PCM-matched probe at a47d699 counted 1,968,430 calls to
+   execute_private_interval. Of these, 1,189,841 reused the native
+   admission checks and 1,510,881 retired at most four instructions.
+   Combining intervals requires proof of ordered SRAM reads and writes.
    At a5609a6 the workers skipped 1,226,788 of 1,556,661 status scans
    during quiet application intervals in a PCM-matched replay.
    SHARC owners processed 1,424,161 local DMA events including 173,356

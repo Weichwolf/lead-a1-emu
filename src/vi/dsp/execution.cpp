@@ -291,7 +291,8 @@ bool SharcExecution::transfer_word(Work &work, SharcApplicationIo::LocalEvent &e
                          : nullptr;
   if (offset >= window.link.limit) {
     if (step == nullptr || offset != step->complete) { return false; }
-    const auto words = exchange->receive({.receiver = owner, .index = window.received});
+    const auto words =
+        exchange->receive({.receiver = owner, .index = window.received}, worker().peer_wait());
     if (!words) { return false; }
     event.kind = Kind::completion;
     event.buffered = {.peer = *words,

@@ -3,6 +3,7 @@
 #include "vi/dsp/board/sharc_worker.hpp"
 #include "vi/dsp/peripherals/sharc_sport.hpp"
 
+#include <chrono>
 #include <cstdint>
 #include <exception>
 #include <iostream>
@@ -10,6 +11,28 @@
 #include <thread>
 
 namespace {
+void verify_waits(lead_a1::SharcWorker &worker) {
+  constexpr auto delay = std::chrono::nanoseconds{1};
+  worker.measure_waits();
+  worker.submit({.context = &worker, .execute = [](void *context) {
+                   auto *counter = static_cast<lead_a1::SharcWorker *>(context)->peer_wait();
+                   if (!counter) { throw std::runtime_error("Missing peer wait counter"); }
+                   lead_a1::SharcWordExchange exchange;
+                   exchange.close(0);
+                   static_cast<void>(exchange.receive({.receiver = 1, .index = 0}, counter));
+                   ++counter->count;
+                   counter->elapsed += std::chrono::nanoseconds{1};
+                 }});
+  if (worker.waits().peer.count != 0) { throw std::runtime_error("Uncollected wait escaped"); }
+  worker.complete();
+  const auto waits = worker.waits();
+  if (waits.peer.count != 1 || waits.peer.elapsed != delay || waits.collection.count > 1) {
+    throw std::runtime_error("Worker wait accounting lost the collected interval");
+  }
+  worker.measure_waits();
+  if (worker.waits().peer.count != 0) { throw std::runtime_error("Wait counter failed to reset"); }
+}
+
 void verify_exchange(lead_a1::SharcWorker &producer) {
   lead_a1::SharcWordExchange exchange;
   constexpr std::uint32_t pattern = 0xabcdef01;
@@ -89,6 +112,7 @@ int main() try {
   {
     lead_a1::SharcWorker first;
     lead_a1::SharcWorker second;
+    verify_waits(first);
     verify_exchange(first);
     verify_duplex(first);
     constexpr unsigned int rounds = 4096;

@@ -256,6 +256,23 @@ For throughput, omit the optional trace path and use a fresh PCM capture name.
 The fixture reports elapsed time after readiness. Measure cold preparation and
 warm startup separately.
 
+The offline renderer samples process-wide macOS instruction and cycle
+counters at readiness and the final PCM service. Divide verified frame
+count by each counter delta in millions of instructions or billions of
+cycles. The matrix reports both ratios alongside real-time throughput.
+Compare warm runs on the same host. CPU scheduling, cache pressure and
+the host's mix of core types can change both counters.
+
+At the first MIDI scheduling point the offline renderer enables per-DSP
+wait measurements. Collection measures elapsed time in the ARM owner's
+completion call when the job was still pending. Peer wait measures the
+receiver's atomic waits for a new word or sender closure. Idle spans
+worker completion to the next submission, including the initial and
+trailing gaps. Peer measurements become visible at job collection.
+Each duration includes scheduling delay. Only the two serial ARM waits
+can be summed to calculate the fraction of render time spent collecting.
+The matrix stores per-run values and per-column medians in nanoseconds.
+
 Run the matched Lead A1 and Blofeld scores with a prepared cache for each
 engine. Select the same workload names and repeat count for comparisons.
 

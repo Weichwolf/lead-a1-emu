@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #pragma once
 
+#include "vi/dsp/board/sharc_wait.hpp"
 #include "vi/dsp/peripherals/sharc_sport.hpp"
 
 #include <array>
@@ -60,7 +61,7 @@ public:
     unsigned index;
   };
 
-  [[nodiscard]] std::optional<SharcTdmWords> receive(Request request) {
+  [[nodiscard]] std::optional<SharcTdmWords> receive(Request request, SharcWait *wait = nullptr) {
     const auto [receiver, index] = request;
     auto &lane = lanes_.at(1U - receiver);
     for (;;) {
@@ -71,7 +72,10 @@ public:
       // concurrent send or close either prevents sleep or wakes this reader.
       const auto parked = progress | waiting;
       if (lane.progress.compare_exchange_strong(progress, parked, std::memory_order_relaxed)) {
+        const auto start =
+            wait != nullptr ? SharcWait::Clock::now() : SharcWait::Clock::time_point{};
         lane.progress.wait(parked, std::memory_order_acquire);
+        if (wait != nullptr) { wait->record(start); }
       }
     }
   }

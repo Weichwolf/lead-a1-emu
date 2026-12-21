@@ -16,7 +16,8 @@ import subprocess
 import sys
 import wave
 
-from original_four_note_reference import (RATE, native_objects_built, periodic_dispatches,
+from original_four_note_reference import (RATE, host_telemetry, native_objects_built,
+                                          periodic_dispatches,
                                           verify as verify_four_note)
 
 
@@ -126,6 +127,7 @@ def verify_capture(workload, dac, log, *, require_zero_sharc_reference_dispatche
               "sharc_reference_serial_dispatches": {"startup": start_dispatches,
                                                     "render": render_dispatches},
               "scheduled_sharc_tdm_slots": {"startup": start_slots, "render": render_slots}}
+    result.update(host_telemetry(output, workload.frames))
     periodic = periodic_dispatches(output, require_zero=require_zero_periodic_dispatches)
     if periodic:
         result["periodic_dispatches"] = periodic
@@ -252,12 +254,33 @@ def run_matrix(args, workloads, cases):
                             "median_startup_seconds": startup,
                             "median_render_seconds": render, "median_realtime_factor": middle,
                             "min_realtime_factor": low, "max_realtime_factor": high})
+            if all("host_work" in row for row in rows):
+                summary[-1]["median_host_work"] = {
+                    key: median(row["host_work"][key] for row in rows)
+                    for key in rows[0]["host_work"]}
+            if all("host_waits" in row for row in rows):
+                summary[-1]["median_host_waits"] = [
+                    {key: median(row["host_waits"][dsp][key] for row in rows)
+                     for key in rows[0]["host_waits"][dsp]} for dsp in range(2)]
+                arm_ns = [sum(dsp["collection_ns"] for dsp in row["host_waits"]) for row in rows]
+                summary[-1]["median_collection_fraction"] = median(
+                    ns / (1e9 * row["render_seconds"]) for ns, row in zip(arm_ns, rows))
             builds = [row["native_objects_built"] for row in rows if "native_objects_built" in row]
             if builds:
                 summary[-1]["native_objects_built_per_run"] = builds
             print(f"{workload.name:16} {engine:7} {len(rows):3}/{args.repeat:<3} "
                   f"{pcm_seconds:11.6f} {startup:20.3f} {render:19.3f} "
                   f"{middle:12.8f} [{low:.8f}, {high:.8f}]", flush=True)
+            if "median_host_work" in summary[-1]:
+                work = summary[-1]["median_host_work"]
+                print(f"  Frames per million host instructions {work['frames_per_million_instructions']:.6f}"
+                      f"   Frames per billion host cycles {work['frames_per_billion_cycles']:.3f}")
+            if "median_host_waits" in summary[-1]:
+                print(f"  ARM collection wait {summary[-1]['median_collection_fraction']:.2%}")
+                for dsp, waits in enumerate(summary[-1]["median_host_waits"]):
+                    print(f"  DSP{dsp}   ARM collection {waits['collection_ns'] / 1e6:.3f} ms"
+                          f"   Peer wait {waits['peer_ns'] / 1e6:.3f} ms"
+                          f"   Idle {waits['idle_ns'] / 1e6:.3f} ms")
     (args.output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     return failures
 

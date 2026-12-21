@@ -116,6 +116,26 @@ def verify_fixture_capture():
             "startup": {"armv5": 5, "sharc": 7}, "render": {"armv5": 0, "sharc": 2},
         }
 
+        counters = "Host process render cycles=6000000 instructions=1500000\n"
+        waits = ("Host waits dsp=0 collection_count=2 collection_ns=500 peer_count=0 peer_ns=0 idle_ns=40\n"
+                 "Host waits dsp=1 collection_count=0 collection_ns=0 peer_count=1 peer_ns=50 idle_ns=80\n")
+        log.write_text(output + counters + waits)
+        result = verify_capture(workload, dac, log)
+        assert result["host_work"]["frames_per_million_instructions"] == 2
+        assert result["host_work"]["frames_per_billion_cycles"] == 500
+        assert result["host_waits"][0]["collection_ns"] == 500
+        assert result["host_waits"][1]["peer_ns"] == 50
+        log.write_text(output + "Host process render counters unavailable\n" + waits)
+        assert "host_work" not in verify_capture(workload, dac, log)
+        for malformed in (counters + counters, counters.replace("6000000", "0"),
+                          waits.replace("dsp=1", "dsp=0"), waits.splitlines()[0]):
+            log.write_text(output + malformed)
+            try:
+                verify_capture(workload, dac, log)
+            except ValueError:
+                continue
+            raise AssertionError("Invalid host telemetry was accepted")
+
         zero_periodic = ("Periodic dispatches startup sharc=0 serial=0 pru=0 auxclk=0\n"
                          "Periodic dispatches render sharc=0 serial=0 pru=0 auxclk=0\n")
         log.write_text(output + zero_periodic)
@@ -198,6 +218,8 @@ def verify_blofeld_fixture_capture():
 def verify_matrix_repeats():
     row = {"dac_sha256": "same", "pcm_seconds": 0.5, "ready_tick": 80,
            "startup_seconds": 1.0, "render_seconds": 0.25, "realtime_factor": 2.0}
+    row["host_work"] = {"frames_per_million_instructions": 2, "frames_per_billion_cycles": 500}
+    row["host_waits"] = [{"collection_ns": 12500000, "peer_ns": 1000, "idle_ns": 10000}] * 2
     faster = dict(row, render_seconds=0.125, realtime_factor=4.0)
     different = dict(faster, dac_sha256="changed")
     with tempfile.TemporaryDirectory() as directory:
@@ -209,6 +231,9 @@ def verify_matrix_repeats():
         summary, = json.loads((output / "summary.json").read_text())
         assert (summary["verified"], summary["requested"], summary["median_realtime_factor"]
                 ) == (2, 3, 3.0)
+        assert summary["median_host_work"] == row["host_work"]
+        assert summary["median_host_waits"] == row["host_waits"]
+        assert abs(summary["median_collection_fraction"] - 0.15) < 1e-10
         assert json.loads((output / "repeats/3/fixture/result.json").read_text()) == different
 
 

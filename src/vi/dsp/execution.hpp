@@ -53,6 +53,11 @@ public:
   };
 
   void bind();
+
+  void measure_waits() { worker().measure_waits(); }
+
+  [[nodiscard]] SharcWorker::Waits waits() { return worker().waits(); }
+
   [[nodiscard]] bool start(Interval interval);
 
   struct Retirement {
