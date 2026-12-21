@@ -265,19 +265,34 @@ void character_exchange() {
     // A refill between halves belongs to the next word. Starting the
     // high half leaves the entire receiver state unchanged.
     if (shift == halfword_bits) {
+      rejected([&] { fixture.receivers[0].select_character_endpoint(fixture.memory[0], false); },
+               "select changed within a DMA word");
       fixture.ports[0].write({.address = transmit_register, .size = 4}, outgoing1);
+      fixture.memory[0].begin_instruction();
     }
     const auto before = fixture.receivers[0].state();
+    require(fixture.bus.buffered_character(false) == (shift == halfword_bits));
     fixture.bus.begin_character(*character);
-    if (shift == halfword_bits) { require(fixture.receivers[0].state() == before); }
-    const auto &active = fixture.receivers[0].state();
-    require(active.transmit_shift == outgoing0 && active.serial.bits == shift && !active.receive);
+    if (shift == halfword_bits) {
+      require(fixture.receivers[0].state() == before);
+      fixture.memory[0].commit_instruction();
+    }
+    const auto active = fixture.receivers[0].state();
+    require(active.transmit_shift == outgoing0 && active.word_active && !active.receive);
+    require(fixture.bus.buffered_character(true) == (shift == 0));
+    if (shift == 0) { fixture.memory[0].begin_instruction(); }
     fixture.master.complete_character(fixture.bus.exchange_character(*character));
+    if (shift == 0) {
+      require(fixture.receivers[0].state() == active);
+      fixture.memory[0].commit_instruction();
+    }
     require(fixture.master.read({.address = spi_buffer, .size = 4}) ==
             static_cast<std::uint16_t>(outgoing0 >> shift));
     while (fixture.master.next_event()) { fixture.master.advance_character_boundary(); }
   }
   require(fixture.receivers[0].state().receive == incoming0 &&
+          !fixture.receivers[0].state().word_active &&
+          fixture.receivers[0].state().transmit == outgoing1 &&
           fixture.receivers[1].state() == peer);
 }
 

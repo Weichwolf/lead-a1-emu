@@ -47,20 +47,26 @@ SpiSharcLink::SpiSharcLink(Spi &master, Gpio &gpio, SharcMemory &memory, SpiShar
 }
 
 bool SpiSharcLink::selected() const {
-  gpio_.check_external_event();
   if (memory_.active()) {
     throw std::logic_error("SPI/SHARC selection during active DSP memory transaction");
   }
-  const auto select = std::uint32_t{1} << wiring_.select_pin;
-  const auto driver = gpio_.drive(wiring_.bank);
-  const auto level = (driver.enabled & select) != 0 ? std::optional{(driver.high & select) != 0}
-                                                    : wiring_.select_pull;
+  const auto level = gpio_selection();
   if (!level) {
     std::ostringstream message;
     message << "Undriven SPI/SHARC select bank=" << wiring_.bank
             << " select-pin=" << wiring_.select_pin << " core-pc=0x" << std::hex << memory_.pc();
     throw std::runtime_error(message.str());
   }
+  return *level;
+}
+
+std::optional<bool> SpiSharcLink::gpio_selection() const {
+  gpio_.check_external_event();
+  const auto select = std::uint32_t{1} << wiring_.select_pin;
+  const auto driver = gpio_.drive(wiring_.bank);
+  const auto level = (driver.enabled & select) != 0 ? std::optional{(driver.high & select) != 0}
+                                                    : wiring_.select_pull;
+  if (!level) { return {}; }
   return *level != wiring_.active_low;
 }
 

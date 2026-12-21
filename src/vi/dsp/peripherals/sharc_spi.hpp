@@ -36,6 +36,7 @@ struct SharcSpiState {
   std::optional<std::uint32_t> transmit_shift;
   unsigned int transmit_bit{};
   bool transmit_underflow{};
+  bool word_active{};
   bool operator==(const SharcSpiState &) const = default;
 };
 
@@ -54,8 +55,8 @@ public:
   [[nodiscard]] std::optional<bool> miso() const;
   [[nodiscard]] bool interrupt_request() const;
   void select_character_endpoint(const SharcMemory &memory, bool selected);
-  void begin_halfword(const SharcMemory &memory);
-  [[nodiscard]] std::uint16_t exchange_halfword(const SharcMemory &memory, std::uint16_t value);
+  [[nodiscard]] std::uint32_t begin_word(const SharcMemory &memory);
+  void complete_word(const SharcMemory &memory, std::uint32_t value);
   void check_external_event(const SharcMemory &memory) const;
   // Validate the same serial transition without publishing receiver/FIFO changes.
   void check_observe(const SharcMemory &memory, SharcBootLines lines) const;

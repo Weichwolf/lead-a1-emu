@@ -349,13 +349,12 @@ bool McuStartupIo::arm_owns_spi_event() const {
   if (!transfer) { return false; }
   // Hold and gap belong to the ARM throughout upload and playback.
   if (transfer->stage != SpiStage::shifting) { return true; }
-  if (spi_character_started_ || sharc_owners_running()) { return false; }
-  // Only the first halfword samples the DSP transmit register. The
-  // second uses the same latched word. Both completions still publish.
-  return std::ranges::none_of(dsp_devices_, [](const SharcExecution &dsp) {
-    const auto &serial = dsp.spi().state().serial;
-    return serial.selected && serial.bits == 0;
-  });
+  if (spi_bus_.buffered_character(spi_character_started_)) { return true; }
+  if (sharc_owners_running()) { return false; }
+  return !spi_character_started_ &&
+         std::ranges::none_of(dsp_devices_, [](const SharcExecution &dsp) {
+           return dsp.spi().state().serial.selected;
+         });
 }
 
 void McuStartupIo::dispatch_arm_local(std::uint64_t horizon) {
@@ -1632,7 +1631,7 @@ std::optional<unsigned int> McuStartupIo::advance_spi() {
         }
         spi0_.complete_character(spi_bus_.exchange_character(*character));
         spi_character_started_ = false;
-        spi_bus_.observe_character_selects();
+        spi_nor_.select_character_endpoint();
       } else {
         spi0_.advance_character_boundary();
         // The controller drives flash selection. SHARC selects belong to GPIO.

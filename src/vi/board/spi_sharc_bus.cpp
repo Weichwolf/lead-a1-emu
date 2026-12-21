@@ -92,10 +92,15 @@ void SpiSharcBus::observe_character_selects() {
   if (flash_ != nullptr) { flash_->select_character_endpoint(); }
 }
 
+bool SpiSharcBus::selected(const Endpoint &endpoint) const {
+  // Routing stays fixed until the full word arrives. The ARM may inspect
+  // its GPIO and reply while the SHARC owns its registers and memory.
+  return word_ ? word_->receiver == endpoint.receiver : endpoint.receiver->state().serial.selected;
+}
+
 void SpiSharcBus::check_character_selects() const {
   for (const auto &endpoint : endpoints_) {
-    if (!endpoint.held_in_reset &&
-        endpoint.link.selected() != endpoint.receiver->state().serial.selected) {
+    if (!endpoint.held_in_reset && endpoint.link.gpio_selection() != selected(endpoint)) {
       throw std::runtime_error("SHARC SPI select changed during a character");
     }
   }
@@ -107,7 +112,7 @@ void SpiSharcBus::check_character_selects() const {
 const SpiSharcBus::Endpoint *SpiSharcBus::selected_dsp() const {
   const Endpoint *selected = nullptr;
   for (const auto &endpoint : endpoints_) {
-    if (endpoint.held_in_reset || !endpoint.receiver->state().serial.selected) { continue; }
+    if (endpoint.held_in_reset || !this->selected(endpoint)) { continue; }
     if (selected != nullptr || (flash_ != nullptr && flash_->selected())) {
       throw std::runtime_error("SPI character selected multiple active slaves");
     }
@@ -116,9 +121,12 @@ const SpiSharcBus::Endpoint *SpiSharcBus::selected_dsp() const {
   return selected;
 }
 
-void SpiSharcBus::begin_character(SpiCharacter character) const {
+void SpiSharcBus::begin_character(SpiCharacter character) {
   check_character_selects();
-  if (character.loopback) { return; }
+  if (character.loopback) {
+    if (word_) { throw std::runtime_error("SPI loopback interrupted a DSP word"); }
+    return;
+  }
   const auto *selected = selected_dsp();
   if (selected == nullptr) { return; }
   constexpr unsigned int halfword_bits = 16;
@@ -127,14 +135,34 @@ void SpiSharcBus::begin_character(SpiCharacter character) const {
     throw std::runtime_error(
         "SHARC SPI requires LSB-first halfwords with idle-high clock and rising sampling");
   }
-  selected->receiver->begin_halfword(*selected->memory);
+  if (word_) {
+    if (!word_->low || word_->receiver != selected->receiver) {
+      throw std::logic_error("Invalid SHARC SPI word continuation");
+    }
+    return;
+  }
+  word_ = {.receiver = selected->receiver,
+           .reply = selected->receiver->begin_word(*selected->memory),
+           .low = std::nullopt};
 }
 
-std::uint16_t SpiSharcBus::exchange_character(SpiCharacter character) const {
+std::uint16_t SpiSharcBus::exchange_character(SpiCharacter character) {
   check_character_selects();
   if (character.loopback) { return character.data; }
   if (const auto *selected = selected_dsp()) {
-    return selected->receiver->exchange_halfword(*selected->memory, character.data);
+    if (!word_ || word_->receiver != selected->receiver) {
+      throw std::logic_error("SHARC SPI character requires a matching word");
+    }
+    if (!word_->low) {
+      word_->low = character.data;
+      return static_cast<std::uint16_t>(word_->reply);
+    }
+    constexpr unsigned halfword_bits = 16;
+    const auto value = *word_->low | (std::uint32_t{character.data} << halfword_bits);
+    selected->receiver->complete_word(*selected->memory, value);
+    const auto reply = static_cast<std::uint16_t>(word_->reply >> halfword_bits);
+    word_.reset();
+    return reply;
   }
   if (flash_ != nullptr && flash_->selected()) { return flash_->exchange_character(character); }
   return std::numeric_limits<std::uint16_t>::max();

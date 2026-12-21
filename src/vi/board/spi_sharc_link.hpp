@@ -37,6 +37,7 @@ public:
   // Resolve the current input levels without clocking the receiver.
   [[nodiscard]] SharcBootLines lines() const;
   [[nodiscard]] bool selected() const;
+  [[nodiscard]] std::optional<bool> gpio_selection() const;
 
   void observe(SharcSpiBoot &boot) const;
   void observe(SharcSpi &runtime) const;
