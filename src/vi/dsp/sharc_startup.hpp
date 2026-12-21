@@ -29,6 +29,8 @@ public:
 
   [[nodiscard]] bool started() const noexcept { return stage_ != Stage::reset; }
 
+  [[nodiscard]] bool loader_active(const sharc::Core &core) const noexcept;
+
   struct Window {
     unsigned int transport;
     std::uint64_t cycles;

@@ -978,6 +978,10 @@ void SharcStartup::prepare_sport_handler(sharc::Core &core,
   sport_entry_ = entry;
 }
 
+bool SharcStartup::loader_active(const sharc::Core &core) const noexcept {
+  return stage_ == Stage::loader && core.state().registers.pc != finalizer_entry;
+}
+
 void SharcStartup::prepare_at_pc(sharc::Core &core, unsigned int transport) {
   const auto entry = core.state().registers.pc;
   if (stage_ == Stage::reset) {

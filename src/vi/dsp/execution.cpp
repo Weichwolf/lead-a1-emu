@@ -223,6 +223,16 @@ void SharcExecution::execute_effect(Effect &effect) {
          .cycles = cycles,
          .delivered_read_response = delivery == SharcStartup::ReadDelivery::ready});
   }
+  // Before the link opens, local loader accesses stay with
+  // the DSP until the ARM or a transfer can observe a change. The caller
+  // bounds this interval at the next external input, including SPI DMA.
+  while (effect.elapsed < cycles && startup_.loader_active(core) &&
+         !application_.has_serial_dma() && !spi_.state().interrupt_pending &&
+         !spi_.dma_word_request() && core.flag_outputs() == outputs &&
+         core.state().execution != sharc::ExecutionState::sleeping) {
+    effect.elapsed +=
+        startup_.advance(core, {.transport = effect.transport, .cycles = cycles - effect.elapsed});
+  }
   if (effect.audio_clock && application_.has_serial_dma()) {
     if (!cadence_) { cadence_.emplace(*effect.audio_clock); }
     effect.elapsed = cadence_->advance(effect.elapsed);

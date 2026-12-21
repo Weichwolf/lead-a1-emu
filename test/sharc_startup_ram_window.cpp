@@ -3,6 +3,7 @@
 #include "vi/board/mcu_startup_io.hpp"
 #include "vi/board/scheduler.hpp"
 #include "vi/dsp/board/sharc_application_io.hpp"
+#include "vi/dsp/execution.hpp"
 #include "vi/dsp/memory/sharc_memory.hpp"
 #include "vi/dsp/memory/sharc_memory_bus.hpp"
 #include "vi/dsp/peripherals/sharc_clock.hpp"
@@ -164,6 +165,35 @@ struct SharcOwnerFixture {
     return {.variants = {std::move(variant)}, .transitions = {}};
   }
 
+  static void verify_loader_interval() {
+    constexpr std::array sequence{nop, nop, nop, nop};
+    constexpr auto deadline = prefix_clocks;
+    auto image = program(sequence);
+    image.variants.front().owner_boundaries = {entry + 1};
+    const auto native = sharc::Core::compile(image, {.callbacks = {}, .owner_io_boundaries = true});
+    SharcExecution dsp;
+    dsp.bind();
+    auto &startup = dsp.startup();
+    startup.stage_ = SharcStartup::Stage::loader;
+    for (unsigned offset = 0; offset < sequence.size(); ++offset) {
+      startup.bind_word({.address = entry + offset, .value = nop});
+    }
+    sharc::Core core;
+    startup.bind_memory(core);
+    core.reset(entry);
+    static_cast<void>(core.install(native, 0));
+    SharcExecution::Effect effect{.core = core,
+                                  .transport = 0,
+                                  .released = false,
+                                  .deadline_distance = deadline,
+                                  .audio_clock = {},
+                                  .inputs_published = true};
+    dsp.publish_effect(effect);
+    require(effect.elapsed == deadline && core.state().registers.pc == entry + prefix_clocks &&
+                core.state().progress.instructions == prefix_clocks,
+            "The loader must cross a private boundary and stop at the input deadline");
+  }
+
   static void verify_store_before_fault(SharcStartup::Stage stage) {
     constexpr std::array sequence{load_indexed, store_indexed | 1, load_indexed | 2, nop};
     McuStartupIo board(PllResetCause::power_on);
@@ -291,6 +321,7 @@ struct SharcOwnerFixture {
   static void verify_sram_paths() {
     verify_store_before_fault(SharcStartup::Stage::application);
     verify_store_before_fault(SharcStartup::Stage::loader);
+    verify_loader_interval();
     verify_vector_alias(0);
     verify_vector_alias(1);
     verify_native_sram(false);
