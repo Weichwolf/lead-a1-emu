@@ -317,7 +317,7 @@ private:
   [[nodiscard]] const sharc::AbsoluteDataAccess *access_at(std::uint32_t pc) const noexcept;
   [[nodiscard]] std::optional<AccessKind> issue(std::uint32_t pc);
   [[nodiscard]] bool routes_settled() const;
-  void advance_peripheral_span(std::uint32_t elapsed);
+  void advance_peripheral_span(std::uint32_t elapsed, bool batch_source_clock = false);
   void advance_source_clock(bool enabled);
   void route_pcg_outputs();
   void route_sport_outputs();

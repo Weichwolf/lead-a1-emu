@@ -9,6 +9,7 @@
 #include "vi/dsp/memory/sharc_memory.hpp"
 #include "vi/dsp/memory/sharc_memory_bus.hpp"
 #include "vi/dsp/peripherals/sharc_clock.hpp"
+#include "vi/dsp/peripherals/sharc_power.hpp"
 #include "vi/dsp/peripherals/sharc_sport.hpp"
 #include "vi/dsp/sharc_startup.hpp"
 #include "vi/mcu/pll_reset_status.hpp"
@@ -402,6 +403,69 @@ struct SharcOwnerFixture {
     verify_vector_alias(1);
     verify_native_sram(false);
     verify_native_sram(true);
+  }
+
+  static void verify_boot_peripheral_spans() {
+    SharcExecution batched;
+    SharcExecution stepped;
+    const auto compare = [&](std::uint32_t clocks) {
+      auto &left = batched.application();
+      auto &right = stepped.application();
+      left.advance(clocks);
+      for (unsigned clock = 0; clock < clocks; ++clock) { right.advance(1); }
+      require(left.source_clock_ == right.source_clock_ &&
+                  left.pcg_.snapshot() == right.pcg_.snapshot() &&
+                  left.power_.state() == right.power_.state() &&
+                  left.iop_.state().clocks == right.iop_.state().clocks &&
+                  left.iop_.delivery_in() == right.iop_.delivery_in(),
+              "Grouping setup clocks changed a PCG source, gate or IOP deadline");
+    };
+    const auto post = [](SharcExecution &owner, std::uint32_t address, std::uint32_t value) {
+      const std::array accesses{
+          sharc::AbsoluteDataAccess{.pc = entry, .address = address, .write = true}};
+      auto &io = owner.application();
+      auto &memory = owner.memory();
+      io.bind_accesses(accesses);
+      memory.set_pc(entry);
+      require(io.before_instruction(entry) == SharcApplicationIo::Cycle::instruction,
+              "The setup IOP store did not issue");
+      memory.begin_instruction();
+      memory.write({.address = address}, value);
+      memory.commit_instruction();
+    };
+    const auto publish = [&](std::uint32_t address, std::uint32_t value) {
+      post(batched, address, value);
+      post(stepped, address, value);
+      const auto due = batched.application().iop_.delivery_in();
+      require(due.has_value() && *due >= 2, "The setup IOP store has no future delivery");
+      compare(static_cast<std::uint32_t>(*due - 1));
+      require(batched.application().iop_.delivery_in() == 1,
+              "The setup IOP store crossed its first observable clock");
+      compare(1);
+      require(!batched.application().iop_.delivery_in(), "The due setup IOP store did not publish");
+    };
+    constexpr std::uint32_t inactive_span = 193;
+    compare(inactive_span);
+    constexpr SharcClockRatio ratio{.numerator = 8};
+    for (auto *owner : {&batched, &stepped}) { owner->application().bind_source_clock(ratio); }
+    compare(inactive_span);
+    constexpr std::uint32_t clock_control = 0x24c1;
+    constexpr std::uint32_t frame_control = 0x24c0;
+    constexpr std::uint32_t clock_enable = 1U << 31;
+    constexpr std::uint32_t divider = 7;
+    publish(clock_control, divider);
+    publish(frame_control, clock_enable);
+    compare(inactive_span);
+    require(batched.application().pcg_.signals(0).clock.has_value(),
+            "The authored internal clock divider never produced a sample");
+    publish(sharc_pmctl1_word, static_cast<std::uint32_t>(SharcClockGate::dai));
+    compare(inactive_span);
+    require(!batched.application().power_.enabled(SharcClockGate::dai),
+            "The posted power control did not gate DAI");
+    publish(sharc_pmctl1_word, 0);
+    compare(inactive_span);
+    require(batched.application().power_.enabled(SharcClockGate::dai),
+            "The DAI clock was not reenabled at its gated phase");
   }
 
   static void verify_wait_boundaries() {
@@ -920,6 +984,7 @@ struct SharcOwnerFixture {
 int main() try {
   lead_a1::SharcOwnerFixture::verify_buffered_limit();
   lead_a1::SharcOwnerFixture::verify_shaper_write_guard();
+  lead_a1::SharcOwnerFixture::verify_boot_peripheral_spans();
   lead_a1::SharcOwnerFixture::verify_wait_boundaries();
   lead_a1::SharcOwnerFixture::verify_sram_paths();
   lead_a1::SharcOwnerFixture::verify_local_control_resume();
