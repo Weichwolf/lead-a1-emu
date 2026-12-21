@@ -75,24 +75,23 @@ Each item records the current evidence and the remaining acceptance work.
    Qualify full firmware USB-MIDI and Sound Manager separately.
 
 5. Audio and performance — partial
-   VM f7c69ad with ARMv5 c0095aa and SHARC c67949a matches the Mac
+   VM 90e1018 with ARMv5 c0095aa and SHARC c67949a matches the Mac
    four-note PCM reference from VM 9444617. The replay contains 8,192
    stamped 48 kHz PCM frames, 27 UART1 bytes and 1,772,678 ordered effects. The
    full event trace matches the reference byte for byte.
    PCM SHA-256 5c926f100c046b2adde018f26138de6b65a374b160f467b904e3acf6e72ca896
    Trace SHA-256 a96a210107f59f6e7626821610ae66b849521590f40c26e8be703077fdad4e94
    Mac17,5 (A18 Pro, macOS 27.2.1), LLVM 19.1.7 Release. The traced run
-   reached readiness in 509.562 s with 263 ARM objects compiled and all
-   SHARC objects reused. Three trace-free runs reused every native object.
-   Median warm startup was 15.8513 s. Rendering 0.170667 s took 4.76716,
-   4.84023 and 4.92212 s (median 4.84023 s, 0.0352601x) under shared host load.
-   All four runs grouped 134,025 GPIO reads into 2,982 batches. Of 244,767
-   SHARC worker handoffs, 4,564 were control and 240,203 native jobs.
-   All native jobs made progress and 12,558 retired one clock. ARM received
+   and three trace-free runs reused every native object. Median trace-free
+   startup was 17.0444 s. Rendering 0.170667 s took 4.79399, 4.82239 and
+   4.84524 s (median 4.82239 s, 0.0353905x) under shared host load.
+   All four runs grouped 134,025 GPIO reads into 2,982 batches. Of 224,350
+   SHARC worker handoffs, 4,564 were control and 219,786 native jobs.
+   All native jobs made progress and 12,405 retired one clock. ARM received
    another grant before collection of 22,124 native jobs. Certified wait
-   branches covered 18,427 parked intervals. SHARC owners processed 1,288,538
-   local DMA events including 171,175 TDM transmit starts and 94,699
-   completions. The scheduler dispatched 274,723 word-service events
+   branches covered 14,267 parked intervals. SHARC owners processed 1,316,387
+   local DMA events including 171,175 TDM transmit starts and 104,066
+   completions. The scheduler dispatched 272,440 word-service events
    and zero periodic PRU events during rendering. Application DMA
    completes 622,669 reads and 495,791 writes at 712,873 timestamps. The
    DMA ranges occupy bank 0 on both DSPs. DSP0 reads 272 distinct word

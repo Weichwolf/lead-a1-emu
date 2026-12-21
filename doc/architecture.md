@@ -144,8 +144,11 @@ receiver can cross launch, complete the word before local DMA and stage the
 following transmit in one interval. The link checks the buffered values at
 publication and consumes each completed pair once. The next unknown input,
 interrupt or control change bounds local execution.
-Stereo output consumes data from the first SHARC alone. Both owners can
-cross a sink observation, and the second can also cross SPORT2 transfers.
+A resumed transfer uses the sender's staged word before any later refill.
+After the final slot, each owner can continue to the next frame boundary.
+DSP0 completes stereo words locally before same-time DMA and retains the
+sample and channel until the output timestamp. DSP1 runs across stereo
+transfers independently.
 The link records partial receive state when its cursor advances across the
 receive start. A register access observes that state at its issue time.
 Each receiver commits a complete word through its own DMA fabric.
