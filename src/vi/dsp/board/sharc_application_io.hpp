@@ -82,6 +82,7 @@ public:
   void bind_source_clock(SharcClockRatio core_to_input);
   [[nodiscard]] Cycle before_instruction(std::uint32_t pc);
   void advance(std::uint32_t cycles);
+  [[nodiscard]] bool can_age_before_serial(std::uint32_t clocks) const;
   [[nodiscard]] bool serial_clock_running() const;
   [[nodiscard]] std::optional<bool> published_mcasp_clock() const noexcept;
   [[nodiscard]] std::optional<std::uint32_t>

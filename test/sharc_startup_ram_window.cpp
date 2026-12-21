@@ -468,6 +468,64 @@ struct SharcOwnerFixture {
             "The DAI clock was not reenabled at its gated phase");
   }
 
+  static void verify_boot_flag_poll() {
+    constexpr auto poll = entry + 1;
+    constexpr std::uint64_t test_pin = 0x148500000001;
+    constexpr std::uint64_t repeat = 0x063a00000000 | poll;
+    constexpr unsigned period = 6;
+    constexpr unsigned branch_clocks = 5;
+    constexpr unsigned active_clocks = 3;
+    constexpr std::array sequence{nop, test_pin, repeat, nop, nop};
+    const auto native =
+        sharc::Core::compile(program(sequence), {.callbacks = {}, .owner_io_boundaries = true});
+    SharcExecution owner;
+    owner.bind();
+    auto &startup = owner.startup();
+    startup.stage_ = SharcStartup::Stage::application;
+    for (std::uint32_t offset = 0; offset < sequence.size(); ++offset) {
+      startup.bind_word({.address = entry + offset, .value = sequence.at(offset)});
+    }
+    sharc::Core core;
+    startup.bind_memory(core);
+    core.reset(entry);
+    static_cast<void>(core.install(native, 0));
+    require(core.run(3).progress.base_cycles == 1 + period && core.registers().pc == poll,
+            "The authored FLAG poll did not reach its repeating entry");
+    const auto advance = [&](unsigned limit, bool released, bool sampled) {
+      SharcExecution::Effect effect{.core = core,
+                                    .transport = 0,
+                                    .released = released,
+                                    .deadline_distance = limit,
+                                    .audio_clock = {},
+                                    .inputs_published = sampled};
+      owner.publish_effect(effect);
+      return effect.elapsed;
+    };
+    const auto before = core.state().progress;
+    require(advance(period, false, true) == period &&
+                core.state().progress.instructions == before.instructions + 2,
+            "The first owner grant must execute the native FLAG pair");
+    const auto before_flush = core.state().progress;
+    require(advance(period, false, true) == period && core.state().progress == before_flush,
+            "An unchanged turn must defer the owner retirement until observation");
+    owner.flush_wait(core);
+    const auto acquired = core.state().progress;
+    require(acquired.instructions == before_flush.instructions + 2 &&
+                acquired.base_cycles == before_flush.base_cycles + period &&
+                core.registers().pc == poll,
+            "The owner must complete the deferred turn before publishing a DMA boundary");
+    require(advance(1, false, true) == 1 && core.state().progress == acquired,
+            "The unchanged poll did not defer the single test before FLAG publication");
+    require(advance(1, true, false) == branch_clocks && core.registers().pc == poll &&
+                core.state().progress.instructions == acquired.instructions + 2 &&
+                core.state().progress.base_cycles == acquired.base_cycles + period,
+            "The owner sampled FLAG before the previous test or truncated the taken refill");
+    require(advance(active_clocks, true, true) == active_clocks &&
+                core.registers().pc == poll + 2 &&
+                core.state().progress.instructions == acquired.instructions + 4,
+            "The first published high sample did not make the original branch fall through");
+  }
+
   static void verify_wait_boundaries() {
     McuStartupIo board(PllResetCause::power_on);
     for (unsigned int transport = 0; transport < sport_vectors.size(); ++transport) {
@@ -985,6 +1043,7 @@ int main() try {
   lead_a1::SharcOwnerFixture::verify_buffered_limit();
   lead_a1::SharcOwnerFixture::verify_shaper_write_guard();
   lead_a1::SharcOwnerFixture::verify_boot_peripheral_spans();
+  lead_a1::SharcOwnerFixture::verify_boot_flag_poll();
   lead_a1::SharcOwnerFixture::verify_wait_boundaries();
   lead_a1::SharcOwnerFixture::verify_sram_paths();
   lead_a1::SharcOwnerFixture::verify_local_control_resume();

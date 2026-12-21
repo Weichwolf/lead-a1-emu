@@ -281,6 +281,15 @@ Each item records the current evidence and the remaining acceptance work.
    and read nine UART1 bytes each. They deliver 2,504 and 2,538 nonzero
    stereo frames bit-exact to the corresponding DAC samples. Both report
    underfilled periods and xruns. See #347 for the readiness and capture proof.
+   With SHARC c4d3c87, the owner can defer a verified unchanged boot FLAG
+   poll until the next observable input. It completes any outstanding
+   instructions before publishing a changed FLAG sample, SPI DMA or the
+   initial serial boundary. From ARM0 with 2,087 newly built SHARC objects,
+   both DSPs reach the same readiness tick and the original four-note DAC
+   and ordered board effect streams match byte for byte. A warm replay
+   matches with no native builds. Two fresh standard JACK runs deliver
+   2,516 and 2,440 nonzero stereo frames bit-exact to the firmware DAC.
+   Both processes read nine MIDI bytes and report underfilled periods.
    CoreAudio checks cover stereo order, bounded prefill, variable callback
    sizes, wraparound and underrun recovery. The device smoke test covers
    the MacBook Neo stereo output. The matched workload matrix provides

@@ -114,26 +114,40 @@ bool SharcExecution::park(Work &work) {
 
 void SharcExecution::retire_wait(sharc::Core &core) {
   if (wait_clocks_ == 0) { return; }
-  const auto period = core.fixed_point_branch_cycles();
+  const auto poll = cadence_ ? 0U : core.fixed_flag_poll_cycles();
+  const auto period = poll != 0 ? poll : core.fixed_point_branch_cycles();
   if (period == 0) { throw std::logic_error("SHARC wait lost its native continuation"); }
   const auto elapsed = std::exchange(wait_clocks_, 0);
   const auto result = core.run_until_before_io(core.state().progress.base_cycles + elapsed,
                                                sharc::OwnerIoPolicy::local_callbacks);
+  const auto prefix = elapsed % period;
+  const auto instructions = ((elapsed / period) * (poll != 0 ? 2U : 1U)) + (prefix != 0 ? 1U : 0U);
+  const auto full_turn =
+      poll != 0 ? core.fixed_flag_poll_cycles() : core.fixed_point_branch_cycles();
   if (result.has_fault || result.progress.base_cycles != elapsed ||
-      result.progress.instructions != elapsed / period ||
-      core.fixed_point_branch_cycles() != period) {
+      result.progress.instructions != instructions || (prefix == 0 && full_turn != period)) {
     throw std::logic_error("SHARC wait retirement differs from its certified branch interval");
   }
 }
 
 void SharcExecution::flush_wait(sharc::Core &core) {
   if (wait_clocks_ == 0) { return; }
-  Work work{.owner = *this, .interval = {.core = core, .transport = 0, .clocks = 0}};
-  worker().submit({.context = &work, .execute = execute});
+
+  struct Wait {
+    SharcExecution &owner;
+    sharc::Core &core;
+  } wait{.owner = *this, .core = core};
+
+  worker().submit({.context = &wait, .execute = [](void *context) {
+                     auto &job = *static_cast<Wait *>(context);
+                     job.owner.retire_wait(job.core);
+                   }});
   worker().complete();
 }
 
 bool SharcExecution::publish_spi(sharc::Core &core, bool parked) {
+  boot_poll_entry_.reset();
+
   struct Interrupt {
     SharcExecution &owner;
     sharc::Core &core;
@@ -201,7 +215,42 @@ SharcExecution::Retirement SharcExecution::finish() {
   return elapsed;
 }
 
+bool SharcExecution::park_before_serial(Effect &effect) {
+  if (cadence_ || needs_effect_ || !effect.inputs_published || spi_.state().interrupt_pending ||
+      spi_.dma_word_request() || application_.has_serial_dma()) {
+    return false;
+  }
+  if (boot_poll_entry_ != effect.core.state().registers.pc) { return false; }
+  const auto period = effect.core.fixed_flag_poll_cycles();
+  if (period == 0 || !std::in_range<std::uint32_t>(effect.deadline_distance)) { return false; }
+  // A grant that admits the branch also retires its full refill. The test
+  // itself retires in one clock, so its continuation can straddle a grant.
+  const auto phase = ((wait_clocks_ % period) + (effect.deadline_distance % period)) % period;
+  const auto refill = phase > 1 ? period - phase : 0;
+  const auto elapsed = effect.deadline_distance + refill;
+  const auto left =
+      std::numeric_limits<std::uint64_t>::max() - effect.core.state().progress.base_cycles;
+  if (wait_clocks_ > left || elapsed > left - wait_clocks_ ||
+      !startup_.age_before_serial_poll(effect.core,
+                                       {.transport = effect.transport, .cycles = elapsed})) {
+    return false;
+  }
+  wait_clocks_ += elapsed;
+  const auto outputs = effect.core.flag_outputs();
+  effect.ready = (outputs & (flag1_output | flag1_high)) == (flag1_output | flag1_high);
+  effect.elapsed = elapsed;
+  effect.runnable = true;
+  return true;
+}
+
 void SharcExecution::publish_effect(Effect &effect) {
+  if (park_before_serial(effect)) { return; }
+  boot_poll_entry_.reset();
+  const auto &core = effect.core;
+  const bool setup = !cadence_ && !application_.has_serial_dma() && wait_clocks_ == 0;
+  const auto period = setup ? core.fixed_flag_poll_cycles() : 0U;
+  const auto pc = core.state().registers.pc;
+  const auto before = core.state().progress;
   auto &owner = worker();
 
   struct Publication {
@@ -214,6 +263,13 @@ void SharcExecution::publish_effect(Effect &effect) {
                   work.owner.execute_effect(work.effect);
                 }});
   owner.complete();
+  if (period == 0 || !effect.inputs_published || core.state().registers.pc != pc) { return; }
+  const auto clocks = core.state().progress.base_cycles - before.base_cycles;
+  const auto instructions = core.state().progress.instructions - before.instructions;
+  if (clocks != 0 && clocks % period == 0 && instructions == 2 * (clocks / period) &&
+      core.fixed_flag_poll_cycles() == period) {
+    boot_poll_entry_ = pc;
+  }
 }
 
 void SharcExecution::execute_effect(Effect &effect) {

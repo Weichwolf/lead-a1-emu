@@ -1388,6 +1388,21 @@ bool SharcStartup::prepare_ram_access(std::uint32_t address) {
   return true;
 }
 
+bool SharcStartup::age_before_serial_poll(const sharc::Core &core, Window window) {
+  if (stage_ != Stage::application || sport_entry_ != 0 || !stable_application_io() ||
+      application_.instruction_pending() || application_.dai_low_p2_pending() ||
+      application_.sport_frame_pending(window.transport) || core.timer_output_clocks() ||
+      !interrupt_window_clear(core, window.transport, false) ||
+      !std::in_range<std::uint32_t>(window.cycles)) {
+    return false;
+  }
+  const auto clocks = static_cast<std::uint32_t>(window.cycles);
+  if (!application_.can_age_before_serial(clocks)) { return false; }
+  application_.advance(clocks);
+  clock_.advance({.core_cycles = clocks});
+  return true;
+}
+
 void SharcStartup::age_application_foreground(std::uint32_t clocks) {
   if (!application_.advance_quiet_application(clocks)) {
     throw std::logic_error("The SHARC application left its quiet clock interval");
