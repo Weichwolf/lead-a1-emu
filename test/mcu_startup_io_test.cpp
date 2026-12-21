@@ -186,7 +186,7 @@ std::uint32_t transfer_mcasp_word(lead_a1::Mcasp &device, std::uint32_t input, b
   if (device.serial_fifo_service_pending()) { device.service_serial_fifos(); }
   const auto buffered = device.buffered_tdm_word();
   const auto transmit = device.begin_tdm_word(first_slot);
-  require(first_slot ? !buffered : buffered == transmit, "McASP buffered word changed at launch");
+  require(buffered == transmit, "McASP buffered word changed at launch");
   require(!device.buffered_tdm_word(), "An open McASP word was offered twice");
   if (!transmit) { throw std::runtime_error("McASP TDM word has no transmit lane"); }
   const auto before = device.read(receive_level);

@@ -229,11 +229,13 @@ std::optional<std::uint32_t> Mcasp::begin_tdm_word(bool frame_start) {
 }
 
 std::optional<std::uint32_t> Mcasp::buffered_tdm_word(unsigned ahead) const noexcept {
-  if (!tdm_.active || pending_ || serial_control_wait() || ahead >= tdm_slots - tdm_.slot ||
+  const auto slot = tdm_.active ? tdm_.slot : 0U;
+  if (!tdm_released() || pending_ || serial_control_wait() || ahead >= tdm_slots - slot ||
       (ahead == 0 && tdm_.word_started)) {
     return {};
   }
-  if (!tdm_.transmitting || (tdm_active_mask & (1U << (tdm_.slot + ahead))) == 0) { return 0; }
+  const bool transmit = tdm_.active ? tdm_.transmitting : (latched_control_ & transmit_frame) != 0;
+  if (!transmit || (tdm_active_mask & (1U << (slot + ahead))) == 0) { return 0; }
   // The eight active slots are contiguous. Only already queued words qualify.
   const auto offset = ahead - static_cast<unsigned>(tdm_.word_started);
   if (offset == 0) { return current_.transmit_buffer; }

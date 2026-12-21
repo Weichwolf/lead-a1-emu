@@ -2,6 +2,7 @@
 #include "vi/dsp/board/sharc_application_io.hpp"
 #include "vi/dsp/board/sharc_dma_fabric.hpp"
 #include "vi/dsp/board/sharc_serial_timing.hpp"
+#include "vi/dsp/board/sharc_source_clock.hpp"
 #include "vi/dsp/board/sharc_word_exchange.hpp"
 #include "vi/dsp/memory/sharc_memory_bus.hpp"
 #include "vi/dsp/peripherals/sharc_control.hpp"
@@ -75,7 +76,7 @@ void SharcApplicationIo::latch_word(const SharcTdmWords &words, bool starts_fram
     incoming_ = {.peer = words, .starts_frame = starts_frame};
     return;
   }
-  if (starts_frame || completed_slot_->input.peer != words) {
+  if (starts_frame != completed_slot_->input.starts_frame || completed_slot_->input.peer != words) {
     throw std::logic_error("Buffered TDM input changed before publication");
   }
   incoming_ = completed_slot_->input;
@@ -212,25 +213,49 @@ void SharcApplicationIo::require_dac_word_route() const {
   }
 }
 
+namespace {
+using FrameWords = std::array<SharcSerialWordBoundary, SharcWordExchange::slots>;
+
+std::optional<std::uint32_t> project_frame(const SharcSourceClock &source,
+                                           const SharcPcg &pcg,
+                                           std::uint32_t start,
+                                           FrameWords &words) {
+  constexpr unsigned pcg_b = 1;
+  if (!pcg.signals(pcg_b).clock.has_value()) { return {}; }
+  auto clock = pcg.settled_edges(pcg_b, false);
+  const auto sync = pcg.settled_edges(pcg_b, true);
+  if (!clock || !sync) { return {}; }
+  if (start != 0) {
+    // All offsets use the live cursor. Restrict the receive sequence to the
+    // upcoming frame while retaining the original transmit timestamps.
+    if (source.sample_of(*sync, true, 0) != start) { return {}; }
+    const auto prior = source.samples_of(*clock, false, start + 1);
+    if (!prior) { return {}; }
+    const auto first = clock->first_falling + (std::uint64_t{*prior} * clock->spacing);
+    if (first > std::numeric_limits<std::uint32_t>::max()) { return {}; }
+    clock->first_falling = static_cast<std::uint32_t>(first);
+  }
+  const auto next = source.sample_of(*sync, true, static_cast<unsigned>(start != 0));
+  if (!next || *next > std::numeric_limits<std::uint32_t>::max()) { return {}; }
+  const auto window = static_cast<std::uint32_t>(*next);
+  for (unsigned slot = 0; slot < words.size(); ++slot) {
+    const auto word =
+        sharc_serial_word_boundary(source, *clock, window, false, SharcWordExchange::slots, slot);
+    if (!word) { return {}; }
+    words[slot] = *word;
+  }
+  words.front().transmit_start = start;
+  return window;
+}
+}
+
 std::optional<SharcApplicationIo::PairedTdmFrame>
 SharcApplicationIo::project_paired_tdm_frame() const {
-  constexpr unsigned int pcg_b = 1;
-  if (!source_clock_ || !pcg_.signals(pcg_b).clock.has_value()) { return {}; }
-  const auto clock = pcg_.settled_edges(pcg_b, false);
-  const auto frame = pcg_.settled_edges(pcg_b, true);
-  if (!clock || !frame) { return {}; }
-  const auto next = source_clock_->sample_of(*frame, true, 0);
-  if (!next || *next > std::numeric_limits<std::uint32_t>::max()) { return {}; }
-
-  const auto frame_window = static_cast<std::uint32_t>(*next);
+  if (!source_clock_) { return {}; }
   PairedTdmFrame plan;
-  plan.next_frame = frame_window;
-  for (std::uint32_t slot = 0; slot < PairedTdmFrame::slots; ++slot) {
-    const auto word = sharc_serial_word_boundary(
-        *source_clock_, *clock, frame_window, false, PairedTdmFrame::slots, slot);
-    if (!word) { return {}; }
-    plan.boundaries[slot] = *word;
-  }
+  const auto end = project_frame(*source_clock_, pcg_, 0, plan.boundaries);
+  if (!end) { return {}; }
+  plan.next_frame = *end;
   return plan;
 }
 
@@ -459,7 +484,9 @@ SharcApplicationIo::owner_spans(const SharcApplicationIo &peer,
     if (dac_half_plan_ && !completed_stereo_ && !spans.front().stereo_completion) {
       stop = std::min(stop, dac_half_plan_->boundary.complete - dac_half_plan_->clock);
     }
-    plan_exchange(*exchange, spans, external, stop);
+    if (paired_tdm_frame_ || (!outgoing_ && !peer.outgoing_)) {
+      plan_exchange(*exchange, spans, external, stop);
+    }
   }
   return spans;
 }
@@ -468,26 +495,44 @@ void SharcApplicationIo::plan_exchange(SharcWordExchange &exchange,
                                        const OwnerSpans &spans,
                                        WordPeer external,
                                        std::uint32_t limit) const {
-  if (!paired_tdm_frame_ || external.buffered_host == nullptr || !spans.front().completion ||
-      !spans.back().completion || spans.front().limit != spans.back().limit ||
+  if (external.buffered_host == nullptr || spans.front().limit != spans.back().limit ||
       spans.front().limit >= limit) {
     return;
   }
-  const auto &frame = *paired_tdm_frame_;
-  for (auto slot = frame.slot + 1; slot < PairedTdmFrame::slots; ++slot) {
-    const auto &word = frame.boundaries.at(slot);
-    const auto complete = word.complete - frame.clock;
+  // An upcoming frame can use the same direct exchange as an open frame.
+  // The publisher retains the cursor until both DMA owners return.
+  PairedTdmFrame upcoming;
+  const auto *frame = &upcoming;
+  unsigned first{};
+  if (paired_tdm_frame_) {
+    if (!spans.front().completion || !spans.back().completion) { return; }
+    frame = &*paired_tdm_frame_;
+    first = frame->slot + 1;
+  } else {
+    const auto transmit = spans.front().transmit;
+    if (!spans.front().starts_frame || !spans.back().starts_frame || !source_clock_ || !transmit ||
+        transmit != spans.back().transmit) {
+      return;
+    }
+    const auto start = *transmit;
+    const auto end = project_frame(*source_clock_, pcg_, start, upcoming.boundaries);
+    if (!end || upcoming.boundaries.front().complete != spans.front().limit) { return; }
+    upcoming.next_frame = *end;
+  }
+  for (auto slot = first; slot < PairedTdmFrame::slots; ++slot) {
+    const auto &word = frame->boundaries.at(slot);
+    const auto complete = word.complete - frame->clock;
     if (complete >= limit) { break; }
-    const auto host = external.buffered_host(external.owner, slot - frame.slot);
+    const auto host = external.buffered_host(external.owner, slot - frame->slot);
     if (!host) { break; }
     const bool last = slot + 1 == PairedTdmFrame::slots;
-    const auto end = last ? frame.next_frame : frame.boundaries.at(slot + 1).complete;
-    const auto launch = last ? limit : frame.boundaries.at(slot + 1).transmit_start - frame.clock;
-    exchange.append({.launch = word.transmit_start - frame.clock,
+    const auto end = last ? frame->next_frame : frame->boundaries.at(slot + 1).complete;
+    const auto launch = last ? limit : frame->boundaries.at(slot + 1).transmit_start - frame->clock;
+    exchange.append({.launch = word.transmit_start - frame->clock,
                      .complete = complete,
                      .host = *host,
                      .next_launch = launch < limit ? std::optional{launch} : std::nullopt},
-                    std::min(limit, end - frame.clock));
+                    std::min(limit, end - frame->clock));
   }
 }
 
@@ -805,7 +850,7 @@ void SharcApplicationIo::complete_buffered(BufferedInput input) {
     throw std::logic_error("Invalid buffered TDM slot");
   }
   const auto previous = incoming_;
-  incoming_ = {.peer = input.peer, .host = input.host};
+  incoming_ = {.peer = input.peer, .host = input.host, .starts_frame = outgoing_->starts_frame};
   commit_word();
   const CompletedSlot slot{.output = *outgoing_, .input = *incoming_};
   if (completed_slot_) {
