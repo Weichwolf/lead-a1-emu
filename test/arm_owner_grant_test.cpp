@@ -210,47 +210,58 @@ void dense_register_joins() {
   }
   constexpr std::uint32_t branch_to_entry = 0xeafffefeU;
   words.back() = branch_to_entry;
-  auto code = little_endian_code(words);
+  constexpr std::array increments{1U, 3U, 5U};
   const std::array entries{entry};
-  const std::array spans{armv5::CodeSpan{.address = entry, .bytes = code, .processor_modes = {}}};
-  const std::array variants{armv5::CodeVariant{.spans = spans, .entries = entries}};
+  std::array<decltype(little_endian_code(words)), increments.size()> programs{};
+  std::array<armv5::CodeSpan, increments.size()> spans{};
+  std::array<armv5::CodeVariant, increments.size()> variants{};
+  for (unsigned id = 0; id < variants.size(); ++id) {
+    for (unsigned index = 1; index <= steps; ++index) {
+      words[(index * pair.size()) - 1] = pair.back() + increments[id] - 1;
+    }
+    programs[id] = little_endian_code(words);
+    spans[id] = {.address = entry, .bytes = programs[id], .processor_modes = {}};
+    variants[id] = {.id = id, .spans = std::span(spans).subspan(id, 1), .entries = entries};
+  }
   const auto image = lead_a1::prepare_arm({.identity = "owned register joins",
                                            .variants = variants,
                                            .layouts = {},
                                            .transitions = {},
                                            .interrupt_vectors = {}});
-  const std::array regions{armv5::Memory::Region{
-      .address = entry, .bytes = code, .writable = false, .executable = true}};
-  armv5::Core core({.regions = regions});
-  core.reset(entry);
-  auto initial = core.registers();
-  initial.r[1] = 1;
-  initial.r[2] = 2;
-  constexpr unsigned preserved = 11;
-  constexpr std::uint32_t marker = 0xbada55;
-  initial.r[preserved] = marker;
-  core.set_registers(initial);
-  static_cast<void>(core.install(image, 0));
-  constexpr auto cut = (body / 2) + 1;
-  const auto before = core.run_until(cut);
-  constexpr std::uint32_t zero = 1U << 30;
-  require(before.execution == armv5::ExecutionState::ready &&
-              core.registers().r.back() == entry + cut * instruction_bytes &&
-              (core.registers().cpsr & zero) != 0,
-          "The ARM grant lost the predicate before a conditional update");
-  constexpr auto passes = 2;
-  constexpr auto end = passes * (body + 3);
-  const auto after = core.run_until(end);
-  auto expected = initial.r;
-  for (unsigned index = 0; index < passes * steps; ++index) {
-    const auto sum = std::uint64_t{expected[1]} + expected[2];
-    expected[1 + (index % 2)] = static_cast<std::uint32_t>(sum);
-    ++expected[0];
+  for (unsigned id = 0; id < variants.size(); ++id) {
+    const std::array regions{armv5::Memory::Region{
+        .address = entry, .bytes = programs[id], .writable = false, .executable = true}};
+    armv5::Core core({.regions = regions});
+    core.reset(entry);
+    auto initial = core.registers();
+    initial.r[1] = 1;
+    initial.r[2] = 2;
+    constexpr unsigned preserved = 11;
+    constexpr std::uint32_t marker = 0xbada55;
+    initial.r[preserved] = marker;
+    core.set_registers(initial);
+    static_cast<void>(core.install(image, id));
+    constexpr auto cut = (body / 2) + 1;
+    const auto before = core.run_until(cut);
+    constexpr std::uint32_t zero = 1U << 30;
+    require(before.execution == armv5::ExecutionState::ready &&
+                core.registers().r.back() == entry + cut * instruction_bytes &&
+                (core.registers().cpsr & zero) != 0,
+            "The ARM grant lost the predicate before a conditional update");
+    constexpr auto passes = 2;
+    constexpr auto end = passes * (body + 3);
+    const auto after = core.run_until(end);
+    auto expected = initial.r;
+    for (unsigned index = 0; index < passes * steps; ++index) {
+      const auto sum = std::uint64_t{expected[1]} + expected[2];
+      expected[1 + (index % 2)] = static_cast<std::uint32_t>(sum);
+      expected[0] += increments[id];
+    }
+    require(after.execution == armv5::ExecutionState::ready &&
+                core.state().progress.instructions == passes * words.size() &&
+                core.registers().r == expected && (core.registers().cpsr & zero) == 0,
+            "Predication, reentry or the back edge corrupted the ARM register file");
   }
-  require(after.execution == armv5::ExecutionState::ready &&
-              core.state().progress.instructions == passes * words.size() &&
-              core.registers().r == expected && (core.registers().cpsr & zero) == 0,
-          "Predication, reentry or the back edge corrupted the ARM register file");
 }
 
 void stable_status_grant() {

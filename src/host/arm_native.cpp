@@ -3,6 +3,7 @@
 
 #include "host/arm_register_slots.hpp"
 #include "host/compiler_heap.hpp"
+#include "host/native_compilation.hpp"
 #include "host/native_object_cache.hpp"
 #include "host/native_object_key.hpp"
 
@@ -16,6 +17,7 @@
 #include <llvm/ExecutionEngine/Orc/IRCompileLayer.h>
 #include <llvm/ExecutionEngine/Orc/JITTargetMachineBuilder.h>
 #include <llvm/ExecutionEngine/Orc/LLJIT.h>
+#include <llvm/ExecutionEngine/Orc/ThreadSafeModule.h>
 #include <llvm/IR/DebugInfo.h>
 #include <llvm/IR/Function.h>
 #include <llvm/IR/LLVMContext.h>
@@ -61,8 +63,6 @@ configure_optimized_machine(llvm::orc::JITTargetMachineBuilder target) {
 
 std::unique_ptr<llvm::orc::TMOwningSimpleCompiler>
 configure_large_darwin_compiler(llvm::orc::JITTargetMachineBuilder target) {
-  const auto &triple = target.getTargetTriple();
-  if (!triple.isMacOSX() || !triple.isAArch64()) { return {}; }
   auto machine = unwrap(target.createTargetMachine());
   // LLVM 19 enables GlobalISel for AArch64 at O0. Its register-bank pass
   // repeatedly walks nested PHIs in the original ARM interrupt units.
@@ -79,15 +79,23 @@ public:
   }
 
 private:
-  static void emit(void *owner, std::string_view name, std::span<const std::byte> bitcode) {
-    auto &self = *static_cast<ArmObjects *>(owner);
-    auto object = self.compile(name, bitcode);
+  void publish(std::string_view name, std::unique_ptr<llvm::MemoryBuffer> object) {
     compiled_objects.fetch_add(1, std::memory_order_relaxed);
     const auto &cache = detail::native_object_cache(detail::NativeObjectCore::armv5);
-    if (cache.enabled()) { self.cache_batch_.add(self.key(name), *object); }
-    check(self.jit_->addObjectFile(std::move(object)));
+    if (cache.enabled()) { cache_batch_.add(key(name), *object); }
+    check(jit_->addObjectFile(std::move(object)));
     detail::release_compiler_heap();
-    self.record(name, unwrap(self.jit_->lookup(llvm::StringRef(name))));
+    record(name, unwrap(jit_->lookup(llvm::StringRef(name))));
+  }
+
+  auto publisher() {
+    return [this](std::string_view name, std::unique_ptr<llvm::MemoryBuffer> object) {
+      publish(name, std::move(object));
+    };
+  }
+
+  static void emit(void *owner, std::string_view name, std::span<const std::byte> bitcode) {
+    static_cast<ArmObjects *>(owner)->compile(name, bitcode);
   }
 
   static bool reuse(void *owner, std::string_view name) {
@@ -125,15 +133,14 @@ private:
 
   [[nodiscard]] detail::NativeObjectCache::Key key(std::string_view name) {
     return key(name,
-               large_darwin_compiler_ ? "arm-exact-register-slots-darwin-v3"
-                                      : "arm-exact-bounded-less-1mib-v1");
+               darwin_aarch64_ ? "arm-exact-register-slots-darwin-v3"
+                               : "arm-exact-bounded-less-1mib-v1");
   }
 
-  std::unique_ptr<llvm::MemoryBuffer> compile(std::string_view name,
-                                              std::span<const std::byte> bitcode) {
-    llvm::LLVMContext context;
+  void compile(std::string_view name, std::span<const std::byte> bitcode) {
+    auto context = std::make_unique<llvm::LLVMContext>();
     const llvm::StringRef bytes(reinterpret_cast<const char *>(bitcode.data()), bitcode.size());
-    auto module = unwrap(llvm::parseBitcodeFile(llvm::MemoryBufferRef(bytes, "armv5"), context));
+    auto module = unwrap(llvm::parseBitcodeFile(llvm::MemoryBufferRef(bytes, "armv5"), *context));
     module->setDataLayout(jit_->getDataLayout());
     module->setTargetTriple(jit_->getTargetTriple().str());
     // Exact mode reports guest faults in the core. No native fault map is needed.
@@ -145,19 +152,31 @@ private:
     constexpr std::size_t maximum_optimized_bitcode = std::size_t{1} << 20U;
     constexpr std::size_t large_block_count = 1'024;
     // On Darwin, dense control flow can dominate allocation even in small bitcode units.
-    if (large_darwin_compiler_ &&
+    if (darwin_aarch64_ &&
         (bitcode.size() > maximum_optimized_bitcode || entry->size() >= large_block_count)) {
-      detail::compact_arm_registers(*entry);
-      return unwrap((*large_darwin_compiler_)(*module));
+      pending_.submit(
+          name,
+          [unit = llvm::orc::ThreadSafeModule(std::move(module), std::move(context)),
+           entry,
+           target = target_]() mutable {
+            return unit.withModuleDo([&](llvm::Module &ir) {
+              detail::compact_arm_registers(*entry);
+              auto compiler = configure_large_darwin_compiler(target);
+              return unwrap((*compiler)(ir));
+            });
+          },
+          publisher());
+      return;
     }
-    if (bitcode.size() <= maximum_optimized_bitcode) {
-      return unwrap(optimizing_compiler_(*module));
-    }
-    return unwrap(jit_->getIRCompileLayer().getCompiler()(*module));
+    publish(name,
+            bitcode.size() <= maximum_optimized_bitcode
+                ? unwrap(optimizing_compiler_(*module))
+                : unwrap(jit_->getIRCompileLayer().getCompiler()(*module)));
   }
 
   static armv5::NativeSymbols finish(void *owner, std::span<const std::string> /*exports*/) {
     auto &self = *static_cast<ArmObjects *>(owner);
+    self.pending_.finish(self.publisher());
     self.cache_batch_.publish();
     detail::release_compiler_heap();
     return {.symbols = self.symbols_, .lifetime = std::move(self.jit_), .report = {}};
@@ -167,8 +186,9 @@ private:
   std::shared_ptr<llvm::orc::LLJIT> jit_{
       unwrap(llvm::orc::LLJITBuilder().setJITTargetMachineBuilder(target_).create())};
   llvm::orc::TMOwningSimpleCompiler optimizing_compiler_{configure_optimized_machine(target_)};
-  std::unique_ptr<llvm::orc::TMOwningSimpleCompiler> large_darwin_compiler_{
-      configure_large_darwin_compiler(target_)};
+  const bool darwin_aarch64_{target_.getTargetTriple().isMacOSX() &&
+                             target_.getTargetTriple().isAArch64()};
+  detail::NativeCompilation pending_;
   detail::NativeObjectCache::Batch cache_batch_{
       detail::native_object_cache(detail::NativeObjectCore::armv5)};
   std::vector<armv5::NativeSymbols::Symbol> symbols_;
