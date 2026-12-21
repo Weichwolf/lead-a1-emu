@@ -127,7 +127,9 @@ publication. The ARM retires PRU, timer and I²C events in deadline order
 while earlier SHARC work remains private. The first possible McASP
 publication bounds this interval because the PRUs share ARM RAM with
 EDMA. Timer and UART reads keep the current ARM interval when a controller
-sets its deadline. Shared accesses synchronize through their issue time.
+sets its deadline. The ARM owns the panel selector and sampled rows.
+Panel reads and writes commit in program order inside the native interval.
+Shared accesses synchronize through their issue time.
 Validate PCM and publication order with the original replay. [Blofeld owner loop](https://github.com/Weichwolf/blofeld-emu/blob/92f699f27aabe1c1b034c7702e7319c12d699e62/src/vi/dsp/execute.cpp#L127-L222) · [Blofeld peer publication](https://github.com/Weichwolf/blofeld-emu/blob/92f699f27aabe1c1b034c7702e7319c12d699e62/src/vi/io/coupling.cpp#L302-L348)
 
 The TDM schedule projects transmit starts and word completions from the
