@@ -205,6 +205,8 @@ private:
   [[nodiscard]] bool access(MemoryAccess access, bool writing, std::uint32_t &value) noexcept;
   [[nodiscard]] bool
   access_device(const Device &device, MemoryAccess access, bool writing, std::uint32_t &value);
+  [[nodiscard]] bool
+  access_local(Device device, MemoryAccess access, bool writing, std::uint32_t &value);
   [[nodiscard]] bool null_leaf_bus_cycle(MemoryAccess access, bool writing, std::uint32_t &value);
   void dispatch(BoardEvent event, std::uint64_t horizon);
   void service_buffered_word(std::uint64_t horizon);

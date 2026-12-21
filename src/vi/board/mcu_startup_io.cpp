@@ -1917,13 +1917,11 @@ bool McuStartupIo::access(MemoryAccess access, bool writing, std::uint32_t &valu
     return access.address >= mapping.base && access.address - mapping.base < mapping.size &&
            access.size <= mapping.size - (access.address - mapping.base);
   });
-  // SPI completion bounds this interval. Consuming a buffered reply updates
-  // the ARM receive queue only. Keep the read side effects in program order,
-  // like the ARM's panel row selection and readback.
   const bool receive = !writing && access.address == spi0_base + Spi::buffer_offset;
-  if (arm_io_deadline_ && device != devices_.end() && (device->base == panel_base || receive)) {
+  if (arm_io_deadline_ && device != devices_.end() &&
+      (device->base == panel_base || device->base == aintc_base || receive)) {
     static_cast<void>(arm_io_issue_cycle(*arm_io_deadline_));
-    return access_device(*device, access, writing, value);
+    return access_local(*device, access, writing, value);
   }
   // Timer compares and UART arrivals already bound this ARM interval.
   // Read the live register at issue and keep the remaining native interval.
@@ -1947,6 +1945,25 @@ bool McuStartupIo::access(MemoryAccess access, bool writing, std::uint32_t &valu
   fault_ = McuIoFault{
       .operation = writing ? "write" : "read", .access = access, .cause = std::current_exception()};
   return false;
+}
+
+bool McuStartupIo::access_local(Device device,
+                                MemoryAccess access,
+                                bool writing,
+                                std::uint32_t &value) {
+  // SPI completion and controller inputs already bound the ARM interval.
+  // Buffered replies, panel selection and AINTC reads retire in program order.
+  if (!writing || device.base != aintc_base) {
+    return access_device(device, access, writing, value);
+  }
+
+  // Interrupt selection belongs to the ARM. Acknowledge and reprioritize
+  // locally until a change of IRQ or FIQ requires a new sample.
+  device.yield_after_write = false;
+  const auto lines = aintc_.outputs();
+  const auto accepted = access_device(device, access, true, value);
+  if (aintc_.outputs() != lines) { synchronize_arm_access(aintc_base); }
+  return accepted;
 }
 
 void McuStartupIo::publish_mcasp_clock_for_access(std::uint32_t base) {

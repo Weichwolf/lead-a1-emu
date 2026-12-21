@@ -250,6 +250,47 @@ void check_gpio_input(const armv5::NativeImage &native, Code code, bool known) {
   }
 }
 
+void check_interrupt_publication(const armv5::NativeImage &native, Code code, bool pending) {
+  constexpr std::uint32_t global_enable = 0xfffee010;
+  constexpr std::uint32_t set_pending = 0xfffee020;
+  constexpr std::uint32_t enable_source = 0xfffee028;
+  constexpr std::uint32_t enable_host = 0xfffee034;
+  constexpr std::uint64_t instructions = 4;
+  McuStartupIo board(PllResetCause::power_on);
+  const auto io = board.callbacks();
+  require(io.write(io.owner, enable_source, word_bytes, 0) &&
+              io.write(io.owner, enable_host, word_bytes, 0) &&
+              (!pending || io.write(io.owner, set_pending, word_bytes, 0)),
+          "Cannot prepare the ARM interrupt source");
+  const std::array regions{armv5::Memory::Region{
+      .address = entry, .bytes = code, .writable = false, .executable = true}};
+  armv5::Core core({.regions = regions}, io);
+  static_cast<void>(core.install(native, 0));
+  core.reset(entry);
+  auto registers = core.registers();
+  registers.r[0] = 1;
+  registers.r[1] = global_enable;
+  core.set_registers(registers);
+  board.bind_core(core);
+  PairedArmIntervalFixture::allow(board, arm_cut);
+  board.publish_arm_interval(0, instructions);
+  const auto result = core.run_until(instructions, board.interrupt_lines());
+  require(!board.fault() && board.interrupt_lines().fiq == pending,
+          "The ARM interrupt output disagrees with source zero");
+  if (pending) {
+    require(result.execution == armv5::ExecutionState::yielded &&
+                result.progress.instructions == 3 && core.registers().r[2] == 0 &&
+                PairedArmIntervalFixture::stopped_at(board, callback_offset),
+            "An FIQ change must stop execution before the successor");
+  } else {
+    require(result.execution == armv5::ExecutionState::ready &&
+                result.progress.instructions == instructions &&
+                core.registers().r[2] == next_value &&
+                PairedArmIntervalFixture::retains_sharc_grant(board, arm_cut),
+            "An unchanged interrupt output shortened the ARM interval");
+  }
+}
+
 struct StatusRegister {
   std::uint32_t address;
   std::uint32_t reset;
@@ -289,6 +330,13 @@ int main() try {
   lead_a1::check_early_access(native, bytes, lead_a1::timer_edge + 1, 1);
   lead_a1::check_spi_controller_ownership();
   lead_a1::check_mcasp_dma_publication();
+  constexpr std::uint32_t store_word = 0xe5810000U; // STR R0, [R1]
+  const auto store = lead_a1::program(store_word);
+  const auto writer = lead_a1::compile(store);
+  lead_a1::check_interrupt_publication(writer, store, false);
+  lead_a1::check_interrupt_publication(writer, store, true);
+  constexpr std::uint32_t aintc_control = 0xfffee004;
+  lead_a1::check_controller_status(native, bytes, {.address = aintc_control, .reset = 0});
   constexpr std::uint32_t load_halfword = 0xe1d100b0U; // LDRH R0, [R1]
   const auto halfword = lead_a1::program(load_halfword);
   const auto halfword_native = lead_a1::compile(halfword);
