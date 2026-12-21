@@ -105,6 +105,7 @@ private:
     SharcExecution &owner;
     Interval interval;
     Retirement progress{};
+    std::uint64_t admitted{};
   };
 
   [[nodiscard]] SharcWorker &worker();

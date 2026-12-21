@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "vi/board/audio_clock.hpp"
 #include "vi/board/mcu_startup_io.hpp"
 #include "vi/board/scheduler.hpp"
 #include "vi/dsp/board/sharc_application_io.hpp"
 #include "vi/dsp/memory/sharc_memory.hpp"
 #include "vi/dsp/memory/sharc_memory_bus.hpp"
 #include "vi/dsp/peripherals/sharc_clock.hpp"
+#include "vi/dsp/peripherals/sharc_sport.hpp"
 #include "vi/dsp/sharc_startup.hpp"
 #include "vi/mcu/pll_reset_status.hpp"
 #include "vi/memory.hpp"
@@ -516,6 +518,7 @@ struct SharcOwnerFixture {
     registers.imask |= dai_mask;
     core.set_registers(registers);
     require(startup.application_window_limit(core, window) == 0 &&
+                !startup.can_resume_native(core, 0) &&
                 !core.interrupt_latched(dai_interrupt_source),
             "A new eligible DAI interrupt was admitted into a native window");
     registers.imaskp |= dai_mask;
@@ -543,6 +546,39 @@ struct SharcOwnerFixture {
                 vm.dsp_devices_.back().memory().read({.address = ram + 1}) == peer_word &&
                 vm.scheduler_.state().sources[midi_event].next == io_deadline,
             "An SRAM publication changed the other owner or the MIDI effect");
+  }
+
+  static void verify_private_refill_before_io() {
+    McuStartupIo vm(PllResetCause::power_on);
+    std::array<sharc::Core, 2> cores;
+    vm.bind_dsps(cores);
+    const auto native = prepare(vm, words, iop_pc);
+    bind_owner(vm, 0, native, words);
+    couple(vm);
+    auto &owner = vm.dsp_devices_.front();
+    auto &core = cores.front();
+    auto &lane = owner.application().sports_.front().dma(SharcSportChannel::a);
+    lane.write({.address = 0, .size = 4}, ram + 1);
+    lane.write({.address = 4, .size = 4}, 1);
+    lane.write({.address = 8, .size = 4}, 1);
+    lane.configure({.enabled = true, .transmit = true});
+    constexpr unsigned window = prefix_clocks + 2;
+    const DspCadence cadence(SharcClockRatio{.numerator = 2});
+    require(owner.start({.core = core,
+                         .transport = 0,
+                         .clocks = 1,
+                         .dma = {{.cadence = cadence,
+                                  .cursor = first_tick,
+                                  .start = first_tick,
+                                  .link = {.limit = window},
+                                  .clocks = window}}}),
+            "The owner rejected the first DMA selection");
+    const auto result = owner.finish();
+    require(result.dma_events == 2 && result.elapsed == prefix_clocks &&
+                core.state().registers.pc == iop_pc && !owner.application().instruction_pending(),
+            "Native resumption must stop before the mapped I/O instruction");
+    require(lane.read_transmit_word() == first_word,
+            "The same-time TX refill missed the preceding native store");
   }
 
   static void verify_dma_read_window() {
@@ -647,6 +683,7 @@ int main() try {
   lead_a1::SharcOwnerFixture::verify_sampled_requests_during_owner_window();
   lead_a1::SharcOwnerFixture::verify_installed_wait();
   lead_a1::SharcOwnerFixture::verify_owner_publication();
+  lead_a1::SharcOwnerFixture::verify_private_refill_before_io();
   lead_a1::SharcOwnerFixture::verify_dma_read_window();
   lead_a1::SharcOwnerFixture::verify_interrupt_during_dma_read();
   lead_a1::SharcOwnerFixture::verify_serial_order();

@@ -53,6 +53,7 @@ public:
 
   [[nodiscard]] ApplicationProgress run_native_until(sharc::Core &core, Window grant);
   [[nodiscard]] ApplicationProgress execute_private_interval(sharc::Core &core, Window grant);
+  [[nodiscard]] bool can_resume_native(const sharc::Core &core, unsigned transport) const;
   void age_application_foreground(std::uint32_t clocks);
 
 private:

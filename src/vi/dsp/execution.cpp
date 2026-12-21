@@ -7,6 +7,7 @@
 #include "vi/dsp/peripherals/sharc_control.hpp"
 #include "vi/dsp/peripherals/sharc_spi.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <limits>
 #include <optional>
@@ -140,7 +141,12 @@ bool SharcExecution::publish_spi(sharc::Core &core, bool parked) {
 
 bool SharcExecution::start(Interval interval) {
   if (work_) { throw std::logic_error("SHARC owner has an unpublished interval"); }
-  interval.clocks = local_limit(interval);
+  // The first shared deadline bounds the initial issue. The owner can
+  // retain its IOP deadline through subsequent private RAM grants.
+  const auto first = interval.clocks;
+  if (interval.dma) { interval.clocks = interval.dma->clocks; }
+  const auto admitted = local_limit(interval);
+  interval.clocks = std::min(first, admitted);
   if (interval.clocks == 0) { return false; }
   if (interval.dma && (!application_.can_continue_dma() ||
                        (application_.instruction_pending() &&
@@ -149,7 +155,7 @@ bool SharcExecution::start(Interval interval) {
     interval.dma.reset();
   }
   auto &owner = worker();
-  auto &work = work_.emplace(Work{.owner = *this, .interval = interval});
+  auto &work = work_.emplace(Work{.owner = *this, .interval = interval, .admitted = admitted});
   try {
     if ((!interval.dma || interval.dma->exchange == nullptr) && park(work)) { return true; }
     owner.submit({.context = &work, .execute = execute});
@@ -332,10 +338,20 @@ void SharcExecution::execute_interval(Work &work) {
       deadline = owner.continue_dma(work, pending);
       if (elapsed >= deadline) { return; }
     }
-    // A prepared image can end inside the same private SRAM interval.
-    // Recheck local interrupt and I/O admission before entering its successor.
-    interval.clocks = static_cast<std::uint32_t>(deadline - elapsed);
-    interval.clocks = owner.local_limit(interval);
+    const auto remaining = static_cast<std::uint32_t>(deadline - elapsed);
+    // DMA can assert a request at this boundary. A native SRAM packet
+    // preserves posted I/O timing, while a device access requires a new
+    // admission even if the core returns to the same PC.
+    if (progress.preserves_dma_schedule && elapsed < work.admitted &&
+        owner.startup_.can_resume_native(core, interval.transport)) {
+      interval.clocks = std::min(remaining, static_cast<std::uint32_t>(work.admitted - elapsed));
+      continue;
+    }
+    interval.clocks =
+        interval.dma ? static_cast<std::uint32_t>(interval.dma->clocks - elapsed) : remaining;
+    const auto admitted = owner.local_limit(interval);
+    work.admitted = elapsed + admitted;
+    interval.clocks = std::min(remaining, admitted);
   }
 }
 

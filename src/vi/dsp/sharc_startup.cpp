@@ -1125,6 +1125,14 @@ bool SharcStartup::stable_application_io() const {
   });
 }
 
+bool SharcStartup::can_resume_native(const sharc::Core &core, unsigned transport) const {
+  const auto &state = core.state();
+  return state.execution == sharc::ExecutionState::stopped && !core.timer_expiry_in() &&
+         !application_.instruction_pending() &&
+         !application_.timed_instruction(state.registers.pc) &&
+         interrupt_window_clear(core, transport, true);
+}
+
 std::uint32_t SharcStartup::owner_window_limit(const sharc::Core &core, Window window) const {
   const bool local_read = application_.local_dma_read(core.state().registers.pc);
   if (!local_read &&
