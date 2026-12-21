@@ -150,7 +150,10 @@ EDMA. Timer and UART reads keep the current ARM interval when a controller
 sets its deadline. The ARM owns the panel selector and sampled rows.
 Panel reads and writes commit in program order inside the native interval.
 SPI register writes and CS3 commands stay with the ARM until transfer.
-GPIO routing changes synchronize at issue. Interrupt controller accesses
+ARM GPIO writes select the receiver locally. SPI samples that selection
+and the DSP reply at word launch. The selection must remain stable through
+the second halfword. DSP release and status reads synchronize at issue.
+Interrupt controller accesses
 retire locally until an IRQ or FIQ output changes.
 Shared accesses synchronize through their issue time.
 Validate PCM and publication order with the original replay. [Blofeld owner loop](https://github.com/Weichwolf/blofeld-emu/blob/92f699f27aabe1c1b034c7702e7319c12d699e62/src/vi/dsp/execute.cpp#L127-L222) · [Blofeld peer publication](https://github.com/Weichwolf/blofeld-emu/blob/92f699f27aabe1c1b034c7702e7319c12d699e62/src/vi/io/coupling.cpp#L302-L348)
@@ -290,7 +293,9 @@ FIFOs below their EDMA thresholds while data interrupts are masked.
 Only active slots consume FIFO capacity. After a transmit refill, the
 open slot still counts toward receive capacity. An MMIO access publishes
 the intervening words through the access time.
-The last word bounds the interval at frame completion. Each SHARC
+With a stable frame source and frame interrupts masked, the ARM may
+cross complete frames up to the first FIFO threshold. A frame interrupt
+or uncertain source phase bounds the projection at the next frame start. Each SHARC
 can include the current DMA slot and issue through a simultaneous link
 transfer. A peer input cuts that interval before its timestamp. During
 private ARM execution the VM can submit a complete link interval to the
