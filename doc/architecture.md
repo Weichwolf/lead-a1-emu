@@ -118,6 +118,7 @@ within its native loop and checks the new access map before issuing the entry
 instruction. On little-endian hosts, a cached binding requires matching
 transport, section bounds, MODE1 and effective SYSCTL state. The owner
 compares every ISA vector and VISA parcel with live PM before reuse.
+Each verified image retains its ordered I/O access map.
 The DSP thread handles processor control changes and checks pending
 interrupts before resuming. With stable routes and no queued writes,
 the same thread reads IDP DMA parameters and the SPORT0 A and SPORT2 A
@@ -126,6 +127,9 @@ read and defers interrupt entry until the response retires. The SHARC
 executes the frame interrupt vector and binds the next handler section
 within the current interval. Other timed I/O returns to the scheduler.
 
+The DSP threads can exchange words directly from the first slot of a
+frame when both launch times agree and the McASP input is buffered.
+Publication verifies the frame start and the values from both senders.
 During a scheduled TDM word ARM can run up to the next McASP publication.
 After MIDI readiness, private ARM code transfers retain the current deadline
 across native image installs. Inside a published word interval, the ARM
