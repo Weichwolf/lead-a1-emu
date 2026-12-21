@@ -64,11 +64,19 @@ def start(stack, command, log_path, **options):
 
 def record_process(process, executable, path):
     proc = Path(f"/proc/{process.pid}")
-    if (proc / "exe").resolve() != executable.resolve():
-        raise RuntimeError("The new VM process does not match the selected executable")
-    start_ticks = int((proc / "stat").read_text().rpartition(") ")[2].split()[19])
+    expected = executable.resolve(strict=True)
+
+    def launched():
+        try:
+            if (proc / "exe").resolve(strict=True) == expected:
+                return int((proc / "stat").read_text().rpartition(") ")[2].split()[19])
+        except (FileNotFoundError, PermissionError, ProcessLookupError):
+            return None
+        return None
+
+    start_ticks = wait_for(launched, [("original VM", process)], 5, "the selected VM executable")
     with path.open("x") as output:
-        print(f"pid\t{process.pid}\nstart_ticks\t{start_ticks}\nexecutable\t{executable.resolve()}",
+        print(f"pid\t{process.pid}\nstart_ticks\t{start_ticks}\nexecutable\t{expected}",
               file=output)
     return process.pid, start_ticks
 
