@@ -277,7 +277,8 @@ struct SharcOwnerFixture {
 
     give_dma_input(dsp.memory());
     const auto result = startup.run_native_until(core, {.transport = 0, .cycles = prefix_clocks});
-    require(result.instructions == prefix_clocks && result.ram_packets == (direct ? 0U : 1U) &&
+    require(result.preserves_dma_schedule && result.instructions == prefix_clocks &&
+                result.ram_packets == (direct ? 0U : 1U) &&
                 startup.native_banks_.front().words[1] == dma_word &&
                 core.registers().pe[0].data[0][0] == (std::uint64_t{dma_word} << raw_word_shift),
             "Native reads did not observe the DMA and the preceding RAM store");

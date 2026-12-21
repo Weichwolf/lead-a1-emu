@@ -7,7 +7,6 @@
 #include "vi/dsp/peripherals/sharc_control.hpp"
 #include "vi/dsp/peripherals/sharc_spi.hpp"
 
-#include <algorithm>
 #include <cstdint>
 #include <exception>
 #include <limits>
@@ -77,6 +76,7 @@ bool SharcExecution::park(Work &work) {
   if (period == 0) { return false; }
   const auto available =
       std::numeric_limits<std::uint64_t>::max() - core.state().progress.base_cycles;
+  PendingDma pending;
   auto deadline = clocks;
   while (deadline > work.progress.elapsed && !application_.instruction_pending() &&
          !application_.dai_low_p2_pending() && !application_.sport_frame_pending(transport)) {
@@ -94,7 +94,7 @@ bool SharcExecution::park(Work &work) {
     work.progress.elapsed += elapsed;
     work.progress.parked = true;
     if (!dma || work.progress.elapsed >= dma->clocks) { break; }
-    deadline = continue_dma(work);
+    deadline = continue_dma(work, pending);
   }
   return work.progress.parked;
 }
@@ -260,26 +260,30 @@ bool SharcExecution::transfer_word(Work &work, SharcApplicationIo::LocalEvent &e
   return true;
 }
 
-std::uint32_t SharcExecution::continue_dma(Work &work) {
+std::uint32_t SharcExecution::continue_dma(Work &work, PendingDma &pending) {
   if (!work.interval.dma || !cadence_) { throw std::logic_error("Missing SHARC DMA interval"); }
   auto &window = *work.interval.dma;
   const auto elapsed = work.progress.elapsed;
   while (elapsed < window.clocks && application_.can_continue_dma()) {
-    auto event = application_.next_local_event(window.link);
-    const auto offset = event.offset;
-    auto serial = window.cadence;
-    const auto timestamp = window.cursor + serial.advance(offset);
-    if (timestamp < window.start) { throw std::logic_error("Late private DMA publication"); }
-    // At a tie the core commits its SRAM packet first. A branch refill can
-    // span several local completions before the following instruction issues.
-    const auto through = 1 + cadence_->cycles_fitting(timestamp - window.start);
-    if (elapsed < through) {
-      return static_cast<std::uint32_t>(std::min<std::uint64_t>(through, window.clocks));
+    // Both callers resume at or beyond the returned deadline. Only the
+    // schedule survives native SRAM execution. Read the actual words here,
+    // after the core commits its packet, including on an exact tie.
+    if (!pending) {
+      auto event = application_.next_local_event(window.link);
+      auto serial = window.cadence;
+      const auto timestamp = window.cursor + serial.advance(event.offset);
+      if (timestamp < window.start) { throw std::logic_error("Late private DMA publication"); }
+      const auto through = 1 + cadence_->cycles_fitting(timestamp - window.start);
+      if (through >= window.clocks) { return window.clocks; }
+      pending = event;
+      if (elapsed < through) { return static_cast<std::uint32_t>(through); }
     }
+    auto &event = *pending;
     if (!transfer_word(work, event)) { break; }
     using Kind = SharcApplicationIo::LocalEvent::Kind;
     work.progress.transmits += static_cast<unsigned>(event.kind == Kind::transmit);
     work.progress.completions += static_cast<unsigned>(event.kind == Kind::completion);
+    pending.reset();
     ++work.progress.dma_events;
     if (spi_.state().interrupt_pending) {
       application_.mark_dma_interrupt();
@@ -309,6 +313,7 @@ void SharcExecution::execute_interval(Work &work) {
   owner.retire_wait(core);
   auto &elapsed = work.progress.elapsed;
   const auto flags = core.flag_outputs();
+  PendingDma pending;
   auto deadline = interval.clocks;
   while (interval.clocks != 0) {
     if (owner.application_.waiting_read_at(core.state().registers.pc) &&
@@ -322,11 +327,12 @@ void SharcExecution::execute_interval(Work &work) {
     // Progress by the other DSP cannot clear this owner boundary.
     owner.needs_effect_ = progress.needs_effect;
     if (progress.clocks == 0) { return; }
+    if (!progress.preserves_dma_schedule) { pending.reset(); }
     elapsed += progress.clocks;
     if (owner.needs_effect_ || core.flag_outputs() != flags) { return; }
     if (elapsed >= deadline) {
       if (!interval.dma || elapsed >= interval.dma->clocks) { return; }
-      deadline = owner.continue_dma(work);
+      deadline = owner.continue_dma(work, pending);
       if (elapsed >= deadline) { return; }
     }
     // A prepared image can end inside the same private SRAM interval.

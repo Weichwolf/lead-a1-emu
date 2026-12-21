@@ -47,6 +47,7 @@ public:
     std::uint32_t clocks{};
     std::uint32_t instructions{};
     std::uint32_t ram_packets{};
+    bool preserves_dma_schedule{};
     bool needs_effect{};
   };
 

@@ -1272,6 +1272,7 @@ SharcStartup::ApplicationProgress SharcStartup::run_native_until(sharc::Core &co
   return {.clocks = static_cast<std::uint32_t>(elapsed),
           .instructions = static_cast<std::uint32_t>(instructions),
           .ram_packets = packet.packets,
+          .preserves_dma_schedule = true,
           .needs_effect =
               result.before_owner_io && core.state().registers.pc != visa_application_foreground};
 } catch (...) {

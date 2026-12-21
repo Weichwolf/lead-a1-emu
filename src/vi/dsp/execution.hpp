@@ -113,7 +113,8 @@ private:
   [[nodiscard]] bool park(Work &work);
   void retire_wait(sharc::Core &core);
   [[nodiscard]] std::uint32_t local_limit(const Interval &interval) const;
-  [[nodiscard]] std::uint32_t continue_dma(Work &work);
+  using PendingDma = std::optional<SharcApplicationIo::LocalEvent>;
+  [[nodiscard]] std::uint32_t continue_dma(Work &work, PendingDma &pending);
   static void execute(void *context);
   [[nodiscard]] bool transfer_word(Work &work, SharcApplicationIo::LocalEvent &event);
   static void execute_interval(Work &work);
