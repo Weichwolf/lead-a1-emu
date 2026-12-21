@@ -63,10 +63,11 @@ void require(bool condition, const char *detail) {
 
 using Code = std::array<std::byte, 5 * word_bytes>;
 
-Code program(std::uint32_t load = 0xe5910000U) {
+Code program(std::uint32_t load = 0xe5910000U,
+             std::array<std::uint32_t, 2> prefix = {0xe1a00000U, 0xe1a00000U}) {
   const std::array words{
-      0xe1a00000U, // NOP
-      0xe1a00000U, // NOP
+      prefix[0],
+      prefix[1],
       load,
       0xe3a02005U, // MOV R2, #5
       0xe1a00000U, // NOP
@@ -242,12 +243,12 @@ void check_controller_status(const armv5::NativeImage &native, Code code, Status
   PairedArmIntervalFixture::allow(board, arm_cut);
   board.publish_arm_interval(0, instructions);
 
-  const auto result = core.run(instructions);
+  const auto result = core.run_until(instructions, board.interrupt_lines());
   require(result.execution == armv5::ExecutionState::ready &&
               result.progress.instructions == instructions &&
               core.registers().r[0] == status.reset && core.registers().r[2] == next_value &&
               !board.fault() && PairedArmIntervalFixture::retains_sharc_grant(board, arm_cut),
-          "The controller status read ended the independent SHARC grant");
+          "Local ARM I/O changed the result or ended the independent SHARC grant");
 }
 
 }
@@ -275,6 +276,16 @@ int main() try {
   constexpr std::uint32_t spi_reset_status = 0x8000;
   lead_a1::check_controller_status(
       halfword_native, halfword, {.address = spi_buffer_high, .reset = spi_reset_status});
+  constexpr std::array select_row{
+      0xe3a00001U, // MOV R0, #1
+      0xe5c10007U, // STRB R0, [R1, #7]
+  };
+  constexpr std::uint32_t read_row = 0xe5d10000U; // LDRB R0, [R1]
+  const auto panel = lead_a1::program(read_row, select_row);
+  constexpr std::uint32_t panel_port = 0x60000000;
+  constexpr std::uint32_t row_one = 0x3f;
+  lead_a1::check_controller_status(
+      lead_a1::compile(panel), panel, {.address = panel_port, .reset = row_one});
 } catch (const std::exception &error) {
 
   std::cerr << error.what() << '\n';

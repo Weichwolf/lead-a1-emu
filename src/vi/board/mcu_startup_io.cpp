@@ -1817,6 +1817,12 @@ bool McuStartupIo::access(MemoryAccess access, bool writing, std::uint32_t &valu
     return access.address >= mapping.base && access.address - mapping.base < mapping.size &&
            access.size <= mapping.size - (access.address - mapping.base);
   });
+  // Only the ARM observes the panel latch and its sampled rows. Neither
+  // selecting a row nor reading it changes a peer's publication deadline.
+  if (arm_io_deadline_ && device != devices_.end() && device->base == panel_base) {
+    static_cast<void>(arm_io_issue_cycle(*arm_io_deadline_));
+    return access_device(*device, access, writing, value);
+  }
   // Timer compares and UART arrivals already bound this ARM interval.
   // Read the live register at issue and keep the remaining native interval.
   if (!writing && arm_io_deadline_ && device != devices_.end() &&
