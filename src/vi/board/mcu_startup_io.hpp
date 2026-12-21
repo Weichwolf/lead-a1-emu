@@ -221,7 +221,11 @@ private:
   void dispatch_pru(BoardEvent event);
   void publish_pru_inputs(std::uint64_t timestamp, unsigned int source);
   void dispatch_sharc(BoardEvent event);
-  [[nodiscard]] bool publish_dma_interval(BoardEvent event, std::uint64_t horizon);
+  void publish_link_interval(BoardEvent event, std::uint64_t horizon);
+  [[nodiscard]] bool publish_dma_span(std::uint32_t clocks, std::uint64_t &timestamp);
+  void service_word_fifo();
+  [[nodiscard]] bool word_fifo_pending() const;
+  [[nodiscard]] bool publish_word(std::uint64_t timestamp);
   void dispatch_sharc_serial(BoardEvent event, std::uint64_t horizon);
   [[nodiscard]] bool word_serial_fence(unsigned int source) const noexcept;
   void dispatch_arm_local(std::uint64_t horizon);

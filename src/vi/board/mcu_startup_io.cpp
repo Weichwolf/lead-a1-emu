@@ -426,16 +426,13 @@ void McuStartupIo::arm_boundary(std::uint64_t cycles) {
 }
 
 void McuStartupIo::service_buffered_word(std::uint64_t horizon) {
-  if (word_serial_cursor_ && *word_serial_cursor_ <= horizon && mcasp1_.tdm_released() &&
-      mcasp1_.serial_fifo_service_pending() && !mcasp1_.serial_control_wait() &&
-      !mcasp_service_due_ && !sharc_owners_running()) {
+  if (word_serial_cursor_ && *word_serial_cursor_ <= horizon && word_fifo_pending() &&
+      !sharc_owners_running()) {
     // The FIFO belongs to the ARM. Move its buffered word at the first
     // unshared deadline. Keep EDMA and IRQ publication in scheduler order.
     const auto at = *word_serial_cursor_;
     if (at < future_sharc_counter_limit && sharc_peer_deadline(at + 1) > at) {
-      mcasp1_.service_serial_fifos();
-      mcasp_service_due_ = mcasp1_.dma_requested(false) || mcasp1_.dma_requested(true) ||
-                           mcasp1_.interrupt_pending() != mcasp_irq_;
+      service_word_fifo();
       schedule_word_serial();
     }
   }
@@ -823,50 +820,92 @@ void McuStartupIo::dispatch_sharc(BoardEvent event) {
   }
 }
 
-bool McuStartupIo::publish_dma_interval(BoardEvent event, std::uint64_t horizon) {
-  if (!serial_cadence_ || !word_serial_cursor_ || mcasp_service_due_) { return false; }
-  // The next instruction or external source can change requests at its issue time.
-  auto through = horizon;
-  const auto &sources = scheduler_.state().sources;
-  for (unsigned index = 0; index < sources.size(); ++index) {
-    const auto at = sources[index].next.value_or(std::numeric_limits<std::uint64_t>::max());
-    if (index == sharc_serial_event) { continue; }
-    if (at <= event.timestamp) { return false; }
-    through = std::min(through, at - 1);
-  }
+void McuStartupIo::service_word_fifo() {
+  mcasp1_.service_serial_fifos();
+  mcasp_service_due_ = mcasp1_.dma_requested(false) || mcasp1_.dma_requested(true) ||
+                       mcasp1_.interrupt_pending() != mcasp_irq_;
+}
+
+bool McuStartupIo::publish_dma_span(std::uint32_t clocks, std::uint64_t &timestamp) {
+  if (!serial_cadence_) { throw std::logic_error("Missing SHARC word cadence"); }
   auto &[first, second] = dsp_devices_;
   auto &left = first.application();
   auto &right = second.application();
-  const auto limit = 1 + serial_cadence_->cycles_fitting(through - event.timestamp);
-  if (!std::in_range<std::uint32_t>(limit)) { return false; }
-  const auto clocks =
-      left.quiet_link_clocks(right, serial_peer(), static_cast<std::uint32_t>(limit));
-  if (clocks == 0) { return false; }
-  auto timestamp = event.timestamp;
   std::uint32_t elapsed{};
-  // Merge the two DMA streams. Only an interrupt can shorten the quiet link interval.
+  // Private stores are already visible to the owning DMA. Visit only
+  // outstanding RAM requests and traced completions, in timestamp order.
   while (elapsed < clocks) {
+    const auto idle = left.advance_dma_prefix(right, clocks - elapsed);
+    elapsed += idle;
+    timestamp += serial_cadence_->advance(idle);
+    if (elapsed == clocks) { break; }
     if (board_trace_.observe != nullptr) {
       for (auto &dma : dsp_dma_trace_) { dma.tick = timestamp; }
     }
     left.advance_paired_dma(right);
     ++elapsed;
-    if (first.spi().state().interrupt_pending || second.spi().state().interrupt_pending) { break; }
-    const auto idle = left.advance_dma_prefix(right, clocks - elapsed);
-    elapsed += idle;
-    timestamp += serial_cadence_->advance(1 + idle);
+    if (first.spi().state().interrupt_pending || second.spi().state().interrupt_pending) {
+      left.advance_quiet_link(right, elapsed);
+      return false;
+    }
+    timestamp += serial_cadence_->advance(1);
   }
   left.advance_quiet_link(right, elapsed);
-  const bool interrupt =
-      first.spi().state().interrupt_pending || second.spi().state().interrupt_pending;
-  word_serial_cursor_ = interrupt ? timestamp + serial_cadence_->advance(1) : timestamp;
-  complete_event(event, word_serial_deadline());
-  if (interrupt) {
-    for (unsigned transport = 0; transport < dsp_devices_.size(); ++transport) {
-      publish_spi_events({.transport = transport, .cycles = timestamp});
-    }
-  }
   return true;
+}
+
+bool McuStartupIo::word_fifo_pending() const {
+  return mcasp1_.tdm_released() && mcasp1_.serial_fifo_service_pending() &&
+         !mcasp1_.serial_control_wait() && !mcasp_service_due_;
+}
+
+bool McuStartupIo::publish_word(std::uint64_t timestamp) {
+  auto &[first, second] = dsp_devices_;
+  if (board_trace_.observe != nullptr) {
+    for (auto &dma : dsp_dma_trace_) { dma.tick = timestamp; }
+  }
+  first.application().advance_word_serial(second.application(), serial_peer(), timestamp);
+  if (mcasp_service_due_) { service_mcasp(); }
+  return first.spi().state().interrupt_pending || second.spi().state().interrupt_pending;
+}
+
+void McuStartupIo::publish_link_interval(BoardEvent event, std::uint64_t horizon) {
+  const auto through = scheduler_.active_through(horizon);
+  auto &[first, second] = dsp_devices_;
+  auto &left = first.application();
+  auto &right = second.application();
+  const auto host = serial_peer();
+  auto timestamp = event.timestamp;
+  if (!serial_cadence_) {
+    serial_cadence_.emplace(audio_clock_.value_or(SharcClockRatio{.numerator = 1}));
+  }
+  auto &cadence = *serial_cadence_;
+  bool interrupt = false;
+  while (timestamp <= through) {
+    if (timestamp != event.timestamp && word_fifo_pending()) { service_word_fifo(); }
+    constexpr auto max_span = std::numeric_limits<std::uint32_t>::max();
+    const auto available = cadence.cycles_fitting(through - timestamp);
+    const auto limit =
+        1U + static_cast<std::uint32_t>(std::min<std::uint64_t>(available, max_span - 1));
+    const auto quiet = mcasp_service_due_ ? std::nullopt : left.next_word_in(right, host, limit);
+    if (quiet && *quiet != 0) {
+      interrupt = !publish_dma_span(*quiet, timestamp);
+      if (interrupt) { break; }
+      continue;
+    }
+    // A control transition requires its own calendar entry.
+    if (!quiet && timestamp != event.timestamp) { break; }
+    interrupt = publish_word(timestamp);
+    if (interrupt) { break; }
+    timestamp += cadence.advance(1);
+    if (!quiet || mcasp_service_due_) { break; }
+  }
+  word_serial_cursor_ = interrupt ? timestamp + cadence.advance(1) : timestamp;
+  complete_event(event, word_serial_deadline());
+  if (!interrupt) { return; }
+  for (unsigned transport = 0; transport < dsp_devices_.size(); ++transport) {
+    publish_spi_events({.transport = transport, .cycles = timestamp});
+  }
 }
 
 void McuStartupIo::dispatch_sharc_serial(BoardEvent event, std::uint64_t horizon) try {
@@ -889,19 +928,7 @@ void McuStartupIo::dispatch_sharc_serial(BoardEvent event, std::uint64_t horizon
       dsp.start_serial_dma(dma.completions());
     }
   }
-  if (publish_dma_interval(event, horizon)) { return; }
-  if (board_trace_.observe != nullptr) {
-    for (auto &dma : dsp_dma_trace_) { dma.tick = event.timestamp; }
-  }
-  first.application().advance_word_serial(second.application(), serial_peer(), event.timestamp);
-  if (mcasp_service_due_) { service_mcasp(); }
-  if (audio_clock_ && !serial_cadence_) { serial_cadence_.emplace(*audio_clock_); }
-  if (!serial_cadence_) { serial_cadence_.emplace(SharcClockRatio{.numerator = 1}); }
-  word_serial_cursor_ = event.timestamp + serial_cadence_->advance(1);
-  complete_event(event, word_serial_deadline());
-  for (unsigned int transport = 0; transport < dsp_devices_.size(); ++transport) {
-    publish_spi_events({.transport = transport, .cycles = event.timestamp});
-  }
+  publish_link_interval(event, horizon);
 } catch (...) {
 
   fault_ = McuIoFault{

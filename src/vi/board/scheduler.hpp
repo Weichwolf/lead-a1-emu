@@ -54,6 +54,8 @@ public:
   void complete_independent(BoardEvent event, std::optional<std::uint64_t> next);
   // Repeated claim preserves the current execution/publication phase.
   [[nodiscard]] std::optional<BoardDispatch> claim();
+  // Inclusive end of the claimed owner's interval, before the next peer.
+  [[nodiscard]] std::uint64_t active_through(std::uint64_t horizon) const;
   void retire(BoardEvent event);
   // Complete publication, then park or queue strictly later work. Failure
   // retains the retired phase for repair without executing the guest again.

@@ -408,8 +408,15 @@ std::uint32_t SharcApplicationIo::stable_link_prefix(const SharcApplicationIo &p
 std::uint32_t SharcApplicationIo::quiet_link_clocks(const SharcApplicationIo &peer,
                                                     WordPeer external,
                                                     std::uint32_t limit) const {
+  return next_word_in(peer, external, limit).value_or(0);
+}
+
+std::optional<std::uint32_t> SharcApplicationIo::next_word_in(const SharcApplicationIo &peer,
+                                                              WordPeer external,
+                                                              std::uint32_t limit) const {
   const auto stable = stable_link_prefix(peer, external, limit);
-  return stable == 0 ? 0 : quiet_tdm_word_prefix(quiet_dac_word_prefix(stable));
+  if (stable == 0) { return {}; }
+  return quiet_tdm_word_prefix(quiet_dac_word_prefix(stable));
 }
 
 SharcApplicationIo::OwnerSpans

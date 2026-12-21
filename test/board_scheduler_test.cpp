@@ -66,6 +66,23 @@ void literal_order_and_source_cadences() {
           scheduler.state().sources[1].next == following[1] && !scheduler.state().sources[2].next);
 }
 
+void owner_interval() {
+  lead_a1::BoardScheduler scheduler({.sources = {{.next = 0}, {.next = 0}, {.next = 9}}});
+  rejected([&] { static_cast<void>(scheduler.active_through(10)); }, "live claim");
+  const auto first = present(scheduler.claim()).event;
+  require(scheduler.active_through(10) == 0);
+  scheduler.retire(first);
+  rejected([&] { static_cast<void>(scheduler.active_through(10)); }, "live claim");
+  scheduler.complete(first, std::nullopt);
+  const auto second = present(scheduler.claim()).event;
+  require(scheduler.active_through(10) == 8 && scheduler.active_through(5) == 5);
+  scheduler.retire(second);
+  scheduler.complete(second, std::nullopt);
+  require(present(scheduler.claim()).event.timestamp == 9);
+  rejected([&] { static_cast<void>(scheduler.active_through(8)); }, "live claim");
+  require(scheduler.active_through(max_time) == max_time);
+}
+
 void retained_execution_and_publication() {
   lead_a1::BoardScheduler scheduler({.sources = {{.next = 7}}});
   constexpr Event event{.timestamp = 7};
@@ -198,6 +215,7 @@ void cadence_budget_matches_scalar_steps() {
 
 int main() try {
   literal_order_and_source_cadences();
+  owner_interval();
   retained_execution_and_publication();
   park_rearm_and_stale_tickets();
   independent_publication();

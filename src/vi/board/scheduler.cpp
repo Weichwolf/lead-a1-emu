@@ -98,6 +98,16 @@ BoardDispatch &BoardScheduler::checked_active(BoardEvent event) {
   return *state_.active;
 }
 
+std::uint64_t BoardScheduler::active_through(std::uint64_t horizon) const {
+  if (!state_.active || state_.active->retired || horizon < state_.frontier) {
+    throw std::logic_error("An owner interval needs a live claim within the horizon");
+  }
+  if (scheduled_.size() == 1) { return horizon; }
+  const auto next = scheduled_[1].timestamp;
+  // At a tie only this owner's current issue is admitted.
+  return next == state_.frontier ? next : std::min(horizon, next - 1);
+}
+
 void BoardScheduler::retire(BoardEvent event) {
   auto &dispatch = checked_active(event);
   if (dispatch.retired) { throw std::logic_error("Board guest action already retired"); }

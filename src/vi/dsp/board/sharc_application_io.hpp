@@ -102,6 +102,8 @@ public:
                         const SharcMemoryBusState &bus,
                         SharcMemoryBus::CompletionTrace trace = {});
   void advance_word_serial(SharcApplicationIo &peer, WordPeer external, std::uint64_t timestamp);
+  [[nodiscard]] std::optional<std::uint32_t>
+  next_word_in(const SharcApplicationIo &peer, WordPeer external, std::uint32_t limit) const;
   [[nodiscard]] std::uint32_t
   quiet_link_clocks(const SharcApplicationIo &peer, WordPeer external, std::uint32_t limit) const;
 
