@@ -363,6 +363,25 @@ std::optional<SharcTdmWordMode> SharcSport::tdm32_mode() const {
   return sport_detail::tdm32_mode(current_);
 }
 
+std::optional<SharcTdmWords> SharcSport::buffered_tdm_slot() const {
+  if (staged_ || current_.word_active || !current_.frame_active || current_.pending_frame) {
+    return {};
+  }
+  const auto mode = tdm32_mode();
+  if (!mode || !mode->transmitting) { return {}; }
+  SharcTdmWords words{};
+  constexpr unsigned int register_bits = 32;
+  const auto selected = current_.sampled_select[1].at(current_.slot / register_bits);
+  if ((selected & (1U << (current_.slot % register_bits))) == 0) { return words; }
+  for (unsigned int lane = 0; lane < words.size(); ++lane) {
+    if ((mode->channels & (1U << lane)) == 0) { continue; }
+    const auto &channel = dma_[lane].serial_state();
+    if (!channel.mode.transmit || channel.transmit_shift || !channel.transmit_buffer) { return {}; }
+    words[lane] = channel.transmit_buffer->value;
+  }
+  return words;
+}
+
 SharcTdmWords SharcSport::begin_tdm_slot(bool frame_start) {
   idle();
   if (!tdm32_mode()) { throw std::runtime_error("Unsettled SPORT TDM word controls"); }

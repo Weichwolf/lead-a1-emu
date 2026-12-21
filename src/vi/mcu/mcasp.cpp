@@ -228,6 +228,12 @@ std::optional<std::uint32_t> Mcasp::begin_tdm_word(bool frame_start) {
   return tdm_.transmitting ? std::optional{tdm_.transmit_word} : std::nullopt;
 }
 
+std::optional<std::uint32_t> Mcasp::buffered_tdm_word() const noexcept {
+  if (!tdm_.active || tdm_.word_started || pending_ || serial_control_wait()) { return {}; }
+  if (!tdm_.transmitting || (tdm_active_mask & (1U << tdm_.slot)) == 0) { return 0; }
+  return current_.transmit_buffer;
+}
+
 void Mcasp::complete_tdm_word(std::optional<std::uint32_t> received) {
   if (pending_ || latched_control_ != current_.requested_control || !tdm_.active ||
       !tdm_.word_started || (latched_control_ & (receive_frame | transmit_frame)) == 0) {

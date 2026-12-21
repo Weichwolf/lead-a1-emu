@@ -103,17 +103,26 @@ public:
   [[nodiscard]] std::uint32_t
   quiet_link_clocks(const SharcApplicationIo &peer, WordPeer external, std::uint32_t limit) const;
 
+  struct BufferedInput {
+    SharcTdmWords peer;
+    std::optional<std::uint32_t> host;
+  };
+
   struct OwnerSpan {
     std::uint32_t limit{};
     std::optional<std::uint32_t> transmit{std::nullopt};
     std::optional<std::uint32_t> completion{std::nullopt};
+    std::optional<BufferedInput> buffered{std::nullopt};
+    std::optional<std::uint32_t> following_transmit{std::nullopt};
   };
 
   using OwnerSpans = std::array<OwnerSpan, 2>;
-  [[nodiscard]] OwnerSpans
-  owner_spans(const SharcApplicationIo &peer, WordPeer external, std::uint32_t limit) const;
+  [[nodiscard]] OwnerSpans owner_spans(const SharcApplicationIo &peer,
+                                       WordPeer external,
+                                       std::uint32_t limit,
+                                       std::optional<std::uint32_t> host_word = {}) const;
 
-  [[nodiscard]] bool transmit_pending() const noexcept { return outgoing_.has_value(); }
+  [[nodiscard]] bool transmit_pending() const noexcept { return completed_slot_ || outgoing_; }
 
   [[nodiscard]] bool dma_publication_pending() const noexcept { return dma_ahead_ != 0; }
 
@@ -129,6 +138,7 @@ public:
     enum class Kind : std::uint8_t { dma, transmit, completion };
     std::uint32_t offset;
     Kind kind{Kind::dma};
+    std::optional<BufferedInput> buffered{std::nullopt};
   };
 
   [[nodiscard]] LocalEvent next_local_event(OwnerSpan span) const;
@@ -224,6 +234,11 @@ private:
   stable_link_prefix(const SharcApplicationIo &peer, WordPeer external, std::uint32_t limit) const;
   [[nodiscard]] OwnerSpan
   tdm_span(const SharcApplicationIo &peer, WordPeer external, std::uint32_t stable) const;
+  void extend_buffered_slot(OwnerSpan &span,
+                            const SharcApplicationIo &sender,
+                            std::uint32_t stable,
+                            std::optional<std::uint32_t> host) const;
+  void latch_word(const SharcTdmWords &words, bool starts_frame);
   void begin_receive();
   void commit_word();
   void retire_word();
@@ -383,6 +398,13 @@ private:
   std::uint64_t scheduled_sport_slots_{};
   bool tdm_words_enabled_{};
   bool tdm_word_route_dirty_{true};
+
+  struct CompletedSlot {
+    Outgoing output;
+    Incoming input;
+  };
+
+  std::optional<CompletedSlot> completed_slot_;
   std::optional<Outgoing> outgoing_;
   std::optional<Incoming> incoming_;
   std::optional<PairedTdmFrame> paired_tdm_frame_;

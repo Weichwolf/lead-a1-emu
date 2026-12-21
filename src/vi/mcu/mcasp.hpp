@@ -33,6 +33,7 @@ public:
   // The caller schedules word boundaries and any intervening FIFO handoffs.
   // A disabled transmit direction has no word. Inactive slots transmit zero.
   [[nodiscard]] std::optional<std::uint32_t> begin_tdm_word(bool frame_start);
+  [[nodiscard]] std::optional<std::uint32_t> buffered_tdm_word() const noexcept;
   void complete_tdm_word(std::optional<std::uint32_t> received);
   [[nodiscard]] bool serial_fifo_service_pending() const noexcept;
   void service_serial_fifos();

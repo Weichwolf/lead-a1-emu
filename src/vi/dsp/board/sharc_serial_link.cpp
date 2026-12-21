@@ -57,11 +57,25 @@ SharcApplicationIo::Outgoing SharcApplicationIo::load_transmit(bool starts_frame
 }
 
 SharcApplicationIo::Outgoing SharcApplicationIo::take_transmit(bool starts_frame, bool host) {
+  if (completed_slot_) { return completed_slot_->output; }
   if (!outgoing_) { return load_transmit(starts_frame, host); }
   if (starts_frame) { throw std::logic_error("Unpublished words at a new TDM frame"); }
   const auto words = *outgoing_;
   outgoing_.reset();
   return words;
+}
+
+void SharcApplicationIo::latch_word(const SharcTdmWords &words, bool starts_frame) {
+  if (incoming_) { throw std::logic_error("Outstanding TDM receive word"); }
+  if (!completed_slot_) {
+    incoming_ = {.peer = words, .starts_frame = starts_frame};
+    return;
+  }
+  if (starts_frame || completed_slot_->input.peer != words) {
+    throw std::logic_error("Buffered TDM input changed before publication");
+  }
+  incoming_ = completed_slot_->input;
+  completed_slot_.reset();
 }
 
 void SharcApplicationIo::begin_receive() {
@@ -259,9 +273,8 @@ void SharcApplicationIo::drive_tdm_words(SharcApplicationIo &peer) {
   if (plan.clock == word.transmit_start) {
     const auto first = take_transmit(plan.slot == 0, false);
     const auto second = peer.take_transmit(plan.slot == 0, true);
-    if (incoming_ || peer.incoming_) { throw std::logic_error("Outstanding TDM receive word"); }
-    incoming_ = {.peer = second.peer, .starts_frame = plan.slot == 0};
-    peer.incoming_ = {.peer = first.peer, .starts_frame = plan.slot == 0};
+    latch_word(second.peer, plan.slot == 0);
+    peer.latch_word(first.peer, plan.slot == 0);
     plan.dsp_to_mcasp = second.host;
   }
 }
@@ -300,6 +313,10 @@ void SharcApplicationIo::sample_tdm_words(SharcApplicationIo &peer) {
   const auto word = plan.boundaries.at(plan.slot);
   if (plan.clock == word.transmit_start) {
     if (!peer.incoming_) { throw std::logic_error("Missing host TDM receiver"); }
+    if (peer.incoming_->state == Incoming::State::committed &&
+        peer.incoming_->host != plan.mcasp_to_dsp) {
+      throw std::logic_error("Buffered McASP word changed before publication");
+    }
     peer.incoming_->host = plan.mcasp_to_dsp;
   }
   if (plan.clock == word.receive_start) {
@@ -385,9 +402,11 @@ std::uint32_t SharcApplicationIo::quiet_link_clocks(const SharcApplicationIo &pe
   return stable == 0 ? 0 : quiet_tdm_word_prefix(quiet_dac_word_prefix(stable));
 }
 
-SharcApplicationIo::OwnerSpans SharcApplicationIo::owner_spans(const SharcApplicationIo &peer,
-                                                               WordPeer external,
-                                                               std::uint32_t limit) const {
+SharcApplicationIo::OwnerSpans
+SharcApplicationIo::owner_spans(const SharcApplicationIo &peer,
+                                WordPeer external,
+                                std::uint32_t limit,
+                                std::optional<std::uint32_t> host_word) const {
   const auto stable = stable_link_prefix(peer, external, limit);
   if (stable == 0) { return {}; }
   // The stereo sink observes the start without touching either DSP.
@@ -395,7 +414,32 @@ SharcApplicationIo::OwnerSpans SharcApplicationIo::owner_spans(const SharcApplic
   const auto stereo =
       dac_half_plan_ ? std::min(stable, dac_half_plan_->boundary.complete - dac_half_plan_->clock)
                      : quiet_dac_word_prefix(stable);
-  return {tdm_span(peer, external, stereo), tdm_span(peer, external, stable)};
+  OwnerSpans spans{tdm_span(peer, external, stereo), tdm_span(peer, external, stable)};
+  extend_buffered_slot(spans.front(), peer, stereo, {});
+  if (host_word) { extend_buffered_slot(spans.back(), *this, stable, host_word); }
+  return spans;
+}
+
+void SharcApplicationIo::extend_buffered_slot(OwnerSpan &span,
+                                              const SharcApplicationIo &sender,
+                                              std::uint32_t stable,
+                                              std::optional<std::uint32_t> host) const {
+  if (!paired_tdm_frame_ || !span.transmit || span.completion || span.limit >= stable ||
+      transmit_pending() || sender.transmit_pending()) {
+    return;
+  }
+  const auto &frame = *paired_tdm_frame_;
+  if (frame.slot + 1 == PairedTdmFrame::slots) { return; }
+  // An occupied transmit buffer is immutable until launch. Keep the
+  // completed pair for the link and allow the next local refill to issue.
+  const auto words = sender.sports_[0].buffered_tdm_slot();
+  if (!words) { return; }
+  span.buffered = {.peer = *words, .host = host};
+  span.completion = span.limit;
+  const auto &next = frame.boundaries.at(frame.slot + 1);
+  span.limit = std::min(stable, next.complete - frame.clock);
+  const auto launch = next.transmit_start - frame.clock;
+  if (launch < span.limit) { span.following_transmit = launch; }
 }
 
 SharcApplicationIo::OwnerSpan SharcApplicationIo::tdm_span(const SharcApplicationIo &peer,
@@ -581,8 +625,19 @@ std::uint32_t SharcApplicationIo::next_local_dma(std::uint32_t limit) const {
 
 SharcApplicationIo::LocalEvent SharcApplicationIo::next_local_event(OwnerSpan span) const {
   LocalEvent event{.offset = next_local_dma(span.limit)};
+  if (completed_slot_) {
+    if (span.following_transmit && *span.following_transmit <= event.offset && !outgoing_) {
+      return {.offset = *span.following_transmit, .kind = LocalEvent::Kind::transmit};
+    }
+    return event;
+  }
   if (span.transmit && *span.transmit <= event.offset && !outgoing_) {
     event = {.offset = *span.transmit, .kind = LocalEvent::Kind::transmit};
+  }
+  if (span.buffered && span.completion && *span.completion <= event.offset && outgoing_) {
+    return {.offset = *span.completion,
+            .kind = LocalEvent::Kind::completion,
+            .buffered = span.buffered};
   }
   if (span.completion && *span.completion <= event.offset && incoming_ &&
       incoming_->state != Incoming::State::committed) {
@@ -598,7 +653,18 @@ void SharcApplicationIo::process_local_dma(LocalEvent event, unsigned transport)
   if (!can_continue_dma() || offset < first || !serial_dma_->advance_idle(offset - first)) {
     throw std::logic_error("Invalid private SHARC DMA interval");
   }
-  if (event.kind == LocalEvent::Kind::completion) { commit_word(); }
+  if (event.buffered) {
+    if (incoming_ || !outgoing_ || completed_slot_) {
+      throw std::logic_error("Invalid buffered TDM slot");
+    }
+    incoming_ = {.peer = event.buffered->peer, .host = event.buffered->host};
+    commit_word();
+    completed_slot_ = {.output = *outgoing_, .input = *incoming_};
+    incoming_.reset();
+    outgoing_.reset();
+  } else if (event.kind == LocalEvent::Kind::completion) {
+    commit_word();
+  }
   if (event.kind == LocalEvent::Kind::transmit) {
     if (outgoing_) { throw std::logic_error("TDM transmit buffer still owned by the link"); }
     outgoing_ = load_transmit(false, transport == 1);

@@ -788,9 +788,12 @@ void tdm_word_transport_matches_reference() {
       require(wire_tx.first.snapshot().serial.word_active &&
               !wire_rx.first.snapshot().serial.word_active);
     }
+    const auto buffered = tx.first.buffered_tdm_slot();
     const auto payload = tx.first.begin_tdm_slot(slot == 0);
     const auto expected = selected ? lead_a1::SharcTdmWords{left, right} : lead_a1::SharcTdmWords{};
     require(payload == expected);
+    require(slot == 0 ? !buffered : buffered == expected);
+    require(!tx.first.buffered_tdm_slot() && !rx.first.buffered_tdm_slot());
     require(rx.first.begin_tdm_slot(slot == 0) == lead_a1::SharcTdmWords{});
     if (slot == 0) {
       const auto before = rx.first.snapshot();

@@ -124,6 +124,7 @@ public:
   [[nodiscard]] bool stereo32_settled() const;
   [[nodiscard]] SharcStereoWordEvent advance_stereo32(bool high, bool start);
   [[nodiscard]] std::optional<SharcTdmWordMode> tdm32_mode() const;
+  [[nodiscard]] std::optional<SharcTdmWords> buffered_tdm_slot() const;
   [[nodiscard]] SharcTdmWords begin_tdm_slot(bool frame_start);
   void complete_tdm_slot(const SharcTdmWords &words = {});
   [[nodiscard]] std::uint64_t read(MemoryAccess access) override;

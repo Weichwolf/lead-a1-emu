@@ -1024,8 +1024,10 @@ SharcApplicationIo::OwnerSpans McuStartupIo::sharc_owner_spans(std::uint64_t bef
     const auto projection = 1 + serial_cadence_->cycles_fitting(peer - *word_serial_cursor_ - 1);
     if (std::in_range<std::uint32_t>(projection)) {
       const auto &[first, second] = dsp_devices_;
-      link = first.application().owner_spans(
-          second.application(), serial_peer(), static_cast<std::uint32_t>(projection));
+      link = first.application().owner_spans(second.application(),
+                                             serial_peer(),
+                                             static_cast<std::uint32_t>(projection),
+                                             mcasp1_.buffered_tdm_word());
     }
   }
   return link;

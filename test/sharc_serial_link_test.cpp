@@ -962,7 +962,7 @@ void arm_paired_dma(Transport &transport, std::array<std::uint32_t, 2> words) {
   }
 }
 
-enum class TdmProbeMode : std::uint8_t { wire, direct_windows };
+enum class TdmProbeMode : std::uint8_t { wire, direct_windows, buffered };
 
 struct DacCalendarCapture {
   struct Sample {
@@ -1270,6 +1270,8 @@ struct FullSerialResult {
   std::uint32_t second_word_end{};
   unsigned local_transmits{};
   unsigned local_completions{};
+  std::array<unsigned, 2> buffered_completions{};
+  std::array<unsigned, 2> following_launches{};
   bool independent_stereo_deadline{};
   std::uint32_t longest_start{};
   std::uint32_t longest_slice{};
@@ -1303,6 +1305,34 @@ void record_pin_word(FullSerialResult &result,
   }
 }
 
+void stage_buffered(Transport &first,
+                    Transport &peer,
+                    const lead_a1::SharcApplicationIo::SerialPeer &callbacks,
+                    FullSerialResult &result,
+                    std::uint32_t limit) {
+  using Io = lead_a1::SharcApplicationIo;
+  const Io::WordPeer host{.owner = callbacks.owner,
+                          .mcasp_clock = callbacks.mcasp_clock,
+                          .mcasp_quiet = callbacks.mcasp_quiet};
+  const auto &mcasp = static_cast<FullSerialEndpoints *>(callbacks.owner)->host.mcasp;
+  const auto spans =
+      first.application.owner_spans(peer.application, host, limit, mcasp.buffered_tdm_word());
+  for (unsigned int owner = 0; owner < spans.size(); ++owner) {
+    const auto &span = spans[owner];
+    if (!span.buffered || span.transmit != 0) { continue; }
+    auto &io = owner == 0 ? first.application : peer.application;
+    while (io.can_continue_dma()) {
+      const auto event = io.next_local_event(span);
+      if (event.offset >= span.limit) { break; }
+      io.process_local_dma(event, owner);
+      if (event.buffered) { ++result.buffered_completions[owner]; }
+      if (event.kind == Io::LocalEvent::Kind::transmit && span.following_transmit == event.offset) {
+        ++result.following_launches[owner];
+      }
+    }
+  }
+}
+
 void stage_word(Transport &first,
                 Transport &peer,
                 const lead_a1::SharcApplicationIo::SerialPeer &callbacks,
@@ -1329,6 +1359,24 @@ void stage_word(Transport &first,
               io.next_local_event(span).offset == span.limit,
           "The TDM effect must retire once before publication");
   ++count;
+}
+
+void publish_slot(Transport &first,
+                  Transport &peer,
+                  const lead_a1::SharcApplicationIo::SerialPeer &callbacks,
+                  FullSerialResult &result,
+                  TdmProbeMode mode,
+                  SerialSlice slice) {
+  if (mode == TdmProbeMode::buffered) {
+    stage_buffered(first, peer, callbacks, result, slice.length);
+  } else {
+    stage_word(first, peer, callbacks, result);
+  }
+  first.application.advance_serial_with(peer.application, callbacks, slice.start);
+  if (mode != TdmProbeMode::buffered) {
+    require(!first.application.transmit_pending() && !peer.application.transmit_pending(),
+            "TDM publication must consume the staged words exactly once");
+  }
 }
 
 void advance_full_serial(Transport &first,
@@ -1368,7 +1416,7 @@ void advance_full_serial(Transport &first,
               "The serial owner treated a posted DSP write as a serial deadline");
       result.serial_independent_of_posted_write = true;
     }
-    const auto grouped = callbacks.word_transport
+    const auto grouped = mode == TdmProbeMode::direct_windows
                              ? first.application.advance_quiet_application_with(
                                    peer.application, callbacks, next - tick)
                              : 0U;
@@ -1380,10 +1428,7 @@ void advance_full_serial(Transport &first,
     result.first.now = result.peer.now = tick;
     first.application.advance(1);
     peer.application.advance(1);
-    stage_word(first, peer, callbacks, result);
-    first.application.advance_serial_with(peer.application, callbacks, tick);
-    require(!first.application.transmit_pending() && !peer.application.transmit_pending(),
-            "TDM publication must consume the staged words exactly once");
+    publish_slot(first, peer, callbacks, result, mode, {.start = tick, .length = stop - tick});
     record_pin_word(result, endpoints.host, tick);
     ++tick;
   }
@@ -1426,7 +1471,7 @@ FullSerialResult replay_full_serial(TdmProbeMode mode,
   constexpr std::uint32_t aclkx = 1U << 26;
   endpoints.host.mcasp.write(pin_function, aclkx);
   endpoints.host.mcasp.write(pin_direction, 0);
-  if (mode == TdmProbeMode::direct_windows) {
+  if (mode != TdmProbeMode::wire) {
     const auto clock = first.application.published_mcasp_clock();
     if (!clock) { throw std::runtime_error("Missing direct ACLKX phase at the ARM read"); }
     endpoints.host.mcasp.publish_aclkx_level(*clock);
@@ -1438,6 +1483,18 @@ FullSerialResult replay_full_serial(TdmProbeMode mode,
 void check_full_serial(unsigned int dac_phase) {
   const auto wire = replay_full_serial(TdmProbeMode::wire, {}, dac_phase);
   const auto words = replay_full_serial(TdmProbeMode::direct_windows, {}, dac_phase);
+  const auto buffered = replay_full_serial(TdmProbeMode::buffered, {}, dac_phase);
+  for (unsigned owner = 0; owner < 2; ++owner) {
+    require(buffered.buffered_completions[owner] != 0 && buffered.following_launches[owner] != 0,
+            "Both owners must process buffered inputs and launch the following slot");
+  }
+  compare_dma_grants(wire.first, buffered.first);
+  compare_dma_grants(wire.peer, buffered.peer);
+  require(wire.host_fifo == buffered.host_fifo &&
+              std::ranges::equal(wire.stereo.samples(), buffered.stereo.samples()) &&
+              wire.published_clock == buffered.published_clock &&
+              wire.mcasp_pin_input == buffered.mcasp_pin_input,
+          "Buffered TDM delivery changed the host FIFO, stereo output or clock observations");
   // The partial receive is local from the last TX refill through the
   // sample immediately preceding the second complete word.
   constexpr std::uint32_t refill = 5042;
