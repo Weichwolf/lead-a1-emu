@@ -128,7 +128,10 @@ The TDM schedule projects transmit starts and word completions from the
 configured timing and routes. Inside an active frame each SHARC can load
 its outgoing words and continue local DMA after the transmit start. At the
 shared deadline the link takes each staged word once and loads any remaining
-transmitter directly. Word completion bounds both owners.
+transmitter directly. Each receiver keeps a private copy of the peer and
+host inputs. It commits that word at its completion deadline before local
+DMA, then can stage the following transmit within the same frame. The
+next unknown input, interrupt or control change bounds local execution.
 The link records partial receive state when its cursor advances across the
 receive start. A register access observes that state at its issue time.
 Each receiver commits a complete word through its own DMA fabric.
