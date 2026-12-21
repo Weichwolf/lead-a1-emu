@@ -73,23 +73,29 @@ std::uint32_t SharcExecution::local_limit(const Interval &interval) const {
 bool SharcExecution::park(Work &work) {
   const auto &[core, transport, clocks, dma] = work.interval;
   const auto period = core.fixed_point_branch_cycles();
-  if (period == 0 || application_.instruction_pending() || application_.dai_low_p2_pending() ||
-      application_.sport_frame_pending(transport)) {
-    return false;
-  }
-  // The last branch issues before the event and completes after its refill.
-  const auto elapsed = (1 + (std::uint64_t{clocks} - 1) / period) * period;
+  if (period == 0) { return false; }
   const auto available =
       std::numeric_limits<std::uint64_t>::max() - core.state().progress.base_cycles;
-  if (elapsed > std::numeric_limits<std::uint32_t>::max() || wait_clocks_ > available ||
-      elapsed > available - wait_clocks_ ||
-      !application_.can_age_with_quiet_serial(static_cast<std::uint32_t>(elapsed))) {
-    return false;
+  auto deadline = clocks;
+  while (deadline > work.progress.elapsed && !application_.instruction_pending() &&
+         !application_.dai_low_p2_pending() && !application_.sport_frame_pending(transport)) {
+    // A branch issues before the event and can complete after its refill.
+    // Preserve this phase across consecutive private DMA completions.
+    const auto remaining = deadline - work.progress.elapsed;
+    const auto elapsed = (1 + (remaining - 1) / period) * period;
+    if (elapsed > std::numeric_limits<std::uint32_t>::max() - work.progress.elapsed ||
+        wait_clocks_ > available || elapsed > available - wait_clocks_ ||
+        !application_.can_age_with_quiet_serial(static_cast<std::uint32_t>(elapsed))) {
+      break;
+    }
+    startup_.age_application_foreground(static_cast<std::uint32_t>(elapsed));
+    wait_clocks_ += elapsed;
+    work.progress.elapsed += elapsed;
+    work.progress.parked = true;
+    if (!dma || work.progress.elapsed >= dma->clocks) { break; }
+    deadline = continue_dma(work);
   }
-  startup_.age_application_foreground(static_cast<std::uint32_t>(elapsed));
-  wait_clocks_ += elapsed;
-  work.progress = {.elapsed = elapsed, .parked = true};
-  return true;
+  return work.progress.parked;
 }
 
 void SharcExecution::retire_wait(sharc::Core &core) {
