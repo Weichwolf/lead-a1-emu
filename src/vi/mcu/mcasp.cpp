@@ -228,10 +228,21 @@ std::optional<std::uint32_t> Mcasp::begin_tdm_word(bool frame_start) {
   return tdm_.transmitting ? std::optional{tdm_.transmit_word} : std::nullopt;
 }
 
-std::optional<std::uint32_t> Mcasp::buffered_tdm_word() const noexcept {
-  if (!tdm_.active || tdm_.word_started || pending_ || serial_control_wait()) { return {}; }
-  if (!tdm_.transmitting || (tdm_active_mask & (1U << tdm_.slot)) == 0) { return 0; }
-  return current_.transmit_buffer;
+std::optional<std::uint32_t> Mcasp::buffered_tdm_word(unsigned ahead) const noexcept {
+  if (!tdm_.active || pending_ || serial_control_wait() || ahead >= tdm_slots - tdm_.slot ||
+      (ahead == 0 && tdm_.word_started)) {
+    return {};
+  }
+  if (!tdm_.transmitting || (tdm_active_mask & (1U << (tdm_.slot + ahead))) == 0) { return 0; }
+  // The eight active slots are contiguous. Only already queued words qualify.
+  const auto offset = ahead - static_cast<unsigned>(tdm_.word_started);
+  if (offset == 0) { return current_.transmit_buffer; }
+  if (!current_.transmit_buffer || offset > current_.transmit_level ||
+      (latched_control_ & transmit_serializer) == 0) {
+    return {};
+  }
+  return current_
+      .transmit_words[(current_.transmit_head + offset - 1) % current_.transmit_words.size()];
 }
 
 void Mcasp::complete_tdm_word(std::optional<std::uint32_t> received) {

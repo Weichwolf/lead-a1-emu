@@ -5,6 +5,7 @@
 #include "vi/dsp/board/sharc_dma_fabric.hpp"
 #include "vi/dsp/board/sharc_serial_timing.hpp"
 #include "vi/dsp/board/sharc_source_clock.hpp"
+#include "vi/dsp/board/sharc_word_exchange.hpp"
 #include "vi/dsp/memory/sharc_iop_bridge.hpp"
 #include "vi/dsp/memory/sharc_memory.hpp"
 #include "vi/dsp/memory/sharc_memory_bus.hpp"
@@ -67,6 +68,7 @@ public:
     void (*mcasp_word_finish)(void *, bool, std::optional<std::uint32_t>){};
     bool (*mcasp_quiet)(const void *){};
     bool (*mcasp_waiting_for_rise)(const void *){};
+    std::optional<std::uint32_t> (*buffered_host)(const void *, unsigned){};
   };
 
   static constexpr std::uint32_t low_iop_zero_words = 2;
@@ -123,7 +125,10 @@ public:
   [[nodiscard]] OwnerSpans owner_spans(const SharcApplicationIo &peer,
                                        WordPeer external,
                                        std::uint32_t limit,
-                                       std::optional<std::uint32_t> host_word = {}) const;
+                                       std::optional<std::uint32_t> host_word = {},
+                                       SharcWordExchange *exchange = nullptr) const;
+
+  [[nodiscard]] const SharcTdmWords &launched_words() const;
 
   [[nodiscard]] bool transmit_pending() const noexcept { return completed_slot_ || outgoing_; }
 
@@ -250,13 +255,18 @@ private:
                             const SharcApplicationIo &sender,
                             std::uint32_t stable,
                             std::optional<std::uint32_t> host) const;
+  void plan_exchange(SharcWordExchange &exchange,
+                     const OwnerSpans &spans,
+                     WordPeer external,
+                     std::uint32_t limit) const;
+  void complete_buffered(BufferedInput input);
   void latch_word(const SharcTdmWords &words, bool starts_frame);
   void begin_receive();
   void commit_word();
   void retire_word();
 
   struct PairedTdmFrame {
-    static constexpr std::uint32_t slots = 12;
+    static constexpr std::uint32_t slots = SharcWordExchange::slots;
     std::array<SharcSerialWordBoundary, slots> boundaries{};
     std::optional<std::uint32_t> dsp_to_mcasp;
     std::uint32_t mcasp_to_dsp{};
@@ -419,6 +429,9 @@ private:
   };
 
   std::optional<CompletedSlot> completed_slot_;
+  std::array<CompletedSlot, PairedTdmFrame::slots> subsequent_{};
+  unsigned buffered_head_{};
+  unsigned buffered_end_{};
   std::optional<Outgoing> outgoing_;
   std::optional<Incoming> incoming_;
   std::optional<PairedTdmFrame> paired_tdm_frame_;

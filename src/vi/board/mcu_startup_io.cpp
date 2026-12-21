@@ -1017,6 +1017,7 @@ std::uint64_t McuStartupIo::sharc_input_deadline(std::uint64_t before) const {
 SharcApplicationIo::OwnerSpans McuStartupIo::sharc_owner_spans(std::uint64_t before,
                                                                std::uint64_t peer) {
   SharcApplicationIo::OwnerSpans link{};
+  exchange_.reset();
   if (before < peer && word_serial_cursor_ && serial_cadence_ && *word_serial_cursor_ < peer &&
       !mcasp_service_due_) {
     // Include the DMA slot at the cursor. The first excluded slot can fall
@@ -1027,10 +1028,50 @@ SharcApplicationIo::OwnerSpans McuStartupIo::sharc_owner_spans(std::uint64_t bef
       link = first.application().owner_spans(second.application(),
                                              serial_peer(),
                                              static_cast<std::uint32_t>(projection),
-                                             mcasp1_.buffered_tdm_word());
+                                             mcasp1_.buffered_tdm_word(),
+                                             &exchange_);
     }
   }
   return link;
+}
+
+void McuStartupIo::close_absent_senders() noexcept {
+  if (exchange_.size() == 0) { return; }
+  for (unsigned index = 0; index < running_sharc_.size(); ++index) {
+    if (!running_sharc_[index]) { exchange_.close(index); }
+  }
+}
+
+namespace {
+struct OwnerTiming {
+  DspCadence cadence;
+  std::uint64_t start;
+  DspCadence serial;
+  std::uint64_t cursor;
+  std::uint64_t peer;
+};
+
+void extend_owner_dma(SharcExecution::Interval &interval,
+                      const SharcApplicationIo::OwnerSpan &link,
+                      SharcWordExchange *exchange,
+                      const OwnerTiming &timing) {
+  if (link.limit == 0) { return; }
+  auto serial = timing.serial;
+  const auto word =
+      timing.cursor + serial.advance(exchange != nullptr ? exchange->limit() : link.limit);
+  // A core issues before same-time DMA, but peer publication is exclusive.
+  const auto through = std::min(word, timing.peer - 1);
+  if (through < timing.start) { return; }
+  const auto clocks = 1 + timing.cadence.cycles_fitting(through - timing.start);
+  if (clocks > interval.clocks && std::in_range<std::uint32_t>(clocks)) {
+    interval.dma = {.cadence = timing.serial,
+                    .cursor = timing.cursor,
+                    .start = timing.start,
+                    .link = link,
+                    .clocks = static_cast<std::uint32_t>(clocks),
+                    .exchange = exchange};
+  }
+}
 }
 
 bool McuStartupIo::run_sharc_owners(std::uint64_t horizon,
@@ -1040,6 +1081,7 @@ bool McuStartupIo::run_sharc_owners(std::uint64_t horizon,
   const auto peer = sharc_peer_deadline(horizon + 1, true);
   const auto before = sharc_input_deadline(peer);
   const auto links = sharc_owner_spans(before, peer);
+  auto *exchange = exchange_.size() != 0 && !producer ? &exchange_ : nullptr;
   for (unsigned int index = 0; index < dsp_devices_.size(); ++index) {
     auto &dsp = dsp_devices_[index];
     const auto start = scheduler_.state().sources[first_sharc_event + index].next;
@@ -1052,34 +1094,29 @@ bool McuStartupIo::run_sharc_owners(std::uint64_t horizon,
     if (!std::in_range<std::uint32_t>(limit)) { continue; }
     SharcExecution::Interval interval{
         .core = dsps_->at(index), .transport = index, .clocks = static_cast<std::uint32_t>(limit)};
-    const auto &link = links.at(index);
-    if (link.limit != 0 && serial_cadence_ && word_serial_cursor_) {
-      auto serial = *serial_cadence_;
-      const auto word = *word_serial_cursor_ + serial.advance(link.limit);
-      // SRAM issue precedes a word at the same timestamp. A peer publication
-      // is exclusive even when it falls between consecutive serial slots.
-      const auto through = std::min(word, peer - 1);
-      if (through >= before) {
-        const auto clocks = 1 + cadence->cycles_fitting(through - *start);
-        if (clocks > limit && std::in_range<std::uint32_t>(clocks)) {
-          interval.dma = {.cadence = *serial_cadence_,
-                          .cursor = *word_serial_cursor_,
-                          .start = *start,
-                          .link = link,
-                          .clocks = static_cast<std::uint32_t>(clocks)};
-        }
-      }
+    if (serial_cadence_ && word_serial_cursor_) {
+      extend_owner_dma(interval,
+                       links.at(index),
+                       exchange,
+                       {.cadence = *cadence,
+                        .start = *start,
+                        .serial = *serial_cadence_,
+                        .cursor = *word_serial_cursor_,
+                        .peer = peer});
     }
+    if (exchange != nullptr && !interval.dma) { exchange->close(index); }
     if (dsp.start(interval)) {
       running_sharc_[index] =
           NativeWork{.dsp = &dsp, .transport = index, .start = *start, .cadence = *cadence};
     }
   }
+  close_absent_senders();
   if (overlap_arm && word_serial_cursor_ && sharc_owners_running()) { return true; }
   return finish_sharc_owners();
 } catch (...) {
 
   const auto cause = std::current_exception();
+  close_absent_senders();
   drain_sharc_owners();
   fault_ =
       McuIoFault{.operation = "SHARC owner publication", .access = {.size = 0}, .cause = cause};
@@ -1098,7 +1135,9 @@ bool McuStartupIo::finish_sharc_owners() {
     const auto work = std::exchange(running, {});
     if (!work) { continue; }
     try {
-      const auto [elapsed, parked, dma_events, transmits, completions] = work->dsp->finish();
+      const auto [elapsed, parked, dma_events, transmits, completions, exchanged] =
+          work->dsp->finish();
+      handoffs_.direct_words += exchanged;
       handoffs_.local_completions += completions;
       handoffs_.local_transmits += transmits;
       handoffs_.local_dma += dma_events;
@@ -1159,7 +1198,10 @@ SharcApplicationIo::WordPeer McuStartupIo::serial_peer() noexcept {
           .mcasp_word_start = start_mcasp_word,
           .mcasp_word_finish = finish_mcasp_word,
           .mcasp_quiet = mcasp_word_clock_quiet,
-          .mcasp_waiting_for_rise = mcasp_waiting_for_rise};
+          .mcasp_waiting_for_rise = mcasp_waiting_for_rise,
+          .buffered_host = [](const void *context, unsigned ahead) {
+            return static_cast<const McuStartupIo *>(context)->mcasp1_.buffered_tdm_word(ahead);
+          }};
 }
 
 void McuStartupIo::service_mcasp() {

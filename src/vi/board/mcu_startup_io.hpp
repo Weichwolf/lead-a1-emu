@@ -15,6 +15,7 @@
 #include "vi/board/spi_nor_link.hpp"
 #include "vi/board/spi_sharc_bus.hpp"
 #include "vi/dsp/board/sharc_application_io.hpp"
+#include "vi/dsp/board/sharc_word_exchange.hpp"
 #include "vi/dsp/execution.hpp"
 #include "vi/dsp/memory/sharc_memory_bus.hpp"
 #include "vi/mcu/aintc.hpp"
@@ -109,6 +110,7 @@ public:
     std::uint64_t local_dma{};
     std::uint64_t local_transmits{};
     std::uint64_t local_completions{};
+    std::uint64_t direct_words{};
     std::uint64_t native{};
     std::uint64_t arm_continued{};
     std::uint64_t gpio_turns{};
@@ -234,6 +236,7 @@ private:
   [[nodiscard]] SharcApplicationIo::OwnerSpans sharc_owner_spans(std::uint64_t before,
                                                                  std::uint64_t peer);
   [[nodiscard]] std::uint64_t sharc_input_deadline(std::uint64_t before) const;
+  void close_absent_senders() noexcept;
   [[nodiscard]] bool run_sharc_owners(std::uint64_t horizon,
                                       bool overlap_arm = false,
                                       std::optional<unsigned> producer = {});
@@ -351,6 +354,7 @@ private:
   bool spi_character_started_{};
   bool spi_schedule_pending_{true};
   SpiNorLink spi_nor_;
+  SharcWordExchange exchange_;
   std::array<SharcExecution, 2> dsp_devices_;
   std::array<std::optional<NativeWork>, 2> running_sharc_;
   std::array<DmaTrace, 2> dsp_dma_trace_;

@@ -248,6 +248,11 @@ void check_mcasp_tdm_dma(bool word_events) {
       const auto observed = word_events ? transfer_mcasp_word(device, word, slot == 0)
                                         : exchange_mcasp_word(device, pins, word, slot == 0);
       if (word_events && frame == 0 && slot == 0) {
+        require(device.buffered_tdm_word(1) == bus.outgoing[2], "Incorrect FIFO lookahead");
+        require(device.buffered_tdm_word(active_slots - 2) == bus.outgoing[active_slots - 1],
+                "Incorrect final active transmit word");
+        require(device.buffered_tdm_word(active_slots - 1) == 0, "Inactive slot leaked data");
+        require(!device.buffered_tdm_word(frame_slots - 1), "Lookahead crossed frame end");
         require(device.private_tdm_words() == frame_slots - 1,
                 "FIFO capacity should admit the rest of the frame");
       }

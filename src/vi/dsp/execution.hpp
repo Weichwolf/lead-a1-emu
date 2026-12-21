@@ -3,6 +3,7 @@
 
 #include "vi/board/audio_clock.hpp"
 #include "vi/dsp/board/sharc_application_io.hpp"
+#include "vi/dsp/board/sharc_word_exchange.hpp"
 #include "vi/dsp/board/sharc_worker.hpp"
 #include "vi/dsp/memory/sharc_memory.hpp"
 #include "vi/dsp/memory/sharc_memory_bus.hpp"
@@ -27,6 +28,8 @@ public:
     std::uint64_t start;
     SharcApplicationIo::OwnerSpan link;
     std::uint32_t clocks;
+    SharcWordExchange *exchange{};
+    unsigned received{};
   };
 
   struct Interval {
@@ -57,6 +60,7 @@ public:
     unsigned dma_events{};
     unsigned transmits{};
     unsigned completions{};
+    unsigned exchanged{};
   };
 
   [[nodiscard]] Retirement finish();
@@ -111,6 +115,8 @@ private:
   [[nodiscard]] std::uint32_t local_limit(const Interval &interval) const;
   [[nodiscard]] std::uint32_t continue_dma(Work &work);
   static void execute(void *context);
+  [[nodiscard]] bool transfer_word(Work &work, SharcApplicationIo::LocalEvent &event);
+  static void execute_interval(Work &work);
   void execute_effect(Effect &effect);
   std::optional<Work> work_;
   std::optional<SharcWorker> worker_;

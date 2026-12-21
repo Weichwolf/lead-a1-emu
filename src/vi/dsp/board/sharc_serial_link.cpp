@@ -2,6 +2,7 @@
 #include "vi/dsp/board/sharc_application_io.hpp"
 #include "vi/dsp/board/sharc_dma_fabric.hpp"
 #include "vi/dsp/board/sharc_serial_timing.hpp"
+#include "vi/dsp/board/sharc_word_exchange.hpp"
 #include "vi/dsp/memory/sharc_memory_bus.hpp"
 #include "vi/dsp/peripherals/sharc_control.hpp"
 #include "vi/dsp/peripherals/sharc_dai_data.hpp"
@@ -78,7 +79,12 @@ void SharcApplicationIo::latch_word(const SharcTdmWords &words, bool starts_fram
     throw std::logic_error("Buffered TDM input changed before publication");
   }
   incoming_ = completed_slot_->input;
-  completed_slot_.reset();
+  if (buffered_head_ < buffered_end_) {
+    completed_slot_ = subsequent_.at(buffered_head_++);
+  } else {
+    completed_slot_.reset();
+    buffered_head_ = buffered_end_ = 0;
+  }
 }
 
 void SharcApplicationIo::begin_receive() {
@@ -410,7 +416,8 @@ SharcApplicationIo::OwnerSpans
 SharcApplicationIo::owner_spans(const SharcApplicationIo &peer,
                                 WordPeer external,
                                 std::uint32_t limit,
-                                std::optional<std::uint32_t> host_word) const {
+                                std::optional<std::uint32_t> host_word,
+                                SharcWordExchange *exchange) const {
   const auto stable = stable_link_prefix(peer, external, limit);
   if (stable == 0) { return {}; }
   constexpr unsigned pcg_a = 0;
@@ -418,6 +425,15 @@ SharcApplicationIo::owner_spans(const SharcApplicationIo &peer,
                         ? std::min(stable, dac_half_plan_->next_half - dac_half_plan_->clock)
                         : quiet_frame_prefix(pcg_a, false, stable);
   const auto stereo = first_word_limit(Stream::stereo, half, stable);
+  // A prior interval may already own the next launch. Drain its immutable
+  // records before granting another frame segment.
+  const auto queued = [](const SharcApplicationIo &io) {
+    return io.completed_slot_ && (io.incoming_ || io.buffered_head_ != io.buffered_end_);
+  };
+  if (queued(*this) || queued(peer)) {
+    const auto prefix = quiet_tdm_word_prefix(quiet_dac_word_prefix(stable));
+    return {OwnerSpan{.limit = prefix}, OwnerSpan{.limit = prefix}};
+  }
   OwnerSpans spans{tdm_span(peer, external, stereo), tdm_span(peer, external, stable)};
   extend_buffered_slot(spans.front(), peer, stereo, {});
   if (host_word) { extend_buffered_slot(spans.back(), *this, stable, host_word); }
@@ -426,7 +442,43 @@ SharcApplicationIo::owner_spans(const SharcApplicationIo &peer,
     if (offset < spans.front().limit) { spans.front().stereo_completion = offset; }
   }
   if (half < spans.front().limit) { spans.front().stereo_start = half; }
+  if (exchange != nullptr && !completed_slot_ && !peer.completed_slot_ &&
+      !(incoming_ && (outgoing_ || peer.outgoing_))) {
+    auto stop = stereo;
+    if (!spans.front().stereo_start) { stop = std::min(stop, half); }
+    if (dac_half_plan_ && !completed_stereo_ && !spans.front().stereo_completion) {
+      stop = std::min(stop, dac_half_plan_->boundary.complete - dac_half_plan_->clock);
+    }
+    plan_exchange(*exchange, spans, external, stop);
+  }
   return spans;
+}
+
+void SharcApplicationIo::plan_exchange(SharcWordExchange &exchange,
+                                       const OwnerSpans &spans,
+                                       WordPeer external,
+                                       std::uint32_t limit) const {
+  if (!paired_tdm_frame_ || external.buffered_host == nullptr || !spans.front().completion ||
+      !spans.back().completion || spans.front().limit != spans.back().limit ||
+      spans.front().limit >= limit) {
+    return;
+  }
+  const auto &frame = *paired_tdm_frame_;
+  for (auto slot = frame.slot + 1; slot < PairedTdmFrame::slots; ++slot) {
+    const auto &word = frame.boundaries.at(slot);
+    const auto complete = word.complete - frame.clock;
+    if (complete >= limit) { break; }
+    const auto host = external.buffered_host(external.owner, slot - frame.slot);
+    if (!host) { break; }
+    const bool last = slot + 1 == PairedTdmFrame::slots;
+    const auto end = last ? frame.next_frame : frame.boundaries.at(slot + 1).complete;
+    const auto launch = last ? limit : frame.boundaries.at(slot + 1).transmit_start - frame.clock;
+    exchange.append({.launch = word.transmit_start - frame.clock,
+                     .complete = complete,
+                     .host = *host,
+                     .next_launch = launch < limit ? std::optional{launch} : std::nullopt},
+                    std::min(limit, end - frame.clock));
+  }
 }
 
 std::optional<SharcTdmWords> SharcApplicationIo::pending_transmit_words() const {
@@ -731,6 +783,28 @@ SharcApplicationIo::LocalEvent SharcApplicationIo::next_tdm_event(const OwnerSpa
   return event;
 }
 
+const SharcTdmWords &SharcApplicationIo::launched_words() const {
+  if (!outgoing_) { throw std::logic_error("Missing direct SHARC transmit words"); }
+  return outgoing_->peer;
+}
+
+void SharcApplicationIo::complete_buffered(BufferedInput input) {
+  if (!outgoing_ || (incoming_ && incoming_->state != Incoming::State::committed)) {
+    throw std::logic_error("Invalid buffered TDM slot");
+  }
+  const auto previous = incoming_;
+  incoming_ = {.peer = input.peer, .host = input.host};
+  commit_word();
+  const CompletedSlot slot{.output = *outgoing_, .input = *incoming_};
+  if (completed_slot_) {
+    subsequent_.at(buffered_end_++) = slot;
+  } else {
+    completed_slot_ = slot;
+  }
+  incoming_ = previous;
+  outgoing_.reset();
+}
+
 void SharcApplicationIo::process_local_dma(LocalEvent event, unsigned transport) {
   const auto offset = event.offset;
   if (!serial_dma_) { throw std::logic_error("SHARC DMA requires an active fabric"); }
@@ -756,14 +830,7 @@ void SharcApplicationIo::process_local_dma(LocalEvent event, unsigned transport)
     completed_stereo_ = sports_[dac_sport].advance_stereo32(dac_half_plan_->high, false);
   }
   if (event.buffered) {
-    if (incoming_ || !outgoing_ || completed_slot_) {
-      throw std::logic_error("Invalid buffered TDM slot");
-    }
-    incoming_ = {.peer = event.buffered->peer, .host = event.buffered->host};
-    commit_word();
-    completed_slot_ = {.output = *outgoing_, .input = *incoming_};
-    incoming_.reset();
-    outgoing_.reset();
+    complete_buffered(*event.buffered);
   } else if (event.kind == LocalEvent::Kind::completion) {
     commit_word();
   }

@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <exception>
 #include <limits>
+#include <optional>
 #include <sharc/core.hpp>
 #include <stdexcept>
 #include <utility>
@@ -145,12 +146,13 @@ bool SharcExecution::start(Interval interval) {
   if (interval.dma && (!application_.can_continue_dma() ||
                        (application_.instruction_pending() &&
                         !application_.local_dma_read(interval.core.state().registers.pc)))) {
+    if (interval.dma->exchange != nullptr) { interval.dma->exchange->close(interval.transport); }
     interval.dma.reset();
   }
   auto &owner = worker();
   auto &work = work_.emplace(Work{.owner = *this, .interval = interval});
   try {
-    if (park(work)) { return true; }
+    if ((!interval.dma || interval.dma->exchange == nullptr) && park(work)) { return true; }
     owner.submit({.context = &work, .execute = execute});
   } catch (...) {
     work_.reset();
@@ -227,12 +229,43 @@ void SharcExecution::execute_effect(Effect &effect) {
                     core.wake_delayed_idle(SharcStartup::spi_interrupt_source);
 }
 
+bool SharcExecution::transfer_word(Work &work, SharcApplicationIo::LocalEvent &event) {
+  if (!work.interval.dma) { throw std::logic_error("Missing SHARC transfer window"); }
+  auto &window = *work.interval.dma;
+  const auto offset = event.offset;
+  using Kind = SharcApplicationIo::LocalEvent::Kind;
+  const auto owner = work.interval.transport;
+  auto *exchange = window.exchange;
+  const auto *step = exchange != nullptr && window.received < exchange->size()
+                         ? &exchange->step(window.received)
+                         : nullptr;
+  if (offset >= window.link.limit) {
+    if (step == nullptr || offset != step->complete) { return false; }
+    const auto words = exchange->receive({.receiver = owner, .index = window.received});
+    if (!words) { return false; }
+    event.kind = Kind::completion;
+    event.buffered = {.peer = *words,
+                      .host = owner == 1 ? std::optional{step->host} : std::nullopt};
+    ++window.received;
+    ++work.progress.exchanged;
+    window.link = {.limit = window.received < exchange->size()
+                                ? exchange->step(window.received).complete
+                                : exchange->limit(),
+                   .following_transmit = step->next_launch};
+  }
+  application_.process_local_dma(event, owner);
+  if (step != nullptr && event.kind == Kind::transmit && offset == step->launch) {
+    exchange->send(owner, application_.launched_words(), window.received);
+  }
+  return true;
+}
+
 std::uint32_t SharcExecution::continue_dma(Work &work) {
   if (!work.interval.dma || !cadence_) { throw std::logic_error("Missing SHARC DMA interval"); }
-  const auto &window = *work.interval.dma;
+  auto &window = *work.interval.dma;
   const auto elapsed = work.progress.elapsed;
   while (elapsed < window.clocks && application_.can_continue_dma()) {
-    const auto event = application_.next_local_event(window.link);
+    auto event = application_.next_local_event(window.link);
     const auto offset = event.offset;
     auto serial = window.cadence;
     const auto timestamp = window.cursor + serial.advance(offset);
@@ -243,8 +276,7 @@ std::uint32_t SharcExecution::continue_dma(Work &work) {
     if (elapsed < through) {
       return static_cast<std::uint32_t>(std::min<std::uint64_t>(through, window.clocks));
     }
-    if (offset >= window.link.limit) { break; }
-    application_.process_local_dma(event, work.interval.transport);
+    if (!transfer_word(work, event)) { break; }
     using Kind = SharcApplicationIo::LocalEvent::Kind;
     work.progress.transmits += static_cast<unsigned>(event.kind == Kind::transmit);
     work.progress.completions += static_cast<unsigned>(event.kind == Kind::completion);
@@ -259,6 +291,18 @@ std::uint32_t SharcExecution::continue_dma(Work &work) {
 
 void SharcExecution::execute(void *context) {
   auto &work = *static_cast<Work *>(context);
+  const auto &dma = work.interval.dma;
+  auto *exchange = dma ? dma->exchange : nullptr;
+  try {
+    execute_interval(work);
+  } catch (...) {
+    if (exchange != nullptr) { exchange->close(work.interval.transport); }
+    throw;
+  }
+  if (exchange != nullptr) { exchange->close(work.interval.transport); }
+}
+
+void SharcExecution::execute_interval(Work &work) {
   auto &owner = work.owner;
   auto &interval = work.interval;
   auto &core = interval.core;
