@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <future>
 #include <llvm/ADT/StringRef.h>
 #include <llvm/Analysis/CGSCCPassManager.h>
@@ -17,6 +18,7 @@
 #include <llvm/ExecutionEngine/Orc/IRCompileLayer.h>
 #include <llvm/ExecutionEngine/Orc/JITTargetMachineBuilder.h>
 #include <llvm/ExecutionEngine/Orc/LLJIT.h>
+#include <llvm/ExecutionEngine/Orc/ThreadSafeModule.h>
 #include <llvm/IR/Function.h>
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Module.h>
@@ -175,24 +177,61 @@ private:
     return true;
   }
 
-  std::unique_ptr<llvm::MemoryBuffer> compile_bounded(llvm::Module &module) {
-    if (!bounded_compiler_) { bounded_compiler_ = configure_bounded_darwin_compiler(target_); }
-    // LLVM scalar evolution recurses through nested loop PHIs. Give cold
-    // compilation a dedicated stack, independent of the DSP owner stack.
-    constexpr unsigned int stack_bytes = 8U << 20U;
-    std::packaged_task<std::unique_ptr<llvm::MemoryBuffer>()> compile(
-        [&] { return unwrap((*bounded_compiler_)(module)); });
-    auto result = compile.get_future();
-    llvm::thread compiler(std::optional{stack_bytes}, [&] { compile(); });
-    compiler.join();
-    return result.get();
+  // Large Mach-O units have independent LLVM contexts and target machines.
+  // The owner alone publishes objects to the cache and the linker.
+  struct Pending {
+    std::string name;
+    std::future<std::unique_ptr<llvm::MemoryBuffer>> result;
+    llvm::thread worker;
+
+    Pending(std::string_view symbol,
+            llvm::orc::ThreadSafeModule module,
+            llvm::orc::JITTargetMachineBuilder target)
+        : name(symbol) {
+      std::packaged_task<std::unique_ptr<llvm::MemoryBuffer>()> compile(
+          [unit = std::move(module), target = std::move(target)]() mutable {
+            return unit.withModuleDo([&](llvm::Module &ir) {
+              auto machine = unwrap(target.createTargetMachine());
+              optimize(ir, *machine, true);
+              auto compiler = configure_bounded_darwin_compiler(target);
+              return unwrap((*compiler)(ir));
+            });
+          });
+      result = compile.get_future();
+      // LLVM scalar evolution recurses through nested loop PHIs.
+      constexpr unsigned int stack_bytes = 8U << 20U;
+      worker = llvm::thread(std::optional{stack_bytes}, std::move(compile));
+    }
+
+    Pending(const Pending &) = delete;
+    Pending &operator=(const Pending &) = delete;
+    Pending(Pending &&) = delete;
+    Pending &operator=(Pending &&) = delete;
+
+    ~Pending() { worker.join(); }
+  };
+
+  void publish(std::string_view name,
+               std::string_view pipeline,
+               std::unique_ptr<llvm::MemoryBuffer> object) {
+    compiled_objects.fetch_add(1, std::memory_order_relaxed);
+    const auto &cache = detail::native_object_cache(detail::NativeObjectCore::sharc);
+    if (cache.enabled()) { cache_batch_.add(key(name, pipeline), *object); }
+    check(jit_->addObjectFile(std::move(object)));
+    detail::release_compiler_heap();
+  }
+
+  void collect() {
+    auto &unit = pending_.front();
+    publish(unit.name, bounded_darwin_pipeline, unit.result.get());
+    pending_.pop_front();
   }
 
   static void emit(void *owner, std::string_view name, std::span<const std::byte> bitcode) {
     auto &self = *static_cast<SharcObjects *>(owner);
-    llvm::LLVMContext context;
+    auto context = std::make_unique<llvm::LLVMContext>();
     const llvm::StringRef bytes(reinterpret_cast<const char *>(bitcode.data()), bitcode.size());
-    auto module = unwrap(llvm::parseBitcodeFile(llvm::MemoryBufferRef(bytes, name), context));
+    auto module = unwrap(llvm::parseBitcodeFile(llvm::MemoryBufferRef(bytes, name), *context));
     module->setDataLayout(self.jit_->getDataLayout());
     module->setTargetTriple(self.jit_->getTargetTriple().str());
     const auto *entry = module->getFunction(name);
@@ -206,22 +245,23 @@ private:
     constexpr std::size_t bounded_block_count = 1'024;
     const bool bounded = self.darwin_aarch64_ && (bitcode.size() >= bounded_bitcode_bytes ||
                                                   entry->size() >= bounded_block_count);
-    optimize(*module, *self.machine_, self.use_scalar_pipeline_ || bounded);
-    auto &compile = self.jit_->getIRCompileLayer().getCompiler();
-    auto object = bounded ? self.compile_bounded(*module) : unwrap(compile(*module));
-    compiled_objects.fetch_add(1, std::memory_order_relaxed);
-    const auto &cache = detail::native_object_cache(detail::NativeObjectCore::sharc);
-    if (cache.enabled()) {
-      auto pipeline = self.use_scalar_pipeline_ ? scalar_pipeline : optimized_pipeline;
-      if (bounded) { pipeline = bounded_darwin_pipeline; }
-      self.cache_batch_.add(self.key(name, pipeline), *object);
+    if (bounded) {
+      constexpr std::size_t parallel_units = 2;
+      if (self.pending_.size() == parallel_units) { self.collect(); }
+      self.pending_.emplace_back(
+          name, llvm::orc::ThreadSafeModule(std::move(module), std::move(context)), self.target_);
+      return;
     }
-    check(self.jit_->addObjectFile(std::move(object)));
-    detail::release_compiler_heap();
+    optimize(*module, *self.machine_, self.use_scalar_pipeline_);
+    auto &compile = self.jit_->getIRCompileLayer().getCompiler();
+    self.publish(name,
+                 self.use_scalar_pipeline_ ? scalar_pipeline : optimized_pipeline,
+                 unwrap(compile(*module)));
   }
 
   static sharc::NativeSymbols finish(void *owner, std::span<const std::string> exports) {
     auto &self = *static_cast<SharcObjects *>(owner);
+    while (!self.pending_.empty()) { self.collect(); }
     self.cache_batch_.publish();
     std::vector<sharc::NativeSymbol> symbols;
     symbols.reserve(exports.size());
@@ -237,7 +277,7 @@ private:
   const bool use_scalar_pipeline_{uses_scalar_pipeline(target_.getTargetTriple())};
   const bool darwin_aarch64_{target_.getTargetTriple().isMacOSX() &&
                              target_.getTargetTriple().isAArch64()};
-  std::unique_ptr<llvm::orc::TMOwningSimpleCompiler> bounded_compiler_;
+  std::deque<Pending> pending_;
   std::unique_ptr<llvm::TargetMachine> machine_{unwrap(target_.createTargetMachine())};
   // Dispatch dependent Mach-O objects off the SHARC owner's stack. The
   // single materialization worker queues further dependencies during linking.
