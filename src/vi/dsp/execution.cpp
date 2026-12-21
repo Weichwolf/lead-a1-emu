@@ -340,6 +340,7 @@ void SharcExecution::execute_interval(Work &work) {
   auto &elapsed = work.progress.elapsed;
   const auto flags = core.flag_outputs();
   PendingDma pending;
+  bool control_pending{};
   auto deadline = elapsed + interval.clocks;
   while (interval.clocks != 0) {
     if (owner.application_.waiting_read_at(core.state().registers.pc) &&
@@ -348,8 +349,12 @@ void SharcExecution::execute_interval(Work &work) {
       elapsed += interval.clocks;
       return;
     }
-    const auto progress = owner.startup_.execute_private_interval(
-        core, {.transport = interval.transport, .cycles = interval.clocks});
+    const auto progress =
+        owner.startup_.execute_private_interval(core,
+                                                {.transport = interval.transport,
+                                                 .cycles = interval.clocks,
+                                                 .control_pending = control_pending});
+    control_pending = progress.control_pending;
     // Progress by the other DSP cannot clear this owner boundary.
     owner.needs_effect_ = progress.needs_effect;
     if (progress.clocks == 0) { return; }

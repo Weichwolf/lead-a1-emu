@@ -493,6 +493,39 @@ struct SharcOwnerFixture {
     }
   }
 
+  static void verify_local_control_resume() {
+    McuStartupIo board(PllResetCause::power_on);
+    std::array<sharc::Core, 2> cores;
+    board.bind_dsps(cores);
+    auto image = program(words);
+    auto &dsp = board.dsp_devices_.front();
+    dsp.application().add_layout(image.variants.front().layout, 1);
+    constexpr auto control_pc = entry + 2;
+    image.variants.front().owner_boundaries = {control_pc, iop_pc};
+    const auto native = sharc::Core::compile(image, {.callbacks = {}, .owner_io_boundaries = true});
+    bind(board, native, words);
+    couple(board);
+    auto &startup = dsp.startup();
+    startup.sport_entry_ = entry;
+    auto &core = cores.front();
+    SharcStartup::Window window{.transport = 0, .cycles = prefix_clocks};
+    const auto prefix = startup.execute_private_interval(core, window);
+    require(prefix.instructions == 1 && prefix.control_pending && !prefix.needs_effect &&
+                core.state().registers.pc == control_pc,
+            "The local control boundary was lost after the SRAM load");
+    window.control_pending = prefix.control_pending;
+    const auto control = startup.execute_private_interval(core, window);
+    require(control.instructions == 1 && !control.control_pending && !control.needs_effect &&
+                core.state().registers.pc == control_pc + 1,
+            "The local control publication crossed the following store");
+    window.control_pending = control.control_pending;
+    const auto store = startup.execute_private_interval(core, window);
+    require(store.instructions == 1 && !store.control_pending && store.needs_effect &&
+                core.state().registers.pc == iop_pc &&
+                dsp.memory().read({.address = ram + 1}) == first_word,
+            "The mapped read must remain a shared boundary after the store");
+  }
+
   static void verify_masked_interrupt_window() {
     McuStartupIo board(PllResetCause::power_on);
     std::array<sharc::Core, 2> cores;
@@ -773,6 +806,7 @@ int main() try {
   lead_a1::SharcOwnerFixture::verify_shaper_write_guard();
   lead_a1::SharcOwnerFixture::verify_wait_boundaries();
   lead_a1::SharcOwnerFixture::verify_sram_paths();
+  lead_a1::SharcOwnerFixture::verify_local_control_resume();
   lead_a1::SharcOwnerFixture::verify_masked_interrupt_window();
   lead_a1::SharcOwnerFixture::verify_sampled_requests_during_owner_window();
   lead_a1::SharcOwnerFixture::verify_installed_wait();

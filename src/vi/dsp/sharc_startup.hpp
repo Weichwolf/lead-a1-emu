@@ -35,6 +35,7 @@ public:
     unsigned int transport;
     std::uint64_t cycles;
     bool delivered_read_response{};
+    bool control_pending{};
   };
 
   enum class ReadDelivery : std::uint8_t { deferred, waiting, ready };
@@ -51,6 +52,7 @@ public:
     std::uint32_t ram_packets{};
     bool preserves_dma_schedule{};
     bool needs_effect{};
+    bool control_pending{};
   };
 
   [[nodiscard]] ApplicationProgress run_native_until(sharc::Core &core, Window grant);
@@ -118,7 +120,8 @@ private:
   };
 
   void bind_word(InstructionWord word);
-  [[nodiscard]] sharc::RunResult run_effect(sharc::Core &core, std::uint64_t interval);
+  [[nodiscard]] sharc::RunResult
+  run_effect(sharc::Core &core, std::uint64_t interval, bool control_pending);
   void begin_clock_access();
   [[nodiscard]] bool prepare_ram_access(std::uint32_t address);
   void check_bound_data_width(SharcAccess access) const;

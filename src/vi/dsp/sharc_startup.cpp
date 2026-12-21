@@ -1225,7 +1225,8 @@ SharcStartup::ApplicationProgress SharcStartup::execute_private_interval(sharc::
   // The vector transfer uses the owner's installed image and SRAM. Its
   // successor rebinds the handler inside this same publication interval.
   const bool vector_entry = sport_entry_ != 0 && pc == sport_vectors.at(grant.transport).first;
-  if (!vector_entry && !check_interrupt && !section_transfer(pc, grant.transport)) {
+  if (!grant.control_pending && !vector_entry && !check_interrupt &&
+      !section_transfer(pc, grant.transport)) {
     auto progress = run_native_until(core, grant);
     if (progress.clocks != 0) {
       age_application_foreground(progress.clocks);
@@ -1235,10 +1236,17 @@ SharcStartup::ApplicationProgress SharcStartup::execute_private_interval(sharc::
           (!application_.timed_instruction(core.state().registers.pc) ||
            application_.local_dma_read(core.state().registers.pc))) {
         progress.needs_effect = false;
+        // Only a control fence in the same installed image can be reused.
+        // Section changes and local reads need their own admission.
+        const auto next = core.state().registers.pc;
+        progress.control_pending = sport_entry_ != 0 && !application_.local_dma_read(next) &&
+                                   !section_transfer(next, grant.transport) &&
+                                   next != sport_vectors.at(grant.transport).first;
       }
       return progress;
     }
     if (!progress.needs_effect) { return progress; }
+    grant.control_pending = true;
   } else {
     prepare_at_pc(core, grant.transport);
   }
@@ -1326,7 +1334,8 @@ void SharcStartup::age_application_foreground(std::uint32_t clocks) {
   clock_.advance({.core_cycles = clocks});
 }
 
-sharc::RunResult SharcStartup::run_effect(sharc::Core &core, std::uint64_t interval) {
+sharc::RunResult
+SharcStartup::run_effect(sharc::Core &core, std::uint64_t interval, bool control_pending) {
   const auto pc = core.state().registers.pc;
   if (stage_ == Stage::finalizer_irq && pc == spi_interrupt.vector) {
     // The uploaded RTI publishes the captured foreground continuation.
@@ -1339,8 +1348,11 @@ sharc::RunResult SharcStartup::run_effect(sharc::Core &core, std::uint64_t inter
   }
   effect_start_ = now;
   effect_core_ = &core;
-  if (stage_ != Stage::finalizer_irq &&
-      (stage_ != Stage::application || !application_.timed_instruction(pc))) {
+  constexpr std::uint64_t control_issue = 1;
+  if (control_pending) {
+    interval = std::min(interval, control_issue);
+  } else if (stage_ != Stage::finalizer_irq &&
+             (stage_ != Stage::application || !application_.timed_instruction(pc))) {
     RamPacket packet{.core = core, .packet = {}};
     if (stage_ == Stage::boot || stage_ == Stage::loader) { ram_packet_ = &packet; }
     const auto native =
@@ -1356,7 +1368,6 @@ sharc::RunResult SharcStartup::run_effect(sharc::Core &core, std::uint64_t inter
     }
     // The current instruction is a control publication. Admit the effect
     // before allowing another native interval to observe the new controls.
-    constexpr std::uint64_t control_issue = 1;
     interval = std::min(interval, control_issue);
   }
   const auto result = core.run_until(now + interval);
@@ -1393,7 +1404,7 @@ std::uint64_t SharcStartup::advance(sharc::Core &core, Window window) try {
   memory_.begin_instruction();
   if (stage_ >= Stage::finalizer) { control_.begin_core_instruction(); }
   const auto limit = std::max(std::uint64_t{1}, window.cycles / arm_cycles_per_dsp_cycle);
-  const auto result = run_effect(core, limit);
+  const auto result = run_effect(core, limit, window.control_pending);
   if (result.has_fault || result.progress.instructions == 0) {
     fail_execution(transport, core.state(), result.fault.detail, device_fault_);
   }
