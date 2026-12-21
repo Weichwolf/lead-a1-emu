@@ -47,13 +47,13 @@ public:
     auto &lane = lanes_.at(sender);
     lane.words.at(index) = words;
     const auto previous = lane.progress.exchange(index + 1, std::memory_order_release);
-    if ((previous & waiting) != 0) { lane.progress.notify_one(); }
+    if ((previous & waiting) != 0) { SharcWait::wake(lane.progress); }
   }
 
   void close(unsigned sender) noexcept {
     auto &progress = lanes_[sender].progress;
     const auto previous = progress.fetch_or(closed, std::memory_order_release);
-    if ((previous & waiting) != 0) { progress.notify_one(); }
+    if ((previous & waiting) != 0) { SharcWait::wake(progress); }
   }
 
   struct Request {
@@ -74,7 +74,7 @@ public:
       if (lane.progress.compare_exchange_strong(progress, parked, std::memory_order_relaxed)) {
         const auto start =
             wait != nullptr ? SharcWait::Clock::now() : SharcWait::Clock::time_point{};
-        lane.progress.wait(parked, std::memory_order_acquire);
+        SharcWait::park(lane.progress, parked);
         if (wait != nullptr) { wait->record(start); }
       }
     }
@@ -86,7 +86,7 @@ private:
   static constexpr unsigned waiting = 1U << 30;
 
   struct Lane {
-    std::atomic<unsigned> progress;
+    std::atomic<std::uint32_t> progress;
     std::array<SharcTdmWords, slots> words{};
   };
 

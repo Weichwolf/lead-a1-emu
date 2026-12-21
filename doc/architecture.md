@@ -89,11 +89,11 @@ Blofeld's DSP native loop and `Coupling` are the runtime reference. The caller
 admits work through the exclusive published peer boundary and delivers changed
 effects with their timestamps. Each SHARC execution owner publishes its
 private progress separately. A single atomic word coordinates ownership
-and waiter registration. A publication wakes a registered waiter. On macOS
-14.4 and later the thread waits directly on the ownership word. An acquire
-load checks the published state after each wake. Each direction of the
-SHARC word exchange registers its reader against the published word count.
-A send or close wakes that reader only if it registered before publication.
+and waiter registration. Each direction of the SHARC word exchange
+registers its reader against the published word count. A send or close
+wakes that reader only if it registered before publication. On macOS
+14.4 and later the workers wait directly on the ownership word or the
+peer's published count. An acquire load checks the state after each wake.
 
 A certified wait keeps its branch phase across private DMA completions
 and ends at an interrupt or externally visible deadline.
