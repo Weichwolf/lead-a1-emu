@@ -23,6 +23,7 @@
 #include <llvm/IR/Module.h>
 #include <llvm/IR/PassManager.h>
 #include <llvm/Object/ObjectFile.h>
+#include <llvm/Object/SymbolSize.h>
 #include <llvm/Object/SymbolicFile.h>
 #include <llvm/Passes/OptimizationLevel.h>
 #include <llvm/Passes/PassBuilder.h>
@@ -41,6 +42,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -60,6 +62,28 @@ std::atomic<std::uint64_t> compiled_objects{};
 
 constexpr std::string_view optimized_pipeline = "sharc-exact-streamed-o3-v1";
 constexpr std::string_view scalar_pipeline = "sharc-exact-streamed-scalar-v1";
+constexpr std::string_view linux_large_pipeline = "sharc-exact-linux-scalar-ir-less-v1";
+// Larger Linux bodies benefit from register allocation before linking.
+constexpr std::size_t linux_large_body_bytes = std::size_t{1} << 20U;
+
+bool large_native_body(const llvm::MemoryBuffer &buffer, llvm::StringRef expected) {
+  if (buffer.getBufferSize() < linux_large_body_bytes) { return false; }
+  auto object = llvm::object::ObjectFile::createObjectFile(buffer.getMemBufferRef());
+  if (!object) {
+    llvm::consumeError(object.takeError());
+    return false;
+  }
+  for (const auto &[symbol, size] : llvm::object::computeSymbolSizes(**object)) {
+    auto name = symbol.getName();
+    if (!name) {
+      llvm::consumeError(name.takeError());
+      return false;
+    }
+    if (*name == expected) { return size >= linux_large_body_bytes; }
+  }
+  return false;
+}
+
 constexpr std::string_view bounded_darwin_pipeline = "sharc-exact-streamed-darwin-scalar-less-v1";
 
 bool uses_scalar_pipeline(const llvm::Triple &target) {
@@ -154,7 +178,8 @@ private:
     auto &self = *static_cast<SharcObjects *>(owner);
     const auto &cache = detail::native_object_cache(detail::NativeObjectCore::sharc);
     if (!cache.enabled()) { return false; }
-    return self.reuse_cached(cache, name, optimized_pipeline) ||
+    return (self.use_scalar_pipeline_ && self.reuse_cached(cache, name, linux_large_pipeline)) ||
+           self.reuse_cached(cache, name, optimized_pipeline) ||
            (self.darwin_aarch64_ && self.reuse_cached(cache, name, bounded_darwin_pipeline)) ||
            (self.use_scalar_pipeline_ && self.reuse_cached(cache, name, scalar_pipeline));
   }
@@ -165,6 +190,11 @@ private:
     auto object = cache.load(key(name, pipeline));
     if (!object ||
         !has_text_export(*object, target_.getTargetTriple().getArch(), jit_->mangle(name))) {
+      return false;
+    }
+    if (pipeline == scalar_pipeline &&
+        large_native_body(*object, jit_->mangle(std::string(name) + ".unit"))) {
+      linux_large_units_.emplace(name);
       return false;
     }
     if (auto error = jit_->addObjectFile(std::move(object))) {
@@ -188,6 +218,15 @@ private:
     return [this](std::string_view name, std::unique_ptr<llvm::MemoryBuffer> object) {
       publish(name, bounded_darwin_pipeline, std::move(object));
     };
+  }
+
+  void publish_linux_large(std::string_view name, llvm::Module &module) {
+    auto target = target_;
+    target.setCodeGenOptLevel(llvm::CodeGenOptLevel::Less);
+    auto machine = unwrap(target.createTargetMachine());
+    optimize(module, *machine, true);
+    llvm::orc::TMOwningSimpleCompiler compiler(std::move(machine));
+    publish(name, linux_large_pipeline, unwrap(compiler(module)));
   }
 
   static void emit(void *owner, std::string_view name, std::span<const std::byte> bitcode) {
@@ -223,11 +262,26 @@ private:
           self.publisher());
       return;
     }
+    if (self.use_scalar_pipeline_ && self.linux_large_units_.erase(std::string(name)) != 0) {
+      self.publish_linux_large(name, *module);
+      return;
+    }
     optimize(*module, *self.machine_, self.use_scalar_pipeline_);
     auto &compile = self.jit_->getIRCompileLayer().getCompiler();
-    self.publish(name,
-                 self.use_scalar_pipeline_ ? scalar_pipeline : optimized_pipeline,
-                 unwrap(compile(*module)));
+    auto object = unwrap(compile(*module));
+    if (self.use_scalar_pipeline_ &&
+        large_native_body(*object, self.jit_->mangle(std::string(name) + ".unit"))) {
+      // Rebuild from the input because native emission can rewrite the IR.
+      llvm::LLVMContext original_context;
+      auto original =
+          unwrap(llvm::parseBitcodeFile(llvm::MemoryBufferRef(bytes, name), original_context));
+      original->setDataLayout(self.jit_->getDataLayout());
+      original->setTargetTriple(self.jit_->getTargetTriple().str());
+      self.publish_linux_large(name, *original);
+      return;
+    }
+    self.publish(
+        name, self.use_scalar_pipeline_ ? scalar_pipeline : optimized_pipeline, std::move(object));
   }
 
   static sharc::NativeSymbols finish(void *owner, std::span<const std::string> exports) {
@@ -248,6 +302,7 @@ private:
   const bool use_scalar_pipeline_{uses_scalar_pipeline(target_.getTargetTriple())};
   const bool darwin_aarch64_{target_.getTargetTriple().isMacOSX() &&
                              target_.getTargetTriple().isAArch64()};
+  std::unordered_set<std::string> linux_large_units_;
   detail::NativeCompilation pending_;
   std::unique_ptr<llvm::TargetMachine> machine_{unwrap(target_.createTargetMachine())};
   // Dispatch dependent Mach-O objects off the SHARC owner's stack. The
