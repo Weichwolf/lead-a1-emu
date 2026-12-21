@@ -143,6 +143,9 @@ publication bounds this interval because the PRUs share ARM RAM with
 EDMA. Timer and UART reads keep the current ARM interval when a controller
 sets its deadline. The ARM owns the panel selector and sampled rows.
 Panel reads and writes commit in program order inside the native interval.
+SPI register writes and CS3 commands stay with the ARM until transfer.
+GPIO routing changes synchronize at issue. Interrupt controller accesses
+retire locally until an IRQ or FIQ output changes.
 Shared accesses synchronize through their issue time.
 Validate PCM and publication order with the original replay. [Blofeld owner loop](https://github.com/Weichwolf/blofeld-emu/blob/92f699f27aabe1c1b034c7702e7319c12d699e62/src/vi/dsp/execute.cpp#L127-L222) · [Blofeld peer publication](https://github.com/Weichwolf/blofeld-emu/blob/92f699f27aabe1c1b034c7702e7319c12d699e62/src/vi/io/coupling.cpp#L302-L348)
 
@@ -283,9 +286,9 @@ once in `arm_continued`. This measures scheduling opportunities. Host CPU
 overlap requires a thread profile.
 
 When ARM waits for a SHARC readiness bit, the core offers complete loop
-iterations with a RAM comparison byte. The VM bounds the selected producer
-by the next input or link event and accepts only reads preceding its next
-possible status change. The other SHARC advances through the final read so
+iterations with a RAM comparison byte. The selected DSP can process private DMA
+until its next external input. The VM accepts only reads preceding the
+next possible status change. The other SHARC advances through the final read so
 the ARM receives the complete GPIO halfword. The first possible matching
 read executes normally.
 
