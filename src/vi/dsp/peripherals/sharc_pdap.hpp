@@ -62,7 +62,7 @@ public:
   // history fail atomically; inactive ports cannot create received words.
   void observe(SharcPdapPort port, SharcPdapInput input);
   // One eight-bit DAI acquisition with HOLD inactive at the board deadline.
-  void receive_dai_byte(std::uint8_t value);
+  void receive_dai_word(std::uint32_t value);
   // Actual elapsed core clocks for the documented two-clock disable flush.
   void advance_cclk(std::uint32_t clocks);
   // Owner supplies completed selected input-clock periods, never guessed Hz.

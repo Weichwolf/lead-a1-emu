@@ -171,7 +171,7 @@ public:
   [[nodiscard]] std::uint32_t advance_quiet_application_with(SharcApplicationIo &peer,
                                                              SerialPeer external,
                                                              std::uint32_t limit);
-  void receive_cs3_byte(std::uint8_t byte);
+  void receive_cs3_word(std::uint32_t word);
   [[nodiscard]] bool dai_low_p2_pending() const;
   [[nodiscard]] bool sport_frame_pending(unsigned int transport) const;
   [[nodiscard]] bool instruction_pending() const;

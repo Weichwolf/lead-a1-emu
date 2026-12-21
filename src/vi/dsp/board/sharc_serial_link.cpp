@@ -155,8 +155,8 @@ void SharcApplicationIo::route_sport_outputs() {
   }
 }
 
-void SharcApplicationIo::receive_cs3_byte(std::uint8_t byte) {
-  if (memory_.active()) { throw std::logic_error("CS3 byte during a SHARC transaction"); }
+void SharcApplicationIo::receive_cs3_word(std::uint32_t word) {
+  if (memory_.active()) { throw std::logic_error("CS3 word during a SHARC transaction"); }
   // CS3 shares the DAI buffer enables. The word transport advances SPORT
   // control latches without routing the intermediate serial pin samples.
   route_sport_outputs();
@@ -175,9 +175,9 @@ void SharcApplicationIo::receive_cs3_byte(std::uint8_t byte) {
   constexpr SharcDaiTimingTap pdap_input{.word = 2, .field = 3};
   if (!dai_clock_.routes_from(pdap_input, pb11_clock) ||
       !dai_frame_.routes_from(pdap_input, pb12_hold)) {
-    throw std::runtime_error("The live PDAP routes do not select CS3 byte acquisition");
+    throw std::runtime_error("The live PDAP routes do not select CS3 word acquisition");
   }
-  pdap_.receive_dai_byte(byte);
+  pdap_.receive_dai_word(word);
 }
 
 void SharcApplicationIo::require_dac_word_route() const {

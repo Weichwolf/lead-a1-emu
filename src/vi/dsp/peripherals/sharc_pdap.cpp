@@ -151,21 +151,26 @@ void SharcPdap::observe(SharcPdapPort port, SharcPdapInput input) {
   current_ = next;
 }
 
-void SharcPdap::receive_dai_byte(std::uint8_t value) {
+void SharcPdap::receive_dai_word(std::uint32_t value) {
   idle();
   require_clock();
   auto next = current_;
   if (!detail::pdap_active(next) || detail::pdap_mode(next) != 0 ||
       (next.control[1] & (detail::pdap_select | detail::pdap_edge)) != 0 || next.flush_cclk != 0) {
-    throw std::runtime_error("CS3 byte requires active 8-bit PDAP with rising sampling on DAI");
+    throw std::runtime_error("CS3 word requires active 8-bit PDAP with rising sampling on DAI");
   }
+  if (next.samples != 0) { throw std::runtime_error("Partial PDAP input before CS3 word"); }
   constexpr unsigned int data_offset = 12;
-  constexpr std::uint32_t known = 0xffU << data_offset;
-  const SharcPdapInput input{
-      .clock = true, .hold = false, .data = std::uint32_t{value} << data_offset, .known = known};
+  constexpr std::uint32_t byte_mask = 0xff;
+  constexpr std::uint32_t replicate = 0x01010101;
+  constexpr unsigned int last_byte = 24;
+  const auto enabled = (next.control[1] >> data_offset) & byte_mask;
   next.startup_sclk = 0;
-  next.inputs[input_index(SharcPdapPort::dai)] = input;
-  detail::pdap_sample(next, input);
+  next.inputs[input_index(SharcPdapPort::dai)] = {.clock = true,
+                                                  .hold = false,
+                                                  .data = (value >> last_byte) << data_offset,
+                                                  .known = byte_mask << data_offset};
+  detail::pdap_push(next, value & (enabled * replicate));
   current_ = next;
   if (current_.overflow) { throw std::runtime_error("The CS3 transfer overflowed PDAP"); }
 }

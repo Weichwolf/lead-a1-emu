@@ -2102,32 +2102,33 @@ void check_cs3_port_words() {
   lead_a1::Cs3CommandPort port(idle_byte);
   port.begin_instruction();
   port.write(second_word, dsp1_value);
-  require(!port.next_strobe(), "Uncommitted CS3 write became visible");
+  require(!port.next_word(), "Uncommitted CS3 write became visible");
   port.abort_instruction();
-  require(!port.next_strobe(), "Aborted CS3 write reached the wire");
+  require(!port.next_word(), "Aborted CS3 write reached the wire");
   port.begin_instruction();
   port.write(second_word, dsp1_value);
   port.commit_instruction();
   port.begin_instruction();
   port.write(first_word, dsp0_value);
   port.commit_instruction();
-  constexpr std::array<std::uint8_t, 8> wire{4, 3, 2, 1, 5, 0, 7, 8};
-  for (std::size_t index = 0; index < wire.size(); ++index) {
-    const auto strobe = port.next_strobe();
-    require(strobe && strobe->value == wire[index] &&
-                strobe->transport == (index < word_bytes ? 1U : 0U) &&
-                port.remaining_bytes() == wire.size() - index,
-            "CS3 strobes lost little-endian byte order or destination");
-    port.complete_byte();
-  }
-  require(!port.next_strobe() && port.read(idle) == idle_byte,
+  const auto first = port.next_word();
+  require(first && first->transport == 1 && first->value == dsp1_value &&
+              port.remaining_words() == 2,
+          "First CS3 word lost its value or destination");
+  port.complete_word();
+  const auto second = port.next_word();
+  require(second && second->transport == 0 && second->value == dsp0_value &&
+              port.remaining_words() == 1,
+          "Second CS3 word lost its value or destination");
+  port.complete_word();
+  require(!port.next_word() && port.read(idle) == idle_byte,
           "CS3 bus did not return to its supplied idle state");
 }
 
 void check_cs3_board_schedule() {
   constexpr std::uint32_t second_port = 0x62000004;
   constexpr std::uint64_t boundary = 100;
-  constexpr std::uint64_t byte_duration = 16;
+  constexpr std::uint64_t word_duration = 64;
   constexpr std::uint16_t halfword = 0xbeef;
   constexpr std::uint32_t word = 0xdeadbeef;
   lead_a1::McuStartupIo board(lead_a1::PllResetCause::power_on);
@@ -2143,19 +2144,24 @@ void check_cs3_board_schedule() {
   require(!io.read(io.owner, second_port + 1, 1, value), "CS3 accepted an unsupported address");
   require(io.read(io.owner, rstype, word_bytes, value), "CS3 responses disturbed unrelated MMIO");
   board.arm_boundary(boundary);
-  require(board.next_event_cycle() == boundary + byte_duration &&
-              board.cs3_write_completion() == boundary + (byte_duration * word_bytes),
-          "CS3 did not schedule four byte strobes after ARM retirement");
-  board.arm_boundary(boundary + byte_duration - 1);
-  require(!board.fault(), "CS3 tried to drive the DSP before the first byte clock");
-  board.arm_boundary(boundary + byte_duration);
+  require(board.next_event_cycle() == boundary + word_duration &&
+              board.cs3_write_completion() == boundary + word_duration,
+          "CS3 did not schedule a complete word after ARM retirement");
+  board.arm_boundary(boundary + word_duration - 1);
+  require(!board.fault(), "CS3 tried to drive the DSP before word completion");
+  board.arm_boundary(boundary + word_duration);
   const auto &failure = board.fault();
   require(failure && failure->access.address == second_port &&
-              failure->operation == "EMIFA CS3 strobe",
+              failure->operation == "EMIFA CS3 word",
           "CS3 accepted an absent DSP receiver or lost the failing address");
 }
 
-void check_cs3_sharc_receiver() {
+struct Cs3Expectation {
+  std::uint32_t mask;
+  std::uint32_t word;
+};
+
+void check_cs3_sharc_receiver(Cs3Expectation expected) {
   constexpr std::uint32_t dai_clock2 = 0x2432;
   constexpr std::uint32_t dai_frame2 = 0x2452;
   constexpr std::uint32_t dai_enable2 = 0x247a;
@@ -2166,7 +2172,6 @@ void check_cs3_sharc_receiver() {
   constexpr std::uint32_t ppfifo = 0x24d0;
   constexpr std::uint32_t pdap_global_enable = 0x80;
   constexpr std::uint32_t pdap_receive_enable = 0x80000000;
-  constexpr std::uint32_t pdap_byte_mask = 0x000ff000;
   constexpr unsigned int timing_field_shift = 15;
   constexpr unsigned int pb11 = 10;
   constexpr unsigned int pb12 = 11;
@@ -2200,22 +2205,22 @@ void check_cs3_sharc_receiver() {
   configure(dai_enable3, 0);
   configure(dai_clock2, pb11 << timing_field_shift);
   configure(dai_frame2, pb12 << timing_field_shift);
-  configure(ppctl, pdap_receive_enable | pdap_byte_mask);
+  configure(ppctl, pdap_receive_enable | expected.mask);
   configure(ppchan, 1);
   configure(ppen, pdap_global_enable);
 
-  constexpr std::array<std::uint8_t, 4> bytes{0x12, 0x34, 0x56, 0x78};
+  constexpr std::uint32_t command = 0x78563412;
   configure(dai_clock2, pb12 << timing_field_shift);
   bool rejected = false;
   try {
-    receiver.receive_cs3_byte(bytes.front());
+    receiver.receive_cs3_word(command);
   } catch (const std::runtime_error &error) {
     rejected =
-        std::string_view(error.what()) == "The live PDAP routes do not select CS3 byte acquisition";
+        std::string_view(error.what()) == "The live PDAP routes do not select CS3 word acquisition";
   }
-  require(rejected, "CS3 accepted a byte before the clock route was qualified");
+  require(rejected, "CS3 accepted a word before the clock route was qualified");
   configure(dai_clock2, pb11 << timing_field_shift);
-  for (const auto byte : bytes) { receiver.receive_cs3_byte(byte); }
+  receiver.receive_cs3_word(command);
   constexpr unsigned int iop_read_clocks = 8;
   require(access(ppfifo, false) == Cycle::waiting, "PDAP FIFO completed before the IOP response");
   for (unsigned int cycle = 1; cycle < iop_read_clocks - 1; ++cycle) {
@@ -2225,9 +2230,7 @@ void check_cs3_sharc_receiver() {
   require(receiver.before_instruction(synthetic_instruction_pc) == Cycle::read_response,
           "PDAP FIFO response did not arrive at eight clocks");
   memory.begin_instruction();
-  constexpr std::uint32_t assembled_word = 0x78563412;
-  require(memory.read({.address = ppfifo}) == assembled_word,
-          "The PDAP did not pack the CS3 bytes in order");
+  require(memory.read({.address = ppfifo}) == expected.word, "PDAP mask or CS3 word order differs");
   memory.commit_instruction();
 }
 
@@ -2290,7 +2293,10 @@ int main(int argc, char **argv) {
     check_a1r_inputs(lead_a1::PanelStartupInput::a1r_contact_scan, alternate_panel);
     check_cs3_port_words();
     check_cs3_board_schedule();
-    check_cs3_sharc_receiver();
+    constexpr Cs3Expectation full{.mask = 0x000ff000, .word = 0x78563412};
+    constexpr Cs3Expectation high_nibbles{.mask = 0x000f0000, .word = 0x70503010};
+    check_cs3_sharc_receiver(full);
+    check_cs3_sharc_receiver(high_nibbles);
   } catch (const std::exception &error) {
     std::cerr << error.what() << '\n';
     return 1;

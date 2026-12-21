@@ -72,7 +72,7 @@ constexpr unsigned int psc1_event = 16;
 constexpr unsigned int uart_transmit_event = 17;
 constexpr unsigned int eeprom_write_event = 18;
 // Candidate EMIFA timing: four asynchronous clocks per byte at SYSCLK4.
-constexpr std::uint64_t cs3_strobe_cycles = 16;
+constexpr std::uint64_t cs3_word_cycles = 64;
 constexpr unsigned int i2c0_interrupt = 15;
 constexpr unsigned int i2c1_interrupt = 51;
 constexpr unsigned int uart1_receive_source = 53;
@@ -410,8 +410,8 @@ void McuStartupIo::arm_boundary(std::uint64_t cycles) {
   schedule_uart_transmit(cycles);
   schedule_i2c(cycles, i2c0_event);
   if (eeprom_) { schedule_i2c(cycles, i2c1_event); }
-  if (cs3_command_.remaining_bytes() != 0 && !scheduler_.state().sources[cs3_event].next) {
-    scheduler_.rearm(cs3_event, cycles + cs3_strobe_cycles);
+  if (cs3_command_.remaining_words() != 0 && !scheduler_.state().sources[cs3_event].next) {
+    scheduler_.rearm(cs3_event, cycles + cs3_word_cycles);
   }
   dispatch_arm_local(cycles);
   if (event_faulted()) { return; }
@@ -495,9 +495,9 @@ void McuStartupIo::dispatch_due_events(std::uint64_t horizon, bool overlap_arm) 
 
 std::optional<std::uint64_t> McuStartupIo::cs3_write_completion() const {
   const auto first = scheduler_.state().sources[cs3_event].next;
-  const auto bytes = cs3_command_.remaining_bytes();
-  if (!first || bytes == 0) { return {}; }
-  return *first + ((bytes - 1) * cs3_strobe_cycles);
+  const auto words = cs3_command_.remaining_words();
+  if (!first || words == 0) { return {}; }
+  return *first + ((words - 1) * cs3_word_cycles);
 }
 
 std::span<const std::byte> McuStartupIo::eeprom_image() const noexcept {
@@ -549,22 +549,22 @@ void McuStartupIo::dispatch(BoardEvent event, std::uint64_t horizon) {
 }
 
 void McuStartupIo::dispatch_cs3(BoardEvent event) {
-  const auto strobe = cs3_command_.next_strobe();
-  const auto offset = strobe ? Cs3CommandPort::port_stride * strobe->transport : 0U;
+  const auto word = cs3_command_.next_word();
+  const auto offset = word ? Cs3CommandPort::port_stride * word->transport : 0U;
   try {
-    if (!strobe) { throw std::logic_error("CS3 event has no posted byte"); }
-    auto &application = dsp_devices_.at(strobe->transport).application();
+    if (!word) { throw std::logic_error("CS3 event has no posted word"); }
+    auto &application = dsp_devices_.at(word->transport).application();
     if (!application.has_serial_dma()) {
       throw std::runtime_error("CS3 transfer precedes startup of the SHARC application DMA");
     }
-    application.receive_cs3_byte(strobe->value);
-    cs3_command_.complete_byte();
-    const auto next = cs3_command_.remaining_bytes() != 0
-                          ? std::optional{event.timestamp + cs3_strobe_cycles}
+    application.receive_cs3_word(word->value);
+    cs3_command_.complete_word();
+    const auto next = cs3_command_.remaining_words() != 0
+                          ? std::optional{event.timestamp + cs3_word_cycles}
                           : std::nullopt;
     complete_event(event, next);
   } catch (...) {
-    fault_ = McuIoFault{.operation = "EMIFA CS3 strobe",
+    fault_ = McuIoFault{.operation = "EMIFA CS3 word",
                         .access = {.address = cs3_command_base + offset, .size = 0},
                         .cause = std::current_exception()};
   }
