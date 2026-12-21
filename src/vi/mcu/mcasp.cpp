@@ -480,9 +480,11 @@ unsigned Mcasp::private_tdm_words() const noexcept {
         (current_.transmit_format[interrupt_control_index] & status_data_ready) != 0) {
       return 0;
     }
-    words = std::min(
-        words,
-        capacity(current_.write_fifo, current_.transmit_words.size() - current_.transmit_level));
+    // A launched word has consumed its TX buffer. Its refill is already
+    // reflected in the FIFO level, while RX still owes the completion.
+    const auto free = current_.transmit_words.size() - current_.transmit_level;
+    const auto refills = capacity(current_.write_fifo, free);
+    words = std::min(words, refills + static_cast<unsigned>(tdm_.word_started));
   }
   if (receive) {
     if (current_.receive_buffer ||
@@ -493,7 +495,7 @@ unsigned Mcasp::private_tdm_words() const noexcept {
   }
   // The final slots are inactive in the qualified 12-slot format.
   if (!transmit && !receive) { return 0; }
-  if ((tdm_active_mask >> slot) == 0) { return tdm_slots - slot; }
+  if ((tdm_active_mask >> (slot + words)) == 0) { return tdm_slots - slot; }
   return words;
 }
 

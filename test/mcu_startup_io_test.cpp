@@ -316,6 +316,39 @@ void check_mcasp_tdm_dma(bool word_events) {
   }
 }
 
+void check_mcasp_private_refills() {
+  constexpr unsigned frame_slots = 12;
+  constexpr unsigned active_slots = 8;
+  constexpr unsigned fifo_capacity = 64;
+  constexpr unsigned threshold = 32;
+  // One initial buffer fill, eight refills and one word below the DMA threshold.
+  constexpr unsigned full_frame = fifo_capacity - threshold + active_slots + 2;
+  for (const auto count : {full_frame, full_frame - 1}) {
+    lead_a1::Mcasp device;
+    configure_mcasp_tdm(device);
+    lead_a1::McaspPinReference pins;
+    release_mcasp_tdm(device, pins);
+    constexpr std::array<std::uint32_t, full_frame> words{};
+    device.dma_write(std::span(words).first(count));
+    device.service_serial_fifos();
+    const auto limit = count == full_frame ? frame_slots : active_slots - 1;
+    require(device.private_tdm_words() == limit, "Incorrect McASP frame DMA deadline");
+    for (unsigned slot = 0; slot < frame_slots; ++slot) {
+      require(device.begin_tdm_word(slot == 0) == 0, "Missing McASP slot");
+      device.service_serial_fifos();
+      if (slot == limit) {
+        require(device.dma_requested(true), "Expected TX DMA on the final active refill");
+        break;
+      }
+      require(!device.dma_requested(true) && device.private_tdm_words() == limit - slot,
+              "McASP counted an already serviced TX refill");
+      device.complete_tdm_word(0);
+      device.service_serial_fifos();
+      require(!device.dma_requested(false), "Unexpected RX DMA in one frame");
+    }
+  }
+}
+
 void check_mcasp_held_sample_after_dma() {
   lead_a1::Mcasp device;
   configure_mcasp_tdm(device);
@@ -2307,6 +2340,7 @@ int main(int argc, char **argv) {
     check_mcasp_serializer_release();
     check_mcasp_tdm_dma(false);
     check_mcasp_tdm_dma(true);
+    check_mcasp_private_refills();
     check_mcasp_held_sample_after_dma();
     check_edma_fifo_refusal();
     check_spi_handoff();
