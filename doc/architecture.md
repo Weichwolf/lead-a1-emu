@@ -96,7 +96,7 @@ reads the words. Within a quiet link interval, each SHARC advances DMA on
 its own SRAM and checks pending interrupts and I/O before continuing. Each
 owner tracks how far its DMA has progressed beyond the shared word cursor.
 The scheduler uses this distance to find the next outstanding transfer or
-SPI interrupt. With tracing enabled, a queue holds up to 16 RAM completions
+SPI interrupt. With tracing enabled, a queue holds up to 32 RAM completions
 per owner in a ring. Owners can append across native intervals until the
 ring fills or an interrupt requires publication. The observer merges both
 streams by timestamp and transport index as the shared cursor advances.
@@ -125,7 +125,10 @@ shared state synchronizes the owners through its issue time.
 Validate PCM and publication order with the original replay. [Blofeld owner loop](https://github.com/Weichwolf/blofeld-emu/blob/92f699f27aabe1c1b034c7702e7319c12d699e62/src/vi/dsp/execute.cpp#L127-L222) · [Blofeld peer publication](https://github.com/Weichwolf/blofeld-emu/blob/92f699f27aabe1c1b034c7702e7319c12d699e62/src/vi/io/coupling.cpp#L302-L348)
 
 The TDM schedule projects transmit starts and word completions from the
-configured timing and routes. Transmit starts consume buffered DMA words.
+configured timing and routes. Inside an active frame each SHARC can load
+its outgoing words and continue local DMA after the transmit start. At the
+shared deadline the link takes each staged word once and loads any remaining
+transmitter directly. Word completion bounds both owners.
 The link records partial receive state when its cursor advances across the
 receive start. A register access observes that state at its issue time.
 Each receiver commits a complete word through its own DMA fabric.
