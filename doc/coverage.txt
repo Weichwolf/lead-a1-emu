@@ -131,9 +131,19 @@ Each item records the current evidence and the remaining acceptance work.
    its wait and can resume on a frame interrupt inside the same job.
    All native jobs made progress and 1,744 retired one clock. ARM received
    another grant before collection of 9,381 native jobs.
-   A PCM-matched probe at a47d699 counted 1,968,430 calls to
+   A PCM-matched probe at a699bd2 counted 1,968,430 calls to
    execute_private_interval. Of these, 1,189,841 reused the native
-   admission checks and 1,510,881 retired at most four instructions.
+   admission checks. The 1,510,881 calls retiring zero to four instructions
+   accounted for 2,491,462 of 62,844,716 reported instructions (3.96%).
+   On entry 1,137,539 of these short calls had at most four cycles available.
+   Classify short calls by comparing elapsed plus returned clocks with
+   the current deadline and the enclosing DMA window at the call site.
+   End condition                                      Short calls
+   Deadline reached inside the DMA window               1,097,204
+   Deadline reached at the outer limit or without DMA      30,410
+   Returned before the current deadline                   383,267
+   The first row includes 883,989 pending local DMA events of kind dma.
+   An internal deadline can resume on the same SHARC worker.
    Combining intervals requires proof of ordered SRAM reads and writes.
    At a5609a6 the workers skipped 1,226,788 of 1,556,661 status scans
    during quiet application intervals in a PCM-matched replay.
