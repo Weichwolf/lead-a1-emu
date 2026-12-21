@@ -212,6 +212,7 @@ SharcApplicationIo::project_paired_tdm_frame() const {
 
   const auto frame_window = static_cast<std::uint32_t>(*next);
   PairedTdmFrame plan;
+  plan.next_frame = frame_window;
   for (std::uint32_t slot = 0; slot < PairedTdmFrame::slots; ++slot) {
     const auto word = sharc_serial_word_boundary(
         *source_clock_, *clock, frame_window, false, PairedTdmFrame::slots, slot);
@@ -412,7 +413,9 @@ SharcApplicationIo::owner_spans(const SharcApplicationIo &peer,
   // DSP0 can finish the current stereo word and refill its DMA buffer.
   // The next half-frame starts a new transfer and needs a fresh projection.
   constexpr unsigned pcg_a = 0;
-  const auto stereo = quiet_frame_prefix(pcg_a, false, stable);
+  const auto stereo = dac_half_plan_
+                          ? std::min(stable, dac_half_plan_->next_half - dac_half_plan_->clock)
+                          : quiet_frame_prefix(pcg_a, false, stable);
   OwnerSpans spans{tdm_span(peer, external, stereo), tdm_span(peer, external, stable)};
   extend_buffered_slot(spans.front(), peer, stereo, {});
   if (host_word) { extend_buffered_slot(spans.back(), *this, stable, host_word); }
@@ -436,13 +439,16 @@ void SharcApplicationIo::extend_buffered_slot(OwnerSpan &span,
                                               std::optional<std::uint32_t> host) const {
   if (!paired_tdm_frame_ || !span.transmit || span.completion || span.limit >= stable) { return; }
   const auto &frame = *paired_tdm_frame_;
-  if (frame.slot + 1 == PairedTdmFrame::slots) { return; }
   // An occupied transmit buffer is immutable until launch. Keep the
   // completed pair for the link and allow the next local refill to issue.
   const auto words = sender.pending_transmit_words();
   if (!words) { return; }
   span.buffered = {.peer = *words, .host = host};
   span.completion = span.limit;
+  if (frame.slot + 1 == PairedTdmFrame::slots) {
+    span.limit = std::min(stable, frame.next_frame - frame.clock);
+    return;
+  }
   const auto &next = frame.boundaries.at(frame.slot + 1);
   span.limit = std::min(stable, next.complete - frame.clock);
   const auto launch = next.transmit_start - frame.clock;
@@ -463,8 +469,12 @@ SharcApplicationIo::OwnerSpan SharcApplicationIo::tdm_span(const SharcApplicatio
     }
     // Both receive buffers are immutable once the senders and McASP have
     // published the current word. Continue up to the next unknown input.
-    if (incoming_ && peer.incoming_ && frame.slot + 1 < PairedTdmFrame::slots &&
-        frame.clock <= word.complete && word.complete - frame.clock < stable) {
+    if (incoming_ && peer.incoming_ && frame.clock <= word.complete &&
+        word.complete - frame.clock < stable) {
+      if (frame.slot + 1 == PairedTdmFrame::slots) {
+        return {.limit = std::min(stable, frame.next_frame - frame.clock),
+                .completion = word.complete - frame.clock};
+      }
       const auto &next = frame.boundaries.at(frame.slot + 1);
       const auto end = std::min(stable, next.complete - frame.clock);
       const auto launch = next.transmit_start - frame.clock;
@@ -584,7 +594,8 @@ void SharcApplicationIo::begin_dac_half(SharcPcgSignals live) {
       *source_clock_, *bit_clock, static_cast<std::uint32_t>(*next), true, 1, 0, at_anchor);
   if (!boundary) { throw std::runtime_error("PCG A phase did not yield a full DAC word"); }
   static_cast<void>(sports_[dac_sport].advance_stereo32(*live.frame, true));
-  dac_half_plan_ = DacHalfPlan{.boundary = *boundary, .high = *live.frame};
+  dac_half_plan_ = DacHalfPlan{
+      .boundary = *boundary, .next_half = static_cast<std::uint32_t>(*next), .high = *live.frame};
   if (boundary->receive_start != 0) { ++scheduled_dac_boundaries_; }
 }
 

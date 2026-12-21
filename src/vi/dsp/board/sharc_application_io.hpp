@@ -252,12 +252,14 @@ private:
     std::array<SharcSerialWordBoundary, slots> boundaries{};
     std::optional<std::uint32_t> dsp_to_mcasp;
     std::uint32_t mcasp_to_dsp{};
+    std::uint32_t next_frame{};
     std::uint32_t clock{};
     std::uint32_t slot{};
   };
 
   struct DacHalfPlan {
     SharcSerialWordBoundary boundary;
+    std::uint32_t next_half;
     bool high;
     std::uint32_t clock{};
   };
