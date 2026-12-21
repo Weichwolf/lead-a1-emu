@@ -91,6 +91,8 @@ effects with their timestamps. Each SHARC execution owner publishes its
 private progress separately. A single atomic word coordinates ownership
 and waiter registration. A publication wakes a registered waiter.
 
+A certified wait keeps its branch phase across private DMA completions
+and ends at an interrupt or externally visible deadline.
 At equal timestamps both SHARCs commit their SRAM stores before serial DMA
 reads the words. Within a quiet link interval, each SHARC advances DMA on
 its own SRAM and checks pending interrupts and I/O before continuing. Each
@@ -132,6 +134,8 @@ transmitter directly. Each receiver keeps a private copy of the peer and
 host inputs. It commits that word at its completion deadline before local
 DMA, then can stage the following transmit within the same frame. The
 next unknown input, interrupt or control change bounds local execution.
+Stereo output consumes data from the first SHARC alone. Both owners can
+cross a sink observation, and the second can also cross SPORT2 transfers.
 The link records partial receive state when its cursor advances across the
 receive start. A register access observes that state at its issue time.
 Each receiver commits a complete word through its own DMA fabric.

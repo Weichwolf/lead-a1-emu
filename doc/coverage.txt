@@ -62,7 +62,7 @@ Each item records the current evidence and the remaining acceptance work.
    Qualify full firmware USB-MIDI and Sound Manager separately.
 
 5. Audio and performance — partial
-   VM a74ad8c with ARMv5 9c2fbad and SHARC bc850e1 matches the Mac
+   VM 019c05e with ARMv5 9c2fbad and SHARC bc850e1 matches the Mac
    four-note PCM reference from VM 9444617. The replay contains 8,192
    stamped 48 kHz PCM frames, 27 UART1 bytes and 1,772,678 ordered effects. The
    full event trace matches the reference byte for byte.
@@ -70,15 +70,15 @@ Each item records the current evidence and the remaining acceptance work.
    Trace SHA-256 a96a210107f59f6e7626821610ae66b849521590f40c26e8be703077fdad4e94
    Mac17,5 (A18 Pro, macOS 27.2.1), LLVM 19.1.7 Release. The traced run
    and three trace-free runs reused every native object. Median trace-free
-   startup was 23.0158 s. Rendering 0.170667 s took 7.91564, 7.95048 and
-   8.05534 s (median 7.95048 s, 0.0214662x) under shared host load.
-   All four runs grouped 133,769 GPIO reads into 3,094 batches. Of 613,330
-   SHARC worker handoffs, 42,226 were control and 571,104 native jobs.
-   All native jobs made progress and 62,441 retired one clock. ARM received
+   startup was 23.0066 s. Rendering 0.170667 s took 7.84935, 7.86834 and
+   7.9493 s (median 7.86834 s, 0.0216903x) under shared host load.
+   All four runs grouped 133,769 GPIO reads into 3,094 batches. Of 558,738
+   SHARC worker handoffs, 42,226 were control and 516,512 native jobs.
+   All native jobs made progress and 61,568 retired one clock. ARM received
    another grant before collection of 9,989 native jobs. Certified wait
-   branches covered 85,930 parked intervals. SHARC owners processed 1,177,170
-   local DMA events including 155,938 TDM transmit starts and 77,370
-   completions. The scheduler dispatched 327,372 word-service events
+   branches covered 28,858 parked intervals. SHARC owners processed 1,254,922
+   local DMA events including 167,661 TDM transmit starts and 77,338
+   completions. The scheduler dispatched 285,651 word-service events
    and zero periodic PRU events during rendering. Application DMA
    completes 622,669 reads and 495,791 writes at 712,873 timestamps. The
    DMA ranges occupy bank 0 on both DSPs. DSP0 reads 272 distinct word
