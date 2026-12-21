@@ -18,7 +18,10 @@ Each item records the current evidence and the remaining acceptance work.
    known bits through the last requested parcel. Each SHARC rechecks live PM
    and the execution context before reusing a handler binding. ARMv5, PRU and
    EDMA use the same ARM RAM backing. The serial runtime publishes whole
-   words and DMA effects. The authored serial test contains the pin oracle.
+   words and DMA effects. The serial pin oracle checks both stereo phases,
+   McASP FIFO, ACLKX observations and DMA grants across a 374-clock
+   interval containing a TDM receive start. CS3 tests cover word order,
+   destination, write completion, routing and full and partial PDAP masks.
    The owner regressions cover independent SRAM publication at a MIDI
    deadline, parked VISA branch timing, early ARM MMIO observation and
    controller status polling. The owner samples DAI and SPORT requests at

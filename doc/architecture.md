@@ -142,8 +142,10 @@ The link records partial receive state when its cursor advances across the
 receive start. A register access observes that state at its issue time.
 Each receiver commits a complete word through its own DMA fabric.
 The McASP path keeps FIFO and control deadlines. The PCM
-sink receives timestamped stereo halves from SPORT2. A CS3 strobe resolves the
-shared pad enables from the sampled SPORT state before publishing a PDAP byte.
+sink receives timestamped stereo halves from SPORT2. Each ARM CS3 command
+publishes one 32-bit word at the write completion deadline. The selected
+SHARC checks the route and applies the PDAP input mask to all four bytes
+before FIFO insertion.
 Clock, routing, IRQ and RAM changes bound the open grant. Unsupported
 production routes stop with execution context. Production acceptance
 requires matching PCM and ordered guest-visible events from an original
