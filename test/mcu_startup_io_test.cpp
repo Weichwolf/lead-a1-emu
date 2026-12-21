@@ -1841,6 +1841,19 @@ void check_pru_memory() {
               io.read(io.owner, pru1_data, word_bytes, value) && value == 0 &&
               io.read(io.owner, pru1_data + word_bytes, word_bytes, value) && value == 0,
           "PRU1 lost the original client initialization writes");
+
+  constexpr std::uint32_t third_byte = pru1_data + 2;
+  constexpr std::uint32_t last_byte = pru1_data + data_bytes - 1;
+  constexpr std::uint8_t lane_value = 0xa5;
+  constexpr std::uint8_t last_value = 0x5a;
+  constexpr std::uint32_t expected_word = 0x00a50000;
+  require(io.write(io.owner, third_byte, 1, lane_value) &&
+              io.read(io.owner, third_byte, 1, value) && value == lane_value &&
+              io.read(io.owner, pru1_data, word_bytes, value) && value == expected_word &&
+              io.write(io.owner, last_byte, 1, last_value) &&
+              io.read(io.owner, last_byte, 1, value) && value == last_value &&
+              !io.read(io.owner, pru1_data + data_bytes - word_bytes, word_bytes, value),
+          "ARM byte access lost the addressed lane or initialized neighboring PRU bytes");
   require(!io.read(io.owner, pru0_data, word_bytes, value) &&
               !io.read(io.owner, pru0_instructions, word_bytes, value) &&
               !io.write(io.owner, pru1_data + data_bytes, word_bytes, 0) &&

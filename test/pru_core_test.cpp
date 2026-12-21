@@ -160,6 +160,25 @@ void ram_burst_bounds() {
   ram.abort_instruction();
   ram.load(start, leading);
   require(std::ranges::equal(leading, prefix), "Aborting the ARM access changed PRU RAM");
+
+  constexpr std::uint8_t byte = 0x76;
+  constexpr std::uint32_t target = 5;
+  constexpr std::uint32_t word_with_byte = 0x06057603;
+  ram.begin_instruction();
+  ram.write({.address = target, .size = 1}, byte);
+  require(ram.read({.address = 4, .size = 4}) == word_with_byte,
+          "The staged ARM byte did not merge with the surrounding lanes");
+  ram.load(start, leading);
+  require(leading[2] == 3 && leading[3] == byte && leading[4] == 5,
+          "The PRU burst lost a staged ARM byte or changed its neighbors");
+  ram.abort_instruction();
+  require(ram.read({.address = target, .size = 1}) == 4,
+          "Aborting the byte write changed PRU data RAM");
+  ram.begin_instruction();
+  ram.write({.address = target, .size = 1}, byte);
+  ram.commit_instruction();
+  require(ram.read({.address = 4, .size = 4}) == word_with_byte,
+          "The committed ARM byte did not preserve the other three lanes");
 }
 
 }
