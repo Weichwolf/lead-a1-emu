@@ -121,9 +121,11 @@ can access its timers, I²C controllers and interrupt controller at the
 instruction timestamp while the SHARCs retain their own execution cursors.
 The ARM services a buffered McASP word at its FIFO deadline when no other
 controller is due. EDMA requests and interrupt changes retain their ordered
-publication. Private SHARC intervals can cross ARM-local controller events.
-The ARM dispatches those events before its next instruction. An access to
-shared state synchronizes the owners through its issue time.
+publication. The ARM retires PRU, timer and I²C events in deadline order
+while earlier SHARC work remains private. The first possible McASP
+publication bounds this interval because the PRUs share ARM RAM with
+EDMA. Timer and UART reads keep the current ARM interval when a controller
+sets its deadline. Shared accesses synchronize through their issue time.
 Validate PCM and publication order with the original replay. [Blofeld owner loop](https://github.com/Weichwolf/blofeld-emu/blob/92f699f27aabe1c1b034c7702e7319c12d699e62/src/vi/dsp/execute.cpp#L127-L222) · [Blofeld peer publication](https://github.com/Weichwolf/blofeld-emu/blob/92f699f27aabe1c1b034c7702e7319c12d699e62/src/vi/io/coupling.cpp#L302-L348)
 
 The TDM schedule projects transmit starts and word completions from the
