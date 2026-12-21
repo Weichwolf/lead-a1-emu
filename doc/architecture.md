@@ -115,7 +115,9 @@ A simultaneous event admits only the current issue in priority order.
 Control changes and pending interrupts end the interval. Each DMA effect
 and PCM frame retains its original timestamp.
 
-Each SHARC installs successive audio handler sections
+Each SHARC indexes exact audio handler entry addresses in its own
+compile-time table. Interior PCs and callbacks retain the current
+binding. Each SHARC installs successive audio handler sections
 within its native loop and checks the new access map before issuing the entry
 instruction. On little-endian hosts, a cached binding requires matching
 transport, section bounds, MODE1 and effective SYSCTL state. The owner
