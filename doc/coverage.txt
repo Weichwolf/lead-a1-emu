@@ -261,6 +261,14 @@ Each item records the current evidence and the remaining acceptance work.
    replays, the median warm render time fell from 16.1541 s to 11.8129 s
    for 0.170667 s of PCM (0.01445x real time). The runs reused all prepared
    objects and retained the guest scheduling counts and stamped DAC frames.
+   On Linux with SHARC 38059be, the VM reused the prepared ARM objects and
+   generated 2,087 SHARC objects before both DSPs became ready at the same
+   board tick. All 27 UART1 bytes, 8,192 stamped DAC frames and 1,772,678
+   ordered device effects match the original reference on both cold and
+   warm SHARC caches. The warm run generated zero native objects. Two fresh
+   JACK processes with earlier Slot Enable each read nine MIDI bytes and
+   delivered 2,524 and 2,660 nonzero stereo DAC frames bit-exact at JACK.
+   The usual later Slot Enable can reproduce the known DSP0 data-read fault.
    CoreAudio checks cover stereo order, bounded prefill, variable callback
    sizes, wraparound and underrun recovery. The device smoke test covers
    the MacBook Neo stereo output. The matched workload matrix provides
