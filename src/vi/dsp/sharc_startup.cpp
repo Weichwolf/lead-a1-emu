@@ -283,7 +283,9 @@ struct SportProgram {
   std::span<const std::uint8_t> entries;
 
   [[nodiscard]] constexpr const SportSection *section_at(std::uint32_t address) const {
-    const auto offset = address - body.front().code.first;
+    const auto first = body.front().code.first;
+    if (address < first) { return nullptr; }
+    const auto offset = address - first;
     if (offset >= entries.size() || entries[offset] == 0) { return nullptr; }
     return &body[entries[offset] - 1U];
   }
