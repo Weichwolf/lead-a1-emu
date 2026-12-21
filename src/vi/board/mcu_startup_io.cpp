@@ -344,8 +344,22 @@ std::optional<std::uint64_t> McuStartupIo::arm_word_publication() const {
   return before;
 }
 
+bool McuStartupIo::arm_owns_spi_event() const {
+  const auto &transfer = spi0_.state().active;
+  if (!transfer) { return false; }
+  // Hold and gap belong to the ARM throughout upload and playback.
+  if (transfer->stage != SpiStage::shifting) { return true; }
+  if (spi_character_started_ || sharc_owners_running()) { return false; }
+  // Only the first halfword samples the DSP transmit register. The
+  // second uses the same latched word. Both completions still publish.
+  return std::ranges::none_of(dsp_devices_, [](const SharcExecution &dsp) {
+    const auto &serial = dsp.spi().state().serial;
+    return serial.selected && serial.bits == 0;
+  });
+}
+
 void McuStartupIo::dispatch_arm_local(std::uint64_t horizon) {
-  if (!word_serial_cursor_ || scheduler_.state().active) { return; }
+  if (scheduler_.state().active) { return; }
   // The PRUs share ARM RAM with EDMA. Timer and controller effects stay
   // ordered with the PRUs up to the first possible McASP publication.
   const auto link = arm_link_publication();
@@ -353,10 +367,7 @@ void McuStartupIo::dispatch_arm_local(std::uint64_t horizon) {
     const auto event = next_controller(scheduler_);
     if (!event || event->timestamp > horizon || event->timestamp >= *link) { return; }
     if (event->source == spi_event) {
-      // Only the ARM owns the hold and gap after a received character.
-      // A queued character starts with a positive setup delay of its own.
-      const auto transfer = spi0_.state().active;
-      if (!transfer || transfer->stage == SpiStage::shifting) { return; }
+      if (!arm_owns_spi_event()) { return; }
       const auto delay = advance_spi();
       if (event_faulted()) { return; }
       scheduler_.complete_independent(

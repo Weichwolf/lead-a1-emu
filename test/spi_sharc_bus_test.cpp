@@ -262,7 +262,14 @@ void character_exchange() {
     const auto character = fixture.master.character();
     if (!character) { throw std::runtime_error("Missing direct SPI character"); }
     require(character->bits == halfword_bits && character->data == value);
+    // A refill between halves belongs to the next word. Starting the
+    // high half leaves the entire receiver state unchanged.
+    if (shift == halfword_bits) {
+      fixture.ports[0].write({.address = transmit_register, .size = 4}, outgoing1);
+    }
+    const auto before = fixture.receivers[0].state();
     fixture.bus.begin_character(*character);
+    if (shift == halfword_bits) { require(fixture.receivers[0].state() == before); }
     const auto &active = fixture.receivers[0].state();
     require(active.transmit_shift == outgoing0 && active.serial.bits == shift && !active.receive);
     fixture.master.complete_character(fixture.bus.exchange_character(*character));

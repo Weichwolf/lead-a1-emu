@@ -230,6 +230,7 @@ private:
   [[nodiscard]] bool publish_word(std::uint64_t timestamp);
   void dispatch_sharc_serial(BoardEvent event, std::uint64_t horizon);
   [[nodiscard]] bool word_serial_fence(unsigned int source) const noexcept;
+  [[nodiscard]] bool arm_owns_spi_event() const;
   void dispatch_arm_local(std::uint64_t horizon);
   [[nodiscard]] std::optional<std::uint64_t> arm_link_publication() const;
   [[nodiscard]] std::optional<std::uint64_t> arm_word_publication() const;
