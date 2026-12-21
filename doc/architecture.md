@@ -274,8 +274,10 @@ The ARM owns buffered McASP words. At ARM boundaries and between events it
 moves a buffered word at the next FIFO deadline if all other inputs are
 later. Before frame start the ARM checks the latched directions, format
 and frame interrupt mask. It may continue across words that fit both
-FIFOs below their EDMA thresholds while data interrupts are masked. An
-MMIO access publishes the intervening words through the access time.
+FIFOs below their EDMA thresholds while data interrupts are masked.
+Only active slots consume FIFO capacity. After a transmit refill, the
+open slot still counts toward receive capacity. An MMIO access publishes
+the intervening words through the access time.
 The last word bounds the interval at frame completion. Each SHARC
 can include the current DMA slot and issue through a simultaneous link
 transfer. A peer input cuts that interval before its timestamp. During
