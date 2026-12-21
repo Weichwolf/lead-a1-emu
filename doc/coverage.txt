@@ -253,6 +253,14 @@ Each item records the current evidence and the remaining acceptance work.
    the 27 UART1 bytes, 8,192 stamped DAC frames and all 1,772,678 ordered
    device effects from the original ARM0 entry. Both SHARCs reach readiness
    at tick 88,564,249 with zero serial pin-edge dispatches.
+   For Linux x86-64, the host compiler uses optimized register allocation for
+   SHARC native bodies at least 1 MiB in baseline text. The original four-note
+   replay recompiled 25 objects before readiness and matched the full DAC and
+   ordered effect reference. The settled-note replay matched 14,336 stamped
+   DAC frames and the complete effect trace. Across six alternating four-note
+   replays, the median warm render time fell from 16.1541 s to 11.8129 s
+   for 0.170667 s of PCM (0.01445x real time). The runs reused all prepared
+   objects and retained the guest scheduling counts and stamped DAC frames.
    CoreAudio checks cover stereo order, bounded prefill, variable callback
    sizes, wraparound and underrun recovery. The device smoke test covers
    the MacBook Neo stereo output. The matched workload matrix provides
