@@ -1522,7 +1522,7 @@ void McuStartupIo::schedule_spi(std::uint64_t cycles) try {
 void McuStartupIo::publish_device_access(std::uint32_t base, bool writing) {
   // The serial event reschedules itself. ARM changes to SPI registers or
   // GPIO outputs are the other inputs to its deadline.
-  spi_schedule_pending_ |= base == spi0_base || (writing && base == gpio_base);
+  spi_schedule_pending_ |= writing && (base == spi0_base || base == gpio_base);
   if (writing && (base == mcasp1_base || base == edma_base)) {
     mcasp_service_due_ = true;
     schedule_word_serial();
@@ -1886,9 +1886,11 @@ bool McuStartupIo::access(MemoryAccess access, bool writing, std::uint32_t &valu
     return access.address >= mapping.base && access.address - mapping.base < mapping.size &&
            access.size <= mapping.size - (access.address - mapping.base);
   });
-  // Only the ARM observes the panel latch and its sampled rows. Neither
-  // selecting a row nor reading it changes a peer's publication deadline.
-  if (arm_io_deadline_ && device != devices_.end() && device->base == panel_base) {
+  // SPI completion bounds this interval. Consuming a buffered reply updates
+  // the ARM receive queue only. Keep the read side effects in program order,
+  // like the ARM's panel row selection and readback.
+  const bool receive = !writing && access.address == spi0_base + Spi::buffer_offset;
+  if (arm_io_deadline_ && device != devices_.end() && (device->base == panel_base || receive)) {
     static_cast<void>(arm_io_issue_cycle(*arm_io_deadline_));
     return access_device(*device, access, writing, value);
   }

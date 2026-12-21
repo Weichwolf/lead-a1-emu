@@ -135,7 +135,7 @@ void check_early_access(const armv5::NativeImage &native,
           "The early callback moved the scheduled compare or dispatched a timer tick");
 
   board.arm_boundary(result.progress.base_cycles + bus_wait);
-  const auto resumed = core.run(1);
+  const auto resumed = core.run_until(result.progress.base_cycles + 1);
   require(resumed.execution == armv5::ExecutionState::ready && resumed.progress.instructions == 1 &&
               core.registers().r[2] == next_value && !board.fault(),
           "ARM could not resume after the early board synchronization");
@@ -209,7 +209,7 @@ void check_gpio_input(const armv5::NativeImage &native, Code code, bool known) {
   constexpr std::uint64_t instructions = 4;
   board.publish_arm_interval(0, instructions);
 
-  const auto result = core.run(instructions);
+  const auto result = core.run_until(instructions);
   if (known) {
     require(result.execution == armv5::ExecutionState::yielded &&
                 core.registers().r[0] == ready_flags && !board.fault() &&
@@ -272,6 +272,9 @@ int main() try {
     lead_a1::check_controller_status(
         native, bytes, {.address = address, .reset = i2c_reset_status});
   }
+  constexpr std::uint32_t spi_buffer = 0x01c41040;
+  constexpr std::uint32_t empty = 0x80000000;
+  lead_a1::check_controller_status(native, bytes, {.address = spi_buffer, .reset = empty});
   constexpr auto spi_buffer_high = 0x01c41042;
   constexpr std::uint32_t spi_reset_status = 0x8000;
   lead_a1::check_controller_status(
