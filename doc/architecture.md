@@ -151,6 +151,8 @@ publication bounds this interval because the PRUs share ARM RAM with
 EDMA. Timer and UART reads keep the current ARM interval when a controller
 sets its deadline. The ARM owns the panel selector and sampled rows.
 Panel reads and writes commit in program order inside the native interval.
+The ARM handles I2C register accesses locally up to the pending completion.
+Starting or cancelling a transfer and raising an interrupt end the interval.
 SPI register writes and CS3 commands stay with the ARM until transfer.
 ARM GPIO writes select the receiver locally. SPI samples that selection
 and the DSP reply at word launch. The selection must remain stable through
