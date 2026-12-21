@@ -133,6 +133,7 @@ std::size_t SharcDmaFabric::candidates(std::span<SharcDmaCandidate> output) cons
   }
   for (unsigned int port = 0; port < sports_.size(); ++port) {
     if (sports_[port] == nullptr) { break; }
+    if (!sports_[port]->dma_pending()) { continue; }
     for (unsigned int lane = 0; lane < sport_channels.size(); ++lane) {
       const auto request = sports_[port]->dma(sport_channels[lane]).request();
       if (request && append({.group = sport_groups[port / 2],
@@ -212,8 +213,7 @@ void SharcDmaFabric::service_chain(SharcDmaChainState &chain, SharcSportDma &dma
   }
 }
 
-void SharcDmaFabric::tick() {
-  if (advance_idle(1)) { return; }
+void SharcDmaFabric::deliver_event() {
   idle();
   for (const auto &grant : bus_.state().granted) {
     if (grant) { throw std::runtime_error("DMA fabric retry/consume grants before next clock"); }
@@ -302,7 +302,7 @@ std::uint64_t SharcDmaFabric::quiet_prefix(std::uint64_t limit) const try {
              : 0;
 } catch (const std::logic_error &) {
 
-  // The exact tick owns fault ordering and diagnostics for an unavailable preview.
+  // Event delivery owns fault ordering and diagnostics for an unavailable preview.
   return 0;
 } catch (const std::runtime_error &) { return 0; }
 

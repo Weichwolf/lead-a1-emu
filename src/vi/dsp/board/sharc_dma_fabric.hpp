@@ -31,8 +31,7 @@ struct SharcDmaFabricState {
   bool operator==(const SharcDmaFabricState &) const = default;
 };
 
-// Explicit single-owner internal DMA wiring reference. One tick is one supplied
-// CCLK/half-PCLK; it does not advance the CPU, serial wires or source clocks.
+// The SHARC owner delivers DMA grants and word publications in timestamp order.
 class SharcDmaFabric {
 public:
   SharcDmaFabric(SharcControl &control,
@@ -46,7 +45,7 @@ public:
 
   [[nodiscard]] SharcMemoryBus &memory_bus() { return bus_; }
 
-  void tick();
+  void deliver_event();
   // The owner holds external inputs constant. Age only up to the next
   // RAM grant, descriptor event or producer selection. A queued word may
   // enter the pending slot before its first eligible grant.

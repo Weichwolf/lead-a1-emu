@@ -238,10 +238,7 @@ std::optional<SharcMemoryRequest> SharcSportDma::request() const {
     return SharcMemoryRequest{
         .access = {.address = load.index_address - load.received, .width = SharcWidth::normal32}};
   }
-  if (!current_.active || (current_.mode.transmit && current_.transmit_buffer) ||
-      (!current_.mode.transmit && !current_.receive_buffer)) {
-    return {};
-  }
+  if (!word_ready()) { return {}; }
   const auto index = current_.index;
   if (!index) { throw std::logic_error("Missing active SPORT DMA address"); }
   if (*index < pci) {
@@ -251,6 +248,7 @@ std::optional<SharcMemoryRequest> SharcSportDma::request() const {
   if (current_.mode.transmit) {
     return SharcMemoryRequest{.access = {.address = *index, .width = SharcWidth::normal32}};
   }
+  if (!current_.receive_buffer) { throw std::logic_error("Missing SPORT DMA receive word"); }
   return SharcMemoryRequest{.access = {.address = *index, .width = SharcWidth::normal32},
                             .kind = AccessKind::write,
                             .value = *current_.receive_buffer};

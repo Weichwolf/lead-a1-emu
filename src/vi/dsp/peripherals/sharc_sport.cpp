@@ -180,6 +180,16 @@ SharcSportSignals SharcSport::signals() const {
   return sport_detail::outputs(current_);
 }
 
+bool SharcSport::dma_pending() const {
+  // Both channels share memory and the power gate. Preserve channel order
+  // when a staged transaction or a descriptor needs request validation.
+  const auto &a = dma_[0];
+  const auto &b = dma_[1];
+  a.external_event();
+  a.require_clock();
+  return a.current_.load || a.word_ready() || b.staged_ || b.current_.load || b.word_ready();
+}
+
 SharcSportDma &SharcSport::dma(SharcSportChannel channel) {
   const auto index = static_cast<unsigned int>(channel);
   if (index >= dma_.size()) { throw std::invalid_argument("Invalid SPORT data channel"); }

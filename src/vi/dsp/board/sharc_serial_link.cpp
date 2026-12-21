@@ -897,7 +897,7 @@ void SharcApplicationIo::process_local_dma(LocalEvent event, unsigned transport)
   }
   dma_ahead_ = offset + 1;
   if (dma_trace_.observe == nullptr) {
-    serial_dma_->tick();
+    serial_dma_->deliver_event();
     return;
   }
   // A new native interval can append while an observer still owns the
@@ -915,7 +915,7 @@ void SharcApplicationIo::process_local_dma(LocalEvent event, unsigned transport)
                            record.request = request;
                            record.value = value;
                          }});
-  serial_dma_->tick();
+  serial_dma_->deliver_event();
   bus.trace_completions(dma_trace_);
   if (publication.request) { ++dma_count_; }
 }
@@ -939,7 +939,7 @@ bool SharcApplicationIo::age_dma(std::uint32_t clocks) {
 void SharcApplicationIo::publish_dma() {
   if (!serial_dma_) { throw std::logic_error("SHARC DMA requires an active fabric"); }
   if (dma_ahead_ == 0) {
-    serial_dma_->tick();
+    serial_dma_->deliver_event();
     return;
   }
   --dma_ahead_;

@@ -99,6 +99,12 @@ private:
   friend class SharcSport;
 
   [[nodiscard]] const SharcSportDmaState &serial_state() const;
+
+  [[nodiscard]] bool word_ready() const {
+    return current_.active && (current_.mode.transmit ? !current_.transmit_buffer
+                                                      : current_.receive_buffer.has_value());
+  }
+
   void external_event() const;
   void require_clock() const;
 

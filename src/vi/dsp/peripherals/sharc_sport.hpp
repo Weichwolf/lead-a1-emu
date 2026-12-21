@@ -105,6 +105,7 @@ public:
   [[nodiscard]] std::optional<bool> serial_clock_level() const { return current_.lines.clock; }
 
   [[nodiscard]] SharcSportSignals signals() const;
+  [[nodiscard]] bool dma_pending() const;
   [[nodiscard]] SharcSportDma &dma(SharcSportChannel channel);
   [[nodiscard]] std::uint32_t dma_status() const;
   [[nodiscard]] bool interrupt_request() const;
