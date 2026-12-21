@@ -19,6 +19,7 @@
 #include "vi/mcu/i2c.hpp"
 #include "vi/mcu/pll_reset_status.hpp"
 #include "vi/mcu/psc.hpp"
+#include "vi/mcu/spi.hpp"
 #include "vi/mcu/timer64p.hpp"
 #include "vi/memory.hpp"
 
@@ -350,11 +351,21 @@ void McuStartupIo::dispatch_arm_local(std::uint64_t horizon) {
   const auto link = arm_link_publication();
   while (link && !event_faulted()) {
     const auto event = next_controller(scheduler_);
-    if (!event || event->timestamp > horizon || event->timestamp >= *link ||
-        !arm_local_source(event->source)) {
+    if (!event || event->timestamp > horizon || event->timestamp >= *link) { return; }
+    if (event->source == spi_event) {
+      // Only the ARM owns the hold and gap after a received character.
+      // A queued character starts with a positive setup delay of its own.
+      const auto transfer = spi0_.state().active;
+      if (!transfer || transfer->stage == SpiStage::shifting) { return; }
+      const auto delay = advance_spi();
+      if (event_faulted()) { return; }
+      scheduler_.complete_independent(
+          *event, delay ? std::optional{event->timestamp + *delay} : std::nullopt);
+    } else if (arm_local_source(event->source)) {
+      dispatch(*event, horizon);
+    } else {
       return;
     }
-    dispatch(*event, horizon);
   }
 }
 
@@ -1564,10 +1575,12 @@ std::optional<unsigned int> McuStartupIo::advance_spi() {
         }
         spi0_.complete_character(spi_bus_.exchange_character(*character));
         spi_character_started_ = false;
+        spi_bus_.observe_character_selects();
       } else {
         spi0_.advance_character_boundary();
+        // The controller drives flash selection. SHARC selects belong to GPIO.
+        spi_nor_.select_character_endpoint();
       }
-      spi_bus_.observe_character_selects();
       delay = spi0_.next_event();
     } while (delay == 0);
     return delay;
