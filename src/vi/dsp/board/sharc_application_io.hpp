@@ -115,6 +115,8 @@ public:
     std::optional<BufferedInput> buffered{std::nullopt};
     std::optional<std::uint32_t> following_transmit{std::nullopt};
     std::optional<std::uint32_t> stereo_completion{std::nullopt};
+    std::optional<std::uint32_t> stereo_start{std::nullopt};
+    bool starts_frame{};
   };
 
   using OwnerSpans = std::array<OwnerSpan, 2>;
@@ -141,6 +143,8 @@ public:
     Kind kind{Kind::dma};
     std::optional<BufferedInput> buffered{std::nullopt};
     bool stereo{};
+    bool stereo_start{};
+    bool starts_frame{};
   };
 
   [[nodiscard]] LocalEvent next_local_event(OwnerSpan span) const;
@@ -226,6 +230,7 @@ private:
   [[nodiscard]] bool tdm_timing_pads(const SharcApplicationIo &peer) const;
 
   struct Outgoing {
+    bool starts_frame{};
     SharcTdmWords peer;
     std::optional<std::uint32_t> host;
   };
@@ -234,6 +239,9 @@ private:
   [[nodiscard]] Outgoing take_transmit(bool starts_frame, bool host);
   [[nodiscard]] std::uint32_t
   stable_link_prefix(const SharcApplicationIo &peer, WordPeer external, std::uint32_t limit) const;
+  enum class Stream : std::uint8_t { stereo, tdm };
+  [[nodiscard]] std::uint32_t
+  first_word_limit(Stream stream, std::uint32_t start, std::uint32_t limit) const;
   [[nodiscard]] OwnerSpan
   tdm_span(const SharcApplicationIo &peer, WordPeer external, std::uint32_t stable) const;
   [[nodiscard]] LocalEvent next_tdm_event(const OwnerSpan &span) const;
@@ -416,6 +424,7 @@ private:
   std::optional<PairedTdmFrame> paired_tdm_frame_;
   std::optional<DacHalfPlan> dac_half_plan_;
   std::optional<SharcStereoWordEvent> completed_stereo_;
+  std::optional<bool> staged_stereo_phase_;
   std::uint64_t reference_serial_dispatches_{};
 };
 

@@ -51,7 +51,8 @@ bool SharcApplicationIo::tdm_timing_pads(const SharcApplicationIo &peer) const {
 
 SharcApplicationIo::Outgoing SharcApplicationIo::load_transmit(bool starts_frame, bool host) {
   constexpr unsigned host_tx = 2;
-  Outgoing words{.peer = sports_[0].begin_tdm_slot(starts_frame), .host = {}};
+  Outgoing words{
+      .starts_frame = starts_frame, .peer = sports_[0].begin_tdm_slot(starts_frame), .host = {}};
   if (host) { words.host = sports_[host_tx].begin_tdm_slot(starts_frame).front(); }
   return words;
 }
@@ -59,7 +60,9 @@ SharcApplicationIo::Outgoing SharcApplicationIo::load_transmit(bool starts_frame
 SharcApplicationIo::Outgoing SharcApplicationIo::take_transmit(bool starts_frame, bool host) {
   if (completed_slot_) { return completed_slot_->output; }
   if (!outgoing_) { return load_transmit(starts_frame, host); }
-  if (starts_frame) { throw std::logic_error("Unpublished words at a new TDM frame"); }
+  if (starts_frame != outgoing_->starts_frame) {
+    throw std::logic_error("Staged TDM launch crossed a frame boundary");
+  }
   const auto words = *outgoing_;
   outgoing_.reset();
   return words;
@@ -410,12 +413,11 @@ SharcApplicationIo::owner_spans(const SharcApplicationIo &peer,
                                 std::optional<std::uint32_t> host_word) const {
   const auto stable = stable_link_prefix(peer, external, limit);
   if (stable == 0) { return {}; }
-  // DSP0 can finish the current stereo word and refill its DMA buffer.
-  // The next half-frame starts a new transfer and needs a fresh projection.
   constexpr unsigned pcg_a = 0;
-  const auto stereo = dac_half_plan_
-                          ? std::min(stable, dac_half_plan_->next_half - dac_half_plan_->clock)
-                          : quiet_frame_prefix(pcg_a, false, stable);
+  const auto half = dac_half_plan_
+                        ? std::min(stable, dac_half_plan_->next_half - dac_half_plan_->clock)
+                        : quiet_frame_prefix(pcg_a, false, stable);
+  const auto stereo = first_word_limit(Stream::stereo, half, stable);
   OwnerSpans spans{tdm_span(peer, external, stereo), tdm_span(peer, external, stable)};
   extend_buffered_slot(spans.front(), peer, stereo, {});
   if (host_word) { extend_buffered_slot(spans.back(), *this, stable, host_word); }
@@ -423,6 +425,7 @@ SharcApplicationIo::owner_spans(const SharcApplicationIo &peer,
     const auto offset = dac_half_plan_->boundary.complete - dac_half_plan_->clock;
     if (offset < spans.front().limit) { spans.front().stereo_completion = offset; }
   }
+  if (half < spans.front().limit) { spans.front().stereo_start = half; }
   return spans;
 }
 
@@ -455,10 +458,45 @@ void SharcApplicationIo::extend_buffered_slot(OwnerSpan &span,
   if (launch < span.limit) { span.following_transmit = launch; }
 }
 
+// A sender owns its DMA refill at launch. Only the completed input requires
+// the peer. Project that deadline from the settled divider in one operation.
+std::uint32_t SharcApplicationIo::first_word_limit(Stream stream,
+                                                   std::uint32_t start,
+                                                   std::uint32_t limit) const {
+  if (start >= limit || !source_clock_) { return start; }
+  const bool stereo = stream == Stream::stereo;
+  const unsigned unit = stereo ? 0U : 1U;
+  const auto before = word_pcg_.at(unit);
+  const auto now = pcg_.signals(unit);
+  if (!before.frame || !now.frame || !before.clock || !now.clock ||
+      (start == 0 && (before.frame == now.frame || (!stereo && !*now.frame)))) {
+    return start;
+  }
+  const auto clock = pcg_.settled_edges(unit, false);
+  if (!clock || !pcg_.settled_edges(unit, true)) { return start; }
+  // Stereo includes a rising sample on the frame boundary. TDM receives
+  // its first falling sample strictly after the frame starts.
+  const auto prior = source_clock_->samples_of(*clock, stereo, stereo ? start : start + 1);
+  if (!prior) { return start; }
+  const bool current_sample = stereo && start == 0 && !*before.clock && *now.clock;
+  constexpr std::uint32_t last_sample = 31;
+  const auto complete = source_clock_->sample_of(
+      *clock, stereo, *prior + last_sample - static_cast<unsigned>(current_sample));
+  if (!complete || *complete <= start) { return start; }
+  return static_cast<std::uint32_t>(std::min<std::uint64_t>(limit, *complete));
+}
+
 SharcApplicationIo::OwnerSpan SharcApplicationIo::tdm_span(const SharcApplicationIo &peer,
                                                            WordPeer external,
                                                            std::uint32_t stable) const {
   if (stable == 0) { return {}; }
+  if (!paired_tdm_frame_ && external.mcasp_quiet(external.owner)) {
+    constexpr unsigned pcg_b = 1;
+    const auto start = quiet_frame_prefix(pcg_b, true, stable);
+    const auto end = first_word_limit(Stream::tdm, start, stable);
+    if (start < end) { return {.limit = end, .transmit = start, .starts_frame = true}; }
+    return {.limit = start};
+  }
   if (paired_tdm_frame_ && external.mcasp_quiet(external.owner)) {
     const auto &frame = *paired_tdm_frame_;
     const auto &word = frame.boundaries.at(frame.slot);
@@ -593,7 +631,14 @@ void SharcApplicationIo::begin_dac_half(SharcPcgSignals live) {
   const auto boundary = sharc_serial_word_boundary(
       *source_clock_, *bit_clock, static_cast<std::uint32_t>(*next), true, 1, 0, at_anchor);
   if (!boundary) { throw std::runtime_error("PCG A phase did not yield a full DAC word"); }
-  static_cast<void>(sports_[dac_sport].advance_stereo32(*live.frame, true));
+  if (staged_stereo_phase_) {
+    if (*staged_stereo_phase_ != *live.frame) {
+      throw std::logic_error("Staged stereo launch changed phase before publication");
+    }
+    staged_stereo_phase_.reset();
+  } else {
+    static_cast<void>(sports_[dac_sport].advance_stereo32(*live.frame, true));
+  }
   dac_half_plan_ = DacHalfPlan{
       .boundary = *boundary, .next_half = static_cast<std::uint32_t>(*next), .high = *live.frame};
   if (boundary->receive_start != 0) { ++scheduled_dac_boundaries_; }
@@ -653,6 +698,11 @@ SharcApplicationIo::LocalEvent SharcApplicationIo::next_local_event(OwnerSpan sp
     if (offset < event.offset) { event = {.offset = offset}; }
     event.stereo = true;
   }
+  if (span.stereo_start && !staged_stereo_phase_ && *span.stereo_start <= event.offset) {
+    const auto offset = *span.stereo_start;
+    if (offset < event.offset) { event = {.offset = offset}; }
+    event.stereo_start = true;
+  }
   return event;
 }
 
@@ -665,7 +715,9 @@ SharcApplicationIo::LocalEvent SharcApplicationIo::next_tdm_event(const OwnerSpa
     return event;
   }
   if (span.transmit && *span.transmit <= event.offset && !outgoing_) {
-    event = {.offset = *span.transmit, .kind = LocalEvent::Kind::transmit};
+    event = {.offset = *span.transmit,
+             .kind = LocalEvent::Kind::transmit,
+             .starts_frame = span.starts_frame};
   }
   if (span.buffered && span.completion && *span.completion <= event.offset && outgoing_) {
     return {.offset = *span.completion,
@@ -685,6 +737,16 @@ void SharcApplicationIo::process_local_dma(LocalEvent event, unsigned transport)
   const auto first = dma_ahead_;
   if (!can_continue_dma() || offset < first || !serial_dma_->advance_idle(offset - first)) {
     throw std::logic_error("Invalid private SHARC DMA interval");
+  }
+  if (event.stereo_start) {
+    const auto phase = word_pcg_[0].frame;
+    if (transport != 0 || staged_stereo_phase_ || !phase ||
+        (dac_half_plan_ && !completed_stereo_)) {
+      throw std::logic_error("Invalid private stereo launch");
+    }
+    const bool high = !*phase;
+    static_cast<void>(sports_[dac_sport].advance_stereo32(high, true));
+    staged_stereo_phase_ = high;
   }
   if (event.stereo) {
     if (transport != 0 || !dac_half_plan_ || completed_stereo_ ||
@@ -707,7 +769,7 @@ void SharcApplicationIo::process_local_dma(LocalEvent event, unsigned transport)
   }
   if (event.kind == LocalEvent::Kind::transmit) {
     if (outgoing_) { throw std::logic_error("TDM transmit buffer still owned by the link"); }
-    outgoing_ = load_transmit(false, transport == 1);
+    outgoing_ = load_transmit(event.starts_frame, transport == 1);
   }
   dma_ahead_ = offset + 1;
   if (dma_trace_.observe == nullptr) {

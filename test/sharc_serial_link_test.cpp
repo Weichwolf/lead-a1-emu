@@ -1273,6 +1273,8 @@ struct FullSerialResult {
   std::array<unsigned, 2> buffered_completions{};
   std::array<unsigned, 2> following_launches{};
   unsigned private_stereo_words{};
+  unsigned stereo_starts{};
+  std::array<unsigned, 2> frame_starts{};
   unsigned resumed_slots{};
   bool independent_stereo_deadline{};
   std::uint32_t longest_start{};
@@ -1307,6 +1309,11 @@ void record_pin_word(FullSerialResult &result,
   }
 }
 
+bool staged_launch(const lead_a1::SharcApplicationIo::OwnerSpan &span) {
+  return ((span.buffered || span.starts_frame) && span.transmit == 0) ||
+         span.stereo_completion == 0 || span.stereo_start == 0;
+}
+
 void stage_buffered(Transport &first,
                     Transport &peer,
                     const lead_a1::SharcApplicationIo::SerialPeer &callbacks,
@@ -1323,12 +1330,14 @@ void stage_buffered(Transport &first,
   const auto spans = project();
   for (unsigned int owner = 0; owner < spans.size(); ++owner) {
     auto span = spans[owner];
-    if ((!span.buffered || span.transmit != 0) && span.stereo_completion != 0) { continue; }
+    if (!staged_launch(span)) { continue; }
     auto &io = owner == 0 ? first.application : peer.application;
     while (io.can_continue_dma()) {
       const auto event = io.next_local_event(span);
       if (event.offset >= span.limit) { break; }
       io.process_local_dma(event, owner);
+      result.frame_starts[owner] += static_cast<unsigned>(event.starts_frame);
+      result.stereo_starts += static_cast<unsigned>(event.stereo_start);
       result.private_stereo_words += static_cast<unsigned>(event.stereo);
       if (span.buffered && event.kind == Io::LocalEvent::Kind::transmit && event.offset == 0) {
         // Resume after the sender has staged its word, before shared publication.
@@ -1354,20 +1363,22 @@ void stage_word(Transport &first,
                                                    .mcasp_quiet = callbacks.mcasp_quiet};
   const auto spans = first.application.owner_spans(peer.application, host, 1);
   require(spans.front().limit <= spans.back().limit, "Only the first DSP feeds the stereo sink");
-  result.independent_stereo_deadline |= spans.front().limit < spans.back().limit;
+  require(!spans.back().stereo_start && !spans.back().stereo_completion,
+          "The second owner received a stereo event");
+  result.independent_stereo_deadline |= spans.front().stereo_start.has_value();
   const auto &span = spans.front();
   if (span.transmit != 0 && span.completion != 0) { return; }
   // Alternate which owner acts before the shared publication.
   auto &count = span.completion == 0 ? result.local_completions : result.local_transmits;
   const unsigned owner = count % 2;
   auto &io = owner == 0 ? first.application : peer.application;
-  const auto event = io.next_local_event(span);
+  const auto event = io.next_local_event(spans[owner]);
   using Kind = lead_a1::SharcApplicationIo::LocalEvent::Kind;
   const auto expected = span.completion == 0 ? Kind::completion : Kind::transmit;
   require(event.offset == 0 && event.kind == expected, "The owner lost its TDM deadline");
   io.process_local_dma(event, owner);
   require(io.transmit_pending() == (expected == Kind::transmit) &&
-              io.next_local_event(span).offset == span.limit,
+              io.next_local_event(spans[owner]).offset == spans[owner].limit,
           "The TDM effect must retire once before publication");
   ++count;
 }
@@ -1495,6 +1506,9 @@ void check_full_serial(unsigned int dac_phase) {
   const auto wire = replay_full_serial(TdmProbeMode::wire, {}, dac_phase);
   const auto words = replay_full_serial(TdmProbeMode::direct_windows, {}, dac_phase);
   const auto buffered = replay_full_serial(TdmProbeMode::buffered, {}, dac_phase);
+  require(buffered.stereo_starts != 0 && buffered.frame_starts[0] != 0 &&
+              buffered.frame_starts[1] != 0,
+          "Owners must stage both frame launches and the stereo transfer");
   require(buffered.private_stereo_words != 0 && buffered.resumed_slots != 0,
           "The SHARC owners did not retire stereo or resume staged TDM transfers");
   for (unsigned owner = 0; owner < 2; ++owner) {
