@@ -19,6 +19,19 @@ struct SharcMemoryView {
   bool operator==(const SharcMemoryView &) const = default;
 };
 
-[[nodiscard]] SharcMemoryView sharc_memory_view(SharcAccess access);
+namespace detail {
+[[nodiscard]] SharcMemoryView other_memory_view(SharcAccess access);
+}
+
+[[nodiscard]] inline SharcMemoryView sharc_memory_view(SharcAccess access) {
+  constexpr unsigned int banks = 4;
+  const auto offset = access.address - sharc_normal_ram_first;
+  if (access.width == SharcWidth::normal32 && offset < banks * sharc_normal_bank_words) {
+    return {.bank = offset / sharc_normal_bank_words,
+            .cell = (offset % sharc_normal_bank_words) * 2,
+            .cells = 2};
+  }
+  return detail::other_memory_view(access);
+}
 
 }
