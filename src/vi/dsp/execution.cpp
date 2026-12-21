@@ -3,6 +3,7 @@
 
 #include "vi/dsp/board/sharc_application_io.hpp"
 #include "vi/dsp/board/sharc_worker.hpp"
+#include "vi/dsp/memory/sharc_dma_arbiter.hpp"
 #include "vi/dsp/memory/sharc_memory_bus.hpp"
 #include "vi/dsp/peripherals/sharc_control.hpp"
 #include "vi/dsp/peripherals/sharc_spi.hpp"
@@ -320,6 +321,40 @@ bool SharcExecution::transfer_word(Work &work, SharcApplicationIo::LocalEvent &e
   return true;
 }
 
+std::uint32_t SharcExecution::buffered_limit(const DmaWindow &window,
+                                             std::uint32_t launch,
+                                             std::uint32_t next_dma) {
+  const auto &link = window.link;
+  if (!window.published || window.exchange == nullptr ||
+      window.received >= window.exchange->size() ||
+      window.exchange->step(window.received).launch != launch || next_dma <= launch) {
+    return launch;
+  }
+  // Starting a buffered word consumes no SRAM. A newly selected refill
+  // can first access its word after the arbiter's launch delay.
+  const auto refill = launch + std::min(next_dma - launch, SharcDmaTransfer::launch_delay);
+  const auto stereo =
+      std::min(link.stereo_start.value_or(refill), link.stereo_completion.value_or(refill));
+  return std::max(launch, std::min({refill, stereo, link.limit, link.completion.value_or(refill)}));
+}
+
+std::uint32_t SharcExecution::native_limit(const Work &work, const PendingDma &pending) const {
+  if (!pending || pending->kind != SharcApplicationIo::LocalEvent::Kind::transmit ||
+      pending->stereo || pending->stereo_start) {
+    return 0;
+  }
+  if (!work.interval.dma || !work.interval.dma->published || !cadence_) { return 0; }
+  const auto &window = *work.interval.dma;
+  const auto limit =
+      buffered_limit(window, pending->offset, application_.next_local_dma(window.link.limit));
+  if (limit == pending->offset) { return 0; }
+  auto serial = window.cadence;
+  const auto timestamp = window.cursor + serial.advance(limit);
+  const auto through = 1 + cadence_->cycles_fitting(timestamp - window.start);
+  const auto end = std::min({through, work.admitted, std::uint64_t{window.clocks}});
+  return end > work.progress.elapsed ? static_cast<std::uint32_t>(end - work.progress.elapsed) : 0;
+}
+
 std::uint32_t SharcExecution::continue_dma(Work &work, PendingDma &pending) {
   if (!work.interval.dma || !cadence_) { throw std::logic_error("Missing SHARC DMA interval"); }
   auto &window = *work.interval.dma;
@@ -378,6 +413,7 @@ void SharcExecution::execute_interval(Work &work) {
   PendingDma pending;
   bool control_pending{};
   bool native_resume{};
+  std::uint32_t extended{};
   auto deadline = elapsed + interval.clocks;
   while (interval.clocks != 0) {
     if (!native_resume && owner.application_.waiting_read_at(core.state().registers.pc) &&
@@ -391,7 +427,8 @@ void SharcExecution::execute_interval(Work &work) {
                                                 {.transport = interval.transport,
                                                  .cycles = interval.clocks,
                                                  .control_pending = control_pending,
-                                                 .native_resume = native_resume});
+                                                 .native_resume = native_resume,
+                                                 .native_limit = extended});
     control_pending = progress.control_pending;
     // Progress by the other DSP cannot clear this owner boundary.
     owner.needs_effect_ = progress.needs_effect;
@@ -410,7 +447,9 @@ void SharcExecution::execute_interval(Work &work) {
     // admission even if the core returns to the same PC.
     native_resume = progress.preserves_dma_schedule && elapsed < work.admitted &&
                     owner.startup_.can_resume_native(core, interval.transport);
+    extended = 0;
     if (native_resume) {
+      extended = owner.native_limit(work, pending);
       interval.clocks = std::min(remaining, static_cast<std::uint32_t>(work.admitted - elapsed));
       continue;
     }

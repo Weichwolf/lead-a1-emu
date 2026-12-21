@@ -121,6 +121,9 @@ private:
   void retire_wait(sharc::Core &core);
   [[nodiscard]] std::uint32_t local_limit(const Interval &interval) const;
   using PendingDma = std::optional<SharcApplicationIo::LocalEvent>;
+  [[nodiscard]] static std::uint32_t
+  buffered_limit(const DmaWindow &window, std::uint32_t launch, std::uint32_t next_dma);
+  [[nodiscard]] std::uint32_t native_limit(const Work &work, const PendingDma &pending) const;
   [[nodiscard]] std::uint32_t continue_dma(Work &work, PendingDma &pending);
   static void execute(void *context);
   [[nodiscard]] bool transfer_word(Work &work, SharcApplicationIo::LocalEvent &event);

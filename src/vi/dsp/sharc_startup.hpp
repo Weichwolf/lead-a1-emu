@@ -38,6 +38,8 @@ public:
     bool control_pending{};
     // Valid only immediately after can_resume_native on this owner.
     bool native_resume{};
+    // Only the installed SRAM path may cross a buffered launch.
+    std::uint32_t native_limit{};
   };
 
   enum class ReadDelivery : std::uint8_t { deferred, waiting, ready };

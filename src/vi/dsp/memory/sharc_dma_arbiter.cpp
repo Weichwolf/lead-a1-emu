@@ -106,7 +106,7 @@ void validate(const SharcDmaArbiterState &state) {
   if (!state.transfer) { return; }
   const auto &transfer = *state.transfer;
   validate_candidate(transfer.candidate);
-  if (transfer.remaining_half_pclk > 2 ||
+  if (transfer.remaining_half_pclk > SharcDmaTransfer::launch_delay ||
       (transfer.submitted && transfer.remaining_half_pclk != 0)) {
     throw std::invalid_argument("Malformed DMA captured grant phase");
   }

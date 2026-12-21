@@ -99,6 +99,34 @@ void give_dma_input(SharcMemory &memory) {
 } // namespace
 
 struct SharcOwnerFixture {
+  static void verify_buffered_limit() {
+    constexpr std::uint32_t launch = 8;
+    constexpr std::uint32_t end = 32;
+    SharcWordExchange exchange;
+    exchange.append({.launch = launch, .complete = end, .host = 0}, end);
+    SharcExecution::DmaWindow window{.cadence = DspCadence({.numerator = 1, .denominator = 1}),
+                                     .cursor = 0,
+                                     .start = 0,
+                                     .link = {.limit = end},
+                                     .clocks = end,
+                                     .exchange = &exchange};
+    const auto limit = [&](std::uint32_t dma) {
+      return SharcExecution::buffered_limit(window, launch, dma);
+    };
+    require(limit(end) == launch, "An unpublished launch crossed its deadline");
+    window.published = SharcTdmWords{};
+    require(limit(end) == launch + 2 && limit(launch) == launch && limit(launch + 1) == launch + 1,
+            "A buffered launch crossed a competing DMA or its earliest refill");
+    window.link.stereo_completion = launch + 1;
+    require(limit(end) == launch + 1, "The stereo completion lost priority");
+    window.link.stereo_start = launch;
+    require(limit(end) == launch, "The simultaneous stereo start lost priority");
+    window.link = {.limit = end, .completion = launch + 1};
+    require(limit(end) == launch + 1, "A buffered launch crossed an input deadline");
+    ++window.received;
+    require(limit(end) == launch, "A completed exchange extended the native grant");
+  }
+
   static void verify_shaper_write_guard() {
     constexpr std::uint32_t shaper_first = 0x1c126f;
     constexpr std::uint32_t shaper_last = 0x1c2767;
@@ -890,6 +918,7 @@ struct SharcOwnerFixture {
 } // namespace lead_a1
 
 int main() try {
+  lead_a1::SharcOwnerFixture::verify_buffered_limit();
   lead_a1::SharcOwnerFixture::verify_shaper_write_guard();
   lead_a1::SharcOwnerFixture::verify_wait_boundaries();
   lead_a1::SharcOwnerFixture::verify_sram_paths();

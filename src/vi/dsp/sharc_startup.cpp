@@ -1318,6 +1318,9 @@ SharcStartup::ApplicationProgress SharcStartup::run_native_until(sharc::Core &co
 SharcStartup::ApplicationProgress
 SharcStartup::execute_native(sharc::Core &core, Window grant, bool installed) try {
   const auto start = core.state().progress.base_cycles;
+  if (installed && grant.native_resume) {
+    grant.cycles = std::max(grant.cycles, std::uint64_t{grant.native_limit});
+  }
   const auto clocks = grant.cycles;
   if (clocks == 0 || clocks > std::numeric_limits<std::uint32_t>::max() ||
       clocks > std::numeric_limits<std::uint64_t>::max() - start) {

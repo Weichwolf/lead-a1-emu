@@ -92,7 +92,7 @@ void SharcDmaFabric::validate_chain(const SharcDmaFabricState &initial,
     throw std::invalid_argument("DMA fabric snapshot has no matching chain load");
   }
   const bool before_lock = load->elapsed_cclk == 0 && load->received == 0 && transfer &&
-                           transfer->remaining_half_pclk == 2;
+                           transfer->remaining_half_pclk == SharcDmaTransfer::launch_delay;
   if ((bus.carried[1] || bus.granted[1]) && !before_lock) {
     throw std::invalid_argument("DMA fabric snapshot overlaps an active chain with IOD1");
   }
