@@ -42,6 +42,34 @@ void verify_exchange(lead_a1::SharcWorker &producer) {
   producer.complete();
 }
 
+void verify_duplex(lead_a1::SharcWorker &producer) {
+  lead_a1::SharcWordExchange exchange;
+  constexpr unsigned frames = 512;
+  for (unsigned frame = 0; frame < frames; ++frame) {
+    exchange.reset();
+    producer.submit({.context = &exchange, .execute = [](void *context) {
+                       auto &link = *static_cast<lead_a1::SharcWordExchange *>(context);
+                       for (unsigned slot = 0; slot < lead_a1::SharcWordExchange::slots; ++slot) {
+                         const auto input = link.receive({.receiver = 1, .index = slot});
+                         if (!input) { break; }
+                         link.send(1, *input, slot);
+                       }
+                       link.close(1);
+                     }});
+    bool matches = true;
+    const auto count = frame % (lead_a1::SharcWordExchange::slots + 1);
+    for (unsigned slot = 0; slot < count; ++slot) {
+      const lead_a1::SharcTdmWords sent{frame, slot};
+      exchange.send(0, sent, slot);
+      matches &= exchange.receive({.receiver = 0, .index = slot}) == sent;
+    }
+    exchange.close(0);
+    const auto end = exchange.receive({.receiver = 0, .index = count});
+    producer.complete();
+    if (!matches || end) { throw std::runtime_error("Duplex SHARC frame lost its prefix"); }
+  }
+}
+
 struct Packet {
   std::uint32_t input{};
   std::uint32_t output{};
@@ -62,6 +90,7 @@ int main() try {
     lead_a1::SharcWorker first;
     lead_a1::SharcWorker second;
     verify_exchange(first);
+    verify_duplex(first);
     constexpr unsigned int rounds = 4096;
     for (unsigned int index = 0; index < rounds; ++index) {
       left.input = index;

@@ -45,14 +45,14 @@ public:
   void send(unsigned sender, const SharcTdmWords &words, unsigned index) {
     auto &lane = lanes_.at(sender);
     lane.words.at(index) = words;
-    lane.progress.store(index + 1, std::memory_order_release);
-    lane.progress.notify_one();
+    const auto previous = lane.progress.exchange(index + 1, std::memory_order_release);
+    if ((previous & waiting) != 0) { lane.progress.notify_one(); }
   }
 
   void close(unsigned sender) noexcept {
     auto &progress = lanes_[sender].progress;
-    progress.fetch_or(closed, std::memory_order_release);
-    progress.notify_one();
+    const auto previous = progress.fetch_or(closed, std::memory_order_release);
+    if ((previous & waiting) != 0) { progress.notify_one(); }
   }
 
   struct Request {
@@ -60,19 +60,26 @@ public:
     unsigned index;
   };
 
-  [[nodiscard]] std::optional<SharcTdmWords> receive(Request request) const {
+  [[nodiscard]] std::optional<SharcTdmWords> receive(Request request) {
     const auto [receiver, index] = request;
-    const auto &lane = lanes_.at(1U - receiver);
+    auto &lane = lanes_.at(1U - receiver);
     for (;;) {
-      const auto progress = lane.progress.load(std::memory_order_acquire);
-      if ((progress & ~closed) > index) { return lane.words.at(index); }
+      auto progress = lane.progress.load(std::memory_order_acquire);
+      if ((progress & ~(closed | waiting)) > index) { return lane.words.at(index); }
       if ((progress & closed) != 0) { return {}; }
-      lane.progress.wait(progress, std::memory_order_acquire);
+      // One receiver per lane. Register against the observed prefix so a
+      // concurrent send or close either prevents sleep or wakes this reader.
+      const auto parked = progress | waiting;
+      if (lane.progress.compare_exchange_strong(progress, parked, std::memory_order_relaxed)) {
+        lane.progress.wait(parked, std::memory_order_acquire);
+      }
     }
   }
 
 private:
   static constexpr unsigned closed = 1U << 31;
+
+  static constexpr unsigned waiting = 1U << 30;
 
   struct Lane {
     std::atomic<unsigned> progress;
