@@ -300,7 +300,7 @@ bool McuStartupIo::word_serial_fence(unsigned int source) const noexcept {
                                  (source >= first_spi_dma_event && source <= sharc_serial_event));
 }
 
-std::optional<std::uint64_t> McuStartupIo::arm_word_publication() const {
+std::optional<std::uint64_t> McuStartupIo::arm_link_publication() const {
   auto before = future_sharc_counter_limit;
   if (!mcasp_word_clock_quiet(this)) {
     // The buffered word is already owned by McASP. Its next FIFO, DMA or
@@ -318,13 +318,44 @@ std::optional<std::uint64_t> McuStartupIo::arm_word_publication() const {
   } else if (mcasp1_.tdm_released()) {
     return {};
   }
-  const auto &sources = scheduler_.state().sources;
-  for (unsigned int index = 0; index < sources.size(); ++index) {
-    if (!sharc_core_source(index) && index != sharc_serial_event) {
-      before = std::min(before, sources[index].next.value_or(before));
-    }
+  return before;
+}
+
+namespace {
+bool arm_local_source(unsigned source) {
+  return pru_source(source) || source == timer_match_event || source == i2c0_event ||
+         source == i2c1_event;
+}
+
+std::optional<BoardEvent> next_controller(const BoardScheduler &scheduler) {
+  for (const auto event : scheduler.pending()) {
+    if (!sharc_core_source(event.source) && event.source != sharc_serial_event) { return event; }
+  }
+  return {};
+}
+}
+
+std::optional<std::uint64_t> McuStartupIo::arm_word_publication() const {
+  auto before = arm_link_publication();
+  if (const auto event = next_controller(scheduler_); before && event) {
+    before = std::min(*before, event->timestamp);
   }
   return before;
+}
+
+void McuStartupIo::dispatch_arm_local(std::uint64_t horizon) {
+  if (!word_serial_cursor_ || scheduler_.state().active) { return; }
+  // The PRUs share ARM RAM with EDMA. Timer and controller effects stay
+  // ordered with the PRUs up to the first possible McASP publication.
+  const auto link = arm_link_publication();
+  while (link && !event_faulted()) {
+    const auto event = next_controller(scheduler_);
+    if (!event || event->timestamp > horizon || event->timestamp >= *link ||
+        !arm_local_source(event->source)) {
+      return;
+    }
+    dispatch(*event, horizon);
+  }
 }
 
 std::optional<std::uint64_t> McuStartupIo::next_arm_event_cycle() {
@@ -382,6 +413,8 @@ void McuStartupIo::arm_boundary(std::uint64_t cycles) {
   if (cs3_command_.remaining_bytes() != 0 && !scheduler_.state().sources[cs3_event].next) {
     scheduler_.rearm(cs3_event, cycles + cs3_strobe_cycles);
   }
+  dispatch_arm_local(cycles);
+  if (event_faulted()) { return; }
   service_buffered_word(cycles);
   const auto next_arm_effect = arm_word_publication();
   const bool overlap_arm = next_arm_effect && *next_arm_effect < future_sharc_counter_limit;
@@ -1328,6 +1361,10 @@ void McuStartupIo::publish_sharc_ready(unsigned int transport, bool ready) {
 }
 
 void McuStartupIo::complete_event(BoardEvent event, std::optional<std::uint64_t> following) {
+  if (!scheduler_.state().active && arm_local_source(event.source)) {
+    scheduler_.complete_independent(event, following);
+    return;
+  }
   scheduler_.retire(event);
   scheduler_.complete(event, following);
   if (event.source == psc_event) {
@@ -1778,6 +1815,17 @@ bool McuStartupIo::access(MemoryAccess access, bool writing, std::uint32_t &valu
     return access.address >= mapping.base && access.address - mapping.base < mapping.size &&
            access.size <= mapping.size - (access.address - mapping.base);
   });
+  // Timer compares and UART arrivals already bound this ARM interval.
+  // Read the live register at issue and keep the remaining native interval.
+  if (!writing && arm_io_deadline_ && device != devices_.end() &&
+      (device->base == timer0_base || device->base == timer1_base || device->base == uart1_base)) {
+    // A shorter cut supplied by a peer still requires early publication.
+    const auto controller = next_controller(scheduler_);
+    if (controller && controller->timestamp == *arm_io_deadline_) {
+      arm_cycles_ = arm_io_issue_cycle(*arm_io_deadline_);
+      return access_device(*device, access, false, value);
+    }
+  }
   synchronize_arm_access(device == devices_.end() ? 0 : device->base);
   if (event_faulted()) { return false; }
   if (device != devices_.end()) { return access_device(*device, access, writing, value); }

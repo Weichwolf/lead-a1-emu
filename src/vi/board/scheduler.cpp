@@ -130,6 +130,22 @@ void BoardScheduler::complete(BoardEvent event, std::optional<std::uint64_t> nex
   state_.active.reset();
 }
 
+void BoardScheduler::complete_independent(BoardEvent event, std::optional<std::uint64_t> next) {
+  if (state_.active || event.source >= state_.sources.size()) {
+    throw std::invalid_argument(
+        "Independent publication requires an idle calendar and valid source");
+  }
+  auto &source = state_.sources[event.source];
+  if (source.next != event.timestamp || source.sequence != event.sequence ||
+      (next && *next <= event.timestamp) ||
+      source.sequence == std::numeric_limits<std::uint64_t>::max()) {
+    throw std::invalid_argument("Invalid independent publication ticket or deadline");
+  }
+  park(event.source);
+  ++source.sequence;
+  if (next) { rearm(event.source, *next); }
+}
+
 void BoardScheduler::rearm(unsigned int source, std::uint64_t timestamp) {
   if (state_.active || source >= state_.sources.size() || state_.sources[source].next ||
       timestamp < state_.frontier) {

@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace lead_a1 {
@@ -45,6 +46,12 @@ public:
   [[nodiscard]] const BoardScheduleState &state() const { return state_; }
 
   [[nodiscard]] std::optional<BoardEvent> next() const;
+
+  [[nodiscard]] std::span<const BoardEvent> pending() const noexcept { return scheduled_; }
+
+  // An owner can retire a publication independently while every earlier
+  // source is private to another owner. The shared frontier stays in place.
+  void complete_independent(BoardEvent event, std::optional<std::uint64_t> next);
   // Repeated claim preserves the current execution/publication phase.
   [[nodiscard]] std::optional<BoardDispatch> claim();
   void retire(BoardEvent event);

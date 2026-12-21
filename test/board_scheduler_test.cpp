@@ -114,6 +114,25 @@ void park_rearm_and_stale_tickets() {
   require(!scheduler.next() && !scheduler.claim());
 }
 
+void independent_publication() {
+  lead_a1::BoardScheduler scheduler({.sources = {{.next = 4}, {.next = 7}, {.next = 8}}});
+  constexpr Event local{.timestamp = 7, .source = 1};
+  rejected([&] { scheduler.complete_independent(local, 7); }, "ticket or deadline");
+  scheduler.complete_independent(local, 9);
+  require(scheduler.state().frontier == 0 && scheduler.pending().size() == 3);
+  require(scheduler.pending()[1] == Event{.timestamp = 8, .source = 2});
+  constexpr Event later{.timestamp = 9, .source = 1, .sequence = 1};
+  require(scheduler.pending().back() == later);
+  rejected([&] { scheduler.complete_independent(local, {}); }, "ticket or deadline");
+  const auto first = present(scheduler.claim()).event;
+  require(first == Event{.timestamp = 4});
+  rejected([&] { scheduler.complete_independent(later, {}); }, "idle calendar");
+  scheduler.retire(first);
+  scheduler.complete(first, {});
+  scheduler.complete_independent(later, {});
+  require(scheduler.state().frontier == 4 && scheduler.pending().size() == 1);
+}
+
 void malformed_state_and_boundaries() {
   rejected([] { const lead_a1::BoardScheduler empty({}); }, "explicit bounded sources");
   lead_a1::BoardScheduleState bad{.sources = {{.next = 1}}, .frontier = 2};
@@ -181,6 +200,7 @@ int main() try {
   literal_order_and_source_cadences();
   retained_execution_and_publication();
   park_rearm_and_stale_tickets();
+  independent_publication();
   malformed_state_and_boundaries();
   cadence_budget_matches_scalar_steps();
   std::cout << "Board event order, retained publication, source rearm and snapshot guards pass\n";

@@ -222,6 +222,8 @@ private:
   [[nodiscard]] bool publish_dma_interval(BoardEvent event, std::uint64_t horizon);
   void dispatch_sharc_serial(BoardEvent event, std::uint64_t horizon);
   [[nodiscard]] bool word_serial_fence(unsigned int source) const noexcept;
+  void dispatch_arm_local(std::uint64_t horizon);
+  [[nodiscard]] std::optional<std::uint64_t> arm_link_publication() const;
   [[nodiscard]] std::optional<std::uint64_t> arm_word_publication() const;
   [[nodiscard]] std::uint64_t word_serial_deadline();
   void materialize_word_serial_before(std::uint64_t before);
