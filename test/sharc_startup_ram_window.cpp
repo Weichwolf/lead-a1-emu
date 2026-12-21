@@ -558,6 +558,13 @@ struct SharcOwnerFixture {
         sharc::AbsoluteDataAccess{.pc = entry + 3, .address = stereo_chain},
         sharc::AbsoluteDataAccess{.pc = entry + 4, .address = stereo_chain, .write = true}};
     io.bind_accesses(accesses);
+    const auto saved = io.accesses_;
+    constexpr std::array replacement{
+        sharc::AbsoluteDataAccess{.pc = entry, .address = idp_index, .write = true}};
+    io.bind_accesses(replacement);
+    require(!io.local_dma_read(entry) && !io.timed_instruction(entry + 3),
+            "A replacement image retained another section's DMA reads");
+    io.bind_timed_accesses(saved);
     require(io.local_dma_read(entry) && !io.local_dma_read(entry + 1) &&
                 !io.local_dma_read(entry + 2) && io.local_dma_read(entry + 3) &&
                 !io.local_dma_read(entry + 4),

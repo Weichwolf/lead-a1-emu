@@ -73,7 +73,8 @@ sharc::NativeImage SportImageCache::get(sharc::CodeVariant variant,
                                             Entry{.variant = std::move(variant),
                                                   .contexts = std::move(contexts),
                                                   .image = std::move(image),
-                                                  .derived_boundaries = derived_boundaries});
+                                                  .derived_boundaries = derived_boundaries,
+                                                  .timed_accesses = {}});
   return inserted.first->second.image;
 }
 

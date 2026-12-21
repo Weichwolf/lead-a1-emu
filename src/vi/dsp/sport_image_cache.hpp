@@ -38,6 +38,7 @@ private:
     sharc::NativeImage image;
     bool derived_boundaries{};
     std::optional<Binding> binding = std::nullopt;
+    std::vector<sharc::AbsoluteDataAccess> timed_accesses;
   };
 
   std::map<std::uint32_t, Entry> entries_;

@@ -19,7 +19,6 @@
 #include <sharc/core.hpp>
 #include <span>
 #include <stdexcept>
-#include <utility>
 #include <vector>
 
 namespace lead_a1 {
@@ -184,13 +183,17 @@ void SharcApplicationIo::bind_accesses(std::span<const sharc::AbsoluteDataAccess
   for (const auto access : accesses) {
     if (timed_access(access.address)) { mapped_accesses.push_back(access); }
   }
+  // Preserve the first declaration at each PC when image variants overlap.
+  std::ranges::stable_sort(mapped_accesses, {}, &sharc::AbsoluteDataAccess::pc);
+  bind_timed_accesses(mapped_accesses);
+}
+
+void SharcApplicationIo::bind_timed_accesses(std::span<const sharc::AbsoluteDataAccess> accesses) {
   // Preserve the loader's SPI device and post accesses during the application.
   if (!iop_.bound_to(memory_, spi_registers.first_word)) {
     memory_.rebind_io(spi_registers, &spi_, spi_port_);
   }
-  // Preserve the first declaration at each PC when image variants overlap.
-  std::ranges::stable_sort(mapped_accesses, {}, &sharc::AbsoluteDataAccess::pc);
-  accesses_ = std::move(mapped_accesses);
+  accesses_.assign(accesses.begin(), accesses.end());
 }
 
 void SharcApplicationIo::bind_source_clock(SharcClockRatio core_to_input) {

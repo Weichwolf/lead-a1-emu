@@ -888,7 +888,7 @@ bool SharcStartup::restore_sport_handler(sharc::Core &core, SportImageCache::Bin
   }
   bind_memory(core, std::as_writable_bytes(std::span(fetched_visa_).first(offset)));
   static_cast<void>(core.install(cached.image, cached.variant.id));
-  application_.bind_accesses(cached.image.absolute_data_accesses());
+  application_.bind_timed_accesses(cached.timed_accesses);
   sport_entry_ = entry;
   return true;
 }
@@ -970,7 +970,11 @@ void SharcStartup::prepare_sport_handler(sharc::Core &core,
   bind_memory(core);
   static_cast<void>(core.install(image, variant_id));
   application_.bind_accesses(image.absolute_data_accesses());
-  sport_images_.entries_.at(entry).binding = binding;
+  // The DSP's I/O map is fixed. Keep the ordered subset with its image so
+  // a replacement at the same PC also replaces the access classification.
+  auto &cached = sport_images_.entries_.at(entry);
+  cached.timed_accesses = application_.accesses_;
+  cached.binding = binding;
   sport_entry_ = entry;
 }
 
