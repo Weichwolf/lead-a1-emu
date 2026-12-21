@@ -97,8 +97,11 @@ A certified wait keeps its branch phase across private DMA completions
 and ends at an interrupt or externally visible deadline.
 At equal timestamps both SHARCs commit their SRAM stores before serial DMA
 reads the words. Within a quiet link interval, each SHARC advances DMA on
-its own SRAM and checks pending interrupts and I/O before continuing. Each
-owner tracks how far its DMA has progressed beyond the shared word cursor.
+its own SRAM and checks pending interrupts and I/O before continuing.
+Native SRAM execution and certified waits retain the next local DMA event.
+At its deadline the owner samples the live words. An intervening device
+access invalidates the plan. Each owner tracks how far its DMA has
+progressed beyond the shared word cursor.
 The scheduler uses this distance to find the next outstanding transfer or
 SPI interrupt. With tracing enabled, a queue holds up to 128 RAM completions
 per owner in a ring. Owners can append across native intervals until the
