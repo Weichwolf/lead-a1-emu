@@ -31,6 +31,9 @@ Each item records the current evidence and the remaining acceptance work.
    The fixture compares DMA grants, host FIFO, timed stereo samples and
    clock observations against the pin oracle. CS3 tests cover word order,
    destination, write completion, routing and full and partial PDAP masks.
+   The original delay-tap update writes individual bytes to PRU data RAM.
+   Board and PRU fixtures cover byte lanes, unknown bytes, staged reads
+   and rollback through the shared backing memory.
    The owner regressions cover independent SRAM publication at a MIDI
    deadline, parked VISA branch timing, early ARM MMIO observation and
    controller status polling. The loader and application fixtures check

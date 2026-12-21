@@ -42,6 +42,7 @@ void PruRam::check_access(MemoryAccess access) const {
   if (instruction_owner_ != nullptr && instruction_owner_->running()) {
     throw std::runtime_error("ARM instruction RAM access while PRU is running");
   }
+  if (instruction_owner_ == nullptr && access.size == 1) { return; }
   if (access.size != word_bytes || access.address % word_bytes != 0) {
     throw std::runtime_error("PRU RAM requires an aligned word access");
   }
