@@ -189,9 +189,12 @@ At application handoff, the native PM and DM read views bind the largest
 fully known normal-word range of each physical mapping. They share the
 owner's SRAM bytes with DMA and the other views. Owner callbacks retain
 writes for code-alias checks and instruction retirement. A bitmap per bank
-marks prepared instruction halfwords across PM and DM views. Stores update the
-owner-local backing in issue order. A failed instruction restores its own
-writes. Changing the width of a bound bank requires a new layout.
+marks prepared instruction halfwords across PM and DM views. Normal stores
+index contiguous writable banks directly inside the owner callback. PM, DM
+and DMA share the same word store and undo journal. The next issuing packet
+retires the previous one. At a native fault the owner uses the core's retired
+position to commit preceding stores and restore writes from the failing
+instruction. Changing the width of a bound bank requires a new layout.
 
 Compare the four-note capture against the recorded original PCM and effect
 trace. Use identical local OS and EEPROM inputs. Capture names must be fresh.

@@ -28,7 +28,11 @@ Each item records the current evidence and the remaining acceptance work.
    destination, write completion, routing and full and partial PDAP masks.
    The owner regressions cover independent SRAM publication at a MIDI
    deadline, parked VISA branch timing, early ARM MMIO observation and
-   controller status polling. The ARM register test checks both predicate
+   controller status polling. The loader and application fixtures check
+   that an out-of-range native load preserves the preceding store and
+   the exact fault PC. The SRAM fixture checks packet retirement and
+   rollback across the word and instruction views.
+   The ARM register test checks both predicate
    outcomes, a deadline after TST, reentry and a back edge across a
    1,801-block LLVM function on Apple Silicon. The owner samples DAI and
    SPORT requests at native entry. Each SHARC checks eligibility and enters
@@ -75,7 +79,7 @@ Each item records the current evidence and the remaining acceptance work.
    Qualify full firmware USB-MIDI and Sound Manager separately.
 
 5. Audio and performance — partial
-   VM 89d2383 with ARMv5 c0095aa and SHARC c67949a matches the Mac
+   VM cc74d5c with ARMv5 c0095aa and SHARC c67949a matches the Mac
    four-note PCM reference from VM 9444617. The replay contains 8,192
    stamped 48 kHz PCM frames, 27 UART1 bytes and 1,772,678 ordered effects. The
    full event trace matches the reference byte for byte.
@@ -83,8 +87,8 @@ Each item records the current evidence and the remaining acceptance work.
    Trace SHA-256 a96a210107f59f6e7626821610ae66b849521590f40c26e8be703077fdad4e94
    Mac17,5 (A18 Pro, macOS 27.2.1), LLVM 19.1.7 Release. The traced run
    and three trace-free runs reused every native object. Median trace-free
-   startup was 16.3355 s. Rendering 0.170667 s took 4.29145, 4.42968 and
-   4.44037 s (median 4.42968 s, 0.038528x) under shared host load.
+   startup was 16.2267 s. Rendering 0.170667 s took 4.36527, 4.32724 and
+   4.37438 s (median 4.36527 s, 0.0390964x) under shared host load.
    All four runs grouped 134,025 GPIO reads into 2,982 batches. Of 179,974
    SHARC worker handoffs, 4,564 were control and 175,410 native jobs.
    All native jobs made progress and 8,490 retired one clock. ARM received
