@@ -275,6 +275,12 @@ Each item records the current evidence and the remaining acceptance work.
    JACK processes with earlier Slot Enable each read nine MIDI bytes and
    delivered 2,524 and 2,660 nonzero stereo DAC frames bit-exact at JACK.
    The usual later Slot Enable can reproduce the known DSP0 data-read fault.
+   The Linux pin ee2b9f4 also matches the four-note DAC and ordered effect
+   reference on cold and warm native caches. With the published setup clock
+   spans, two fresh JACK processes pass the standard Slot Enable sequence
+   and read nine UART1 bytes each. They deliver 2,504 and 2,538 nonzero
+   stereo frames bit-exact to the corresponding DAC samples. Both report
+   underfilled periods and xruns. See #347 for the readiness and capture proof.
    CoreAudio checks cover stereo order, bounded prefill, variable callback
    sizes, wraparound and underrun recovery. The device smoke test covers
    the MacBook Neo stereo output. The matched workload matrix provides
