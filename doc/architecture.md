@@ -169,6 +169,8 @@ The SRAM access commits before the receiver raises its interrupt.
 Each SHARC retains the posted I/O deadline, settled routing and gate
 state across private DMA events. At a RAM grant the owner checks the
 next instruction, pending requests and core timer before resuming.
+The next native entry reuses these checks within the same owner call.
+It latches masked requests and checks for a section change before running.
 The first interval applies disabled-lane resets. Posted I/O
 delivery ends the interval and triggers a new check. A committed change to channel
 activity or descriptor loading schedules a status update. The owner
