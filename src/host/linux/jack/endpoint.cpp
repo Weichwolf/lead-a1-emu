@@ -279,6 +279,10 @@ std::optional<JackMidiByte> JackEndpoint::receive() noexcept {
   return byte;
 }
 
+bool JackEndpoint::midi_pending() const noexcept {
+  return impl_->midi.read_space() != 0;
+}
+
 JackStatus JackEndpoint::status() const noexcept {
   return {.empty_output_frames = impl_->empty.load(std::memory_order_relaxed),
           .dropped_midi_events = impl_->dropped.load(std::memory_order_relaxed),

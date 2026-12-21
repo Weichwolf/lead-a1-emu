@@ -152,6 +152,10 @@ private:
   }
 
   void poll(McuStartupIo &board, std::uint64_t cycles) {
+    if (queued_ && received_ == serviced_) {
+      throw std::logic_error("Offline host service requires a new PCM publication");
+    }
+    serviced_ = received_;
     if (!queued_) {
       startup_reference_serial_dispatches_ = board.sharc_reference_serial_dispatches();
       startup_sport_slots_ = board.scheduled_sport_slots();
@@ -282,6 +286,7 @@ private:
   McuStartupIo::PeriodicDispatches startup_periodic_{};
   McuStartupIo::SharcHandoffs startup_handoffs_{};
   std::uint64_t received_{};
+  std::uint64_t serviced_{};
   std::size_t reads_{};
   bool ready_{};
   bool queued_{};

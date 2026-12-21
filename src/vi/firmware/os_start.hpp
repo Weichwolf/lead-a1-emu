@@ -20,6 +20,8 @@ struct OsHostIo {
   void (*poll)(void *, McuStartupIo &, std::uint64_t);
   void (*frame)(void *, const PcmOutputFrame &) noexcept;
   BoardTrace board_trace{};
+  // Asynchronous host input or failure, independent of PCM delivery.
+  bool (*pending)(const void *) noexcept {};
 };
 
 void run_os(std::span<const char> bundle,

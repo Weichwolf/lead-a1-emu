@@ -44,6 +44,14 @@ public:
             .frame =
                 [](void *owner, const PcmOutputFrame &frame) noexcept {
                   static_cast<JackRun *>(owner)->receive(frame);
+                },
+            .pending =
+                [](const void *owner) noexcept {
+                  const auto &session = *static_cast<const JackRun *>(owner);
+                  const auto &endpoint = *session.endpoint_;
+                  const auto status = endpoint.status();
+                  return endpoint.midi_pending() || session.midi_output_error_ || status.shutdown ||
+                         status.sample_rate_changed || status.dropped_midi_events != 0;
                 }};
   }
 

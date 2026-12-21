@@ -153,21 +153,33 @@ public:
     board_.bind_board_trace(callbacks_->board_trace);
   }
 
-  [[nodiscard]] bool needs_poll(std::uint64_t cycles) const noexcept {
-    return callbacks_ && (!started_ || cycles >= next_poll_);
+  [[nodiscard]] bool needs_poll() const noexcept {
+    return callbacks_ &&
+           (!started_ || frame_pending_ ||
+            (callbacks_->pending != nullptr && callbacks_->pending(callbacks_->owner)));
   }
 
   void poll(const OsRam &ram, const NativeProcessors &processors, std::uint64_t cycles) {
-    if (!callbacks_) { return; }
+    if (!callbacks_ || !needs_poll()) { return; }
+    if (started_) {
+      frame_pending_ = false;
+      callbacks_->poll(callbacks_->owner, board_, cycles);
+      return;
+    }
     const auto &registers = processors.mcu.state().registers;
     constexpr std::uint32_t foreground_pc = 0xc0159da4;
     constexpr std::uint32_t foreground_link = 0xc0173ca0;
     foreground_entered_ |=
         registers.r.back() == foreground_pc && registers.r[14] == foreground_link;
-    if (!started_ && foreground_entered_ && board_.mcasp_streaming() &&
-        original_midi_listener(ram)) {
+    if (foreground_entered_ && board_.mcasp_streaming() && original_midi_listener(ram)) {
       callbacks_->start(callbacks_->owner);
-      board_.bind_pcm(callbacks_->owner, callbacks_->frame);
+      // PCM publication runs on the ARM owner. Defer host service until
+      // the event has committed and the scheduler can accept new MIDI.
+      board_.bind_pcm(this, [](void *owner, const PcmOutputFrame &frame) noexcept {
+        auto &session = *static_cast<OsHostSession *>(owner);
+        session.callbacks_->frame(session.callbacks_->owner, frame);
+        session.frame_pending_ = true;
+      });
       started_ = true;
       std::clog << "OS 1.36 foreground and MIDI listener ready at board cycle " << cycles;
       append_sharc_state(std::clog, processors.dsps);
@@ -178,18 +190,14 @@ public:
                   << " longest_native_interval=" << board_.longest_native_interval() << '\n';
       }
       std::clog << std::flush;
-    }
-    if (started_ && cycles >= next_poll_) {
       callbacks_->poll(callbacks_->owner, board_, cycles);
-      constexpr std::uint64_t poll_interval = 1'024;
-      next_poll_ = cycles + poll_interval;
     }
   }
 
 private:
   std::optional<OsHostIo> callbacks_;
   McuStartupIo &board_;
-  std::uint64_t next_poll_{};
+  bool frame_pending_{};
   bool foreground_entered_{};
   bool started_{};
 };
@@ -248,7 +256,6 @@ fail(const NativeProcessors &processors, std::uint32_t variant, const McuStartup
 
 struct ArmInterval {
   std::uint64_t grant;
-  std::uint64_t bus_wait;
   armv5::InterruptLines lines;
 };
 
@@ -259,7 +266,7 @@ void execute_arm_interval(NativeProcessors &processors,
                           std::uint32_t &variant,
                           ArmInterval interval) {
   auto &mcu = processors.mcu;
-  const auto [grant, arm_bus_wait, lines] = interval;
+  const auto [grant, lines] = interval;
   // Changing native code partitions is local to the ARM owner. Keep the
   // published interval across transfers until a peer can observe an effect.
   const auto accesses = io.completed();
@@ -276,7 +283,7 @@ void execute_arm_interval(NativeProcessors &processors,
     static_cast<void>(mcu.install(image, variant));
     const auto now = mcu.state().progress.base_cycles;
     if (now >= grant || result.progress.instructions == 0 || lines.irq || lines.fiq ||
-        io.completed() != accesses || io.fault() || host_session.needs_poll(now + arm_bus_wait)) {
+        io.completed() != accesses || io.fault() || host_session.needs_poll()) {
       break;
     }
   }
@@ -339,12 +346,8 @@ void run_os(std::span<const char> bundle, std::optional<OsHostIo> host, EepromIn
       const auto grant = deadline ? *deadline - arm_bus_wait
                                   : std::numeric_limits<std::uint64_t>::max() - arm_bus_wait;
       io.publish_arm_interval(arm_now, grant);
-      execute_arm_interval(processors,
-                           io,
-                           host_session,
-                           image,
-                           variant,
-                           {.grant = grant, .bus_wait = arm_bus_wait, .lines = lines});
+      execute_arm_interval(
+          processors, io, host_session, image, variant, {.grant = grant, .lines = lines});
     }
   } catch (...) {
     io.drain_sharc_owners();
