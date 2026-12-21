@@ -405,7 +405,9 @@ private:
 
   // The owner can cross the transmit deadline while the observer still
   // holds completions from the preceding word.
-  static constexpr unsigned dma_capacity = 32;
+  // Retain a full exchange of paired transmit and receive words, McASP,
+  // stereo refills and chain descriptors until the trace cursor catches up.
+  static constexpr unsigned dma_capacity = 128;
   std::array<DmaPublication, dma_capacity> dma_events_{};
   unsigned dma_head_{};
   unsigned dma_count_{};
