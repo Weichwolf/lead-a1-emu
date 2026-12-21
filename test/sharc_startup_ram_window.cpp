@@ -321,7 +321,53 @@ struct SharcOwnerFixture {
             "The committed store was not visible through the physical bank");
   }
 
+  static void verify_visa_sram() {
+    McuStartupIo board(PllResetCause::power_on);
+    auto &dsp = board.dsp_devices_.front();
+    auto &startup = dsp.startup();
+    constexpr auto first = visa_wait / 2;
+    constexpr std::uint32_t branch_word = 0x073e0000;
+    dsp.memory().write({.address = first}, branch_word);
+    dsp.memory().write({.address = first + 1}, 0);
+    startup.native_banks_ = dsp.memory().initialized_word_banks();
+    auto image = wait_program(sport_vectors.front());
+    auto &variant = image.variants.front();
+    variant.layout.ordinary_regions = true;
+    auto &regions = variant.layout.regions;
+    regions.pop_back();
+    regions.push_back({.first = first, .count = 2, .byte_stride = 4});
+    regions.push_back(
+        {.space = sharc::MemorySpace::program, .first = first, .count = 2, .byte_stride = 4});
+    startup.add_application_sram(variant.layout);
+    const auto packed = startup.map_visa(variant);
+    const auto &code = regions.back();
+    require(packed.empty() && code.storage_id == regions[1].storage_id &&
+                code.storage_id == regions[2].storage_id && code.byte_offset == 2 &&
+                !code.writable && code.count == wait_branch.size(),
+            "Odd VISA entry must share the high halfword with both normal word views");
+    const auto native = sharc::Core::compile(image, {.callbacks = {}, .owner_io_boundaries = true});
+    sharc::Core core;
+    startup.bind_memory(core);
+    core.reset(visa_wait, sharc::InstructionSet::visa);
+    static_cast<void>(core.install(native, 0));
+    SharcMemoryBus bus(dsp.memory(), SharcPeripheralPhase::active);
+    bus.request(SharcMemoryMaster::io0,
+                {.access = {.address = first}, .kind = AccessKind::write, .value = 0});
+    bus.advance();
+    static_cast<void>(bus.execute(SharcMemoryMaster::io0));
+    try {
+      static_cast<void>(core.install(native, 0));
+    } catch (const sharc::PreparationError &error) {
+      require(error.fault().reason == sharc::FaultReason::invalid_image &&
+                  error.fault().address == visa_wait,
+              "The native image must report the first DMA-modified instruction");
+      return;
+    }
+    throw std::runtime_error("The VISA instruction view missed a normal-word DMA write");
+  }
+
   static void verify_sram_paths() {
+    verify_visa_sram();
     verify_store_before_fault(SharcStartup::Stage::application);
     verify_store_before_fault(SharcStartup::Stage::loader);
     verify_loader_interval();

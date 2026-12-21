@@ -85,7 +85,7 @@ private:
   void start(sharc::Core &core);
   void enter_loader(sharc::Core &core);
   void prepare_foreground(sharc::Core &core);
-  void prepare_dai_handler(sharc::CodeVariant &variant, std::vector<std::byte> &parcels);
+  void prepare_dai_handler(sharc::CodeVariant &variant);
   void prepare_visa(sharc::Core &core, unsigned int transport);
   void prepare_sport_handler(sharc::Core &core,
                              unsigned int transport,
@@ -95,7 +95,10 @@ private:
                               unsigned int transport,
                               std::optional<std::uint32_t> sport_entry) const;
   [[nodiscard]] bool restore_sport_handler(sharc::Core &core, SportImageCache::Binding binding);
-  void bind_memory(sharc::Core &core, std::span<std::byte> visa = {});
+  void bind_memory(sharc::Core &core);
+  [[nodiscard]] sharc::RegionLayout visa_layout(const sharc::CodeSpan &span,
+                                                std::size_t offset) const;
+  [[nodiscard]] std::vector<std::byte> map_visa(sharc::CodeVariant &variant) const;
   void add_application_sram(sharc::VariantLayout &layout,
                             std::optional<unsigned> stream = {}) const;
   void check_sram_width_change(std::uint32_t sysctl) const;
@@ -139,7 +142,6 @@ private:
   std::array<std::byte, kernel_bytes> code_{};
   std::vector<std::byte> visa_code_;
   SportImageCache sport_images_;
-  std::vector<std::uint16_t> fetched_visa_;
   std::vector<SharcWordBank> native_banks_;
   SharcClock clock_{{.configuration = 0, .input_stable = true, .reset_settled = true}};
   std::exception_ptr device_fault_;

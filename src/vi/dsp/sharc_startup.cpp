@@ -286,32 +286,11 @@ sharc::CodeSpan code_span(const SharcMemory &memory, CodeRange range) {
   return span;
 }
 
-void append_visa_span(const SharcMemory &memory,
-                      CodeRange range,
-                      sharc::CodeVariant &variant,
-                      std::vector<std::byte> &parcels) {
+void append_visa_span(const SharcMemory &memory, CodeRange range, sharc::CodeVariant &variant) {
   auto &span = variant.spans.emplace_back(
       range.first, sharc::InstructionSet::visa, std::vector<std::uint16_t>{});
-  variant.layout.regions.push_back({.space = sharc::MemorySpace::program,
-                                    .view = sharc::MemoryView::short_instruction,
-                                    .first = range.first,
-                                    .count = range.end - range.first,
-                                    .storage_id = visa_storage,
-                                    .byte_offset = parcels.size(),
-                                    .byte_stride = sizeof(std::uint16_t),
-                                    .writable = false,
-                                    .initialized = true});
   span.parcels.resize(range.end - range.first);
   memory.fetch_visa(range.first, span.parcels);
-  if constexpr (std::endian::native == std::endian::little) {
-    const auto bytes = std::as_bytes(std::span(span.parcels));
-    parcels.insert(parcels.end(), bytes.begin(), bytes.end());
-  } else {
-    for (const auto parcel : span.parcels) {
-      parcels.push_back(static_cast<std::byte>(parcel));
-      parcels.push_back(static_cast<std::byte>(parcel >> bits_per_byte));
-    }
-  }
 }
 
 sharc::VariantLayout startup_layout(std::size_t word_count, bool finalizer = false) {
@@ -608,8 +587,50 @@ void SharcStartup::add_application_sram(sharc::VariantLayout &layout,
   }
 }
 
-void SharcStartup::bind_memory(sharc::Core &core, std::span<std::byte> visa) {
-  if (visa.empty()) { visa = visa_code_; }
+sharc::RegionLayout SharcStartup::visa_layout(const sharc::CodeSpan &span,
+                                              std::size_t offset) const {
+  sharc::RegionLayout layout{.space = sharc::MemorySpace::program,
+                             .view = sharc::MemoryView::short_instruction,
+                             .first = span.address,
+                             .count = span.parcels.size(),
+                             .storage_id = visa_storage,
+                             .byte_offset = offset,
+                             .byte_stride = sizeof(std::uint16_t),
+                             .writable = false,
+                             .initialized = true};
+  // Two consecutive VISA parcels share one initialized SRAM word. Preserve
+  // odd starts and use the same storage ID as both normal-word views.
+  for (std::uint32_t index = 0; index < native_banks_.size(); ++index) {
+    const auto &bank = native_banks_[index];
+    const auto first = bank.first * 2;
+    if (span.address < first) { continue; }
+    const auto start = span.address - first;
+    const auto count = bank.words.size() * 2;
+    if (start > count || span.parcels.size() > count - start) { continue; }
+    layout.storage_id = first_sram_storage + index;
+    layout.byte_offset = start * sizeof(std::uint16_t);
+    break;
+  }
+  return layout;
+}
+
+std::vector<std::byte> SharcStartup::map_visa(sharc::CodeVariant &variant) const {
+  std::vector<std::byte> packed;
+  for (const auto &span : variant.spans) {
+    if (span.instruction_set != sharc::InstructionSet::visa) { continue; }
+    const auto layout = visa_layout(span, packed.size());
+    variant.layout.regions.push_back(layout);
+    if (layout.storage_id != visa_storage) { continue; }
+    // Early startup and split mappings have no contiguous native bank.
+    for (const auto parcel : span.parcels) {
+      packed.push_back(static_cast<std::byte>(parcel));
+      packed.push_back(static_cast<std::byte>(parcel >> bits_per_byte));
+    }
+  }
+  return packed;
+}
+
+void SharcStartup::bind_memory(sharc::Core &core) {
   const sharc::Io io{.owner = this,
                      .read = read,
                      .write = [](void *owner,
@@ -627,7 +648,7 @@ void SharcStartup::bind_memory(sharc::Core &core, std::span<std::byte> visa) {
                        return true;
                      }};
   sharc::Memory memory{.regions = {{.storage_id = code_storage, .bytes = code_},
-                                   {.storage_id = visa_storage, .bytes = visa}},
+                                   {.storage_id = visa_storage, .bytes = visa_code_}},
                        .io = io};
   for (std::uint32_t index = 0; index < native_banks_.size(); ++index) {
     memory.regions.push_back({.storage_id = first_sram_storage + index,
@@ -753,8 +774,7 @@ void SharcStartup::prepare_foreground(sharc::Core &core) {
   stage_ = Stage::foreground;
 }
 
-void SharcStartup::prepare_dai_handler(sharc::CodeVariant &variant,
-                                       std::vector<std::byte> &parcels) {
+void SharcStartup::prepare_dai_handler(sharc::CodeVariant &variant) {
   auto span = code_span(memory_, dai_vector);
   for (auto pc = dai_vector.first; pc < dai_vector.end; ++pc) {
     const auto index = (pc - dai_vector.first) * 3;
@@ -764,7 +784,7 @@ void SharcStartup::prepare_dai_handler(sharc::CodeVariant &variant,
   }
   variant.spans.push_back(std::move(span));
   variant.interrupt_vectors.push_back(dai_interrupt);
-  append_visa_span(memory_, dai_handler, variant, parcels);
+  append_visa_span(memory_, dai_handler, variant);
 }
 
 void SharcStartup::application_boundaries(sharc::CodeImage &image,
@@ -813,7 +833,6 @@ void SharcStartup::prepare_visa(sharc::Core &core, unsigned int transport) {
                              .interrupt_vectors = {},
                              .layout = foreground_layout(code_.size() / bytes_per_word, control_),
                              .owner_boundaries = {}};
-  std::vector<std::byte> parcels;
   std::vector contexts{core.state().registers.mode1};
   if (application) {
     if constexpr (std::endian::native == std::endian::little) {
@@ -825,14 +844,15 @@ void SharcStartup::prepare_visa(sharc::Core &core, unsigned int transport) {
     add_application_sram(variant.layout);
     variant.entries.push_back(visa_application_foreground);
     application_.add_layout(variant.layout, io_storage);
-    prepare_dai_handler(variant, parcels);
+    prepare_dai_handler(variant);
     contexts.push_back(dai_handler_mode1);
   } else {
     variant.spans.push_back(code_span(memory_, visa_jump));
   }
   const auto ranges = application ? visa_application_spans(application_code) : visa_spans;
-  for (const auto range : ranges) { append_visa_span(memory_, range, variant, parcels); }
+  for (const auto range : ranges) { append_visa_span(memory_, range, variant); }
   if (!application) { variant.owner_boundaries.push_back(visa_second_call); }
+  auto parcels = map_visa(variant);
   const auto variant_id = variant.id;
   sharc::CodeImage code{.variants = {std::move(variant)}, .transitions = {}};
   if (application) { application_boundaries(code, transport, {}); }
@@ -862,17 +882,16 @@ bool SharcStartup::restore_sport_handler(sharc::Core &core, SportImageCache::Bin
   const auto found = sport_images_.entries_.find(entry);
   if (found == sport_images_.entries_.end() || found->second.binding != binding) { return false; }
   const auto &cached = found->second;
-  // Fetch from live PM on every transfer. The fixed section layout packs
-  // VISA spans in declaration order, while ISA vectors use the boot view.
-  std::size_t offset{};
+  // The installed SRAM spans remain live across image changes. Rebuild
+  // the declaration if DMA or a checked store changed the code.
   for (const auto &span : cached.variant.spans) {
     if (span.instruction_set == sharc::InstructionSet::visa) {
-      const auto count = span.parcels.size();
-      if (fetched_visa_.size() < offset + count) { fetched_visa_.resize(offset + count); }
-      auto target = std::span(fetched_visa_).subspan(offset, count);
-      memory_.fetch_visa(span.address, target);
-      if (!std::ranges::equal(target, span.parcels)) { return false; }
-      offset += count;
+      const auto layout = visa_layout(span, 0);
+      if (layout.storage_id == visa_storage) { return false; }
+      const auto &bank = native_banks_.at(layout.storage_id - first_sram_storage);
+      const auto expected = std::as_bytes(std::span(span.parcels));
+      const auto live = std::as_bytes(bank.words).subspan(layout.byte_offset, expected.size());
+      if (!std::ranges::equal(live, expected)) { return false; }
       continue;
     }
     auto pc = span.address;
@@ -886,7 +905,6 @@ bool SharcStartup::restore_sport_handler(sharc::Core &core, SportImageCache::Bin
       bind_word({.address = pc, .value = word});
     }
   }
-  bind_memory(core, std::as_writable_bytes(std::span(fetched_visa_).first(offset)));
   static_cast<void>(core.install(cached.image, cached.variant.id));
   application_.bind_timed_accesses(cached.timed_accesses);
   sport_entry_ = entry;
@@ -913,40 +931,39 @@ void SharcStartup::prepare_sport_handler(sharc::Core &core,
                              .owner_boundaries = {}};
   add_application_sram(variant.layout, transport);
   application_.add_layout(variant.layout, io_storage);
-  std::vector<std::byte> parcels;
   const auto mode = core.state().registers.mode1;
   std::vector contexts{mode, dai_handler_mode1};
-  prepare_dai_handler(variant, parcels);
+  prepare_dai_handler(variant);
   if (!body_end) {
     variant.spans.push_back(code_span(memory_, sport_vector));
     variant.interrupt_vectors.push_back(sport_interrupts.at(transport));
     contexts.push_back(sport_handler_mode1);
-    append_visa_span(memory_, visa_foreground_loop, variant, parcels);
-    append_visa_span(memory_, sport_handlers.at(transport), variant, parcels);
+    append_visa_span(memory_, visa_foreground_loop, variant);
+    append_visa_span(memory_, sport_handlers.at(transport), variant);
     variant.entries.push_back(idp_block_setup);
     variant.entries.push_back(idp_block_count);
-    append_visa_span(memory_, idp_block_callbacks, variant, parcels);
+    append_visa_span(memory_, idp_block_callbacks, variant);
   } else {
     const auto *section = sport_section_at(sport_bodies.at(transport), entry);
     if (section == nullptr || section->code.end != *body_end) {
       throw std::logic_error("Missing SPORT section");
     }
-    append_visa_span(memory_, section->code, variant, parcels);
+    append_visa_span(memory_, section->code, variant);
     if (section->set_mode != 0) { contexts.push_back(mode | section->set_mode); }
     if (section->clear_mode != 0) { contexts.push_back(mode & ~section->clear_mode); }
     if (section->phase_callbacks) {
       variant.entries.insert(
           variant.entries.end(), sport_phase_entries.begin(), sport_phase_entries.end());
-      append_visa_span(memory_, sport_phase_bank, variant, parcels);
+      append_visa_span(memory_, sport_phase_bank, variant);
     }
     if (section->shaper_callbacks) {
       variant.entries.insert(
           variant.entries.end(), sport_shaper_entries.begin(), sport_shaper_entries.end());
-      append_visa_span(memory_, sport_shaper_bank, variant, parcels);
+      append_visa_span(memory_, sport_shaper_bank, variant);
     }
     for (const auto target : section->targets) {
       variant.entries.push_back(target.first);
-      append_visa_span(memory_, target, variant, parcels);
+      append_visa_span(memory_, target, variant);
     }
   }
   const auto next = body_end.value_or(sport_handlers.at(transport).end);
@@ -956,6 +973,7 @@ void SharcStartup::prepare_sport_handler(sharc::Core &core,
   if (entry != visa_application_foreground) {
     variant.owner_boundaries.push_back(visa_application_foreground);
   }
+  auto parcels = map_visa(variant);
   const auto variant_id = variant.id;
   const auto image = sport_images_.get(
       std::move(variant), std::move(contexts), [this, transport, entry](sharc::CodeImage &code) {
