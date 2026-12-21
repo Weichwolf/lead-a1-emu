@@ -1,4 +1,4 @@
-Nord Lead A1 firmware VM — development bootstrap
+Nord Lead A1 firmware VM
 
 The first firmware behavior reference is the Nord Lead A1R. The VM targets
 unmodified OS 1.36 from its ARM0 entry with a reproducible VM-supplied handoff.
@@ -15,13 +15,12 @@ instance and both SHARC instances. Lead A1 memory, peripherals and scheduling
 live under src/vi. The CLI lives under src/app. The host audio and MIDI
 transport lives under src/host.
 
-Image parsing, verified local references and the GTK snapshot viewer are usable.
-The normal command starts original OS 1.36 at ARM0, runs the original Timer0
-interrupt and callback code, reads the NOR identification over SPI0 and
-configures I2C1, UART1 and the disconnected USB0 controller. The original
-ARM uploader transfers both SHARC programs over SPI and releases both DSPs
-through GPIO. OS readiness, host MIDI and audio remain open. See
-doc/coverage.txt.
+With the pinned firmware and a local EEPROM image, the headless Linux JACK
+runtime starts original OS 1.36 at ARM0 and runs both SHARCs. The original
+UART1 MIDI listener drives firmware synthesis. The verified Linux launches
+reach readiness and deliver firmware-generated audio over JACK across a
+restart. See doc/coverage.txt for the tested MIDI sequence, clock behavior
+and open performance requirements.
 
 Build and checks (regular user)
 
@@ -104,15 +103,11 @@ for local analysis. See doc/firmware-format.txt.
   cmake --build --preset release --target lead-a1-emu
   build/release/lead-a1-emu --headless doc/local/reference/firmware.bin
 
-The normal command verifies the pinned bundle, stages original OS sections and
-runs the prepared ARM and SHARC code. The startup trace covers both original
-DSP releases, ARM GPIO setup, allocator activity and PRU1 software reset.
-The normal launch reaches the PRU1 client and writes its first two data
-words with both SHARCs in the original VISA foreground. The board serves
-the firmware's SPORT1/P3 route on transport 0 and SPORT0/P6 on transport 1.
-Transport 0 reaches the start of its SIMD frame processing at 0x1c4885.
-The Linux startup regression repeats the launch and checks peak resident
-memory with the local bundle.
+The headless startup diagnostic verifies the pinned bundle, stages the
+original OS sections and executes both DSP uploads and releases. The Linux
+startup regression runs this entry profile twice with the local bundle and
+checks the expected stop and peak resident memory. Use the JACK command below
+for headless MIDI and audio playback.
 
   ctest --preset release -V -R '^original_arm0_start$'
   ctest --preset strict -V -R '^original_arm0_start$'
@@ -223,15 +218,21 @@ and after readiness. Add --require-zero-sharc-reference-dispatches to enforce
 zero calls in both phases. Full serial qualification also covers the other
 guest-facing transports.
 
-The Linux JACK option uses the existing JACK session at the selected rate:
+For headless playback on Linux, start the VM against an existing 48 kHz JACK
+session with the local EEPROM image described below:
 
-  build/release/lead-a1-emu --jack 48000 doc/local/reference/firmware.bin
+  build/release/lead-a1-emu --jack 48000 doc/local/reference/firmware.bin \
+    --eeprom doc/local/references/vm-eeprom.bin
+
+Connect the MIDI source to the emulator's JACK MIDI input. The original OS
+reports MIDI readiness after it initializes both DSPs.
 
 On macOS, a normal firmware launch plays the main stereo pair on the default
 output at a 48 kHz client rate. Playback starts after firmware readiness and
 PCM prefill. Live MIDI support on macOS remains open.
 
-  build/release/lead-a1-emu doc/local/reference/firmware.bin
+  build/release/lead-a1-emu doc/local/reference/firmware.bin \
+    --eeprom doc/local/references/vm-eeprom.bin
 
 Run the optional default-device smoke check with silent test samples:
 
