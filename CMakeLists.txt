@@ -254,6 +254,8 @@ if(BUILD_TESTING)
   add_test(NAME vm_native_object_reuse COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/test/native_object_reuse_test.py" 2 3
     $<TARGET_FILE:lead-a1-emu> --check-cores)
+  lead_a1_test(lead-a1-sharc-worker-test test/sharc_worker_test.cpp sharc_worker_publication lead_a1_vm)
+  target_link_libraries(lead-a1-sharc-worker-test PRIVATE LLVM lead_a1_board)
   lead_a1_test(lead-a1-sharc-owner-test test/sharc_startup_ram_window.cpp sharc_execution_owner lead_a1_vm)
   target_link_libraries(lead-a1-sharc-owner-test PRIVATE LLVM lead_a1_board)
   lead_a1_test(lead-a1-sharc-arm-publication-test test/sharc_arm_publication.cpp sharc_arm_publication lead_a1_vm)

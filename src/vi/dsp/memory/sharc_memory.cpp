@@ -210,8 +210,10 @@ SharcMemory::Located SharcMemory::locate(PhysicalCell position) const {
   // Additional or split mappings retain the physical-cell lookup.
   if (bank < regions_.size()) {
     const auto &region = regions_[bank].mapping;
-    const auto cell = index - region.first_halfword;
-    if (region.bank == bank && cell < region.halfwords) { return {.region = bank, .cell = cell}; }
+    if (region.bank == bank && index >= region.first_halfword &&
+        index - region.first_halfword < region.halfwords) {
+      return {.region = bank, .cell = index - region.first_halfword};
+    }
   }
   for (std::size_t entry = 0; entry < regions_.size(); ++entry) {
     const auto &region = regions_[entry].mapping;

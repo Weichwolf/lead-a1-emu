@@ -25,8 +25,9 @@ namespace detail {
 
 [[nodiscard]] inline SharcMemoryView sharc_memory_view(SharcAccess access) {
   constexpr unsigned int banks = 4;
-  const auto offset = access.address - sharc_normal_ram_first;
-  if (access.width == SharcWidth::normal32 && offset < banks * sharc_normal_bank_words) {
+  if (access.width == SharcWidth::normal32 && access.address >= sharc_normal_ram_first &&
+      access.address < sharc_normal_ram_first + banks * sharc_normal_bank_words) {
+    const auto offset = access.address - sharc_normal_ram_first;
     return {.bank = offset / sharc_normal_bank_words,
             .cell = (offset % sharc_normal_bank_words) * 2,
             .cells = 2};
