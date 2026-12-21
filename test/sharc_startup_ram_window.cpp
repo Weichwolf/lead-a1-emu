@@ -103,6 +103,9 @@ struct SharcOwnerFixture {
     constexpr std::array protected_accesses{
         SharcAccess{.address = shaper_first, .width = SharcWidth::short16},
         SharcAccess{.address = shaper_last, .width = SharcWidth::short16},
+        // Each endpoint word covers a protected halfword at the edge of the range.
+        SharcAccess{.address = shaper_first / 2, .width = SharcWidth::normal32},
+        SharcAccess{.address = shaper_last / 2, .width = SharcWidth::normal32},
         SharcAccess{.address = 0xe0938, .width = SharcWidth::normal32},
         SharcAccess{.address = 0xe0625, .width = SharcWidth::wide48}};
     constexpr SharcAccess outside{.address = unprepared, .width = SharcWidth::short16};

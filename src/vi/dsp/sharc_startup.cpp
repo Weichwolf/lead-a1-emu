@@ -446,40 +446,31 @@ public:
     const auto first = sharc_memory_view({.address = range.first, .width = width});
     const auto last = sharc_memory_view({.address = range.end - 1, .width = width});
     if (first.bank != last.bank) { throw std::logic_error("Prepared SHARC range crosses a bank"); }
-    banks_.at(first.bank).push_back({.first = first.cell, .end = last.cell + last.cells});
+    auto &bank = banks_.at(first.bank);
+    const auto end = last.cell + last.cells;
+    if (bank.size() < end) { bank.resize(end); }
+    std::fill(bank.begin() + first.cell, bank.begin() + end, true);
   }
 
   void add(std::span<const CodeRange> ranges, SharcWidth width) {
     for (const auto range : ranges) { add(range, width); }
   }
 
-  void coalesce() {
-    for (auto &bank : banks_) {
-      std::ranges::sort(bank, {}, &CodeRange::first);
-      auto output = bank.begin();
-      for (const auto range : bank) {
-        if (output != bank.begin() && range.first <= (output - 1)->end) {
-          auto &end = (output - 1)->end;
-          end = std::max(end, range.end);
-        } else {
-          *output++ = range;
-        }
-      }
-      bank.erase(output, bank.end());
-    }
-  }
-
   [[nodiscard]] bool overlaps(SharcAccess access) const {
     const auto target = sharc_memory_view(access);
     const auto &bank = banks_.at(target.bank);
-    const auto range =
-        std::ranges::find_if(bank, [target](const auto &item) { return item.end > target.cell; });
-    return range != bank.end() && range->first < target.cell + target.cells;
+    if (target.cell >= bank.size()) { return false; }
+    // A wide PM word can start or end in either half of a DM word.
+    const auto end = std::min<std::size_t>(target.cell + target.cells, bank.size());
+    for (auto cell = target.cell; cell < end; ++cell) {
+      if (bank[cell]) { return true; }
+    }
+    return false;
   }
 
 private:
   static constexpr auto bank_count = 4U;
-  std::array<std::vector<CodeRange>, bank_count> banks_{};
+  std::array<std::vector<bool>, bank_count> banks_{};
 };
 
 CodeAliases boot_code_aliases(bool visa) {
@@ -493,7 +484,6 @@ CodeAliases boot_code_aliases(bool visa) {
     aliases.add(stream_spans, SharcWidth::wide48);
     aliases.add(finalizer_spans, SharcWidth::wide48);
   }
-  aliases.coalesce();
   return aliases;
 }
 
@@ -515,7 +505,6 @@ CodeAliases application_code_aliases(unsigned int transport, bool sport) {
   } else {
     aliases.add(visa_application_spans(visa_application_code.at(transport)), SharcWidth::short16);
   }
-  aliases.coalesce();
   return aliases;
 }
 
