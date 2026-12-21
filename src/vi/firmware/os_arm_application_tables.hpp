@@ -1775,6 +1775,21 @@ inline constexpr auto a1r_midi_slot_control_ranges = std::to_array<ArmRange>({
 });
 
 // Original MIDI effects callbacks checked with ARM926.
+inline constexpr auto a1r_deferred_delay_update_ranges = std::to_array<ArmRange>({
+    {.start = 0xc00801ec, .end = 0xc00801f0},
+    {.start = 0xc007fd58, .end = 0xc007fdf4},
+    {.start = 0xc007fc00, .end = 0xc007fd4c},
+    {.start = 0xc0089c24, .end = 0xc0089c48},
+    {.start = 0xc008a898, .end = 0xc008a8bc},
+    {.start = 0xc008b50c, .end = 0xc008b530},
+    {.start = 0xc008c180, .end = 0xc008c1a4},
+    {.start = 0xc008cdf4, .end = 0xc008ce18},
+    {.start = 0xc008da68, .end = 0xc008da8c},
+    {.start = 0xc0134f84, .end = 0xc0134f90},
+    {.start = 0xc0134fa8, .end = 0xc0134fdc},
+    {.start = 0xc0134c28, .end = 0xc0134cc8},
+});
+
 inline constexpr auto a1r_midi_effect_ranges = std::to_array<ArmRange>({
     {.start = 0xc007186c, .end = 0xc007189c}, {.start = 0xc00718e8, .end = 0xc0071908},
     {.start = 0xc007e8f0, .end = 0xc007e918}, {.start = 0xc007e92c, .end = 0xc007e938},
