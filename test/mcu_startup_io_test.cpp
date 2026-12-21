@@ -229,11 +229,25 @@ void check_frame_publication(lead_a1::Mcasp &device, unsigned frame, bool word_e
     device.write(rx_interrupts, 0);
   }
   if (frame == 1) {
-    require(device.private_tdm_words() == frame_slots, "Buffered frame should stay private");
+    constexpr auto buffered = (2 * frame_slots) + (active_slots - 2);
+    require(device.private_tdm_words() == buffered, "Expected two frames and six private refills");
   }
   if (frame == frame_count - 1) {
     require(device.private_tdm_words() == active_slots - 2,
             "Upcoming frame must stop before the TX refill reaches its DMA threshold");
+  }
+}
+
+void check_refill_deadline(const lead_a1::Mcasp &device,
+                           unsigned frame,
+                           unsigned slot,
+                           bool word_events) {
+  if (!word_events) { return; }
+  constexpr unsigned request = (3 * 12) + 6;
+  const auto consumed = (frame * 12) + slot + 1;
+  if (consumed <= request) {
+    require(device.private_tdm_words() == request - consumed,
+            "Projected DMA request moved across an active or inactive slot");
   }
 }
 
@@ -276,9 +290,11 @@ void check_mcasp_tdm_dma(bool word_events) {
                 "Incorrect final active transmit word");
         require(device.buffered_tdm_word(active_slots - 1) == 0, "Inactive slot leaked data");
         require(!device.buffered_tdm_word(frame_slots - 1), "Lookahead crossed frame end");
-        require(device.private_tdm_words() == frame_slots - 1,
-                "FIFO capacity should admit the rest of the frame");
+        constexpr auto before_refill = (3 * frame_slots) + (active_slots - 2);
+        require(device.private_tdm_words() == before_refill - 1,
+                "The ARM should cross frame boundaries until the TX threshold");
       }
+      check_refill_deadline(device, frame, slot, word_events);
       if (word_events && frame == frame_count - 1 && slot == active_slots - 3) {
         require(device.private_tdm_words() == 0, "The next TX refill must publish a DMA request");
       }

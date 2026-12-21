@@ -132,21 +132,36 @@ std::optional<bool> SharcApplicationIo::published_mcasp_clock() const noexcept {
 
 std::optional<std::uint32_t>
 SharcApplicationIo::mcasp_word_publication_in(unsigned private_words) const {
-  if (!paired_tdm_frame_) {
-    constexpr unsigned int pcg_b = 1;
+  constexpr unsigned int pcg_b = 1;
+  constexpr auto limit = std::numeric_limits<std::uint32_t>::max();
+  constexpr auto slots = PairedTdmFrame::slots;
+  std::uint32_t start{};
+  if (paired_tdm_frame_) {
+    const auto &frame = *paired_tdm_frame_;
+    const auto remaining = slots - frame.slot;
+    if (private_words < remaining) {
+      const auto &word = frame.boundaries[frame.slot + private_words];
+      const auto next = frame.clock <= word.transmit_start ? word.transmit_start : word.complete;
+      return next - frame.clock;
+    }
+    start = frame.next_frame - frame.clock;
+    private_words -= remaining;
+  } else {
     if (!tdm_words_enabled_ || tdm_word_route_dirty_) { return {}; }
-    constexpr auto limit = std::numeric_limits<std::uint32_t>::max();
-    const auto start = quiet_frame_prefix(pcg_b, true, limit);
-    if (private_words == 0 || private_words > PairedTdmFrame::slots) { return start; }
-    return word_limit(private_words, Stream::tdm, start, limit);
+    start = quiet_frame_prefix(pcg_b, true, limit);
   }
-  const auto &frame = *paired_tdm_frame_;
-  if (private_words >= PairedTdmFrame::slots - frame.slot) {
-    return frame.boundaries.back().complete - frame.clock;
+  // Project whole frames directly from the settled source. An uncertain
+  // phase limits the ARM to the first upcoming frame boundary.
+  if (private_words >= slots) {
+    if (start == 0 || !source_clock_) { return start; }
+    const auto sync = pcg_.settled_edges(pcg_b, true);
+    if (!sync || source_clock_->sample_of(*sync, true, 0) != start) { return start; }
+    const auto next = source_clock_->sample_of(*sync, true, private_words / slots);
+    if (!next || *next > limit) { return start; }
+    start = static_cast<std::uint32_t>(*next);
+    private_words %= slots;
   }
-  const auto &word = frame.boundaries[frame.slot + private_words];
-  const auto next = frame.clock <= word.transmit_start ? word.transmit_start : word.complete;
-  return next - frame.clock;
+  return private_words == 0 ? start : word_limit(private_words, Stream::tdm, start, limit);
 }
 
 void SharcApplicationIo::start_serial_dma(SharcControl &control,
