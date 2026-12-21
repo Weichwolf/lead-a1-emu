@@ -29,13 +29,6 @@ struct BoardDispatch {
   bool operator==(const BoardDispatch &) const = default;
 };
 
-struct BoardIdleAdvance {
-  unsigned int source;
-  std::uint64_t events;
-  std::uint64_t last;
-  std::uint64_t next;
-};
-
 struct BoardScheduleState {
   std::vector<BoardSource> sources;
   std::uint64_t frontier{};
@@ -53,16 +46,16 @@ public:
   [[nodiscard]] const BoardScheduleState &state() const { return state_; }
 
   [[nodiscard]] std::optional<BoardEvent> next() const;
-  [[nodiscard]] std::optional<BoardEvent> second() const;
+
+  [[nodiscard]] std::span<const BoardEvent> pending() const noexcept { return scheduled_; }
+
+  // An owner can retire a publication independently while every earlier
+  // source is private to another owner. The shared frontier stays in place.
+  void complete_independent(BoardEvent event, std::optional<std::uint64_t> next);
   // Repeated claim preserves the current execution/publication phase.
   [[nodiscard]] std::optional<BoardDispatch> claim();
-  // Include the current clock even when a different source is due at that tick.
-  // Any later clocks require an already published horizon and no intervening source.
-  [[nodiscard]] std::uint64_t grant_cycles(BoardEvent event, std::uint64_t frontier) const;
-  // The owner has certified that these sources produce no visible effects
-  // before the exclusive boundary. Leave the state intact if any due event
-  // belongs to a source outside the grant.
-  void advance_idle_sources(std::uint64_t before, std::span<const BoardIdleAdvance> advances);
+  // Inclusive end of the claimed owner's interval, before the next peer.
+  [[nodiscard]] std::uint64_t active_through(std::uint64_t horizon) const;
   void retire(BoardEvent event);
   // Complete publication, then park or queue strictly later work. Failure
   // retains the retired phase for repair without executing the guest again.

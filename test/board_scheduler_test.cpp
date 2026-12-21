@@ -66,6 +66,23 @@ void literal_order_and_source_cadences() {
           scheduler.state().sources[1].next == following[1] && !scheduler.state().sources[2].next);
 }
 
+void owner_interval() {
+  lead_a1::BoardScheduler scheduler({.sources = {{.next = 0}, {.next = 0}, {.next = 9}}});
+  rejected([&] { static_cast<void>(scheduler.active_through(10)); }, "live claim");
+  const auto first = present(scheduler.claim()).event;
+  require(scheduler.active_through(10) == 0);
+  scheduler.retire(first);
+  rejected([&] { static_cast<void>(scheduler.active_through(10)); }, "live claim");
+  scheduler.complete(first, std::nullopt);
+  const auto second = present(scheduler.claim()).event;
+  require(scheduler.active_through(10) == 8 && scheduler.active_through(5) == 5);
+  scheduler.retire(second);
+  scheduler.complete(second, std::nullopt);
+  require(present(scheduler.claim()).event.timestamp == 9);
+  rejected([&] { static_cast<void>(scheduler.active_through(8)); }, "live claim");
+  require(scheduler.active_through(max_time) == max_time);
+}
+
 void retained_execution_and_publication() {
   lead_a1::BoardScheduler scheduler({.sources = {{.next = 7}}});
   constexpr Event event{.timestamp = 7};
@@ -91,22 +108,6 @@ void retained_execution_and_publication() {
           scheduler.next() == (Event{.timestamp = 8, .sequence = 1}));
 }
 
-void grants_stop_at_peer_or_publication() {
-  constexpr std::uint64_t start = 20;
-  constexpr std::uint64_t peer = 27;
-  constexpr std::uint64_t published = 30;
-  lead_a1::BoardScheduler scheduler({.sources = {{.next = start}, {.next = peer}}});
-  const auto event = present(scheduler.claim()).event;
-  require(scheduler.grant_cycles(event, start) == 1);
-  require(scheduler.grant_cycles(event, start + 3) == 3);
-  require(scheduler.grant_cycles(event, published) == 7);
-  require(scheduler.state().frontier == start && scheduler.next() == event);
-  scheduler.retire(event);
-  rejected([&] { static_cast<void>(scheduler.grant_cycles(event, published)); }, "active event");
-  lead_a1::BoardScheduler coincident({.sources = {{.next = start}, {.next = start}}});
-  require(coincident.grant_cycles(present(coincident.claim()).event, published) == 1);
-}
-
 void park_rearm_and_stale_tickets() {
   lead_a1::BoardScheduler scheduler({.sources = {{.next = 7}, {.next = 7}}});
   constexpr Event first{.timestamp = 7};
@@ -128,6 +129,25 @@ void park_rearm_and_stale_tickets() {
   scheduler.retire(second);
   scheduler.complete(second, {});
   require(!scheduler.next() && !scheduler.claim());
+}
+
+void independent_publication() {
+  lead_a1::BoardScheduler scheduler({.sources = {{.next = 4}, {.next = 7}, {.next = 8}}});
+  constexpr Event local{.timestamp = 7, .source = 1};
+  rejected([&] { scheduler.complete_independent(local, 7); }, "ticket or deadline");
+  scheduler.complete_independent(local, 9);
+  require(scheduler.state().frontier == 0 && scheduler.pending().size() == 3);
+  require(scheduler.pending()[1] == Event{.timestamp = 8, .source = 2});
+  constexpr Event later{.timestamp = 9, .source = 1, .sequence = 1};
+  require(scheduler.pending().back() == later);
+  rejected([&] { scheduler.complete_independent(local, {}); }, "ticket or deadline");
+  const auto first = present(scheduler.claim()).event;
+  require(first == Event{.timestamp = 4});
+  rejected([&] { scheduler.complete_independent(later, {}); }, "idle calendar");
+  scheduler.retire(first);
+  scheduler.complete(first, {});
+  scheduler.complete_independent(later, {});
+  require(scheduler.state().frontier == 4 && scheduler.pending().size() == 1);
 }
 
 void malformed_state_and_boundaries() {
@@ -160,35 +180,6 @@ void malformed_state_and_boundaries() {
   const auto before = exhausted.state();
   rejected([&] { exhausted.complete(event, {}); }, "unexhausted sequence");
   require(exhausted.state() == before);
-}
-
-void grouped_sources_keep_peer_deadlines() {
-  constexpr std::uint64_t first = 10;
-  constexpr std::uint64_t period = 19;
-  constexpr std::uint64_t peer = first + (3 * period);
-  const lead_a1::BoardScheduleState initial{
-      .sources = {{.next = first}, {.next = peer, .priority = 1}}};
-  lead_a1::BoardScheduler scalar(initial);
-  lead_a1::BoardScheduler grouped(initial);
-  require(grouped.second() == Event{.timestamp = peer, .source = 1});
-  constexpr std::array advanced{lead_a1::BoardIdleAdvance{
-      .source = 0, .events = 3, .last = first + (2 * period), .next = peer}};
-  rejected([&] { grouped.advance_idle_sources(peer + 1, advanced); }, "cover every source");
-  require(grouped.state() == initial);
-  for (const auto clock : {first, first + period, first + (2 * period)}) {
-    const auto event = present(scalar.claim()).event;
-    require(event.timestamp == clock && event.source == 0);
-    scalar.retire(event);
-    scalar.complete(event, clock + period);
-  }
-  grouped.advance_idle_sources(peer, advanced);
-  require(grouped.state() == scalar.state());
-  const auto at_peer = present(grouped.claim()).event;
-  require(at_peer.timestamp == peer && at_peer.source == 0 && at_peer.sequence == 3);
-  rejected([&] { grouped.advance_idle_sources(peer, {}); }, "unclaimed future");
-  grouped.retire(at_peer);
-  grouped.complete(at_peer, peer + period);
-  require(grouped.next() == Event{.timestamp = peer, .source = 1});
 }
 
 void cadence_budget_matches_scalar_steps() {
@@ -224,11 +215,11 @@ void cadence_budget_matches_scalar_steps() {
 
 int main() try {
   literal_order_and_source_cadences();
+  owner_interval();
   retained_execution_and_publication();
-  grants_stop_at_peer_or_publication();
   park_rearm_and_stale_tickets();
+  independent_publication();
   malformed_state_and_boundaries();
-  grouped_sources_keep_peer_deadlines();
   cadence_budget_matches_scalar_steps();
   std::cout << "Board event order, retained publication, source rearm and snapshot guards pass\n";
   return 0;

@@ -2,6 +2,7 @@
 #include "host/sharc_native.hpp"
 
 #include "host/compiler_heap.hpp"
+#include "host/native_compilation.hpp"
 #include "host/native_object_cache.hpp"
 #include "host/native_object_key.hpp"
 
@@ -16,6 +17,7 @@
 #include <llvm/ExecutionEngine/Orc/IRCompileLayer.h>
 #include <llvm/ExecutionEngine/Orc/JITTargetMachineBuilder.h>
 #include <llvm/ExecutionEngine/Orc/LLJIT.h>
+#include <llvm/ExecutionEngine/Orc/ThreadSafeModule.h>
 #include <llvm/IR/Function.h>
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Module.h>
@@ -58,8 +60,7 @@ std::atomic<std::uint64_t> compiled_objects{};
 
 constexpr std::string_view optimized_pipeline = "sharc-exact-streamed-o3-v1";
 constexpr std::string_view scalar_pipeline = "sharc-exact-streamed-scalar-v1";
-constexpr std::string_view bounded_darwin_pipeline = "sharc-exact-streamed-darwin-scalar-v1";
-constexpr std::string_view previous_darwin_pipeline = "sharc-preparation-pilot-o1-fastisel-v1";
+constexpr std::string_view bounded_darwin_pipeline = "sharc-exact-streamed-darwin-scalar-less-v1";
 
 bool uses_scalar_pipeline(const llvm::Triple &target) {
   return target.isOSLinux() && target.getArch() == llvm::Triple::x86_64;
@@ -104,7 +105,7 @@ llvm::orc::JITTargetMachineBuilder configure_target() {
 
 std::unique_ptr<llvm::orc::TMOwningSimpleCompiler>
 configure_bounded_darwin_compiler(llvm::orc::JITTargetMachineBuilder target) {
-  target.setCodeGenOptLevel(llvm::CodeGenOptLevel::None);
+  target.setCodeGenOptLevel(llvm::CodeGenOptLevel::Less);
   auto machine = unwrap(target.createTargetMachine());
   machine->setGlobalISel(false);
   return std::make_unique<llvm::orc::TMOwningSimpleCompiler>(std::move(machine));
@@ -154,8 +155,7 @@ private:
     const auto &cache = detail::native_object_cache(detail::NativeObjectCore::sharc);
     if (!cache.enabled()) { return false; }
     return self.reuse_cached(cache, name, optimized_pipeline) ||
-           (self.darwin_aarch64_ && (self.reuse_cached(cache, name, previous_darwin_pipeline) ||
-                                     self.reuse_cached(cache, name, bounded_darwin_pipeline))) ||
+           (self.darwin_aarch64_ && self.reuse_cached(cache, name, bounded_darwin_pipeline)) ||
            (self.use_scalar_pipeline_ && self.reuse_cached(cache, name, scalar_pipeline));
   }
 
@@ -174,43 +174,65 @@ private:
     return true;
   }
 
+  void publish(std::string_view name,
+               std::string_view pipeline,
+               std::unique_ptr<llvm::MemoryBuffer> object) {
+    compiled_objects.fetch_add(1, std::memory_order_relaxed);
+    const auto &cache = detail::native_object_cache(detail::NativeObjectCore::sharc);
+    if (cache.enabled()) { cache_batch_.add(key(name, pipeline), *object); }
+    check(jit_->addObjectFile(std::move(object)));
+    detail::release_compiler_heap();
+  }
+
+  auto publisher() {
+    return [this](std::string_view name, std::unique_ptr<llvm::MemoryBuffer> object) {
+      publish(name, bounded_darwin_pipeline, std::move(object));
+    };
+  }
+
   static void emit(void *owner, std::string_view name, std::span<const std::byte> bitcode) {
     auto &self = *static_cast<SharcObjects *>(owner);
-    llvm::LLVMContext context;
+    auto context = std::make_unique<llvm::LLVMContext>();
     const llvm::StringRef bytes(reinterpret_cast<const char *>(bitcode.data()), bitcode.size());
-    auto module = unwrap(llvm::parseBitcodeFile(llvm::MemoryBufferRef(bytes, name), context));
+    auto module = unwrap(llvm::parseBitcodeFile(llvm::MemoryBufferRef(bytes, name), *context));
     module->setDataLayout(self.jit_->getDataLayout());
     module->setTargetTriple(self.jit_->getTargetTriple().str());
     const auto *entry = module->getFunction(name);
     if (entry == nullptr || entry->isDeclaration() || !entry->hasPrefixData()) {
       throw std::runtime_error("Missing native SHARC entry or prefix: " + std::string(name));
     }
-    // Large Mach-O units spend startup time in the general IR pipeline and
-    // register allocator. Apply only the scalar cleanup needed by fast
-    // instruction selection. Use O3 for the ordinary units.
+    // Keep IR cleanup bounded for large Mach-O units. Optimized register
+    // allocation keeps live SHARC state across instruction boundaries and
+    // limits stack spills on the owner thread.
     constexpr auto bounded_bitcode_bytes = std::size_t{256} << 10U;
     constexpr std::size_t bounded_block_count = 1'024;
     const bool bounded = self.darwin_aarch64_ && (bitcode.size() >= bounded_bitcode_bytes ||
                                                   entry->size() >= bounded_block_count);
-    optimize(*module, *self.machine_, self.use_scalar_pipeline_ || bounded);
-    if (bounded && !self.bounded_compiler_) {
-      self.bounded_compiler_ = configure_bounded_darwin_compiler(self.target_);
+    if (bounded) {
+      self.pending_.submit(
+          name,
+          [unit = llvm::orc::ThreadSafeModule(std::move(module), std::move(context)),
+           target = self.target_]() mutable {
+            return unit.withModuleDo([&](llvm::Module &ir) {
+              auto machine = unwrap(target.createTargetMachine());
+              optimize(ir, *machine, true);
+              auto compiler = configure_bounded_darwin_compiler(target);
+              return unwrap((*compiler)(ir));
+            });
+          },
+          self.publisher());
+      return;
     }
+    optimize(*module, *self.machine_, self.use_scalar_pipeline_);
     auto &compile = self.jit_->getIRCompileLayer().getCompiler();
-    auto object = bounded ? unwrap((*self.bounded_compiler_)(*module)) : unwrap(compile(*module));
-    compiled_objects.fetch_add(1, std::memory_order_relaxed);
-    const auto &cache = detail::native_object_cache(detail::NativeObjectCore::sharc);
-    if (cache.enabled()) {
-      auto pipeline = self.use_scalar_pipeline_ ? scalar_pipeline : optimized_pipeline;
-      if (bounded) { pipeline = bounded_darwin_pipeline; }
-      self.cache_batch_.add(self.key(name, pipeline), *object);
-    }
-    check(self.jit_->addObjectFile(std::move(object)));
-    detail::release_compiler_heap();
+    self.publish(name,
+                 self.use_scalar_pipeline_ ? scalar_pipeline : optimized_pipeline,
+                 unwrap(compile(*module)));
   }
 
   static sharc::NativeSymbols finish(void *owner, std::span<const std::string> exports) {
     auto &self = *static_cast<SharcObjects *>(owner);
+    self.pending_.finish(self.publisher());
     self.cache_batch_.publish();
     std::vector<sharc::NativeSymbol> symbols;
     symbols.reserve(exports.size());
@@ -226,7 +248,7 @@ private:
   const bool use_scalar_pipeline_{uses_scalar_pipeline(target_.getTargetTriple())};
   const bool darwin_aarch64_{target_.getTargetTriple().isMacOSX() &&
                              target_.getTargetTriple().isAArch64()};
-  std::unique_ptr<llvm::orc::TMOwningSimpleCompiler> bounded_compiler_;
+  detail::NativeCompilation pending_;
   std::unique_ptr<llvm::TargetMachine> machine_{unwrap(target_.createTargetMachine())};
   // Dispatch dependent Mach-O objects off the SHARC owner's stack. The
   // single materialization worker queues further dependencies during linking.

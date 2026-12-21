@@ -12,6 +12,7 @@
 #include <optional>
 #include <sharc/core.hpp>
 #include <sharc/memory.hpp>
+#include <span>
 #include <vector>
 
 namespace lead_a1 {
@@ -28,34 +29,49 @@ public:
 
   [[nodiscard]] bool started() const noexcept { return stage_ != Stage::reset; }
 
+  [[nodiscard]] bool loader_active(const sharc::Core &core) const noexcept;
+
   struct Window {
     unsigned int transport;
     std::uint64_t cycles;
     bool delivered_read_response{};
+    bool control_pending{};
+    // Valid only immediately after can_resume_native on this owner.
+    bool native_resume{};
+    // Only the installed SRAM path may cross a buffered launch.
+    std::uint32_t native_limit{};
   };
 
   enum class ReadDelivery : std::uint8_t { deferred, waiting, ready };
 
   [[nodiscard]] ReadDelivery advance_held_read(const sharc::Core &core, unsigned int transport);
   [[nodiscard]] std::uint64_t advance(sharc::Core &core, Window window);
+  [[nodiscard]] std::uint32_t owner_window_limit(const sharc::Core &core, Window window) const;
   [[nodiscard]] std::uint32_t application_window_limit(const sharc::Core &core,
                                                        Window window) const;
 
   struct ApplicationProgress {
     std::uint32_t clocks{};
     std::uint32_t instructions{};
-    std::uint32_t last_issue{};
     std::uint32_t ram_packets{};
+    bool preserves_dma_schedule{};
+    bool needs_effect{};
+    bool control_pending{};
   };
 
-  [[nodiscard]] ApplicationProgress run_application_window(sharc::Core &core, Window grant);
-  void commit_application_window();
-  void abort_application_window() noexcept;
+  [[nodiscard]] ApplicationProgress run_native_until(sharc::Core &core, Window grant);
+  [[nodiscard]] ApplicationProgress execute_private_interval(sharc::Core &core, Window grant);
+  [[nodiscard]] bool can_resume_native(const sharc::Core &core, unsigned transport) const;
   void age_application_foreground(std::uint32_t clocks);
 
 private:
-  friend struct PairedRamGrantFixture;
+  friend struct SharcOwnerFixture;
 
+  [[nodiscard]] ApplicationProgress execute_native(sharc::Core &core, Window grant, bool installed);
+  [[nodiscard]] bool section_transfer(std::uint32_t pc, unsigned transport) const;
+  [[nodiscard]] bool stable_application_io() const;
+  [[nodiscard]] bool
+  interrupt_window_clear(const sharc::Core &core, unsigned transport, bool sample_requests) const;
   [[nodiscard]] bool settled_application_core(const sharc::Core &core,
                                               unsigned int transport,
                                               bool sample_requests) const;
@@ -74,7 +90,7 @@ private:
   void start(sharc::Core &core);
   void enter_loader(sharc::Core &core);
   void prepare_foreground(sharc::Core &core);
-  void prepare_dai_handler(sharc::CodeVariant &variant, std::vector<std::byte> &parcels);
+  void prepare_dai_handler(sharc::CodeVariant &variant);
   void prepare_visa(sharc::Core &core, unsigned int transport);
   void prepare_sport_handler(sharc::Core &core,
                              unsigned int transport,
@@ -83,8 +99,13 @@ private:
   void application_boundaries(sharc::CodeImage &image,
                               unsigned int transport,
                               std::optional<std::uint32_t> sport_entry) const;
+  [[nodiscard]] bool restore_sport_handler(sharc::Core &core, SportImageCache::Binding binding);
   void bind_memory(sharc::Core &core);
-  void add_application_sram(sharc::VariantLayout &layout) const;
+  [[nodiscard]] sharc::RegionLayout visa_layout(const sharc::CodeSpan &span,
+                                                std::size_t offset) const;
+  [[nodiscard]] std::vector<std::byte> map_visa(sharc::CodeVariant &variant) const;
+  void add_application_sram(sharc::VariantLayout &layout,
+                            std::optional<unsigned> stream = {}) const;
   void check_sram_width_change(std::uint32_t sysctl) const;
   [[nodiscard]] std::uint64_t enter_spi_interrupt(sharc::Core &core, unsigned int transport);
   [[nodiscard]] std::uint64_t advance_finalizer_foreground(sharc::Core &core, Window window);
@@ -100,13 +121,16 @@ private:
     std::uint64_t value;
   };
 
-  struct RamWindow {
+  struct RamPacket {
     const sharc::Core &core;
     std::optional<sharc::IoInstruction> packet;
     std::uint32_t packets{};
   };
 
   void bind_word(InstructionWord word);
+  [[nodiscard]] sharc::RunResult
+  run_effect(sharc::Core &core, std::uint64_t interval, bool control_pending);
+  void begin_clock_access();
   [[nodiscard]] bool prepare_ram_access(std::uint32_t address);
   void check_bound_data_width(SharcAccess access) const;
   static bool read(void *owner,
@@ -126,7 +150,9 @@ private:
   std::vector<SharcWordBank> native_banks_;
   SharcClock clock_{{.configuration = 0, .input_stable = true, .reset_settled = true}};
   std::exception_ptr device_fault_;
-  RamWindow *ram_window_{};
+  RamPacket *ram_packet_{};
+  sharc::Core *effect_core_{};
+  std::uint64_t effect_start_{};
   std::optional<sharc::DeferredArithmeticLoop> foreground_loop_;
   std::optional<unsigned int> application_transport_;
   std::uint32_t sport_entry_{};

@@ -32,6 +32,7 @@ public:
   void resume() noexcept { state_.halted = false; }
 
   void step(PruBus &bus, std::uint32_t input);
+  [[nodiscard]] bool step_registers(PruBus &bus, std::uint32_t input);
   // Inspect only immutable instruction memory. The owner holds R31 input
   // constant and ends the interval before any observer or producer runs.
   [[nodiscard]] bool polling(PruBus &bus, std::uint32_t input) const;
@@ -60,6 +61,7 @@ private:
   [[nodiscard]] std::uint16_t jump_target(std::uint32_t instruction) const;
   [[nodiscard]] std::uint16_t execute_control(std::uint32_t instruction);
   [[nodiscard]] std::uint16_t execute_branch(std::uint32_t instruction) const;
+  void execute(PruBus &bus, std::uint32_t instruction);
   void transfer(PruBus &bus, std::uint32_t instruction);
 
   PruState state_;

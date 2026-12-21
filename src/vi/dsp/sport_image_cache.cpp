@@ -33,6 +33,7 @@ bool same_variant(const sharc::CodeVariant &lhs, const sharc::CodeVariant &rhs) 
   return lhs.id == rhs.id && lhs.entries == rhs.entries && lhs.deferred_loop == rhs.deferred_loop &&
          lhs.owner_boundaries == rhs.owner_boundaries &&
          lhs.layout.ordinary_regions == rhs.layout.ordinary_regions &&
+         lhs.layout.journal_mixed_stores == rhs.layout.journal_mixed_stores &&
          std::ranges::equal(lhs.layout.regions,
                             rhs.layout.regions,
                             std::ranges::equal_to{},
@@ -72,7 +73,8 @@ sharc::NativeImage SportImageCache::get(sharc::CodeVariant variant,
                                             Entry{.variant = std::move(variant),
                                                   .contexts = std::move(contexts),
                                                   .image = std::move(image),
-                                                  .derived_boundaries = derived_boundaries});
+                                                  .derived_boundaries = derived_boundaries,
+                                                  .timed_accesses = {}});
   return inserted.first->second.image;
 }
 

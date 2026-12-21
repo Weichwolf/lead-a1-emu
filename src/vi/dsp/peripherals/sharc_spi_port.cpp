@@ -61,8 +61,8 @@ void SharcSpi::port_write(MemoryAccess access, std::uint64_t value) {
       (mode != 0 && mode != dma_mode)) {
     throw std::runtime_error("SHARC SPI control mode/enable/format change not qualified");
   }
-  if (value != next.port_control &&
-      (next.serial.bits != 0 || next.burst_remaining != 0 || (next.control & 1) != 0)) {
+  if (value != next.port_control && (next.word_active || next.serial.bits != 0 ||
+                                     next.burst_remaining != 0 || (next.control & 1) != 0)) {
     throw std::runtime_error("SHARC active SPI/DMA reconfiguration not qualified");
   }
   next.port_control = static_cast<std::uint32_t>(value);

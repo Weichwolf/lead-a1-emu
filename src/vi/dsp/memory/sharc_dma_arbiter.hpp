@@ -37,7 +37,8 @@ struct SharcDmaCandidate {
 
 struct SharcDmaTransfer {
   SharcDmaCandidate candidate;
-  unsigned int remaining_half_pclk{2}; // Explicit next-PCLK launch reference.
+  static constexpr unsigned int launch_delay = 2;
+  unsigned int remaining_half_pclk{launch_delay};
   bool submitted{};
   bool operator==(const SharcDmaTransfer &) const = default;
 };

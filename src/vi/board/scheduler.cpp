@@ -7,7 +7,6 @@
 #include <limits>
 #include <optional>
 #include <ranges>
-#include <span>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -83,11 +82,6 @@ std::optional<BoardEvent> BoardScheduler::next() const {
   return scheduled_.front();
 }
 
-std::optional<BoardEvent> BoardScheduler::second() const {
-  if (scheduled_.size() < 2) { return {}; }
-  return scheduled_[1];
-}
-
 std::optional<BoardDispatch> BoardScheduler::claim() {
   if (state_.active) { return state_.active; }
   const auto event = next();
@@ -104,48 +98,14 @@ BoardDispatch &BoardScheduler::checked_active(BoardEvent event) {
   return *state_.active;
 }
 
-std::uint64_t BoardScheduler::grant_cycles(BoardEvent event, std::uint64_t frontier) const {
-  if (!state_.active || state_.active->event != event || state_.active->retired ||
-      frontier < event.timestamp) {
-    throw std::logic_error("Board grant requires the active event at a published frontier");
+std::uint64_t BoardScheduler::active_through(std::uint64_t horizon) const {
+  if (!state_.active || state_.active->retired || horizon < state_.frontier) {
+    throw std::logic_error("An owner interval needs a live claim within the horizon");
   }
-  auto cycles = frontier - event.timestamp;
-  if (scheduled_.size() > 1) {
-    cycles = std::min(cycles, scheduled_[1].timestamp - event.timestamp);
-  }
-  return std::max(std::uint64_t{1}, cycles);
-}
-
-void BoardScheduler::advance_idle_sources(std::uint64_t before,
-                                          std::span<const BoardIdleAdvance> advances) {
-  if (state_.active || before < state_.frontier) {
-    throw std::logic_error("Idle advance requires an unclaimed future board boundary");
-  }
-  const auto before_cut = [before](BoardEvent event) { return event.timestamp < before; };
-  const auto end = std::ranges::partition_point(scheduled_, before_cut);
-  const auto due = std::span(scheduled_.begin(), end);
-  if (advances.size() != due.size()) {
-    throw std::invalid_argument("Idle advance must cover every source due before the boundary");
-  }
-  for (const auto &advance : advances) {
-    const auto first = std::ranges::find(due, advance.source, &BoardEvent::source);
-    if (first == due.end() || advance.events == 0 || advance.last < first->timestamp ||
-        advance.last >= before || advance.next < before ||
-        advance.events - 1 > advance.last - first->timestamp ||
-        (advance.events == 1 && advance.last != first->timestamp) ||
-        advance.events > std::numeric_limits<std::uint64_t>::max() - first->sequence ||
-        std::ranges::count(advances, advance.source, &BoardIdleAdvance::source) != 1) {
-      throw std::invalid_argument("Invalid idle board source advance");
-    }
-  }
-  scheduled_.erase(scheduled_.begin(), end);
-  for (const auto &advance : advances) {
-    auto &source = state_.sources[advance.source];
-    source.sequence += advance.events;
-    source.next = advance.next;
-    state_.frontier = std::max(state_.frontier, advance.last);
-    enqueue(advance.source, advance.next);
-  }
+  if (scheduled_.size() == 1) { return horizon; }
+  const auto next = scheduled_[1].timestamp;
+  // At a tie only this owner's current issue is admitted.
+  return next == state_.frontier ? next : std::min(horizon, next - 1);
 }
 
 void BoardScheduler::retire(BoardEvent event) {
@@ -178,6 +138,22 @@ void BoardScheduler::complete(BoardEvent event, std::optional<std::uint64_t> nex
     scheduled_.erase(head);
   }
   state_.active.reset();
+}
+
+void BoardScheduler::complete_independent(BoardEvent event, std::optional<std::uint64_t> next) {
+  if (state_.active || event.source >= state_.sources.size()) {
+    throw std::invalid_argument(
+        "Independent publication requires an idle calendar and valid source");
+  }
+  auto &source = state_.sources[event.source];
+  if (source.next != event.timestamp || source.sequence != event.sequence ||
+      (next && *next <= event.timestamp) ||
+      source.sequence == std::numeric_limits<std::uint64_t>::max()) {
+    throw std::invalid_argument("Invalid independent publication ticket or deadline");
+  }
+  park(event.source);
+  ++source.sequence;
+  if (next) { rearm(event.source, *next); }
 }
 
 void BoardScheduler::rearm(unsigned int source, std::uint64_t timestamp) {

@@ -7,8 +7,8 @@
 #include "host/linux/jack/midi_output.hpp"
 #include "host/linux/jack/midi_timing.hpp"
 #include "vi/board/audio_clock.hpp"
-#include "vi/board/dac_serial.hpp"
 #include "vi/board/mcu_startup_io.hpp"
+#include "vi/board/pcm_output.hpp"
 #include "vi/board/serial_eeprom.hpp"
 #include "vi/firmware/os_start.hpp"
 #include "vi/mcu/uart.hpp"
@@ -42,8 +42,16 @@ public:
                   static_cast<JackRun *>(owner)->poll(board, cycles);
                 },
             .frame =
-                [](void *owner, const DacSerialFrame &frame) noexcept {
+                [](void *owner, const PcmOutputFrame &frame) noexcept {
                   static_cast<JackRun *>(owner)->receive(frame);
+                },
+            .pending =
+                [](const void *owner) noexcept {
+                  const auto &session = *static_cast<const JackRun *>(owner);
+                  const auto &endpoint = *session.endpoint_;
+                  const auto status = endpoint.status();
+                  return endpoint.midi_pending() || session.midi_output_error_ || status.shutdown ||
+                         status.sample_rate_changed || status.dropped_midi_events != 0;
                 }};
   }
 
@@ -124,9 +132,9 @@ private:
     last_report_ = capture.frames_written();
   }
 
-  void receive(const DacSerialFrame &frame) noexcept {
+  void receive(const PcmOutputFrame &frame) noexcept {
     if (!endpoint_) { return; }
-    const auto edge = frame.low.last_edge;
+    const auto edge = frame.low.completed_at;
     if (previous_edge_) {
       const auto shortest = arm_reference_hz / rate_;
       const auto longest = (arm_reference_hz + rate_ - 1) / rate_;

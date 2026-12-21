@@ -103,7 +103,10 @@ struct SpiModulePower {
 class Spi final : public MemoryDevice {
 public:
   explicit Spi(SpiResetReference initial);
+  static constexpr std::uint32_t buffer_offset = 0x40;
+  static constexpr std::uint32_t buffer_status_offset = buffer_offset + 2;
   [[nodiscard]] SpiState state() const;
+  [[nodiscard]] std::optional<std::uint16_t> stable_buffer_status() const noexcept;
   [[nodiscard]] SpiPins pins() const;
   [[nodiscard]] bool interrupt() const;
   void check_external_event() const;

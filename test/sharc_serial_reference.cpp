@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "pcm_pin_reference.hpp"
 #include "vi/board/board_trace.hpp"
-#include "vi/board/dac_serial.hpp"
 #include "vi/dsp/board/sharc_application_io.hpp"
 #include "vi/dsp/board/sharc_source_clock.hpp"
 #include "vi/dsp/peripherals/sharc_dai_pin.hpp"
@@ -281,7 +281,7 @@ SharcSportLines SharcApplicationIo::external_serial_lines() const {
   return lines;
 }
 
-DacSerialPins SharcApplicationIo::dac_pins() const {
+PcmReferencePins SharcApplicationIo::dac_pins() const {
   // The candidate DAC input follows the first DSP's driven DAI pads.
   constexpr unsigned int pb05 = 4;
   constexpr unsigned int pb06 = 5;
@@ -365,7 +365,7 @@ std::uint32_t SharcApplicationIo::quiet_serial_clocks(const SharcApplicationIo &
   clocks = quiet_application_clocks(clocks);
   clocks = peer.quiet_application_clocks(clocks);
   if (clocks < 2 || !can_repeat_serial() || !peer.can_repeat_serial()) { return 0; }
-  const auto pins = external.observe_dac != nullptr ? dac_pins() : DacSerialPins{};
+  const auto pins = external.observe_dac != nullptr ? dac_pins() : PcmReferencePins{};
   const auto held = external.held_input(external.owner, peer.external_serial_lines(), pins);
   return held && pads_unchanged(peer, held->data) ? clocks : 0;
 }

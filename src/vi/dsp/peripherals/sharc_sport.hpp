@@ -105,6 +105,7 @@ public:
   [[nodiscard]] std::optional<bool> serial_clock_level() const { return current_.lines.clock; }
 
   [[nodiscard]] SharcSportSignals signals() const;
+  [[nodiscard]] bool dma_pending() const;
   [[nodiscard]] SharcSportDma &dma(SharcSportChannel channel);
   [[nodiscard]] std::uint32_t dma_status() const;
   [[nodiscard]] bool interrupt_request() const;
@@ -124,6 +125,7 @@ public:
   [[nodiscard]] bool stereo32_settled() const;
   [[nodiscard]] SharcStereoWordEvent advance_stereo32(bool high, bool start);
   [[nodiscard]] std::optional<SharcTdmWordMode> tdm32_mode() const;
+  [[nodiscard]] std::optional<SharcTdmWords> buffered_tdm_slot(bool after_current = false) const;
   [[nodiscard]] SharcTdmWords begin_tdm_slot(bool frame_start);
   void complete_tdm_slot(const SharcTdmWords &words = {});
   [[nodiscard]] std::uint64_t read(MemoryAccess access) override;

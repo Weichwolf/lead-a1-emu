@@ -6,9 +6,15 @@
 #include "offline_midi_workload.hpp"
 #include "vi/board/audio_clock.hpp"
 #include "vi/board/board_trace.hpp"
-#include "vi/board/dac_serial.hpp"
 #include "vi/board/mcu_startup_io.hpp"
+#include "vi/board/pcm_output.hpp"
 #include "vi/firmware/os_start.hpp"
+
+#if defined(__APPLE__)
+#include <libproc.h>
+#include <sys/resource.h>
+#include <unistd.h>
+#endif
 
 #include <bit>
 #include <chrono>
@@ -40,6 +46,43 @@ std::uint64_t board_tick(std::uint64_t frame) noexcept {
 }
 
 struct CaptureFinished {};
+
+struct HostWork {
+  std::uint64_t cycles;
+  std::uint64_t instructions;
+};
+
+std::optional<HostWork> process_work() noexcept {
+#if defined(__APPLE__)
+  rusage_info_v4 usage{};
+  if (proc_pid_rusage(getpid(), RUSAGE_INFO_V4, reinterpret_cast<rusage_info_t *>(&usage)) == 0) {
+    return HostWork{.cycles = usage.ri_cycles, .instructions = usage.ri_instructions};
+  }
+#endif
+  return std::nullopt;
+}
+
+void report_host_work(std::optional<HostWork> start,
+                      std::optional<HostWork> end,
+                      std::uint64_t frames) {
+  if (!start || !end || frames == 0 || end->cycles <= start->cycles ||
+      end->instructions <= start->instructions) {
+    std::clog << "Host process render counters unavailable\n";
+    return;
+  }
+  constexpr double billion = 1'000'000'000.0;
+  const auto cycles = end->cycles - start->cycles;
+  const auto instructions = end->instructions - start->instructions;
+  const auto count = static_cast<double>(frames);
+  constexpr double million = 1'000'000.0;
+  std::clog << "Host process render cycles=" << cycles << " instructions=" << instructions
+            << " cycles_per_frame=" << static_cast<double>(cycles) / count
+            << " instructions_per_frame=" << static_cast<double>(instructions) / count
+            << " frames_per_million_instructions="
+            << million * count / static_cast<double>(instructions)
+            << " frames_per_billion_cycles=" << billion * count / static_cast<double>(cycles)
+            << '\n';
+}
 
 template <typename Word> Word little_endian(Word value) noexcept {
   if constexpr (std::endian::native == std::endian::little) { return value; }
@@ -130,13 +173,13 @@ public:
                   static_cast<OfflinePcm *>(owner)->poll(board, cycles);
                 },
             .frame =
-                [](void *owner, const DacSerialFrame &frame) noexcept {
+                [](void *owner, const PcmOutputFrame &frame) noexcept {
                   auto &session = *static_cast<OfflinePcm *>(owner);
                   if (session.received_ < session.workload_.frames) {
                     session.capture_.receive(frame);
                     ++session.received_;
                     if (session.received_ == session.workload_.frames && session.trace_) {
-                      session.trace_->set_end(frame.low.last_edge);
+                      session.trace_->set_end(frame.low.completed_at);
                     }
                   }
                 },
@@ -145,6 +188,7 @@ public:
 
 private:
   void mark_ready() {
+    ready_work_ = process_work();
     ready_time_ = std::chrono::steady_clock::now();
     startup_arm_objects_ = arm_native_objects_built();
     startup_sharc_objects_ = sharc_native_objects_built();
@@ -152,10 +196,16 @@ private:
   }
 
   void poll(McuStartupIo &board, std::uint64_t cycles) {
+    if (queued_ && received_ == serviced_) {
+      throw std::logic_error("Offline host service requires a new PCM publication");
+    }
+    serviced_ = received_;
     if (!queued_) {
       startup_reference_serial_dispatches_ = board.sharc_reference_serial_dispatches();
       startup_sport_slots_ = board.scheduled_sport_slots();
       startup_periodic_ = board.periodic_dispatches();
+      startup_handoffs_ = board.sharc_handoffs();
+      board.measure_sharc_waits();
       schedule(board, cycles);
     }
     if (trace_) { trace_->verify(); }
@@ -165,12 +215,14 @@ private:
         throw std::runtime_error("The MIDI sequence was incomplete");
       }
       const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - ready_time_;
+      const auto waits = board.sharc_waits();
+      const auto final_work = process_work();
       if (board.sharc_reference_serial_dispatches() != 0 || board.direct_serial_words() == 0) {
         throw std::runtime_error("Original playback missed the direct serial calendar");
       }
       std::clog << "Direct serial TDM words " << board.direct_serial_words() << ", pin dispatches "
                 << board.sharc_reference_serial_dispatches() << ", longest paired native grant "
-                << board.longest_paired_native_grant() << " CCLK" << '\n';
+                << board.longest_native_interval() << " CCLK" << '\n';
       capture_.flush();
       if (trace_) { trace_->finish(); }
       const std::chrono::duration<double> startup = ready_time_ - launch_time_;
@@ -187,7 +239,16 @@ private:
       std::clog << "Scheduled DAC word boundaries " << board.scheduled_dac_boundaries() << '\n';
       std::clog << "Scheduled inter-SHARC TDM slots startup=" << startup_sport_slots_
                 << " render=" << board.scheduled_sport_slots() - startup_sport_slots_ << '\n';
+      unsigned dsp{};
+      for (const auto &wait : waits) {
+        std::clog << "Host waits dsp=" << dsp++ << " collection_count=" << wait.collection.count
+                  << " collection_ns=" << wait.collection.elapsed.count()
+                  << " peer_count=" << wait.peer.count << " peer_ns=" << wait.peer.elapsed.count()
+                  << " idle_ns=" << wait.idle.elapsed.count() << '\n';
+      }
+      report_host_work(ready_work_, final_work, workload_.frames);
       report_periodic_dispatches(board.periodic_dispatches());
+      report_handoffs(board.sharc_handoffs(), board.periodic_dispatches().sharc);
       report_native_objects();
       throw CaptureFinished{};
     }
@@ -240,6 +301,26 @@ private:
               << " auxclk=" << total.auxclk - startup_periodic_.auxclk << '\n';
   }
 
+  void report_handoffs(McuStartupIo::SharcHandoffs total, std::uint64_t controls) const {
+    const auto &start = startup_handoffs_;
+    const auto native = total.native - start.native;
+    const auto spi = total.spi - start.spi;
+    const auto control = controls - startup_periodic_.sharc;
+    const auto parked = total.parked - start.parked;
+    std::clog << "SHARC worker handoffs render total=" << native + control + spi + parked
+              << " native=" << native << " control=" << control << " spi=" << spi
+              << " parked=" << parked << " local_dma=" << total.local_dma - start.local_dma
+              << " local_transmits=" << total.local_transmits - start.local_transmits
+              << " direct_words=" << total.direct_words - start.direct_words
+              << " local_completions=" << total.local_completions - start.local_completions
+              << " gpio_turns=" << total.gpio_turns - start.gpio_turns
+              << " gpio_batches=" << total.gpio_batches - start.gpio_batches
+              << " arm_continued=" << total.arm_continued - start.arm_continued
+              << " native_empty=" << total.empty - start.empty
+              << " native_single=" << total.single - start.single
+              << " native_clocks=" << total.clocks - start.clocks << '\n';
+  }
+
   void report_native_objects() const {
     std::clog << "Native objects built startup armv5=" << startup_arm_objects_
               << " sharc=" << startup_sharc_objects_ << '\n';
@@ -252,13 +333,16 @@ private:
   std::optional<BoardTraceCapture> trace_;
   const OfflineMidiWorkload workload_;
   const std::chrono::steady_clock::time_point launch_time_{std::chrono::steady_clock::now()};
+  std::optional<HostWork> ready_work_;
   std::chrono::steady_clock::time_point ready_time_;
   std::uint64_t startup_arm_objects_{};
   std::uint64_t startup_sharc_objects_{};
   std::uint64_t startup_reference_serial_dispatches_{};
   std::uint64_t startup_sport_slots_{};
   McuStartupIo::PeriodicDispatches startup_periodic_{};
+  McuStartupIo::SharcHandoffs startup_handoffs_{};
   std::uint64_t received_{};
+  std::uint64_t serviced_{};
   std::size_t reads_{};
   bool ready_{};
   bool queued_{};

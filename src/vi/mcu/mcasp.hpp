@@ -11,22 +11,11 @@
 
 namespace lead_a1 {
 
-struct McaspSerialLines {
-  std::optional<bool> clock;
-  std::optional<bool> frame;
-  std::optional<bool> receive;
-};
-
 // McASP configuration, synchronous TDM and its two DMA FIFOs.
 class Mcasp final : public MemoryDevice {
 public:
   static constexpr std::uint32_t bytes = 0x2004;
 
-  struct StableSerialOutput {
-    std::optional<bool> data;
-  };
-
-  void sample_aclkx(std::optional<bool> input);
   // Publish the last supplied clock level at a direct-transport ARM access.
   void publish_aclkx_level(bool level) noexcept;
 
@@ -41,17 +30,14 @@ public:
   // The earlier serializer FIFO deadline is serviced before advancing the latch.
   void advance_serial_controls(bool clock_level, SerialControlWait elapsed);
 
-  // Certify a repeated sample that leaves the serializer and local FIFOs
-  // unchanged. The board still owns DMA requests and interrupt publication.
-  [[nodiscard]] std::optional<StableSerialOutput>
-  stable_serial_output(McaspSerialLines lines) const noexcept;
-  [[nodiscard]] std::optional<bool> observe(McaspSerialLines lines);
   // The caller schedules word boundaries and any intervening FIFO handoffs.
   // A disabled transmit direction has no word. Inactive slots transmit zero.
   [[nodiscard]] std::optional<std::uint32_t> begin_tdm_word(bool frame_start);
+  [[nodiscard]] std::optional<std::uint32_t> buffered_tdm_word(unsigned ahead = 0) const noexcept;
   void complete_tdm_word(std::optional<std::uint32_t> received);
   [[nodiscard]] bool serial_fifo_service_pending() const noexcept;
   void service_serial_fifos();
+  [[nodiscard]] unsigned private_tdm_words() const noexcept;
   [[nodiscard]] bool dma_requested(bool transmitting) const noexcept;
   [[nodiscard]] bool interrupt_pending() const noexcept;
   void dma_write(std::span<const std::uint32_t> words);
@@ -64,6 +50,7 @@ public:
   void abort_instruction() noexcept override;
 
 private:
+  friend struct McaspPinReference;
   static constexpr std::uint16_t fifo_reset = 0x1004;
   static constexpr std::uint32_t transmit_clock_reset = 0x60;
 
@@ -91,23 +78,18 @@ private:
   };
 
   struct Tdm {
-    std::optional<bool> frame;
-    std::uint32_t receive_word{};
     std::uint32_t transmit_word{};
     unsigned int slot{};
-    unsigned int bit{};
     bool receiving{};
     bool transmitting{};
     bool active{};
     bool word_started{};
-    bool output{};
   };
 
   void request_reset(State &state, std::uint32_t requested) const;
   static void configure_fifo(State &state, bool transmitting, std::uint32_t value);
   [[nodiscard]] bool transmit_refill_required() const noexcept;
   [[nodiscard]] std::optional<std::uint32_t> receive_fifo_input() const noexcept;
-  [[nodiscard]] std::optional<bool> serial_output() const noexcept;
   [[nodiscard]] bool receives_current_slot() const noexcept;
   void latch_serial_controls() noexcept;
   void start_serial_frame();
@@ -118,7 +100,6 @@ private:
   Tdm tdm_;
   std::optional<bool> clock_;
   std::uint32_t latched_control_{};
-  std::optional<StableSerialOutput> held_output_;
   std::optional<State> pending_;
 };
 

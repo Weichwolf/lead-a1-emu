@@ -161,8 +161,8 @@ struct Fixture {
   }
 
   void pair_ticks() {
-    owner().tick();
-    owner().tick();
+    owner().deliver_event();
+    owner().deliver_event();
   }
 
   void write_chain(std::uint32_t top, std::uint32_t index) {
@@ -198,7 +198,7 @@ void real_producers_and_mode_changes_order() {
     initial.arbiter.mode = rotating;
     initial.arbiter.heads = 1; // Explicit owned cyclic pointer reference.
     f.bind(initial);
-    f.owner().tick();
+    f.owner().deliver_event();
     require(selected(f) == Group::sport01);
     f.pair_ticks();
     require(f.memory.read({.address = sport_address}) == sport_data &&
@@ -225,16 +225,16 @@ void failure_and_independent_owner_repair() {
   f.pdap_ready(1, missing);
   f.dai_interrupt.write(dai_rising, idp0_event);
   f.bind({}, true);
-  f.owner().tick();
-  f.owner().tick();
+  f.owner().deliver_event();
+  f.owner().deliver_event();
   const auto receiver = f.pdap.snapshot();
-  rejected([&] { f.owner().tick(); }, "word-address=0x80100");
+  rejected([&] { f.owner().deliver_event(); }, "word-address=0x80100");
   const auto held = f.owner().snapshot();
   require(f.pdap.snapshot() == receiver && held.memory_bus.clocks == 3 &&
           held.memory_bus.granted[0].has_value() && f.pdap.interrupts().dma == 0 &&
           f.dai_interrupt.read(dai_shadow_low) == 0);
   const auto control = f.control.snapshot();
-  rejected([&] { f.owner().tick(); }, "retry/consume");
+  rejected([&] { f.owner().deliver_event(); }, "retry/consume");
   require(f.owner().snapshot() == held && f.control.snapshot() == control);
   Fixture restored(receiver);
   restored.dai_interrupt.write(dai_rising, idp0_event);
@@ -257,13 +257,13 @@ void dai_latch_requires_the_final_grant() {
   f.pdap_ready(2);
   f.dai_interrupt.write(dai_rising, idp0_event);
   f.bind({}, true);
-  f.owner().tick();
+  f.owner().deliver_event();
   f.pair_ticks();
   require(f.memory.read({.address = pdap_address}) == pdap_data &&
           f.dai_interrupt.read(dai_shadow_low) == 0);
-  f.owner().tick();
+  f.owner().deliver_event();
   require(f.dai_interrupt.read(dai_shadow_low) == 0);
-  f.owner().tick();
+  f.owner().deliver_event();
   require(f.memory.read({.address = pdap_address + 1}) == pdap_data &&
           f.pdap.interrupts().dma == 0 && f.dai_interrupt.read(dai_rising) == idp0_event &&
           f.dai_interrupt.read(dai_shadow_low) == idp0_event);
@@ -340,7 +340,7 @@ void tcb_owns_both_buses_until_publication() {
   queue_chain(f.sport(1), first);
   f.spi_ready();
   f.bind();
-  f.owner().tick();
+  f.owner().deliver_event();
   const auto &one = f.sport(1).dma(Channel::a);
   const auto &zero = f.sport(0).dma(Channel::a);
   require(must(f.owner().snapshot().chain).first.channel == 0);
@@ -350,7 +350,7 @@ void tcb_owns_both_buses_until_publication() {
     if (age == 2) { bus.request(Bus::dm, external); }
     f.sport(0).advance_cclk(1);
     f.sport(1).advance_cclk(1);
-    f.owner().tick();
+    f.owner().deliver_event();
     require(!bus.grant(Bus::io1) && bus.state().pending[1] == external && bus.state().io1_held);
     if (age == 2) {
       const lead_a1::SharcMemoryBus restored(f.memory, bus.state());
@@ -366,7 +366,7 @@ void tcb_owns_both_buses_until_publication() {
           !one.snapshot().load);
   require(must(f.owner().snapshot().chain).first.channel == 2);
   for (unsigned int age = 0; age < internal_tcb_clocks; ++age) {
-    f.owner().tick();
+    f.owner().deliver_event();
     require(!bus.grant(Bus::io1) && !f.spi.interrupt_request());
   }
   require(zero.snapshot().index == second_index && zero.snapshot().remaining == 1 &&
@@ -383,19 +383,19 @@ void tcb_waits_for_an_already_launched_iod1_carry() {
   const lead_a1::SharcMemoryRequest external{.access = {.address = spi_address}};
   f.spi_ready();
   f.bind();
-  f.owner().tick();
-  f.owner().tick();
+  f.owner().deliver_event();
+  f.owner().deliver_event();
   f.write_chain(top, index);
   queue_chain(f.sport(0), top);
   auto &bus = f.owner().memory_bus();
   bus.request(Bus::io1, external);
-  f.owner().tick();
+  f.owner().deliver_event();
   require(bus.state().carried[1] && !bus.grant(Bus::io1) && f.owner().snapshot().chain);
   require(f.owner().quiet_prefix(32) == 0 && !f.owner().advance_idle(1));
-  f.owner().tick();
+  f.owner().deliver_event();
   require(bus.grant(Bus::io1) == external && bus.execute(Bus::io1) == spi_data);
   require(must(f.sport(0).dma(Channel::a).snapshot().load).elapsed_cclk == 0);
-  f.owner().tick();
+  f.owner().deliver_event();
   require(bus.state().io1_held &&
           must(f.sport(0).dma(Channel::a).snapshot().load).elapsed_cclk == 1);
 }
@@ -413,7 +413,7 @@ void dma_windows_end_at_launch_reads_and_publication() {
   queue_chain(f.sport(0), top);
   f.bind();
   require(f.owner().quiet_prefix(long_window) == 0);
-  f.owner().tick();
+  f.owner().deliver_event();
   auto &bus = f.owner().memory_bus();
   bus.request(Bus::io1, external);
   const auto selected = f.owner().snapshot();
@@ -425,7 +425,7 @@ void dma_windows_end_at_launch_reads_and_publication() {
   require(must(dma.snapshot().load).elapsed_cclk == 1 && bus.state().io1_held);
   for (const unsigned int reads : {1U, 2U, 3U, 4U}) {
     require(f.owner().quiet_prefix(long_window) == 0);
-    f.owner().tick();
+    f.owner().deliver_event();
     const auto load = must(dma.snapshot().load);
     require(load.received == reads && load.elapsed_cclk == 2 + (4 * (reads - 1)));
     const auto expected = reads == 4 ? final_wait : read_gap;
@@ -436,14 +436,14 @@ void dma_windows_end_at_launch_reads_and_publication() {
     require(must(dma.snapshot().load).received == reads);
   }
   require(must(dma.snapshot().load).elapsed_cclk == internal_tcb_clocks - 1);
-  f.owner().tick();
+  f.owner().deliver_event();
   const auto completed = dma.snapshot();
   require(!completed.load && completed.index == target && completed.active &&
           !completed.interrupt_pending);
   require(!f.owner().snapshot().chain && !bus.grant(Bus::io1));
   require(f.owner().quiet_prefix(long_window) == 1 && f.owner().advance_idle(1));
   require(!bus.state().io1_held && f.owner().quiet_prefix(long_window) == 0);
-  f.owner().tick();
+  f.owner().deliver_event();
   require(bus.grant(Bus::io1) == external && bus.execute(Bus::io1) == spi_data);
 }
 
@@ -459,13 +459,13 @@ void failed_tcb_word_restores_and_retries_without_time() {
   f.memory.write({.address = top}, index);
   queue_chain(f.sport(0), top);
   f.bind();
-  for (unsigned int tick = 0; tick < 6; ++tick) { f.owner().tick(); }
-  rejected([&] { f.owner().tick(); }, "word-address=0x80102");
+  for (unsigned int tick = 0; tick < 6; ++tick) { f.owner().deliver_event(); }
+  rejected([&] { f.owner().deliver_event(); }, "word-address=0x80102");
   const auto failed = f.owner().snapshot();
   const auto sport = f.sport(0).snapshot();
   require(must(sport.dma[0].load).received == 1 && must(sport.dma[0].load).elapsed_cclk == 6 &&
           failed.memory_bus.granted[0].has_value() && failed.memory_bus.clocks == 7);
-  rejected([&] { f.owner().tick(); }, "retry/consume");
+  rejected([&] { f.owner().deliver_event(); }, "retry/consume");
   require(f.owner().snapshot() == failed && f.sport(0).snapshot() == sport);
 
   Fixture restored;
@@ -483,7 +483,9 @@ void failed_tcb_word_restores_and_retries_without_time() {
   const auto load = must(restored.sport(0).dma(Channel::a).snapshot().load);
   require(load.received == 2 && load.elapsed_cclk == 6 &&
           restored.owner().snapshot().memory_bus.clocks == 7);
-  for (auto age = load.elapsed_cclk; age < internal_tcb_clocks; ++age) { restored.owner().tick(); }
+  for (auto age = load.elapsed_cclk; age < internal_tcb_clocks; ++age) {
+    restored.owner().deliver_event();
+  }
   const auto complete = restored.sport(0).dma(Channel::a).snapshot();
   require(complete.active && complete.index == index && complete.count == 1 &&
           !restored.owner().snapshot().chain);
@@ -506,7 +508,7 @@ void first_two_sport_pairs_can_own_the_fabric() {
   Fixture f;
   const std::array ports{&f.sport(0), &f.sport(1), &f.sport(2), &f.sport(3)};
   f.fabric.emplace(f.control, f.memory, f.spi, f.pdap, ports, lead_a1::SharcDmaFabricState{});
-  f.owner().tick();
+  f.owner().deliver_event();
   require(f.owner().snapshot().memory_bus.clocks == 1);
 
   auto initial = f.owner().snapshot();
@@ -514,6 +516,52 @@ void first_two_sport_pairs_can_own_the_fabric() {
       .candidate = {.group = Group::sport45, .request = {.access = {.address = sport_address}}}};
   rejected([&] { f.fabric.emplace(f.control, f.memory, f.spi, f.pdap, ports, initial); },
            "unbound producer");
+}
+
+void queued_word_waits_for_sram() {
+  Fixture f;
+  f.sport_ready();
+  lead_a1::SharcDmaFabricState initial;
+  initial.memory_bus.next_phase = lead_a1::SharcPeripheralPhase::gap;
+  f.bind(initial);
+  f.owner().deliver_event();
+  require(selected(f) == Group::sport01);
+  const auto selected_word = f.owner().snapshot();
+  require(f.owner().quiet_prefix(8) == 2 && !f.owner().advance_idle(3));
+  require(f.owner().snapshot() == selected_word);
+  require(f.owner().advance_idle(2));
+  const auto queued = f.owner().snapshot();
+  require(must(queued.arbiter.transfer).submitted && queued.memory_bus.pending[0] &&
+          !queued.memory_bus.granted[0] && !f.sport(1).interrupt_request());
+  require(f.owner().quiet_prefix(8) == 0);
+  f.owner().deliver_event();
+  require(f.memory.read({.address = sport_address}) == sport_data &&
+          f.sport(1).interrupt_request() && !f.owner().snapshot().arbiter.transfer);
+}
+
+void second_lane_owns_the_only_request() {
+  Fixture f;
+  lead_a1::SharcDmaFabricState initial;
+  initial.arbiter.mode = false;
+  f.bind(initial);
+  auto &lane = f.sport(1).dma(Channel::b);
+  lane.begin_instruction();
+  require(f.owner().quiet_prefix(8) == 0);
+  rejected([&] { static_cast<void>(lane.request()); }, "during active instruction");
+  lane.abort_instruction();
+  lane.write(control_word, sport_address);
+  lane.write({.address = 4, .size = 4}, 1);
+  lane.write({.address = 8, .size = 4}, 1);
+  lane.configure({.enabled = true});
+  require(f.owner().quiet_prefix(8) == 8);
+  lane.receive_word(sport_data);
+  require(f.owner().quiet_prefix(8) == 0);
+  f.owner().deliver_event();
+  const auto transfer = must(f.owner().snapshot().arbiter.transfer);
+  require(transfer.candidate.group == Group::sport01 && transfer.candidate.channel == 1);
+  require(f.owner().advance_idle(f.owner().quiet_prefix(8)));
+  f.owner().deliver_event();
+  require(f.memory.read({.address = sport_address}) == sport_data);
 }
 
 void idle_run_preserves_first_real_grant() {
@@ -524,7 +572,7 @@ void idle_run_preserves_first_real_grant() {
     initial.arbiter.mode = false;
     reference.bind(initial, true);
     batched.bind(initial, true);
-    for (unsigned clock = 0; clock < clocks; ++clock) { reference.owner().tick(); }
+    for (unsigned clock = 0; clock < clocks; ++clock) { reference.owner().deliver_event(); }
     require(batched.owner().advance_idle(clocks));
     const auto after = batched.owner().snapshot();
     require(after == reference.owner().snapshot());
@@ -541,8 +589,8 @@ void idle_run_preserves_first_real_grant() {
     require(!batched.owner().advance_idle(8));
     require(batched.owner().snapshot() == after);
     for (unsigned clock = 0; clock < 8; ++clock) {
-      reference.owner().tick();
-      batched.owner().tick();
+      reference.owner().deliver_event();
+      batched.owner().deliver_event();
       require(batched.owner().snapshot() == reference.owner().snapshot());
       if (clock == 0) { require(selected(batched) == Group::sport01); }
     }
@@ -594,7 +642,9 @@ void idle_run_stops_at_pending_control_effect() {
   const auto control = fixture.control.snapshot();
   require(!fixture.owner().advance_idle(16));
   require(fixture.owner().snapshot() == initial && fixture.control.snapshot() == control);
-  for (unsigned clock = 0; clock < control.dma_commands.size(); ++clock) { fixture.owner().tick(); }
+  for (unsigned clock = 0; clock < control.dma_commands.size(); ++clock) {
+    fixture.owner().deliver_event();
+  }
   require(fixture.owner().snapshot().arbiter.mode == true);
   require(fixture.owner().advance_idle(16));
 }
@@ -611,6 +661,8 @@ int main() try {
   failed_tcb_word_restores_and_retries_without_time();
   malformed_bus_owner_pair();
   first_two_sport_pairs_can_own_the_fabric();
+  queued_word_waits_for_sram();
+  second_lane_owns_the_only_request();
   idle_run_preserves_first_real_grant();
   pair_refuses_the_second_fabric_before_advancing_the_first();
   idle_run_stops_at_pending_control_effect();

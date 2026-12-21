@@ -20,6 +20,36 @@ MIDI = (176, 115, 8) + tuple(value for pitch in PITCHES for value in (144, pitch
 )
 
 
+def host_telemetry(output, frames):
+    result = {}
+    counters = re.findall(r"^Host process render (.*)$", output, re.MULTILINE)
+    if counters and counters != ["counters unavailable"]:
+        match = re.fullmatch(r"cycles=(\d+) instructions=(\d+)(?: .*)?", counters[0])
+        if len(counters) != 1 or not match or frames <= 0:
+            raise ValueError("Invalid host counter report")
+        cycles, instructions = map(int, match.groups())
+        if not cycles or not instructions:
+            raise ValueError("Expected positive host counters")
+        result["host_work"] = {
+            "cycles": cycles, "instructions": instructions,
+            "cycles_per_frame": cycles / frames, "instructions_per_frame": instructions / frames,
+            "frames_per_billion_cycles": frames * 1e9 / cycles,
+            "frames_per_million_instructions": frames * 1e6 / instructions,
+        }
+    waits = re.findall(r"^Host waits (.*)$", output, re.MULTILINE)
+    if waits:
+        keys = ("collection_count", "collection_ns", "peer_count", "peer_ns", "idle_ns")
+        if len(waits) != 2:
+            raise ValueError("Expected wait reports for both DSPs")
+        result["host_waits"] = []
+        for dsp, row in enumerate(waits):
+            match = re.fullmatch(f"dsp={dsp} " + " ".join(key + r"=(\d+)" for key in keys), row)
+            if not match:
+                raise ValueError("Invalid host wait report")
+            result["host_waits"].append(dict(zip(keys, map(int, match.groups()))))
+    return result
+
+
 def periodic_dispatches(output, *, require_zero=False):
     rows = re.findall(r"^Periodic dispatches (startup|render) sharc=(\d+) serial=(\d+) "
                       r"pru=(\d+) auxclk=(\d+)$", output, re.MULTILINE)
@@ -80,6 +110,7 @@ def verify(capture, log, *, require_zero_periodic_dispatches=False):
     result = {"sha256": digest, "ready_tick": READY_TICK, "pcm_frames": FRAMES,
               "uart1_reads": len(MIDI), "pcm_seconds": pcm_seconds,
               "render_seconds": elapsed, "realtime_factor": realtime_factor}
+    result.update(host_telemetry(output, FRAMES))
     dispatches = re.findall(r"^SHARC reference serial dispatches startup=(\d+) render=(\d+)$",
                             output, re.MULTILINE)
     if len(dispatches) > 1:

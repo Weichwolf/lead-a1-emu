@@ -8,7 +8,7 @@
 
 namespace lead_a1 {
 
-SharcMemoryView sharc_memory_view(SharcAccess access) {
+SharcMemoryView detail::other_memory_view(SharcAccess access) {
   constexpr std::uint32_t short_base = 0x100000;
   constexpr std::uint32_t normal_base = sharc_normal_ram_first;
   constexpr std::uint32_t long_base = 0x40000;
@@ -25,14 +25,7 @@ SharcMemoryView sharc_memory_view(SharcAccess access) {
         return {.bank = offset / bank_cells, .cell = offset % bank_cells, .cells = 1};
       }
       break;
-    case SharcWidth::normal32:
-      if (normal_area) {
-        const auto normal_offset = address - normal_base;
-        return {.bank = normal_offset / normal_words,
-                .cell = (normal_offset % normal_words) * 2,
-                .cells = 2};
-      }
-      break;
+    case SharcWidth::normal32: break;
     case SharcWidth::extended40:
     case SharcWidth::wide48:
       if (normal_area) {

@@ -8,6 +8,7 @@
 #include "vi/memory.hpp"
 
 #include <array>
+#include <bit>
 #include <cstdint>
 #include <exception>
 #include <ios>
@@ -22,7 +23,11 @@ namespace lead_a1 {
 namespace {
 constexpr unsigned int groups = 14;
 constexpr std::uint16_t all_heads = 0x3fff;
-using Nominees = std::array<std::optional<SharcDmaCandidate>, groups>;
+
+struct Nominees {
+  std::array<const SharcDmaCandidate *, groups> candidates{};
+  unsigned int active{};
+};
 
 unsigned int group_index(SharcDmaGroup group) {
   const auto index = std::to_underlying(group);
@@ -62,27 +67,30 @@ Nominees nominees(std::span<const SharcDmaCandidate> requests) {
       throw std::invalid_argument("Duplicate DMA producer request");
     }
     seen[index] |= mask;
-    auto &current = result[index];
-    if (!current || candidate.channel < current->channel) { current = candidate; }
+    result.active |= 1U << index;
+    auto &current = result.candidates[index];
+    if (current == nullptr || candidate.channel < current->channel) { current = &candidate; }
   }
   return result;
 }
 
-std::optional<unsigned int> first(const Nominees &requests, unsigned int head) {
-  for (unsigned int offset = 0; offset < groups; ++offset) {
-    const auto index = (head + offset) % groups;
-    if (requests[index]) { return index; }
-  }
-  return {};
+unsigned int first(unsigned int active) {
+  return static_cast<unsigned int>(std::countr_zero(active));
 }
 
-std::optional<unsigned int> winner(const Nominees &requests, SharcDmaArbiterState state) {
-  if (state.mode == false) { return first(requests, 0); }
+std::optional<unsigned int> winner(unsigned int active, const SharcDmaArbiterState &state) {
+  if (active == 0) { return {}; }
+  if (state.mode == false || std::has_single_bit(active)) { return first(active); }
+
+  // Unknown mode includes fixed priority, equivalent to starting at group zero.
+  unsigned int heads = state.heads;
+  if (!state.mode) { heads |= 1U; }
   std::optional<unsigned int> result;
-  if (!state.mode) { result = first(requests, 0); } // Unknown mode includes fixed priority.
-  for (unsigned int head = 0; head < groups; ++head) {
-    if ((state.heads & (1U << head)) == 0) { continue; }
-    const auto next = first(requests, head);
+  while (heads != 0) {
+    const auto head = first(heads);
+    heads &= heads - 1;
+    const auto suffix = active & (~0U << head);
+    const auto next = first(suffix == 0 ? active : suffix);
     if (result && next != result) {
       throw std::runtime_error("Unknown rotating DMA priority changes the winning group");
     }
@@ -98,7 +106,7 @@ void validate(const SharcDmaArbiterState &state) {
   if (!state.transfer) { return; }
   const auto &transfer = *state.transfer;
   validate_candidate(transfer.candidate);
-  if (transfer.remaining_half_pclk > 2 ||
+  if (transfer.remaining_half_pclk > SharcDmaTransfer::launch_delay ||
       (transfer.submitted && transfer.remaining_half_pclk != 0)) {
     throw std::invalid_argument("Malformed DMA captured grant phase");
   }
@@ -130,20 +138,20 @@ SharcDmaArbiter::select(std::span<const SharcDmaCandidate> requests) try {
   const auto mode = control_.dma_rotation();
   if (mode != next.mode) { next.heads = all_heads; } // Mode-history phase remains unresolved.
   next.mode = mode;
-  const auto selected = winner(pending, next);
+  const auto selected = winner(pending.active, next);
   if (!selected) {
     current_ = next;
     return {};
   }
-  const auto candidate = pending[*selected];
-  if (!candidate) { throw std::logic_error("Missing selected DMA producer"); }
+  const auto *candidate = pending.candidates[*selected];
+  if (candidate == nullptr) { throw std::logic_error("Missing selected DMA producer"); }
   if (mode != false) {
     const auto head = static_cast<std::uint16_t>(1U << ((*selected + 1) % groups));
     next.heads = mode ? head : static_cast<std::uint16_t>(next.heads | head);
   }
   next.transfer = SharcDmaTransfer{.candidate = *candidate};
   current_ = next;
-  return candidate;
+  return *candidate;
 } catch (const std::exception &error) {
 
   std::ostringstream message;

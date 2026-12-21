@@ -12,19 +12,13 @@ published timestamp. Per-source sequence numbers distinguish stale tickets
 from the current event. A failed operation retains its execution context
 and only committed actions contribute to the trace.
 
-advance_idle_sources() publishes a validated set of private native and idle
-intervals together. Each included source supplies its next possible effect.
-The earlier boundary of an observable peer effect shortens the grant before
-publication. An earlier ARM MMIO operation can collect SHARC work and discard
-unpublished state. CPU, RAM, peripheral and event snapshots describe one
-common frontier.
-
-ARM admission consults the next published peer deadline and the certified
-private SHARC prefix. Both SHARC owners can execute their admitted native work
-alongside ARM. A completed native SRAM prefix sets the ARM deadline at the
-first peer effect and keeps its journal reversible through ARM's observation.
-An IOP wait advances to the bridge response or an earlier peer event.
-I2C status reads use the ARM grant through the controller's next publication.
+Each SHARC owner records its native retirement independently up to the
+next incoming publication. ARM can continue to its next observation
+while the SHARCs finish work through the previously committed ARM time.
+Before a shared transfer or ARM I/O, the caller collects the retirement
+that precedes the observation. An IOP wait advances to its response or an
+incoming effect. I2C and SPI status reads use the ARM interval through
+the corresponding controller's next publication.
 
 At ARM0 entry the firmware profile supplies the verified vectors, boot
 memory and input values described in a1r-hardware.txt. Each SHARC receives
@@ -33,15 +27,18 @@ and both SHARCs retain independent retirement progress. The two SHARCs
 access their own finite physical SRAM, shared with each local DMA fabric.
 ARMv5, PRU and EDMA share ARM RAM backing.
 
-Serial endpoints publish whole words and DMA commits. The guest-visible
+Serial endpoints publish whole words and DMA commits. The PCM sink combines
+completed word groups in firmware channel order. The guest-visible
 clock phase follows from the programmed route and event timestamp. The word
 owner settles elapsed phase at a transfer or a peer observation. Timer64P
 stores the next compare deadline and derives the counter and divider phase
 from elapsed time. The IOP bridge stages writes and releases a held read at
-its response deadline. UART1 admits timestamped MIDI bytes.
+its response deadline. The PRU owner runs register-only work up to its next
+bus issue and derives the PC of a parked input loop at an observation.
+UART1 admits timestamped MIDI bytes.
 
 The authored calendar and native owner checks exercise ordering, tied
-sources, parking, grant limits, retention on faults, early ARM MMIO and
-canonical SRAM rollback. Use the original four-note commands in
+sources, parking, retention on faults, early ARM MMIO and canonical SRAM
+visibility. Use the original four-note commands in
 architecture.md for PCM, UART and ordered effects. The acceptance criteria
 and performance targets are in objective.txt and Lead A1 #347.

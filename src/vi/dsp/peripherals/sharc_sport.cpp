@@ -180,6 +180,16 @@ SharcSportSignals SharcSport::signals() const {
   return sport_detail::outputs(current_);
 }
 
+bool SharcSport::dma_pending() const {
+  // Both channels share memory and the power gate. Preserve channel order
+  // when a staged transaction or a descriptor needs request validation.
+  const auto &a = dma_[0];
+  const auto &b = dma_[1];
+  a.external_event();
+  a.require_clock();
+  return a.current_.load || a.word_ready() || b.staged_ || b.current_.load || b.word_ready();
+}
+
 SharcSportDma &SharcSport::dma(SharcSportChannel channel) {
   const auto index = static_cast<unsigned int>(channel);
   if (index >= dma_.size()) { throw std::invalid_argument("Invalid SPORT data channel"); }
@@ -361,6 +371,34 @@ std::optional<SharcTdmWordMode> SharcSport::tdm32_mode() const {
     return {};
   }
   return sport_detail::tdm32_mode(current_);
+}
+
+std::optional<SharcTdmWords> SharcSport::buffered_tdm_slot(bool after_current) const {
+  if (staged_ || current_.word_active != after_current ||
+      (after_current && !current_.frame_active) || current_.pending_frame) {
+    return {};
+  }
+  const auto mode = tdm32_mode();
+  if (!mode || !mode->transmitting) { return {}; }
+  // A new frame always starts at slot zero. Reading the occupied DMA
+  // buffers here leaves the frame and the transmit interrupt untouched.
+  const auto slot =
+      current_.frame_active ? current_.slot + static_cast<unsigned>(after_current) : 0U;
+  if (slot >= mode->slots) { return {}; }
+  SharcTdmWords words{};
+  constexpr unsigned int register_bits = 32;
+  const auto selected = current_.sampled_select[1].at(slot / register_bits);
+  if ((selected & (1U << (slot % register_bits))) == 0) { return words; }
+  for (unsigned int lane = 0; lane < words.size(); ++lane) {
+    if ((mode->channels & (1U << lane)) == 0) { continue; }
+    const auto &channel = dma_[lane].serial_state();
+    if (!channel.mode.transmit || (!after_current && channel.transmit_shift) ||
+        !channel.transmit_buffer) {
+      return {};
+    }
+    words[lane] = channel.transmit_buffer->value;
+  }
+  return words;
 }
 
 SharcTdmWords SharcSport::begin_tdm_slot(bool frame_start) {

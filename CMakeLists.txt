@@ -52,6 +52,7 @@ target_link_libraries(lead_a1_board PUBLIC armv5::core sharc::core lead_a1_quali
 
 add_library(lead_a1_vm STATIC
   src/host/arm_native.cpp
+  src/host/arm_register_slots.cpp
   src/host/eeprom_file.cpp
   src/host/native_object_cache.cpp
   src/host/sharc_native.cpp
@@ -60,6 +61,7 @@ add_library(lead_a1_vm STATIC
   src/vi/dsp/board/sharc_worker.cpp
   src/vi/dsp/board/sharc_serial_link.cpp
   src/vi/dsp/board/sharc_tdm_link.cpp
+  src/vi/dsp/execution.cpp
   src/vi/dsp/sharc_startup.cpp
   src/vi/dsp/sport_image_cache.cpp
   src/vi/firmware/os_arm_profile.cpp
@@ -101,7 +103,7 @@ endif()
 add_library(lead_a1_hardware STATIC
   src/vi/board/contact_scan_port.cpp
   src/vi/board/cs3_command_port.cpp
-  src/vi/board/dac_serial.cpp
+  src/vi/board/pcm_output.cpp
   src/vi/board/midi_serial.cpp
   src/vi/board/panel_scan_port.cpp
   src/vi/board/pru_runtime.cpp
@@ -253,9 +255,10 @@ if(BUILD_TESTING)
   add_test(NAME vm_native_object_reuse COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/test/native_object_reuse_test.py" 2 3
     $<TARGET_FILE:lead-a1-emu> --check-cores)
-  lead_a1_test(lead-a1-sharc-paired-board-test test/sharc_startup_ram_window.cpp sharc_paired_board lead_a1_vm)
-  target_link_libraries(lead-a1-sharc-paired-board-test PRIVATE LLVM lead_a1_board)
-  add_test(NAME sharc_paired_calendar COMMAND lead-a1-sharc-paired-board-test --calendar-only)
+  lead_a1_test(lead-a1-sharc-worker-test test/sharc_worker_test.cpp sharc_worker_publication lead_a1_vm)
+  target_link_libraries(lead-a1-sharc-worker-test PRIVATE LLVM lead_a1_board)
+  lead_a1_test(lead-a1-sharc-owner-test test/sharc_startup_ram_window.cpp sharc_execution_owner lead_a1_vm)
+  target_link_libraries(lead-a1-sharc-owner-test PRIVATE LLVM lead_a1_board)
   lead_a1_test(lead-a1-sharc-arm-publication-test test/sharc_arm_publication.cpp sharc_arm_publication lead_a1_vm)
   target_link_libraries(lead-a1-sharc-arm-publication-test PRIVATE LLVM lead_a1_board)
   add_executable(original-offline-ram test/original_offline_pcm.cpp

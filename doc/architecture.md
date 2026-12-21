@@ -47,12 +47,18 @@ Solid links show VM routing. The headless Linux VM receives host MIDI and
 delivers firmware PCM through JACK. Paired SPORT replay checks the
 bidirectional words from the original DSP programs. [Processor links](processor-links.txt) · [DSP roles](dsp-roles.txt)
 
-The ARM drives the shared SPI bus through its original GPIO chip selects. Each transport keeps one SPI receiver across the 384-word boot DMA and the later loader transfers. Its registers, receive FIFO, DMA cursor and completion state belong to that receiver. The board schedules IOD0 grants when incoming SPI traffic or guest writes to the receiver registers make a word ready. The final grant commits the DMA write before the board publishes completion. The first completion starts the core through the supplied boot IRQ handoff. Later completions latch the maskable SPI source. During the finalizer's IDLE the scheduler parks the DSP and keeps servicing SPI and DMA. An eligible P1I wakes a parked DSP for its retained delay slot on the next ARM base cycle. The DMA bus and the core's normal-word and short-word views address the same SRAM cells. [SPI slave boot](spi-slave-boot.txt) · [SHARC memory views](sharc.txt)
+The ARM selects the SPI recipient via GPIO. Each transfer completion bounds ARM execution. The ARM reads buffered replies and retires controller hold and gap events locally up to the next shared publication. A queued transfer has its own setup deadline. Each transport keeps one SPI receiver across the 384-word boot DMA and the later loader transfers. Its registers, receive FIFO, DMA cursor and completion state belong to that receiver. The board schedules IOD0 grants when incoming SPI traffic or guest writes to the receiver registers make a word ready. The final grant commits the DMA write before the board publishes completion. The first completion starts the core through the supplied boot IRQ handoff. Later completions latch the maskable SPI source. During the finalizer's IDLE the scheduler parks the DSP and keeps servicing SPI and DMA. An eligible P1I wakes a parked DSP for its retained delay slot on the next ARM base cycle. The DMA bus and the core's normal-word and short-word views address the same SRAM cells. [SPI slave boot](spi-slave-boot.txt) · [SHARC memory views](sharc.txt)
 
 Readiness and release travel through GPIO and the SHARC FLAG pins. GPIO bank 3 pins 0 and 1 carry release and status for transport 0, and pins 2 and 3 carry the same signals for transport 1. The board samples release at the DSP scheduling boundary and publishes the effective FLAG1 level after the core's register effect becomes visible. Direction, output latch and sampled pad values have independent lifetimes. Known low, high impedance and unknown remain distinct. The wire mapping follows the original programs and the VM profile supplies low levels on undriven handshake inputs. [SHARC FLAG semantics](sharc-flags.txt) · [Processor links](processor-links.txt)
 
 The original ARM uploader drives both independent SHARC boot DMA endpoints.
 Each SHARC enters its prepared boot vector and runs the uploaded program.
+During upload each SHARC executes the loader through SPI DMA status reads
+until a serial input, DMA grant or processor control change can affect it.
+Native SRAM callbacks commit the preceding instruction's stores before a
+new packet accesses memory. The ARM can execute private code across these
+packets and observes shared state at its original access time.
+
 The VM publishes the effective FLAG state for the original ARM release and
 readiness handshake. [Startup evidence](coverage.txt) · [SHARC adapter](../src/vi/dsp/sharc_startup.cpp)
 
@@ -61,9 +67,9 @@ Isolated replays use the two original OS SPI streams with supplied timing. They 
 The startup profile uses ARM base cycles for the shared timeline. It models one ARM cycle per nominal DSP core cycle, eight per DSP input clock during PLL bypass, and a three-cycle interval between eligible SPI DMA grants. The application PCG receives CLKIN from the settled PLL ratio and PCLK at half the DSP core rate. The VM starts their logical phases low at the application handoff. In the isolated transport 0 replay, the original release path enables PCG A and B and produces clock/frame periods of 72/4,608 and 12/4,608 DSP core clocks, respectively. [SHARC startup adapter](../src/vi/dsp/sharc_startup.cpp) · [MCU board I/O](../src/vi/board/mcu_startup_io.cpp)
 
 The original SRU configuration establishes the routes between the DSP DMA
-buffers, ARM EDMA and the DAC. The VM projects whole-word completion from
-that configuration. Bit-edge processing for the authored link comparison is
-compiled into the serial regression test only. [Word transport](../src/vi/dsp/board/sharc_serial_link.cpp) · [Processor links](processor-links.txt)
+buffers, ARM EDMA and the digital PCM output. The VM derives the delivery
+time from the configured word and frame formats. The serial regression
+test has an independent pin reference for comparison. [Word transport](../src/vi/dsp/board/sharc_serial_link.cpp) · [Processor links](processor-links.txt)
 
 Transport 1's SPORT0 DMA request follows the programmed PICR route to P6. At a DSP boundary the core latches the request, enters the uploaded native vector and preserves the interrupted VISA PC. The adapter prepares the foreground loop and the current interrupt-handler ranges with their MODE1 contexts. The handler switches banks and compares the producer index from IDP with its consumer cursor in `I0`. The original initializer establishes that cursor by writing `B0`, which also loads `I0` in the same bank. If the SPORT0 A chain-pointer read arrives during a TCB load, the VM holds the response until the DMA installs the next pointer. [SHARC startup adapter](../src/vi/dsp/sharc_startup.cpp) · [VM execution coverage](coverage.txt)
 
@@ -73,22 +79,150 @@ loop and private state. A pending peer effect can bound execution only where
 it can change the owner's result. Park an owner until its next eligible
 interrupt, input or read response when it cannot make progress.
 
+For a certified unconditional SHARC self-branch, the VM accumulates complete
+branch periods across quiet intervals, including the final refill. The DSP
+thread retires the accumulated work through the native image before sampling
+new inputs or publishing core state. It checks the resulting branch count,
+elapsed clocks and continuation against the core's certificate.
+
 Blofeld's DSP native loop and `Coupling` are the runtime reference. The caller
 admits work through the exclusive published peer boundary and delivers changed
-effects with their timestamps. The current Lead A1 VM has two SHARC worker
-threads and concurrent certified ARM and private SHARC intervals. It still
-uses central grants for other paths. Those grants are being replaced with
-independent owner execution. The original replay remains the authority for
-PCM and publication order. [Blofeld owner loop](https://github.com/Weichwolf/blofeld-emu/blob/92f699f27aabe1c1b034c7702e7319c12d699e62/src/vi/dsp/execute.cpp#L127-L222) · [Blofeld peer publication](https://github.com/Weichwolf/blofeld-emu/blob/92f699f27aabe1c1b034c7702e7319c12d699e62/src/vi/io/coupling.cpp#L302-L348)
+effects with their timestamps. Each SHARC execution owner publishes its
+private progress separately. A single atomic word coordinates ownership
+and waiter registration. Each direction of the SHARC word exchange
+registers its reader against the published word count. A send or close
+wakes that reader only if it registered before publication. On macOS
+14.4 and later the workers wait directly on the ownership word or the
+peer's published count. An acquire load checks the state after each wake.
 
-The direct serial schedule projects word starts and final samples from the
-configured PCG edges and DAI routes. Each SPORT transmitter takes its word
-from its own DMA buffer and each receiver commits the completed word through
-its own DMA fabric. A quiet interval applies a TDM receive start before the
-next register observation. Its completion keeps its own publication deadline.
-The McASP path keeps FIFO and control deadlines. The DAC
-receives timestamped stereo halves from SPORT2. A CS3 strobe resolves the
-shared pad enables from the sampled SPORT state before publishing a PDAP byte.
+A certified wait keeps its branch phase across private DMA completions
+and ends at an interrupt or externally visible deadline.
+At equal timestamps both SHARCs commit their SRAM stores before serial DMA
+reads the words. Within a quiet link interval, each SHARC advances DMA on
+its own SRAM and checks pending interrupts and I/O before continuing.
+Native SRAM execution and certified waits retain the next local DMA event.
+At its deadline the owner samples the live words. An intervening device
+access invalidates the plan. Each owner tracks how far its DMA has
+progressed beyond the shared word cursor.
+The scheduler uses this distance to find the next outstanding transfer or
+SPI interrupt. With tracing enabled, a queue holds up to 128 RAM completions
+per owner in a ring. Owners can append across native intervals until the
+ring fills or an interrupt requires publication. The observer merges both
+streams by timestamp and transport index as the shared cursor advances.
+One scheduler claim publishes queued transfers and FIFO refills through
+the ARM horizon or up to the next competing event, whichever comes first.
+A simultaneous event admits only the current issue in priority order.
+Control changes and pending interrupts end the interval. Each DMA effect
+and PCM frame retains its original timestamp.
+
+Each SHARC indexes exact audio handler entry addresses in its own
+compile-time table. Interior PCs and callbacks retain the current
+binding. Each SHARC installs successive audio handler sections
+within its native loop and checks the new access map before issuing the entry
+instruction. On little-endian hosts, a cached binding requires matching
+transport, section bounds, MODE1 and effective SYSCTL state. The owner
+compares every ISA vector and VISA parcel with live PM before reuse.
+Contiguous VISA spans use the same storage ID as PM and DM. Even parcel
+addresses select the low halfword and odd addresses the high halfword.
+DMA writes are visible when the core validates an image. Early and split
+mappings use packed parcels.
+Each verified image retains its ordered I/O access map.
+The DSP thread handles processor control changes and checks pending
+interrupts before resuming. With stable routes and no queued writes,
+the same thread reads IDP DMA parameters and the SPORT0 A and SPORT2 A
+chain pointers. It latches interrupts at DMA boundaries during a held
+read and defers interrupt entry until the response retires. The SHARC
+executes the frame interrupt vector and binds the next handler section
+within the current interval. Other timed I/O returns to the scheduler.
+
+The DSP threads can exchange words directly from the first slot of a
+frame when both launch times agree and the McASP input is buffered.
+Publication verifies the frame start and the values from both senders.
+An installed SHARC section can run across a buffered transmit start when
+the peer already owns the immutable pair for that slot. The next eligible
+SRAM access, input, stereo event and owner deadline bound the extension.
+A simultaneous DMA grant keeps the launch boundary. The owner publishes
+the launch at its original timestamp and retires each stereo deadline
+after processing it. Control and I/O paths retain their original bounds.
+During a scheduled TDM word ARM can run up to the next McASP publication.
+After MIDI readiness, private ARM code transfers retain the current deadline
+across native image installs. Inside a published word interval, the ARM
+can access its timers, I²C controllers and interrupt controller at the
+instruction timestamp while the SHARCs retain their own execution cursors.
+The ARM services a buffered McASP word at its FIFO deadline when no other
+controller is due. EDMA requests and interrupt changes retain their ordered
+publication. The ARM retires PRU, timer and I²C events in deadline order
+while earlier SHARC work remains private. The first possible McASP
+publication bounds this interval because the PRUs share ARM RAM with
+EDMA. Timer and UART reads keep the current ARM interval when a controller
+sets its deadline. The ARM owns the panel selector and sampled rows.
+Panel reads and writes commit in program order inside the native interval.
+The ARM handles I2C register accesses locally up to the pending completion.
+Starting or cancelling a transfer and raising an interrupt end the interval.
+SPI register writes and CS3 commands stay with the ARM until transfer.
+ARM GPIO writes select the receiver locally. SPI samples that selection
+and the DSP reply at word launch. The selection must remain stable through
+the second halfword. DSP release and status reads synchronize at issue.
+Interrupt controller accesses
+retire locally until an IRQ or FIQ output changes.
+Shared accesses synchronize through their issue time.
+Validate PCM and publication order with the original replay. [Blofeld owner loop](https://github.com/Weichwolf/blofeld-emu/blob/92f699f27aabe1c1b034c7702e7319c12d699e62/src/vi/dsp/execute.cpp#L127-L222) · [Blofeld peer publication](https://github.com/Weichwolf/blofeld-emu/blob/92f699f27aabe1c1b034c7702e7319c12d699e62/src/vi/io/coupling.cpp#L302-L348)
+
+An uncontended DMA word stays with its SHARC until the first eligible
+SRAM access. The owner retains a queued request across intervening stops.
+The SRAM access commits before the receiver raises its interrupt.
+
+Each SHARC retains the posted I/O deadline, settled routing and gate
+state across private DMA events. At a RAM grant the owner checks the
+next instruction, pending requests and core timer before resuming.
+The next native entry reuses these checks within the same owner call.
+It latches masked requests and checks for a section change before running.
+The first interval applies disabled-lane resets. Posted I/O
+delivery ends the interval and triggers a new check. A committed change to channel
+activity or descriptor loading schedules a status update. The owner
+applies the two-stage delay across native intervals and skips status
+scans once all channels have settled. Gate changes restart delivery.
+
+The TDM schedule projects transmit starts and word completions from the
+configured timing and routes. Inside an active frame each SHARC can load
+its outgoing words and continue local DMA after the transmit start. At the
+shared deadline the link takes each staged word once and loads any remaining
+transmitter directly. Each receiver keeps a private copy of the peer and
+host inputs. If the required send buffers already hold stable words, the
+receiver can cross launch, complete the word before local DMA and stage the
+following transmit in one interval. The link checks the buffered values at
+publication and consumes each completed pair once. The next unknown input,
+interrupt or control change bounds local execution.
+
+Each direction has a single writer at a time. Before submission the VM
+publishes the first pair if the sender already holds all selected words
+for the next frame or the slot following an active word. Submission
+transfers write ownership to the DSP thread.
+Within a frame DMA may fill the following slot while the current pair
+is in flight. Once every enabled lane is buffered, the sender publishes
+the immutable pair and checks it at launch. Other pairs publish at launch.
+The receiving DSP runs until the corresponding DMA deadline and consumes
+the published words in order. McASP inputs come from the transmit latch and queued FIFO words.
+An early exit closes the sender's buffer. Its peer can finish the published
+prefix and stops at the first missing word. Both threads retire before the
+VM reuses either buffer. The shared cursor checks each staged pair against
+the original inputs and publishes the host output at its timestamp.
+
+A resumed transfer uses the sender's staged word before any later refill.
+Each owner can start the first word of the next frame and refill its own
+transmit buffer up to the first receive deadline. The link verifies the
+frame marker and consumes that launch once. DSP0 stages stereo launches,
+checks the channel at publication and completes words before same-time DMA.
+It retains the sample and channel until the output timestamp.
+DSP1 runs across stereo transfers independently.
+The link records partial receive state when its cursor advances across the
+receive start. A register access observes that state at its issue time.
+Each receiver commits a complete word through its own DMA fabric.
+The McASP path keeps FIFO and control deadlines. The PCM
+sink receives timestamped stereo halves from SPORT2. Each ARM CS3 command
+publishes one 32-bit word at the write completion deadline. The selected
+SHARC checks the route and applies the PDAP input mask to all four bytes
+before FIFO insertion.
 Clock, routing, IRQ and RAM changes bound the open grant. Unsupported
 production routes stop with execution context. Production acceptance
 requires matching PCM and ordered guest-visible events from an original
@@ -100,12 +234,19 @@ independent ranges. This lets native code pair independent PM and DM operands
 while the VM preserves alias visibility and DMA bank priority. Use normal
 32-bit SRAM words for the common path. Short, packed instruction, extended
 and long views retain their part of the same physical word data.
-At application handoff, the native PM and DM read views bind the largest
-fully known normal-word range of each physical mapping. They share the
-owner's SRAM bytes with DMA and the other views. Owner callbacks retain
-writes for code-alias checks and rollback. Stores update the owner-local
-backing in issue order, and the journal restores previous words if the grant
-is discarded. Changing the width of a bound bank requires a new layout.
+At application handoff the native PM and DM read views bind the largest
+fully known normal-word range of each mapping. The audio handler uses the
+longest contiguous subrange clear of prepared instructions for native
+loads and stores. The alias bitmap covers both physical halfwords of a
+normal word, including overlaps with packed 48-bit instructions. Both
+buses use the same byte offset into the owner's DMA backing.
+
+SHARC resolves all active lanes before issuing a packet. Pure direct
+packets write SRAM natively. If any lane requires an owner callback, all
+stores in that packet use the owner's undo journal in issue order. At a
+native fault the retired position determines which stores to commit and
+which to restore. The cache key includes the packet policy and regions.
+Changing a bound bank width requires a new layout.
 
 Compare the four-note capture against the recorded original PCM and effect
 trace. Use identical local OS and EEPROM inputs. Capture names must be fresh.
@@ -117,9 +258,26 @@ cmp "$expected_pcm" "$capture"
 cmp "$expected_trace" "$trace"
 ```
 
-For throughput, omit the optional trace path and use a fresh DAC capture name.
+For throughput, omit the optional trace path and use a fresh PCM capture name.
 The fixture reports elapsed time after readiness. Measure cold preparation and
 warm startup separately.
+
+The offline renderer samples process-wide macOS instruction and cycle
+counters at readiness and the final PCM service. Divide verified frame
+count by each counter delta in millions of instructions or billions of
+cycles. The matrix reports both ratios alongside real-time throughput.
+Compare warm runs on the same host. CPU scheduling, cache pressure and
+the host's mix of core types can change both counters.
+
+At the first MIDI scheduling point the offline renderer enables per-DSP
+wait measurements. Collection measures elapsed time in the ARM owner's
+completion call when the job was still pending. Peer wait measures the
+receiver's atomic waits for a new word or sender closure. Idle spans
+worker completion to the next submission, including the initial and
+trailing gaps. Peer measurements become visible at job collection.
+Each duration includes scheduling delay. Only the two serial ARM waits
+can be summed to calculate the fraction of render time spent collecting.
+The matrix stores per-run values and per-column medians in nanoseconds.
 
 Run the matched Lead A1 and Blofeld scores with a prepared cache for each
 engine. Select the same workload names and repeat count for comparisons.
@@ -138,9 +296,19 @@ The two four-slot scores also require `--multi-eeprom` and
 The manifest records the requested cache setup. The capture records native
 object builds for ARM and SHARC separately before and after readiness. A
 warm render has zero object builds during the timed render interval.
-On Apple Silicon, new oversized SHARC units use the short scalar pipeline
-and FastISel. Matching O3 and earlier O1 objects are reusable. Record native
-objects emitted and elapsed time separately for readiness and playback.
+On Apple Silicon, large SHARC units use scalar IR cleanup and LLVM's
+Less code generation level for register allocation across guest instructions.
+Each ARM or SHARC builder can compile two large units concurrently.
+Workers own separate LLVM contexts, target machines and 8 MiB stacks.
+The builder publishes each completed batch to the cache and linker.
+The native cache keys include the compiler pipeline.
+Large ARM units on Apple Silicon use FastISel. Before code generation,
+the host maps dense integer PHI groups to function-local register slots.
+Each branch must supply one value per slot across all successors. Fields
+with conflicting values stay in SSA form. The compiler omits a store or
+moves a reload to its use only when every incoming path supplies the same
+value. Each invocation has private slots. The cache key identifies this
+pipeline. Record object counts and times separately for startup and playback.
 
 The production scheduler target follows Blofeld's owner publication model.
 ARM and the two SHARCs each execute to the earliest of their own visible
@@ -151,6 +319,32 @@ serial interval can bound ARM execution even when neither SHARC has native
 work in that interval. The RAM that a core accesses is the same RAM its
 DMA accesses.
 
+The ARM owns buffered McASP words. At ARM boundaries and between events it
+moves a buffered word at the next FIFO deadline if all other inputs are
+later. Before frame start the ARM checks the latched directions, format
+and frame interrupt mask. It may continue across words that fit both
+FIFOs below their EDMA thresholds while data interrupts are masked.
+Only active slots consume FIFO capacity. After a transmit refill, the
+open slot still counts toward receive capacity. An MMIO access publishes
+the intervening words through the access time.
+With a stable frame source and frame interrupts masked, the ARM may
+cross complete frames up to the first FIFO threshold. A frame interrupt
+or uncertain source phase bounds the projection at the next frame start. Each SHARC
+can include the current DMA slot and issue through a simultaneous link
+transfer. A peer input cuts that interval before its timestamp. During
+private ARM execution the VM can submit a complete link interval to the
+SHARC owners and collect the results at the next shared observation.
+The replay counts each native job with a further ARM grant before collection
+once in `arm_continued`. This measures scheduling opportunities. Host CPU
+overlap requires a thread profile.
+
+When ARM waits for a SHARC readiness bit, the core offers complete loop
+iterations with a RAM comparison byte. The selected DSP can process private DMA
+until its next external input. The VM accepts only reads preceding the
+next possible status change. The other SHARC advances through the final read so
+the ARM receives the complete GPIO halfword. The first possible matching
+read executes normally.
+
 Schedule UART and timer events, IOP deliveries, DMA memory effects, IRQs,
 serial words and PCM deliveries. Apply elapsed time in each owner at those
 boundaries. Compare against the recorded PCM and effect trace during the
@@ -158,13 +352,13 @@ rewrite. The production acceptance replay requires zero recurring tick
 dispatches from ARM0 through the last PCM frame. The offline log reports
 SHARC, serial, PRU and AUXCLK dispatch counts separately before and after
 readiness. Timer64P publishes compare deadlines and derives its counter and
-divider phase from elapsed time. Apply both scheduler checks when qualifying
-the four-note target. Use a minimum real-time factor of four on the Mac and
-two on Trixie.
+divider phase from elapsed time. Apply both scheduler checks at the #347
+milestone with a minimum factor of one on the Mac. The platform follow-ups
+use four on macOS and two on Linux x86-64.
 
 ```sh
 python3 test/original_four_note_reference.py "$capture" "$log" \
-  --min-realtime-factor 4 --require-zero-sharc-reference-dispatches \
+  --min-realtime-factor 1 --require-zero-sharc-reference-dispatches \
   --require-zero-periodic-dispatches
 ```
 

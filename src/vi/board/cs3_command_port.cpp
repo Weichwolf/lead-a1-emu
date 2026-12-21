@@ -59,25 +59,19 @@ void Cs3CommandPort::abort_instruction() noexcept {
   pending_.reset();
 }
 
-std::size_t Cs3CommandPort::remaining_bytes() const noexcept {
-  return (queued_ * sizeof(std::uint32_t)) - byte_;
+std::size_t Cs3CommandPort::remaining_words() const noexcept {
+  return queued_;
 }
 
-std::optional<Cs3CommandPort::Strobe> Cs3CommandPort::next_strobe() const noexcept {
+std::optional<Cs3CommandPort::PostedWord> Cs3CommandPort::next_word() const noexcept {
   if (queued_ == 0) { return {}; }
-  constexpr unsigned int byte_bits = 8;
-  const auto &word = words_[head_];
-  return Strobe{.value = static_cast<std::uint8_t>(word.value >> (byte_ * byte_bits)),
-                .transport = word.transport};
+  return words_[head_];
 }
 
-void Cs3CommandPort::complete_byte() {
-  if (queued_ == 0) { throw std::logic_error("No posted CS3 byte to complete"); }
-  if (++byte_ == sizeof(std::uint32_t)) {
-    head_ = (head_ + 1) % words_.size();
-    --queued_;
-    byte_ = 0;
-  }
+void Cs3CommandPort::complete_word() {
+  if (queued_ == 0) { throw std::logic_error("No posted CS3 word to complete"); }
+  head_ = (head_ + 1) % words_.size();
+  --queued_;
 }
 
 }

@@ -19,7 +19,6 @@
 #include <sharc/core.hpp>
 #include <span>
 #include <stdexcept>
-#include <utility>
 #include <vector>
 
 namespace lead_a1 {
@@ -38,6 +37,13 @@ constexpr SharcIoMapping dpi_enable_registers{.first_word = 0x1c20, .words = 3};
 constexpr SharcIoMapping idp_dma_registers{.first_word = 0x2400, .words = 0x30};
 constexpr SharcIoMapping picr_registers{.first_word = 0x2200, .words = 4};
 constexpr std::uint32_t sport0a_chain_pointer = 0xc43;
+constexpr std::uint32_t sport2a_chain_pointer = 0x443;
+
+bool local_dma_parameter(std::uint32_t address) {
+  return address == sport0a_chain_pointer || address == sport2a_chain_pointer ||
+         (address >= idp_dma_registers.first_word &&
+          address - idp_dma_registers.first_word < idp_dma_registers.words);
+}
 
 struct SportFrameRoute {
   unsigned int port;
@@ -74,6 +80,10 @@ SharcApplicationIo::SharcApplicationIo(SharcMemory &memory, SharcSpiPort &spi)
                 {iop_, picr_registers, picr_},
                 {iop_, sport01_registers, sport01_},
                 {iop_, sport23_registers, sport23_}}} {
+  for (auto &sport : sports_) {
+    sport.dma(SharcSportChannel::a).bind_status(dma_status_);
+    sport.dma(SharcSportChannel::b).bind_status(dma_status_);
+  }
   memory.map_io(spi_registers, spi_);
   peripheral_registers_.map_io(spi_registers, spi_);
   for (auto &device : devices_) {
@@ -103,6 +113,33 @@ bool SharcApplicationIo::sport_frame_pending(unsigned int transport) const {
 
 bool SharcApplicationIo::instruction_pending() const {
   return iop_.request().has_value();
+}
+
+bool SharcApplicationIo::local_dma_read(std::uint32_t pc) const {
+  const auto pending = iop_.request();
+  if (pending) {
+    return local_dma_parameter(pending->address) && read_pending_delivery(pc) &&
+           iop_.state().write_count == 0 && routes_settled();
+  }
+  const auto *access = access_at(pc);
+  return access != nullptr && !access->write && local_dma_parameter(access->address) &&
+         !iop_.delivery_in() && routes_settled();
+}
+
+std::uint32_t SharcApplicationIo::advance_dma_read(std::uint32_t limit) {
+  const auto delivery = iop_.delivery_in();
+  const auto pending = iop_.request();
+  if (!pending || !delivery || *delivery == 0) {
+    throw std::logic_error("Missing SHARC DMA read deadline");
+  }
+  auto &sport = sports_.front();
+  const bool held = pending->address == sport0a_chain_pointer && sport.clock_enabled() &&
+                    sport.dma(SharcSportChannel::a).locks_iop_buses();
+  const auto elapsed =
+      held ? limit : static_cast<std::uint32_t>(std::min<std::uint64_t>(limit, *delivery));
+  advance_peripheral_span(elapsed);
+  iop_.advance_to_boundary(elapsed, held ? std::optional{sport0a_chain_pointer} : std::nullopt);
+  return elapsed;
 }
 
 bool SharcApplicationIo::waiting_read_at(std::uint32_t pc) const {
@@ -150,13 +187,17 @@ void SharcApplicationIo::bind_accesses(std::span<const sharc::AbsoluteDataAccess
   for (const auto access : accesses) {
     if (timed_access(access.address)) { mapped_accesses.push_back(access); }
   }
+  // Preserve the first declaration at each PC when image variants overlap.
+  std::ranges::stable_sort(mapped_accesses, {}, &sharc::AbsoluteDataAccess::pc);
+  bind_timed_accesses(mapped_accesses);
+}
+
+void SharcApplicationIo::bind_timed_accesses(std::span<const sharc::AbsoluteDataAccess> accesses) {
   // Preserve the loader's SPI device and post accesses during the application.
   if (!iop_.bound_to(memory_, spi_registers.first_word)) {
     memory_.rebind_io(spi_registers, &spi_, spi_port_);
   }
-  // Preserve the first declaration at each PC when image variants overlap.
-  std::ranges::stable_sort(mapped_accesses, {}, &sharc::AbsoluteDataAccess::pc);
-  accesses_ = std::move(mapped_accesses);
+  accesses_.assign(accesses.begin(), accesses.end());
 }
 
 void SharcApplicationIo::bind_source_clock(SharcClockRatio core_to_input) {
@@ -226,20 +267,21 @@ SharcApplicationIo::Cycle SharcApplicationIo::before_instruction(std::uint32_t p
 
 std::uint32_t SharcApplicationIo::quiet_application_clocks(std::uint32_t limit) const {
   const auto clocks = static_cast<std::uint32_t>(iop_.quiet_prefix(limit));
-  if (clocks == 0 || !serial_dma_ || power_.state().remaining_pclk != 0 ||
-      pdap_.state().flush_cclk != 0) {
-    return 0;
+  return clocks != 0 && routes_settled() ? clocks : 0;
+}
+
+bool SharcApplicationIo::routes_settled() const {
+  if (routes_stable_) { return true; }
+  if (!serial_dma_ || power_.state().remaining_pclk != 0 || pdap_.state().flush_cclk != 0) {
+    return false;
   }
   const auto settled = [](const auto &device) {
     return std::ranges::none_of(device.pending,
                                 [](const auto &effect) { return effect.has_value(); });
   };
   return settled(dai_data_.state()) && settled(dai_enable_.state()) && settled(dai_pin_.state()) &&
-                 settled(dai_clock_.state()) && settled(dai_frame_.state()) &&
-                 settled(dpi_pin_.state()) && settled(dpi_enable_.state()) &&
-                 std::ranges::none_of(sports_, &SharcSport::flush_pending)
-             ? clocks
-             : 0;
+         settled(dai_clock_.state()) && settled(dai_frame_.state()) && settled(dpi_pin_.state()) &&
+         settled(dpi_enable_.state()) && std::ranges::none_of(sports_, &SharcSport::flush_pending);
 }
 
 bool SharcApplicationIo::can_age_with_quiet_serial(std::uint32_t clocks) const {
@@ -248,19 +290,25 @@ bool SharcApplicationIo::can_age_with_quiet_serial(std::uint32_t clocks) const {
 
 bool SharcApplicationIo::advance_quiet_application(std::uint32_t clocks) {
   if (clocks == 0) { return true; }
-  if (!can_age_with_quiet_serial(clocks) || !iop_.advance_before_delivery(clocks)) { return false; }
-  // Settled control routes and gates keep their values. SPORT still ages the
-  // two-stage DMA status and applies its disabled-lane state on the first CCLK.
+  if (!routes_stable_ && !can_age_with_quiet_serial(clocks)) { return false; }
+  if (!iop_.advance_before_delivery(clocks)) { return false; }
+  // Reopening a gate can expose a status transition held while disabled.
+  if (!routes_stable_) { dma_status_.remaining = SharcSportDma::StatusDelivery::latency; }
+  if (dma_status_.remaining == 0) { return true; }
   for (auto &sport : sports_) {
     if (sport.clock_enabled()) {
-      sport.advance_cclk(clocks);
+      if (!routes_stable_) { sport.advance_cclk(clocks); }
       sport.advance_half_pclk(clocks);
     }
   }
+  dma_status_.remaining -= std::min(dma_status_.remaining, clocks);
+  routes_stable_ = true;
   return true;
 }
 
 void SharcApplicationIo::advance(std::uint32_t cycles) {
+  // Posted writes can reach a device here, even after their instruction retired.
+  routes_stable_ = false;
   while (cycles != 0) {
     auto elapsed = cycles;
     if (cycles > 1) {

@@ -60,10 +60,17 @@ void golden_boot_packing() {
   // Forced LW discards address bit0; a future core must implement MODE2.U64MAE.
   require(read(memory, normal_base + 1, SharcWidth::long64) == first_long);
   constexpr std::array<std::uint16_t, 6> halfwords{0x5566, 0x3344, 0x1122, 0xccdd, 0xaabb, 0x7788};
+  std::array<std::uint16_t, halfwords.size()> parcels{};
+  memory.fetch_visa(short_base, parcels);
+  require(parcels == halfwords);
   for (std::uint32_t index = 0; index < halfwords.size(); ++index) {
     require(read(memory, short_base + index, SharcWidth::short16) == halfwords[index]);
   }
   memory.write({.address = short_base + 3, .width = SharcWidth::short16}, 0);
+  constexpr std::array<std::uint16_t, 4> interior{0x3344, 0x1122, 0, 0xaabb};
+  std::array<std::uint16_t, interior.size()> refreshed{};
+  memory.fetch_visa(short_base + 1, refreshed);
+  require(refreshed == interior);
   constexpr std::uint64_t changed_instruction = 0x7788aabb0000;
   require(read(memory, wide_base + 1, SharcWidth::wide48) == changed_instruction);
 }
@@ -77,19 +84,25 @@ void words_crossing_physical_mappings() {
   constexpr std::uint16_t initial_low = 0x5566;
   constexpr std::uint16_t replacement_high = 0xccdd;
   memory.write({.address = short_word, .width = SharcWidth::short16}, initial_low);
+  std::array<std::uint16_t, 4> parcels{};
+  rejected([&] { memory.fetch_visa(short_word, parcels); },
+           "word-address=0x100001 bits=16: Unknown");
   rejected([&] { static_cast<void>(read(memory, normal, SharcWidth::normal32)); }, "Unknown");
   memory.write({.address = normal}, first_word);
   memory.write({.address = normal + 1}, second_word);
+  memory.fetch_visa(short_word, parcels);
+  constexpr std::array<std::uint16_t, 4> expected{0x5566, 0x3344, 0x1122, 0xccdd};
+  require(parcels == expected);
   require(read(memory, normal, SharcWidth::normal32) == first_word);
   require(read(memory, normal + 1, SharcWidth::normal32) == second_word);
-  memory.begin_ram_window(2);
+  memory.begin_instruction();
   memory.write({.address = normal}, second_word);
   require(read(memory, short_word + 1, SharcWidth::short16) == replacement_high);
-  memory.abort_ram_window();
+  memory.abort_instruction();
   require(read(memory, normal, SharcWidth::normal32) == first_word);
 }
 
-void word_journal_packet_and_window() {
+void word_journal_packet() {
   lead_a1::SharcMemory memory;
   memory.map({.bank = 0, .halfwords = 2, .name = "word"});
   const lead_a1::SharcAccess word{.address = 0x80000};
@@ -99,7 +112,6 @@ void word_journal_packet_and_window() {
   constexpr auto mixed_word = 0x334499a9U;
   memory.write(low, initial_low);
 
-  memory.begin_ram_window(3);
   memory.begin_instruction();
   memory.write(word, first_word);
   memory.commit_instruction();
@@ -108,18 +120,7 @@ void word_journal_packet_and_window() {
   require(memory.read(word) == mixed_word);
   memory.abort_instruction();
   require(memory.read(word) == first_word);
-  memory.write(low, written_low);
-  rejected([&] { memory.write(word, second_word); }, "window write journal full");
-  require(memory.read(word) == mixed_word);
-  memory.abort_ram_window();
-  require(memory.read(low) == initial_low);
-  rejected([&] { static_cast<void>(memory.read(word)); }, "Unknown");
-
-  memory.begin_ram_window(2);
-  memory.begin_instruction();
   memory.write(word, second_word);
-  memory.commit_instruction();
-  memory.commit_ram_window();
   constexpr auto words_per_packet = 16U;
   memory.begin_instruction();
   for (auto store = 0U; store < words_per_packet; ++store) { memory.write(word, store); }
@@ -265,6 +266,29 @@ void transactions_and_iop() {
   rejected([&] { static_cast<void>(read(memory, 0x1000, SharcWidth::normal32)); }, "Oversized");
 }
 
+void native_packet_retirement() {
+  Register device;
+  lead_a1::SharcMemory memory;
+  memory.map_2148x_5mbit_ram();
+  constexpr auto port = 0x1000U;
+  memory.map_io({.first_word = port, .words = 1}, device);
+  rejected([&] { memory.next_packet(0); }, "Missing");
+  memory.begin_instruction();
+  memory.write({.address = normal_base}, first_word);
+  memory.write({.address = port}, second_word);
+  memory.next_packet(normal_base);
+  require(memory.active() && !device.pending && device.value == second_word);
+  memory.write({.address = normal_base}, third_word);
+  memory.write({.address = normal_base + 1}, second_word);
+  memory.next_packet(normal_base + 1);
+  memory.write({.address = normal_base}, first_word);
+  require(read(memory, wide_base, SharcWidth::wide48) == first_instruction);
+  rejected([&] { memory.write({.address = normal_base - 1}, first_word); }, "pc=0x92001");
+  memory.abort_instruction();
+  require(memory.read({.address = normal_base}) == third_word);
+  require(memory.read({.address = normal_base + 1}) == second_word);
+}
+
 void io_rebinding() {
   Register direct;
   Register bridged;
@@ -307,6 +331,8 @@ void mapping_guards() {
   memory.map({.bank = 1, .first_halfword = 0, .halfwords = 2, .name = "data", .executable = false},
              initial);
   constexpr std::uint32_t data_address = 0xa0000;
+  std::array<std::uint16_t, 2> parcels{};
+  rejected([&] { memory.fetch_visa(data_address * 2, parcels); }, "Non-executable");
   rejected(
       [&] {
         static_cast<void>(memory.read({.address = data_address}, lead_a1::AccessKind::fetch));
@@ -339,10 +365,11 @@ int main() {
   try {
     golden_boot_packing();
     words_crossing_physical_mappings();
-    word_journal_packet_and_window();
+    word_journal_packet();
     extended_knowledge_and_rotations();
     geometry();
     transactions_and_iop();
+    native_packet_retirement();
     io_rebinding();
     mapping_guards();
   } catch (const std::exception &error) {

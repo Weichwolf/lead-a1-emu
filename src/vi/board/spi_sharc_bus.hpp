@@ -38,8 +38,18 @@ public:
   void observe() const;
   void observe_character_selects();
   void check_character_selects() const;
-  void begin_character(SpiCharacter character) const;
-  [[nodiscard]] std::uint16_t exchange_character(SpiCharacter character) const;
+
+  [[nodiscard]] bool routed(unsigned receiver) const { return endpoints_.at(receiver).routed; }
+
+  [[nodiscard]] bool has_route() const;
+
+  // ARM owns the two character transfers between DSP word publications.
+  [[nodiscard]] bool buffered_character(bool completing) const noexcept {
+    return word_ && word_->low.has_value() != completing;
+  }
+
+  void begin_character(SpiCharacter character);
+  [[nodiscard]] std::uint16_t exchange_character(SpiCharacter character);
   // Combine actual MISO drivers only on a consuming master event. Equal drives
   // resolve; conflicting or unknown drives reject. Pull applies only if all HiZ.
   [[nodiscard]] SpiInput input(std::optional<bool> miso_pull) const;
@@ -50,10 +60,18 @@ private:
     SharcMemory *memory;
     SpiSharcLink link;
     bool held_in_reset;
+    bool routed{};
   };
 
   [[nodiscard]] const Endpoint *selected_dsp() const;
 
+  struct Word {
+    SharcSpi *receiver;
+    std::uint32_t reply;
+    std::optional<std::uint16_t> low;
+  };
+
+  std::optional<Word> word_;
   Spi &master_;
   SpiNorLink *flash_;
   std::vector<Endpoint> endpoints_;

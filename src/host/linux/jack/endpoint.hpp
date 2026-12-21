@@ -49,6 +49,7 @@ public:
   [[nodiscard]] bool send_midi(std::span<const std::uint8_t> message,
                                std::optional<std::uint64_t> stream_frame) noexcept;
   [[nodiscard]] std::optional<JackMidiByte> receive() noexcept;
+  [[nodiscard]] bool midi_pending() const noexcept;
   [[nodiscard]] JackStatus status() const noexcept;
   [[nodiscard]] JackPcmStatus pcm_status() const noexcept;
 

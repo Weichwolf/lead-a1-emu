@@ -92,7 +92,7 @@ void SharcDmaFabric::validate_chain(const SharcDmaFabricState &initial,
     throw std::invalid_argument("DMA fabric snapshot has no matching chain load");
   }
   const bool before_lock = load->elapsed_cclk == 0 && load->received == 0 && transfer &&
-                           transfer->remaining_half_pclk == 2;
+                           transfer->remaining_half_pclk == SharcDmaTransfer::launch_delay;
   if ((bus.carried[1] || bus.granted[1]) && !before_lock) {
     throw std::invalid_argument("DMA fabric snapshot overlaps an active chain with IOD1");
   }
@@ -133,6 +133,7 @@ std::size_t SharcDmaFabric::candidates(std::span<SharcDmaCandidate> output) cons
   }
   for (unsigned int port = 0; port < sports_.size(); ++port) {
     if (sports_[port] == nullptr) { break; }
+    if (!sports_[port]->dma_pending()) { continue; }
     for (unsigned int lane = 0; lane < sport_channels.size(); ++lane) {
       const auto request = sports_[port]->dma(sport_channels[lane]).request();
       if (request && append({.group = sport_groups[port / 2],
@@ -212,8 +213,7 @@ void SharcDmaFabric::service_chain(SharcDmaChainState &chain, SharcSportDma &dma
   }
 }
 
-void SharcDmaFabric::tick() {
-  if (advance_idle(1)) { return; }
+void SharcDmaFabric::deliver_event() {
   idle();
   for (const auto &grant : bus_.state().granted) {
     if (grant) { throw std::runtime_error("DMA fabric retry/consume grants before next clock"); }
@@ -253,6 +253,12 @@ bool SharcDmaFabric::advance_idle(std::uint64_t clocks) {
   if (clocks == 0) { return true; }
   if (!can_advance_idle(clocks) || !bus_.advance_idle(clocks, chain_.has_value())) { return false; }
   arbiter_.advance_half_pclk(clocks);
+  // A queued request becomes observable only at its SRAM grant. Retain the
+  // request if the owner stops between submission and that grant.
+  const auto transfer = arbiter_.snapshot().transfer;
+  if (transfer && !transfer->submitted && transfer->remaining_half_pclk == 0) {
+    arbiter_.launch(bus_);
+  }
   if (chain_) {
     // Descriptor reads or final publication bound every admitted chain interval.
     const auto age = static_cast<std::uint32_t>(clocks);
@@ -273,7 +279,9 @@ std::uint64_t SharcDmaFabric::quiet_prefix(std::uint64_t limit) const try {
   const auto arbitration = arbiter_.snapshot();
   if (arbitration.transfer && !arbitration.transfer->submitted) {
     const auto until_launch = std::max(1U, arbitration.transfer->remaining_half_pclk);
-    limit = std::min<std::uint64_t>(limit, until_launch - 1);
+    const auto gap = bus_.state().next_phase == SharcPeripheralPhase::gap;
+    const bool queued = !chain_ && !bus_.state().pending[0] && (gap == (until_launch % 2 != 0));
+    limit = std::min<std::uint64_t>(limit, queued ? until_launch : until_launch - 1);
   }
   if (chain_) {
     const auto &dma = *sport_dma(chain_->first);
@@ -294,7 +302,7 @@ std::uint64_t SharcDmaFabric::quiet_prefix(std::uint64_t limit) const try {
              : 0;
 } catch (const std::logic_error &) {
 
-  // The exact tick owns fault ordering and diagnostics for an unavailable preview.
+  // Event delivery owns fault ordering and diagnostics for an unavailable preview.
   return 0;
 } catch (const std::runtime_error &) { return 0; }
 

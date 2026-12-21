@@ -30,11 +30,11 @@ and K2 four-biquad workloads first, then K6 with matched run-bound and IRQ
 request density per output. Run pinned revisions on the same host with
 Clang/LLVM 19 Release and check complete output and guest-visible order.
 Check the original 48 kHz four-note PCM and the order of guest-visible
-effects. The trace-free replay must produce at least two seconds of correct
-firmware PCM per second after readiness on Trixie's Linux host and four
-seconds per second on the Mac. Use the same workload and complete checked
-capture on both hosts. Pass the respective value as --min-realtime-factor
-to test/original_four_note_reference.py. Report preparation and startup
+effects. The portable VM milestone in #347 requires real-time rendering on
+the Mac after readiness. The host optimization milestones target 4x on
+macOS and 2x on Linux x86-64. Use the same complete capture on both hosts
+and pass the applicable --min-realtime-factor to
+test/original_four_note_reference.py. Report preparation and startup
 separately. The Blofeld firmware VM is the architectural reference. See
 Weichwolf/sharc#29 and Lead A1 #14.
 

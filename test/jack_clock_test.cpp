@@ -6,7 +6,7 @@
 #include "host/linux/jack/midi_timing.hpp"
 #include "host/linux/jack/pcm_prefill.hpp"
 #include "vi/board/audio_clock.hpp"
-#include "vi/board/dac_serial.hpp"
+#include "vi/board/pcm_output.hpp"
 
 #include <algorithm>
 #include <array>
@@ -20,7 +20,7 @@
 namespace {
 
 void check_output_words() {
-  constexpr lead_a1::DacSerialFrame frame{.high = {.words = {0x400000ff, 0x20000000}},
+  constexpr lead_a1::PcmOutputFrame frame{.high = {.words = {0x400000ff, 0x20000000}},
                                           .low = {.words = {0xc000001a, 0x80000000}}};
   constexpr lead_a1::JackPcmFrame expected{0.5F, -0.5F, 0.25F, -1.0F};
   if (lead_a1::dac_pcm(frame) != expected) {

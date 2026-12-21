@@ -154,6 +154,19 @@ void SharcMemoryBus::advance(bool hold_io1) {
   if (state_.clocks == std::numeric_limits<std::uint64_t>::max()) {
     throw std::overflow_error("SHARC memory bus clock counter overflow");
   }
+  // Native PM and DM operate on the owner's word banks. Only competing
+  // requests need block arbitration. Admission already validated the word.
+  if (!state_.pending[1] && !state_.pending[2] && !state_.pending[3]) {
+    const bool eligible_now = state_.next_phase == SharcPeripheralPhase::active;
+    if (eligible_now) {
+      state_.granted[0] = state_.pending[0];
+      state_.pending[0].reset();
+    }
+    state_.io1_held = hold_io1;
+    ++state_.clocks;
+    state_.next_phase = eligible_now ? SharcPeripheralPhase::gap : SharcPeripheralPhase::active;
+    return;
+  }
   auto next = state_;
   next.io1_held = hold_io1;
   unsigned int used{};

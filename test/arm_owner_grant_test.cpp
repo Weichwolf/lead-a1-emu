@@ -194,6 +194,76 @@ void compare(Route route) {
   require(execute(image, code, route, true) == reference, "Owner grants change ARM state");
 }
 
+void dense_register_joins() {
+  // Dense enough to exercise the large-function Apple Silicon compiler.
+  constexpr std::array pair{
+      0xe3100001U, // TST R0, #1
+      0x00811002U, // ADDEQ R1, R1, R2
+      0x10822001U, // ADDNE R2, R2, R1
+      0xe2800001U, // ADD R0, R0, #1
+  };
+  constexpr unsigned steps = 64;
+  constexpr auto body = steps * pair.size();
+  std::array<std::uint32_t, body + 1> words{};
+  for (unsigned index = 0; index < steps; ++index) {
+    std::ranges::copy(pair, words.begin() + (index * pair.size()));
+  }
+  constexpr std::uint32_t branch_to_entry = 0xeafffefeU;
+  words.back() = branch_to_entry;
+  constexpr std::array increments{1U, 3U, 5U};
+  const std::array entries{entry};
+  std::array<decltype(little_endian_code(words)), increments.size()> programs{};
+  std::array<armv5::CodeSpan, increments.size()> spans{};
+  std::array<armv5::CodeVariant, increments.size()> variants{};
+  for (unsigned id = 0; id < variants.size(); ++id) {
+    for (unsigned index = 1; index <= steps; ++index) {
+      words[(index * pair.size()) - 1] = pair.back() + increments[id] - 1;
+    }
+    programs[id] = little_endian_code(words);
+    spans[id] = {.address = entry, .bytes = programs[id], .processor_modes = {}};
+    variants[id] = {.id = id, .spans = std::span(spans).subspan(id, 1), .entries = entries};
+  }
+  const auto image = lead_a1::prepare_arm({.identity = "owned register joins",
+                                           .variants = variants,
+                                           .layouts = {},
+                                           .transitions = {},
+                                           .interrupt_vectors = {}});
+  for (unsigned id = 0; id < variants.size(); ++id) {
+    const std::array regions{armv5::Memory::Region{
+        .address = entry, .bytes = programs[id], .writable = false, .executable = true}};
+    armv5::Core core({.regions = regions});
+    core.reset(entry);
+    auto initial = core.registers();
+    initial.r[1] = 1;
+    initial.r[2] = 2;
+    constexpr unsigned preserved = 11;
+    constexpr std::uint32_t marker = 0xbada55;
+    initial.r[preserved] = marker;
+    core.set_registers(initial);
+    static_cast<void>(core.install(image, id));
+    constexpr auto cut = (body / 2) + 1;
+    const auto before = core.run_until(cut);
+    constexpr std::uint32_t zero = 1U << 30;
+    require(before.execution == armv5::ExecutionState::ready &&
+                core.registers().r.back() == entry + cut * instruction_bytes &&
+                (core.registers().cpsr & zero) != 0,
+            "The ARM grant lost the predicate before a conditional update");
+    constexpr auto passes = 2;
+    constexpr auto end = passes * (body + 3);
+    const auto after = core.run_until(end);
+    auto expected = initial.r;
+    for (unsigned index = 0; index < passes * steps; ++index) {
+      const auto sum = std::uint64_t{expected[1]} + expected[2];
+      expected[1 + (index % 2)] = static_cast<std::uint32_t>(sum);
+      expected[0] += increments[id];
+    }
+    require(after.execution == armv5::ExecutionState::ready &&
+                core.state().progress.instructions == passes * words.size() &&
+                core.registers().r == expected && (core.registers().cpsr & zero) == 0,
+            "Predication, reentry or the back edge corrupted the ARM register file");
+  }
+}
+
 void stable_status_grant() {
   constexpr std::uint32_t i2c_status = 0x01e28008;
   constexpr std::uint32_t i2c_receive = 0x01e28018;
@@ -215,9 +285,9 @@ void stable_status_grant() {
         {.address = address, .first_cycle = first, .turn_cycles = turn_cycles, .turns = count},
         value);
   };
-  board.publish_arm_grant(core_start, core_start + wire_cycles + 1);
+  board.publish_arm_interval(core_start, core_start + wire_cycles + 1);
   require(!offer(i2c_status, core_start, 2), "ARM polling grant crossed a UART deadline");
-  board.publish_arm_grant(core_start, core_start + wire_cycles);
+  board.publish_arm_interval(core_start, core_start + wire_cycles);
   require(offer(i2c_status, core_start, turns) && value == reset_status,
           "Stable I2C status failed within the exact ARM-clock grant");
   require(!offer(i2c_status, core_start - 1, 2) && !offer(i2c_status, core_start, turns + 1) &&
@@ -226,7 +296,7 @@ void stable_status_grant() {
   board.queue_uart1_receive({.start = board_start + wire_cycles, .cycles_per_byte = wire_cycles},
                             message);
   require(!offer(i2c_status, core_start, turns), "ARM polling grant survived new external input");
-  board.publish_arm_grant(core_start, core_start + wire_cycles);
+  board.publish_arm_interval(core_start, core_start + wire_cycles);
   board.arm_boundary(board_start + wire_cycles);
   require(!offer(i2c_status, core_start, turns), "ARM polling grant survived a board boundary");
 }
@@ -266,7 +336,7 @@ void stable_status_execution() {
     board.arm_boundary(board_start);
     constexpr std::array<std::uint8_t, 1> message{0xf8};
     board.queue_uart1_receive({.start = board_start, .cycles_per_byte = elapsed}, message);
-    if (grant) { board.publish_arm_grant(0, elapsed); }
+    if (grant) { board.publish_arm_interval(0, elapsed); }
     const auto result = core.run_until(elapsed, board.interrupt_lines());
     require(!board.fault() && result.execution == armv5::ExecutionState::ready &&
                 result.progress ==
@@ -441,7 +511,7 @@ run_timer(const armv5::NativeImage &image, TimerProgram code, bool grouped, bool
     const auto deadline = grouped ? board.next_arm_event_cycle() : board.next_event_cycle();
     if (!deadline) { throw std::runtime_error("The configured timer lost its next event"); }
     const auto until = std::min(*deadline, horizon);
-    board.publish_arm_grant(now, until);
+    board.publish_arm_interval(now, until);
     const auto result = core.run_until(until, board.interrupt_lines());
     if (const auto &fault = board.fault(); fault && fault->cause) {
       std::rethrow_exception(fault->cause);
@@ -491,6 +561,7 @@ void compare_timer_grants(bool change_period) {
 }
 
 int main() try {
+  dense_register_joins();
   stable_status_grant();
   stable_status_execution();
   interrupt_after_code_transfer();

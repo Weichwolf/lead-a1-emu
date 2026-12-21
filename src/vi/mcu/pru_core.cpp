@@ -268,8 +268,25 @@ void PruCore::transfer(PruBus &bus, std::uint32_t instruction) {
 
 void PruCore::step(PruBus &bus, std::uint32_t input) {
   if (state_.halted) { return; }
-  const auto instruction = bus.fetch(state_.pc);
   input_ = input;
+  execute(bus, bus.fetch(state_.pc));
+}
+
+bool PruCore::step_registers(PruBus &bus, std::uint32_t input) {
+  if (state_.halted) { return false; }
+  const auto instruction = bus.fetch(state_.pc);
+  const auto format = field(instruction, format_shift, 7);
+  constexpr unsigned int halt_operation = 5;
+  if (format == 4 || format == 7 ||
+      (format == 1 && field(instruction, operation_shift, 0xf) == halt_operation)) {
+    return false;
+  }
+  input_ = input;
+  execute(bus, instruction);
+  return true;
+}
+
+void PruCore::execute(PruBus &bus, std::uint32_t instruction) {
   auto next = sequential_pc();
   switch (field(instruction, format_shift, 7)) {
     case 0: {

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "vi/board/dac_serial.hpp"
+#include "pcm_pin_reference.hpp"
+#include "vi/board/pcm_output.hpp"
 
 #include <array>
 #include <cstdint>
@@ -10,8 +11,8 @@
 #include <vector>
 
 namespace {
-using lead_a1::DacSerial;
-using lead_a1::DacSerialFrame;
+using lead_a1::PcmOutputFrame;
+using lead_a1::PcmPinReference;
 constexpr unsigned int word_bits = 32;
 
 class Wire {
@@ -36,11 +37,11 @@ public:
     }
   }
 
-  [[nodiscard]] const std::vector<DacSerialFrame> &frames() const noexcept { return frames_; }
+  [[nodiscard]] const std::vector<PcmOutputFrame> &frames() const noexcept { return frames_; }
 
 private:
-  std::vector<DacSerialFrame> frames_;
-  DacSerial device_;
+  std::vector<PcmOutputFrame> frames_;
+  PcmPinReference device_;
   std::uint64_t tick_{};
 };
 
@@ -52,8 +53,8 @@ void exact_frame() {
   wire.cycles(true, high);
   wire.cycles(false, low);
   wire.cycles(true, {}, 1);
-  const DacSerialFrame expected{.high = {.words = high, .last_edge = 72},
-                                .low = {.words = low, .last_edge = 136}};
+  const PcmOutputFrame expected{.high = {.words = high, .completed_at = 72},
+                                .low = {.words = low, .completed_at = 136}};
   if (wire.frames() != std::vector{expected}) {
     throw std::runtime_error("DAC wire frame differed");
   }
