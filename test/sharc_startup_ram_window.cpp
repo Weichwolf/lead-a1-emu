@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "vi/board/audio_clock.hpp"
+#include "vi/board/cs3_command_port.hpp"
 #include "vi/board/mcu_startup_io.hpp"
 #include "vi/board/scheduler.hpp"
 #include "vi/dsp/board/sharc_application_io.hpp"
@@ -7,6 +8,7 @@
 #include "vi/dsp/memory/sharc_memory.hpp"
 #include "vi/dsp/memory/sharc_memory_bus.hpp"
 #include "vi/dsp/peripherals/sharc_clock.hpp"
+#include "vi/dsp/peripherals/sharc_spi.hpp"
 #include "vi/dsp/peripherals/sharc_sport.hpp"
 #include "vi/dsp/sharc_startup.hpp"
 #include "vi/mcu/pll_reset_status.hpp"
@@ -562,6 +564,50 @@ struct SharcOwnerFixture {
             "Sampling an in-service request created a second interrupt latch");
   }
 
+  static void verify_command_receivers() {
+    McuStartupIo vm(PllResetCause::power_on);
+    constexpr unsigned cs3 = 15;
+    constexpr std::uint64_t word_interval = 64;
+    constexpr auto end = first_tick + (2 * word_interval);
+    vm.word_serial_cursor_ = first_tick;
+    vm.scheduler_.rearm(cs3, first_tick);
+    auto &port = vm.cs3_command_;
+    const auto post = [&](unsigned index) {
+      port.begin_instruction();
+      port.write({.address = index * Cs3CommandPort::port_stride, .size = 4}, first_word);
+      port.commit_instruction();
+    };
+    post(1);
+    require(vm.sharc_peer_deadline(end, true, 0) == end &&
+                vm.sharc_peer_deadline(end, true, 1) == first_tick,
+            "A posted word should bound only its own receiver");
+    post(0);
+    require(vm.sharc_peer_deadline(end, true, 0) == first_tick + word_interval &&
+                vm.sharc_peer_deadline(end, true, 1) == first_tick &&
+                vm.sharc_peer_deadline(end, true) == first_tick,
+            "The second port lost its delivery deadline or changed the common DMA window");
+  }
+
+  static void verify_selected_receiver() {
+    McuStartupIo vm(PllResetCause::power_on);
+    std::array<sharc::Core, 2> cores;
+    vm.bind_dsps(cores);
+    const auto native = prepare(vm, words, iop_pc);
+    bind(vm, native, words);
+    couple(vm);
+    constexpr unsigned spi = 2;
+    constexpr auto arrival = first_tick + 1;
+    auto &receiver = vm.dsp_devices_.front();
+    receiver.spi().select_character_endpoint(receiver.memory(), true);
+    vm.word_serial_cursor_ = first_tick;
+    vm.scheduler_.rearm(spi, arrival);
+    queue_midi(vm, io_deadline);
+    require(vm.run_sharc_owners(io_deadline) && cores.front().state().registers.pc == entry + 2 &&
+                cores.back().state().registers.pc == iop_pc &&
+                vm.scheduler_.state().sources[spi].next == arrival,
+            "An SPI delivery must stop the selected DSP and preserve the peer's private interval");
+  }
+
   static void verify_owner_publication() {
     McuStartupIo vm(PllResetCause::power_on);
     std::array<sharc::Core, 2> cores;
@@ -713,6 +759,8 @@ int main() try {
   lead_a1::SharcOwnerFixture::verify_masked_interrupt_window();
   lead_a1::SharcOwnerFixture::verify_sampled_requests_during_owner_window();
   lead_a1::SharcOwnerFixture::verify_installed_wait();
+  lead_a1::SharcOwnerFixture::verify_command_receivers();
+  lead_a1::SharcOwnerFixture::verify_selected_receiver();
   lead_a1::SharcOwnerFixture::verify_owner_publication();
   lead_a1::SharcOwnerFixture::verify_private_refill_before_io();
   lead_a1::SharcOwnerFixture::verify_dma_read_window();

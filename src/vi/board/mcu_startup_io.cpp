@@ -1029,15 +1029,42 @@ bool McuStartupIo::sharc_application_inputs_published(unsigned int transport) co
          sharc_release_level(transport) == ((core.state().registers.flags & flag0_sample) != 0);
 }
 
+namespace {
+std::uint64_t cs3_deadline(const Cs3CommandPort &port,
+                           unsigned receiver,
+                           std::uint64_t first,
+                           std::uint64_t before) {
+  const auto word = port.next_word();
+  if (!word || word->transport == receiver) { return first; }
+  // One ARM store can also post a word to the other port.
+  return port.remaining_words() > 1 && before - first > cs3_word_cycles ? first + cs3_word_cycles
+                                                                        : before;
+}
+}
+
 std::uint64_t McuStartupIo::sharc_peer_deadline(std::uint64_t before,
-                                                bool private_execution) const {
+                                                bool private_execution,
+                                                std::optional<unsigned> receiver) const {
   const auto &sources = scheduler_.state().sources;
   for (unsigned int index = 0; index < sources.size(); ++index) {
     if (sharc_core_source(index) || index == sharc_serial_event) { continue; }
     // ARM-local events stay ordered on the ARM thread. A private SHARC
     // interval ends when an input can reach either DSP.
     if (private_execution && word_serial_cursor_ && !word_serial_fence(index)) { continue; }
-    before = std::min(before, sources[index].next.value_or(before));
+    const auto at = sources[index].next;
+    if (!at || *at >= before) { continue; }
+    if (receiver && word_serial_cursor_) {
+      // GPIO selects stay fixed through the published ARM interval. Only
+      // the selected receiver can observe this SPI character.
+      if (index == spi_event && !dsp_devices_.at(*receiver).spi().state().serial.selected) {
+        continue;
+      }
+      if (index == cs3_event) {
+        before = cs3_deadline(cs3_command_, *receiver, *at, before);
+        continue;
+      }
+    }
+    before = *at;
   }
   return before;
 }
@@ -1124,11 +1151,16 @@ bool McuStartupIo::run_sharc_owners(std::uint64_t horizon,
     auto &dsp = dsp_devices_[index];
     const auto start = scheduler_.state().sources[first_sharc_event + index].next;
     const auto cadence = dsp.cadence();
-    if (producer.value_or(index) != index || !start || *start >= before || !cadence ||
+    // Keep paired DMA within the common window. Beyond it an independent
+    // core may issue only up to the next serial or addressed input.
+    const auto input = before == peer && peer <= horizon && !producer
+                           ? sharc_input_deadline(sharc_peer_deadline(horizon + 1, true, index))
+                           : before;
+    if (producer.value_or(index) != index || !start || *start >= input || !cadence ||
         !sharc_application_inputs_published(index)) {
       continue;
     }
-    const auto limit = 1 + cadence->cycles_fitting(before - *start - 1);
+    const auto limit = 1 + cadence->cycles_fitting(input - *start - 1);
     if (!std::in_range<std::uint32_t>(limit)) { continue; }
     SharcExecution::Interval interval{
         .core = dsps_->at(index), .transport = index, .clocks = static_cast<std::uint32_t>(limit)};
