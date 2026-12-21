@@ -78,7 +78,7 @@ Each item records the current evidence and the remaining acceptance work.
    Each DSP observes SPI and CS3 deadlines for its own receiver. Shared
    DMA retains the earlier deadline across both receivers.
    The Mac four-note replay records 933,504 SHARC control dispatches
-   and 66,782 serial dispatches before readiness.
+   and 59,938 serial dispatches before readiness.
    Fresh normal JACK processes reproduce that readiness and Slot A playback.
    Qualify slot routing, synthesis, effects, programs and performances in
    the feature matrix.
@@ -92,7 +92,7 @@ Each item records the current evidence and the remaining acceptance work.
    Qualify full firmware USB-MIDI and Sound Manager separately.
 
 5. Audio and performance — partial
-   VM 7e54da2 with ARMv5 f786207 and SHARC 2f538c2 matches the Mac
+   VM 762a836 with ARMv5 f786207 and SHARC 2f538c2 matches the Mac
    four-note PCM reference from VM 9444617. The replay contains 8,192
    stamped 48 kHz PCM frames, 27 UART1 bytes and 1,772,678 ordered effects. The
    full event trace matches the reference byte for byte.
@@ -100,23 +100,24 @@ Each item records the current evidence and the remaining acceptance work.
    Trace SHA-256 a96a210107f59f6e7626821610ae66b849521590f40c26e8be703077fdad4e94
    Mac17,5 (A18 Pro, macOS 27.2.1), LLVM 19.1.7 Release. Three trace-free
    runs reused every native object. Median trace-free
-   startup was 13.6172 s. Rendering 0.170667 s took 3.19632, 3.33169 and
-   3.37098 s (median 3.33169 s, 0.0512252x) under shared host load.
+   startup was 13.2534 s. Rendering 0.170667 s took 3.23181, 3.29107 and
+   3.38203 s (median 3.29107 s, 0.0518575x) under shared host load.
    With SHARC objects cached, ARMv5 f786207 built 263 objects before
    readiness in 487.582 s.
    SHARC 2f538c2 built 2,087 objects before readiness in 1,238.45 s
    with the ARM cache populated at VM e7284aa. All three warm runs
-   grouped 142,075 GPIO reads
-   into 1,483 batches. The 126,812 SHARC handoffs comprised 2,771 control
-   jobs and 124,041 native jobs.
-   All native jobs made progress and 7,719 retired one clock. ARM received
-   another grant before collection of 21,702 native jobs. Certified wait
-   branches covered 3,918 parked intervals. SHARC owners processed 1,413,541
-   local DMA events including 188,797 TDM transmit starts and 164,138
+   grouped 142,108 GPIO reads into 1,487 batches. Asynchronous DSP work
+   starts at the first whole word available for exchange.
+   The 119,984 SHARC handoffs comprised 2,771 control
+   jobs and 117,213 native jobs.
+   All native jobs made progress and 7,607 retired one clock. ARM received
+   another grant before collection of 20,115 native jobs. Certified wait
+   branches covered 3,810 parked intervals. SHARC owners processed 1,419,304
+   local DMA events including 188,960 TDM transmit starts and 169,555
    completions. A separate instrumented render retained the IOP deadline
    on 1,209,839 of 1,904,991 continuation decisions in private DMA windows.
-   The DSPs received 110,968 slot inputs directly from
-   the other thread. The scheduler dispatched 60,409 word-service events
+   The DSPs received 120,833 slot inputs directly from
+   the other thread. The scheduler dispatched 53,512 word-service events
    and zero periodic PRU events during rendering. A separate local count
    at SharcStartup::write with a bound audio handler records 62 SRAM
    store callbacks across startup and playback, 34 on DSP0 and 28 on
