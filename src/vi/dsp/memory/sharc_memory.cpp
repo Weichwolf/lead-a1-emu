@@ -60,10 +60,6 @@ std::uint64_t mask(SharcWidth width) {
 
 }
 
-bool SharcMemory::Region::has_word(std::size_t halfword) const {
-  return halfword % 2 == 0 && halfword + 1 < mapping.halfwords;
-}
-
 SharcCell SharcMemory::Region::cell(std::size_t halfword) const {
   const auto shift = (halfword % 2) * half_bits;
   const auto index = halfword / 2;
@@ -316,7 +312,7 @@ std::uint64_t SharcMemory::read(SharcAccess access, AccessKind kind) const try {
   throw std::runtime_error(context(pc_, access, kind, error.what()));
 }
 
-void SharcMemory::write(SharcAccess access, std::uint64_t value) try {
+void SharcMemory::write_mapped(SharcAccess access, std::uint64_t value) try {
   const auto access_mask = mask(access.width);
   if ((value & ~access_mask) != 0) { throw std::runtime_error("Oversized SHARC word value"); }
   if (const auto *entry = io(access)) {
@@ -331,10 +327,7 @@ void SharcMemory::write(SharcAccess access, std::uint64_t value) try {
     auto &region = regions_[location.region];
     if (region.has_word(location.cell)) {
       if (!region.mapping.writable) { throw std::runtime_error("Read-only SHARC region"); }
-      const auto word = location.cell / 2;
-      remember_word(location, view.cells);
-      region.words[word] = static_cast<std::uint32_t>(value);
-      region.known[word] = word_mask;
+      store_word(location, static_cast<std::uint32_t>(value));
       return;
     }
   }
@@ -406,18 +399,6 @@ void SharcMemory::check_write_capacity(unsigned int halfwords) const {
   if (active_ && halfwords > packet_undo_.size() - packet_halfwords_) {
     throw std::runtime_error("SHARC instruction write journal full");
   }
-}
-
-void SharcMemory::remember_word(Located location, unsigned int halfwords) {
-  if (!active_) { return; }
-  const auto &region = regions_[location.region];
-  const auto word = location.cell / 2;
-  const WordUndo previous{.region = location.region,
-                          .word = word,
-                          .value = region.words[word],
-                          .known = region.known[word]};
-  packet_undo_[packet_entries_++] = previous;
-  packet_halfwords_ += halfwords;
 }
 
 void SharcMemory::restore_word(const WordUndo &record) noexcept {

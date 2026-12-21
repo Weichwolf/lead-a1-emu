@@ -266,6 +266,29 @@ void transactions_and_iop() {
   rejected([&] { static_cast<void>(read(memory, 0x1000, SharcWidth::normal32)); }, "Oversized");
 }
 
+void native_packet_retirement() {
+  Register device;
+  lead_a1::SharcMemory memory;
+  memory.map_2148x_5mbit_ram();
+  constexpr auto port = 0x1000U;
+  memory.map_io({.first_word = port, .words = 1}, device);
+  rejected([&] { memory.next_packet(0); }, "Missing");
+  memory.begin_instruction();
+  memory.write({.address = normal_base}, first_word);
+  memory.write({.address = port}, second_word);
+  memory.next_packet(normal_base);
+  require(memory.active() && !device.pending && device.value == second_word);
+  memory.write({.address = normal_base}, third_word);
+  memory.write({.address = normal_base + 1}, second_word);
+  memory.next_packet(normal_base + 1);
+  memory.write({.address = normal_base}, first_word);
+  require(read(memory, wide_base, SharcWidth::wide48) == first_instruction);
+  rejected([&] { memory.write({.address = normal_base - 1}, first_word); }, "pc=0x92001");
+  memory.abort_instruction();
+  require(memory.read({.address = normal_base}) == third_word);
+  require(memory.read({.address = normal_base + 1}) == second_word);
+}
+
 void io_rebinding() {
   Register direct;
   Register bridged;
@@ -346,6 +369,7 @@ int main() {
     extended_knowledge_and_rotations();
     geometry();
     transactions_and_iop();
+    native_packet_retirement();
     io_rebinding();
     mapping_guards();
   } catch (const std::exception &error) {

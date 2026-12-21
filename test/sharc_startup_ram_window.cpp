@@ -162,7 +162,50 @@ struct SharcOwnerFixture {
     return {.variants = {std::move(variant)}, .transitions = {}};
   }
 
+  static void verify_store_before_fault(SharcStartup::Stage stage) {
+    constexpr std::array sequence{load_indexed, store_indexed | 1, load_indexed | 2, nop};
+    McuStartupIo board(PllResetCause::power_on);
+    auto &dsp = board.dsp_devices_.front();
+    auto &startup = dsp.startup();
+    startup.stage_ = stage;
+    dsp.memory().write({.address = ram}, first_word);
+    dsp.memory().write({.address = ram + 1}, peer_word);
+    const auto native =
+        sharc::Core::compile(program(sequence), {.callbacks = {}, .owner_io_boundaries = true});
+    for (std::size_t offset = 0; offset < sequence.size(); ++offset) {
+      startup.bind_word(
+          {.address = entry + static_cast<std::uint32_t>(offset), .value = sequence[offset]});
+    }
+    sharc::Core core;
+    startup.bind_memory(core);
+    core.reset(entry);
+    static_cast<void>(core.install(native, 0));
+    auto registers = core.registers();
+    registers.dag[0][0].index = ram;
+    core.set_registers(registers);
+    try {
+      if (stage == SharcStartup::Stage::application) {
+        static_cast<void>(
+            startup.run_native_until(core, {.transport = 0, .cycles = prefix_clocks}));
+      } else {
+        constexpr std::uint64_t bypass = 8;
+        static_cast<void>(
+            startup.advance(core, {.transport = 0, .cycles = prefix_clocks * bypass}));
+      }
+    } catch (const std::runtime_error &) {
+      require(core.state().has_fault && core.state().registers.pc == entry + 2 &&
+                  core.state().progress.instructions == 2 && !dsp.memory().active(),
+              "The native access fault lost its exact instruction boundary");
+      require(dsp.memory().read({.address = ram + 1}) == first_word,
+              "A subsequent access fault rolled back a retired native store");
+      return;
+    }
+    throw std::runtime_error("A native load escaped its declared SRAM region");
+  }
+
   static void verify_native_sram() {
+    verify_store_before_fault(SharcStartup::Stage::application);
+    verify_store_before_fault(SharcStartup::Stage::loader);
     constexpr std::array native_words{load_indexed, store_indexed | 1, load_indexed | 1, nop};
     constexpr unsigned raw_word_shift = 8;
     McuStartupIo board(PllResetCause::power_on);

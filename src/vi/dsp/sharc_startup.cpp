@@ -1230,6 +1230,11 @@ SharcStartup::ApplicationProgress SharcStartup::run_native_until(sharc::Core &co
   ram_packet_ = nullptr;
   const auto [instructions, elapsed] = result.progress;
   if (result.has_fault) {
+    // An address fault can precede the failing instruction's first callback.
+    // The last journal then belongs to an already retired instruction.
+    if (packet.packet && packet.packet->base_cycle < core.state().progress.base_cycles) {
+      memory_.commit_instruction();
+    }
     fail_execution(grant.transport, core.state(), result.fault.detail, device_fault_);
   }
   if (instructions == 0) { return {.needs_effect = result.before_owner_io}; }
@@ -1264,12 +1269,11 @@ bool SharcStartup::prepare_ram_access(std::uint32_t address) {
     if (packet->base_cycle <= window.packet->base_cycle) {
       throw std::logic_error("SHARC RAM instruction clocks are not increasing");
     }
-    memory_.commit_instruction();
+    memory_.next_packet(packet->pc);
+  } else {
+    memory_.set_pc(packet->pc);
+    if (!memory_.active()) { memory_.begin_instruction(); }
   }
-  memory_.set_pc(packet->pc);
-  // A loader effect starts with an open transaction. The first native
-  // packet owns it and subsequent packets commit in instruction order.
-  if (!memory_.active()) { memory_.begin_instruction(); }
   window.packet = packet;
   ++window.packets;
   return true;
@@ -1302,6 +1306,10 @@ sharc::RunResult SharcStartup::run_effect(sharc::Core &core, std::uint64_t inter
     const auto native =
         core.run_until_before_io(now + interval, sharc::OwnerIoPolicy::local_callbacks);
     ram_packet_ = nullptr;
+    if (native.has_fault && packet.packet &&
+        packet.packet->base_cycle < core.state().progress.base_cycles) {
+      memory_.commit_instruction();
+    }
     if (!native.before_owner_io || native.progress.instructions != 0) {
       effect_core_ = nullptr;
       return native;

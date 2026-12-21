@@ -7,9 +7,6 @@
 
 namespace lead_a1 {
 
-inline constexpr std::uint32_t sharc_normal_ram_first = 0x80000;
-inline constexpr std::uint32_t sharc_normal_bank_words = 0x20000;
-
 // Address geometry only: mapping, permissions and data knowledge remain separate.
 struct SharcMemoryView {
   unsigned int bank{};
