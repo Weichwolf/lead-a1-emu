@@ -104,6 +104,11 @@ SPI interrupt. With tracing enabled, a queue holds up to 128 RAM completions
 per owner in a ring. Owners can append across native intervals until the
 ring fills or an interrupt requires publication. The observer merges both
 streams by timestamp and transport index as the shared cursor advances.
+One scheduler claim publishes queued transfers and FIFO refills through
+the ARM horizon or up to the next competing event, whichever comes first.
+A simultaneous event admits only the current issue in priority order.
+Control changes and pending interrupts end the interval. Each DMA effect
+and PCM frame retains its original timestamp.
 
 Each SHARC installs successive audio handler sections
 within its native loop and checks the new access map before issuing the entry
