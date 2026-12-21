@@ -135,9 +135,11 @@ configured timing and routes. Inside an active frame each SHARC can load
 its outgoing words and continue local DMA after the transmit start. At the
 shared deadline the link takes each staged word once and loads any remaining
 transmitter directly. Each receiver keeps a private copy of the peer and
-host inputs. It commits that word at its completion deadline before local
-DMA, then can stage the following transmit within the same frame. The
-next unknown input, interrupt or control change bounds local execution.
+host inputs. If the required send buffers already hold stable words, the
+receiver can cross launch, complete the word before local DMA and stage the
+following transmit in one interval. The link checks the buffered values at
+publication and consumes each completed pair once. The next unknown input,
+interrupt or control change bounds local execution.
 Stereo output consumes data from the first SHARC alone. Both owners can
 cross a sink observation, and the second can also cross SPORT2 transfers.
 The link records partial receive state when its cursor advances across the

@@ -21,7 +21,10 @@ Each item records the current evidence and the remaining acceptance work.
    EDMA use the same ARM RAM backing. The serial runtime publishes whole
    words and DMA effects. The serial pin oracle checks both stereo phases,
    McASP FIFO, ACLKX observations and DMA grants across a 374-clock
-   interval containing a TDM receive start. CS3 tests cover word order,
+   interval containing a TDM receive start. Both owners also complete
+   buffered inputs and launch the following slot in the same interval.
+   The fixture compares DMA grants, host FIFO, timed stereo samples and
+   clock observations against the pin oracle. CS3 tests cover word order,
    destination, write completion, routing and full and partial PDAP masks.
    The owner regressions cover independent SRAM publication at a MIDI
    deadline, parked VISA branch timing, early ARM MMIO observation and
@@ -70,7 +73,7 @@ Each item records the current evidence and the remaining acceptance work.
    Qualify full firmware USB-MIDI and Sound Manager separately.
 
 5. Audio and performance — partial
-   VM b9259cf with ARMv5 c0095aa and SHARC c67949a matches the Mac
+   VM 31493c2 with ARMv5 c0095aa and SHARC c67949a matches the Mac
    four-note PCM reference from VM 9444617. The replay contains 8,192
    stamped 48 kHz PCM frames, 27 UART1 bytes and 1,772,678 ordered effects. The
    full event trace matches the reference byte for byte.
@@ -78,15 +81,15 @@ Each item records the current evidence and the remaining acceptance work.
    Trace SHA-256 a96a210107f59f6e7626821610ae66b849521590f40c26e8be703077fdad4e94
    Mac17,5 (A18 Pro, macOS 27.2.1), LLVM 19.1.7 Release. The traced run
    and three trace-free runs reused every native object. Median trace-free
-   startup was 22.4573 s. Rendering 0.170667 s took 5.52583, 5.45555 and
-   5.46217 s (median 5.46217 s, 0.0312452x) under shared host load.
-   All four runs grouped 133,752 GPIO reads into 3,094 batches. Of 335,295
-   SHARC worker handoffs, 31,216 were control and 304,079 native jobs.
-   All native jobs made progress and 13,072 retired one clock. ARM received
+   startup was 22.1192 s. Rendering 0.170667 s took 5.26405, 5.19069 and
+   5.19768 s (median 5.19768 s, 0.0328352x) under shared host load.
+   All four runs grouped 133,752 GPIO reads into 3,094 batches. Of 288,209
+   SHARC worker handoffs, 31,216 were control and 256,993 native jobs.
+   All native jobs made progress and 13,069 retired one clock. ARM received
    another grant before collection of 22,268 native jobs. Certified wait
-   branches covered 20,772 parked intervals. SHARC owners processed 1,228,156
-   local DMA events including 170,423 TDM transmit starts and 45,528
-   completions. The scheduler dispatched 285,062 word-service events
+   branches covered 18,742 parked intervals. SHARC owners processed 1,281,033
+   local DMA events including 170,357 TDM transmit starts and 95,377
+   completions. The scheduler dispatched 281,994 word-service events
    and zero periodic PRU events during rendering. Application DMA
    completes 622,669 reads and 495,791 writes at 712,873 timestamps. The
    DMA ranges occupy bank 0 on both DSPs. DSP0 reads 272 distinct word
