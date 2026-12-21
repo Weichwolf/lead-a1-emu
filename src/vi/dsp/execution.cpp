@@ -308,6 +308,9 @@ bool SharcExecution::transfer_word(Work &work, SharcApplicationIo::LocalEvent &e
                    .stereo_start = window.link.stereo_start};
   }
   application_.process_local_dma(event, owner);
+  // Only outstanding stereo publications can bound a later word in this exchange.
+  if (event.stereo_start) { window.link.stereo_start.reset(); }
+  if (event.stereo) { window.link.stereo_completion.reset(); }
   if (step == nullptr) { return true; }
   if (event.kind == Kind::transmit && offset == step->launch) {
     publish_transmit(window, application_, owner);

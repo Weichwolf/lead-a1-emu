@@ -138,6 +138,12 @@ within the current interval. Other timed I/O returns to the scheduler.
 The DSP threads can exchange words directly from the first slot of a
 frame when both launch times agree and the McASP input is buffered.
 Publication verifies the frame start and the values from both senders.
+An installed SHARC section can run across a buffered transmit start when
+the peer already owns the immutable pair for that slot. The next eligible
+SRAM access, input, stereo event and owner deadline bound the extension.
+A simultaneous DMA grant keeps the launch boundary. The owner publishes
+the launch at its original timestamp and retires each stereo deadline
+after processing it. Control and I/O paths retain their original bounds.
 During a scheduled TDM word ARM can run up to the next McASP publication.
 After MIDI readiness, private ARM code transfers retain the current deadline
 across native image installs. Inside a published word interval, the ARM
