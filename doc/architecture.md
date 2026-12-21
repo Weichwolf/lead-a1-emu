@@ -185,16 +185,19 @@ independent ranges. This lets native code pair independent PM and DM operands
 while the VM preserves alias visibility and DMA bank priority. Use normal
 32-bit SRAM words for the common path. Short, packed instruction, extended
 and long views retain their part of the same physical word data.
-At application handoff, the native PM and DM read views bind the largest
-fully known normal-word range of each physical mapping. They share the
-owner's SRAM bytes with DMA and the other views. Owner callbacks retain
-writes for code-alias checks and instruction retirement. A bitmap per bank
-marks prepared instruction halfwords across PM and DM views. Normal stores
-index contiguous writable banks directly inside the owner callback. PM, DM
-and DMA share the same word store and undo journal. The next issuing packet
-retires the previous one. At a native fault the owner uses the core's retired
-position to commit preceding stores and restore writes from the failing
-instruction. Changing the width of a bound bank requires a new layout.
+At application handoff the native PM and DM read views bind the largest
+fully known normal-word range of each mapping. The audio handler uses the
+longest contiguous subrange clear of prepared instructions for native
+loads and stores. The alias bitmap covers both physical halfwords of a
+normal word, including overlaps with packed 48-bit instructions. Both
+buses use the same byte offset into the owner's DMA backing.
+
+SHARC resolves all active lanes before issuing a packet. Pure direct
+packets write SRAM natively. If any lane requires an owner callback, all
+stores in that packet use the owner's undo journal in issue order. At a
+native fault the retired position determines which stores to commit and
+which to restore. The cache key includes the packet policy and regions.
+Changing a bound bank width requires a new layout.
 
 Compare the four-note capture against the recorded original PCM and effect
 trace. Use identical local OS and EEPROM inputs. Capture names must be fresh.
