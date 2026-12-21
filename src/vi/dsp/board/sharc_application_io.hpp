@@ -114,6 +114,7 @@ public:
     std::optional<std::uint32_t> completion{std::nullopt};
     std::optional<BufferedInput> buffered{std::nullopt};
     std::optional<std::uint32_t> following_transmit{std::nullopt};
+    std::optional<std::uint32_t> stereo_completion{std::nullopt};
   };
 
   using OwnerSpans = std::array<OwnerSpan, 2>;
@@ -139,6 +140,7 @@ public:
     std::uint32_t offset;
     Kind kind{Kind::dma};
     std::optional<BufferedInput> buffered{std::nullopt};
+    bool stereo{};
   };
 
   [[nodiscard]] LocalEvent next_local_event(OwnerSpan span) const;
@@ -234,6 +236,8 @@ private:
   stable_link_prefix(const SharcApplicationIo &peer, WordPeer external, std::uint32_t limit) const;
   [[nodiscard]] OwnerSpan
   tdm_span(const SharcApplicationIo &peer, WordPeer external, std::uint32_t stable) const;
+  [[nodiscard]] LocalEvent next_tdm_event(const OwnerSpan &span) const;
+  [[nodiscard]] std::optional<SharcTdmWords> pending_transmit_words() const;
   void extend_buffered_slot(OwnerSpan &span,
                             const SharcApplicationIo &sender,
                             std::uint32_t stable,
@@ -409,6 +413,7 @@ private:
   std::optional<Incoming> incoming_;
   std::optional<PairedTdmFrame> paired_tdm_frame_;
   std::optional<DacHalfPlan> dac_half_plan_;
+  std::optional<SharcStereoWordEvent> completed_stereo_;
   std::uint64_t reference_serial_dispatches_{};
 };
 

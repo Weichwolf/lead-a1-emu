@@ -409,30 +409,37 @@ SharcApplicationIo::owner_spans(const SharcApplicationIo &peer,
                                 std::optional<std::uint32_t> host_word) const {
   const auto stable = stable_link_prefix(peer, external, limit);
   if (stable == 0) { return {}; }
-  // The stereo sink observes the start without touching either DSP.
-  // Only the first owner supplies SPORT2 data at the half-frame boundaries.
-  const auto stereo =
-      dac_half_plan_ ? std::min(stable, dac_half_plan_->boundary.complete - dac_half_plan_->clock)
-                     : quiet_dac_word_prefix(stable);
+  // DSP0 can finish the current stereo word and refill its DMA buffer.
+  // The next half-frame starts a new transfer and needs a fresh projection.
+  constexpr unsigned pcg_a = 0;
+  const auto stereo = quiet_frame_prefix(pcg_a, false, stable);
   OwnerSpans spans{tdm_span(peer, external, stereo), tdm_span(peer, external, stable)};
   extend_buffered_slot(spans.front(), peer, stereo, {});
   if (host_word) { extend_buffered_slot(spans.back(), *this, stable, host_word); }
+  if (dac_half_plan_ && !completed_stereo_) {
+    const auto offset = dac_half_plan_->boundary.complete - dac_half_plan_->clock;
+    if (offset < spans.front().limit) { spans.front().stereo_completion = offset; }
+  }
   return spans;
+}
+
+std::optional<SharcTdmWords> SharcApplicationIo::pending_transmit_words() const {
+  // A completed slot precedes any subsequent launch staged by this owner.
+  if (completed_slot_) { return completed_slot_->output.peer; }
+  if (outgoing_) { return outgoing_->peer; }
+  return sports_[0].buffered_tdm_slot();
 }
 
 void SharcApplicationIo::extend_buffered_slot(OwnerSpan &span,
                                               const SharcApplicationIo &sender,
                                               std::uint32_t stable,
                                               std::optional<std::uint32_t> host) const {
-  if (!paired_tdm_frame_ || !span.transmit || span.completion || span.limit >= stable ||
-      transmit_pending() || sender.transmit_pending()) {
-    return;
-  }
+  if (!paired_tdm_frame_ || !span.transmit || span.completion || span.limit >= stable) { return; }
   const auto &frame = *paired_tdm_frame_;
   if (frame.slot + 1 == PairedTdmFrame::slots) { return; }
   // An occupied transmit buffer is immutable until launch. Keep the
   // completed pair for the link and allow the next local refill to issue.
-  const auto words = sender.sports_[0].buffered_tdm_slot();
+  const auto words = sender.pending_transmit_words();
   if (!words) { return; }
   span.buffered = {.peer = *words, .host = host};
   span.completion = span.limit;
@@ -599,7 +606,12 @@ void SharcApplicationIo::advance_dac_half(WordPeer external, std::uint64_t times
     ++plan.clock;
     return;
   }
-  const auto word = sports_[dac_sport].advance_stereo32(plan.high, false);
+  const auto word = completed_stereo_ ? *completed_stereo_
+                                      : sports_[dac_sport].advance_stereo32(plan.high, false);
+  if (word.high != plan.high) {
+    throw std::logic_error("Stereo DMA phase changed before publication");
+  }
+  completed_stereo_.reset();
   ++scheduled_dac_boundaries_;
   if (external.observe_dac_word != nullptr) {
     external.observe_dac_word(external.owner, word, timestamp);
@@ -624,6 +636,16 @@ std::uint32_t SharcApplicationIo::next_local_dma(std::uint32_t limit) const {
 }
 
 SharcApplicationIo::LocalEvent SharcApplicationIo::next_local_event(OwnerSpan span) const {
+  auto event = next_tdm_event(span);
+  if (span.stereo_completion && !completed_stereo_ && *span.stereo_completion <= event.offset) {
+    const auto offset = *span.stereo_completion;
+    if (offset < event.offset) { event = {.offset = offset}; }
+    event.stereo = true;
+  }
+  return event;
+}
+
+SharcApplicationIo::LocalEvent SharcApplicationIo::next_tdm_event(const OwnerSpan &span) const {
   LocalEvent event{.offset = next_local_dma(span.limit)};
   if (completed_slot_) {
     if (span.following_transmit && *span.following_transmit <= event.offset && !outgoing_) {
@@ -652,6 +674,13 @@ void SharcApplicationIo::process_local_dma(LocalEvent event, unsigned transport)
   const auto first = dma_ahead_;
   if (!can_continue_dma() || offset < first || !serial_dma_->advance_idle(offset - first)) {
     throw std::logic_error("Invalid private SHARC DMA interval");
+  }
+  if (event.stereo) {
+    if (transport != 0 || !dac_half_plan_ || completed_stereo_ ||
+        dac_half_plan_->boundary.complete - dac_half_plan_->clock != offset) {
+      throw std::logic_error("Invalid private stereo completion");
+    }
+    completed_stereo_ = sports_[dac_sport].advance_stereo32(dac_half_plan_->high, false);
   }
   if (event.buffered) {
     if (incoming_ || !outgoing_ || completed_slot_) {

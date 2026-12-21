@@ -1272,6 +1272,8 @@ struct FullSerialResult {
   unsigned local_completions{};
   std::array<unsigned, 2> buffered_completions{};
   std::array<unsigned, 2> following_launches{};
+  unsigned private_stereo_words{};
+  unsigned resumed_slots{};
   bool independent_stereo_deadline{};
   std::uint32_t longest_start{};
   std::uint32_t longest_slice{};
@@ -1315,17 +1317,26 @@ void stage_buffered(Transport &first,
                           .mcasp_clock = callbacks.mcasp_clock,
                           .mcasp_quiet = callbacks.mcasp_quiet};
   const auto &mcasp = static_cast<FullSerialEndpoints *>(callbacks.owner)->host.mcasp;
-  const auto spans =
-      first.application.owner_spans(peer.application, host, limit, mcasp.buffered_tdm_word());
+  const auto project = [&] {
+    return first.application.owner_spans(peer.application, host, limit, mcasp.buffered_tdm_word());
+  };
+  const auto spans = project();
   for (unsigned int owner = 0; owner < spans.size(); ++owner) {
-    const auto &span = spans[owner];
-    if (!span.buffered || span.transmit != 0) { continue; }
+    auto span = spans[owner];
+    if ((!span.buffered || span.transmit != 0) && span.stereo_completion != 0) { continue; }
     auto &io = owner == 0 ? first.application : peer.application;
     while (io.can_continue_dma()) {
       const auto event = io.next_local_event(span);
       if (event.offset >= span.limit) { break; }
       io.process_local_dma(event, owner);
-      if (event.buffered) { ++result.buffered_completions[owner]; }
+      result.private_stereo_words += static_cast<unsigned>(event.stereo);
+      if (span.buffered && event.kind == Io::LocalEvent::Kind::transmit && event.offset == 0) {
+        // Resume after the sender has staged its word, before shared publication.
+        span = project()[owner];
+        require(span.buffered.has_value(), "The staged launch lost its buffered input");
+        ++result.resumed_slots;
+      }
+      result.buffered_completions[owner] += static_cast<unsigned>(event.buffered.has_value());
       if (event.kind == Io::LocalEvent::Kind::transmit && span.following_transmit == event.offset) {
         ++result.following_launches[owner];
       }
@@ -1484,6 +1495,8 @@ void check_full_serial(unsigned int dac_phase) {
   const auto wire = replay_full_serial(TdmProbeMode::wire, {}, dac_phase);
   const auto words = replay_full_serial(TdmProbeMode::direct_windows, {}, dac_phase);
   const auto buffered = replay_full_serial(TdmProbeMode::buffered, {}, dac_phase);
+  require(buffered.private_stereo_words != 0 && buffered.resumed_slots != 0,
+          "The SHARC owners did not retire stereo or resume staged TDM transfers");
   for (unsigned owner = 0; owner < 2; ++owner) {
     require(buffered.buffered_completions[owner] != 0 && buffered.following_launches[owner] != 0,
             "Both owners must process buffered inputs and launch the following slot");
