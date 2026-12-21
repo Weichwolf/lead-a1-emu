@@ -139,6 +139,10 @@ Panel reads and writes commit in program order inside the native interval.
 Shared accesses synchronize through their issue time.
 Validate PCM and publication order with the original replay. [Blofeld owner loop](https://github.com/Weichwolf/blofeld-emu/blob/92f699f27aabe1c1b034c7702e7319c12d699e62/src/vi/dsp/execute.cpp#L127-L222) · [Blofeld peer publication](https://github.com/Weichwolf/blofeld-emu/blob/92f699f27aabe1c1b034c7702e7319c12d699e62/src/vi/io/coupling.cpp#L302-L348)
 
+An uncontended DMA word stays with its SHARC until the first eligible
+SRAM access. The owner retains a queued request across intervening stops.
+The SRAM access commits before the receiver raises its interrupt.
+
 The TDM schedule projects transmit starts and word completions from the
 configured timing and routes. Inside an active frame each SHARC can load
 its outgoing words and continue local DMA after the transmit start. At the
