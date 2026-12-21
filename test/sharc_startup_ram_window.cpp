@@ -4,6 +4,7 @@
 #include "vi/board/mcu_startup_io.hpp"
 #include "vi/board/scheduler.hpp"
 #include "vi/dsp/board/sharc_application_io.hpp"
+#include "vi/dsp/board/sharc_word_exchange.hpp"
 #include "vi/dsp/execution.hpp"
 #include "vi/dsp/memory/sharc_memory.hpp"
 #include "vi/dsp/memory/sharc_memory_bus.hpp"
@@ -388,14 +389,30 @@ struct SharcOwnerFixture {
     const auto waiting = core.save();
     constexpr std::uint32_t first_interval = 3;
     constexpr std::uint32_t second_interval = 6;
-    for (const auto clocks : {first_interval, second_interval}) {
-      require(owner.start({.core = core, .transport = 0, .clocks = clocks}),
-              "The native wait was refused during a quiet interval");
-      const auto retired = owner.finish();
-      const auto expected = clocks == first_interval ? branch_period : 2 * branch_period;
-      require(retired.parked && retired.elapsed == expected && core.state() == state,
-              "The parked wait woke early or lost its final branch refill");
-    }
+    require(owner.start({.core = core, .transport = 0, .clocks = first_interval}),
+            "The native wait was refused during a quiet interval");
+    const auto first = owner.finish();
+    require(first.parked && first.elapsed == branch_period && core.state() == state,
+            "The parked wait woke early or lost its final branch refill");
+
+    SharcWordExchange exchange;
+    exchange.reset();
+    const DspCadence cadence(SharcClockRatio{.numerator = 2});
+    require(owner.start({.core = core,
+                         .transport = 0,
+                         .clocks = first_interval,
+                         .dma = {{.cadence = cadence,
+                                  .cursor = first_tick,
+                                  .start = first_tick,
+                                  .link = {.limit = second_interval},
+                                  .clocks = second_interval,
+                                  .exchange = &exchange}}}),
+            "The DSP refused a paired wait");
+    const auto second = owner.finish();
+    require(second.parked && second.elapsed == 2 * branch_period && core.state() == state,
+            "The paired wait must keep its branch phase through the DMA window");
+    require(!exchange.receive({.receiver = 1, .index = 0}),
+            "An idle DSP must close its lane without publishing a word");
     owner.flush_wait(core);
     const auto resumed = core.state();
     core.restore(waiting);

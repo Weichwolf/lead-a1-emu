@@ -251,10 +251,10 @@ private:
     const auto native = total.native - start.native;
     const auto spi = total.spi - start.spi;
     const auto control = controls - startup_periodic_.sharc;
-    std::clog << "SHARC worker handoffs render total=" << native + control + spi
+    const auto parked = total.parked - start.parked;
+    std::clog << "SHARC worker handoffs render total=" << native + control + spi + parked
               << " native=" << native << " control=" << control << " spi=" << spi
-              << " parked=" << total.parked - start.parked
-              << " local_dma=" << total.local_dma - start.local_dma
+              << " parked=" << parked << " local_dma=" << total.local_dma - start.local_dma
               << " local_transmits=" << total.local_transmits - start.local_transmits
               << " direct_words=" << total.direct_words - start.direct_words
               << " local_completions=" << total.local_completions - start.local_completions

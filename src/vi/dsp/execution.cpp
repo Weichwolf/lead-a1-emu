@@ -96,6 +96,18 @@ bool SharcExecution::park(Work &work) {
     if (!dma || work.progress.elapsed >= dma->clocks) { break; }
     deadline = continue_dma(work, pending);
   }
+  // DMA may wake the core inside a paired interval. Recheck interrupt
+  // admission and keep the first outstanding DMA deadline exclusive.
+  if (work.progress.parked && deadline > work.progress.elapsed &&
+      application_.sport_frame_pending(transport)) {
+    work.interval.clocks = static_cast<std::uint32_t>(deadline - work.progress.elapsed);
+    const auto admitted = local_limit(work.interval);
+    if (admitted != 0) {
+      work.interval.clocks = admitted;
+      work.admitted = work.progress.elapsed + admitted;
+      work.progress.parked = false;
+    }
+  }
   return work.progress.parked;
 }
 
@@ -157,7 +169,6 @@ bool SharcExecution::start(Interval interval) {
   auto &owner = worker();
   auto &work = work_.emplace(Work{.owner = *this, .interval = interval, .admitted = admitted});
   try {
-    if ((!interval.dma || interval.dma->exchange == nullptr) && park(work)) { return true; }
     owner.submit({.context = &work, .execute = execute});
   } catch (...) {
     work_.reset();
@@ -169,7 +180,7 @@ bool SharcExecution::start(Interval interval) {
 SharcExecution::Retirement SharcExecution::finish() {
   if (!work_) { throw std::logic_error("SHARC owner has no interval to publish"); }
   try {
-    if (!work_->progress.parked) { worker().complete(); }
+    worker().complete();
   } catch (...) {
     work_.reset();
     throw;
@@ -311,7 +322,9 @@ void SharcExecution::execute(void *context) {
   const auto &dma = work.interval.dma;
   auto *exchange = dma ? dma->exchange : nullptr;
   try {
-    execute_interval(work);
+    // A certified wait still owns its DMA stream. Both peers must be able
+    // to publish and receive words while their branch retirement is deferred.
+    if (!work.owner.park(work)) { execute_interval(work); }
   } catch (...) {
     if (exchange != nullptr) { exchange->close(work.interval.transport); }
     throw;
@@ -327,7 +340,7 @@ void SharcExecution::execute_interval(Work &work) {
   auto &elapsed = work.progress.elapsed;
   const auto flags = core.flag_outputs();
   PendingDma pending;
-  auto deadline = interval.clocks;
+  auto deadline = elapsed + interval.clocks;
   while (interval.clocks != 0) {
     if (owner.application_.waiting_read_at(core.state().registers.pc) &&
         !owner.application_.local_dma_read(core.state().registers.pc)) {
