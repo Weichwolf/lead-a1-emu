@@ -145,10 +145,12 @@ following transmit in one interval. The link checks the buffered values at
 publication and consumes each completed pair once. The next unknown input,
 interrupt or control change bounds local execution.
 A resumed transfer uses the sender's staged word before any later refill.
-After the final slot, each owner can continue to the next frame boundary.
-DSP0 completes stereo words locally before same-time DMA and retains the
-sample and channel until the output timestamp. DSP1 runs across stereo
-transfers independently.
+Each owner can start the first word of the next frame and refill its own
+transmit buffer up to the first receive deadline. The link verifies the
+frame marker and consumes that launch once. DSP0 stages stereo launches,
+checks the channel at publication and completes words before same-time DMA.
+It retains the sample and channel until the output timestamp.
+DSP1 runs across stereo transfers independently.
 The link records partial receive state when its cursor advances across the
 receive start. A register access observes that state at its issue time.
 Each receiver commits a complete word through its own DMA fabric.
