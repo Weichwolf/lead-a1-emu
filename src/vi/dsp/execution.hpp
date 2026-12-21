@@ -30,6 +30,7 @@ public:
     std::uint32_t clocks;
     SharcWordExchange *exchange{};
     unsigned received{};
+    std::optional<SharcTdmWords> published{std::nullopt};
   };
 
   struct Interval {

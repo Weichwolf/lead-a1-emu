@@ -253,6 +253,22 @@ void SharcExecution::execute_effect(Effect &effect) {
                     core.wake_delayed_idle(SharcStartup::spi_interrupt_source);
 }
 
+namespace {
+void publish_transmit(SharcExecution::DmaWindow &window,
+                      const SharcApplicationIo &application,
+                      unsigned owner) {
+  const auto &words = application.launched_words();
+  if (!window.published) {
+    window.exchange->send(owner, words, window.received);
+    return;
+  }
+  if (*window.published != words) {
+    throw std::logic_error("Published DMA word changed before launch");
+  }
+  window.published.reset();
+}
+}
+
 bool SharcExecution::transfer_word(Work &work, SharcApplicationIo::LocalEvent &event) {
   if (!work.interval.dma) { throw std::logic_error("Missing SHARC transfer window"); }
   auto &window = *work.interval.dma;
@@ -280,8 +296,15 @@ bool SharcExecution::transfer_word(Work &work, SharcApplicationIo::LocalEvent &e
                    .stereo_start = window.link.stereo_start};
   }
   application_.process_local_dma(event, owner);
-  if (step != nullptr && event.kind == Kind::transmit && offset == step->launch) {
-    exchange->send(owner, application_.launched_words(), window.received);
+  if (step == nullptr) { return true; }
+  if (event.kind == Kind::transmit && offset == step->launch) {
+    publish_transmit(window, application_, owner);
+  } else if (offset > step->launch && offset < step->complete && !window.published &&
+             window.received + 1 < exchange->size()) {
+    // DMA can fill the next slot while this one is still in flight.
+    // The peer consumes the immutable pair at its own receive deadline.
+    window.published = application_.following_words();
+    if (window.published) { exchange->send(owner, *window.published, window.received + 1); }
   }
   return true;
 }

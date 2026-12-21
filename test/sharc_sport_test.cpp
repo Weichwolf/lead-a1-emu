@@ -758,6 +758,35 @@ void check_tdm_slot_effects(Fixture &word_path, Fixture &reference) {
   require(word_path.load(0) == reference.load(0) && word_path.load(2) == reference.load(2));
 }
 
+void buffered_successor() {
+  Fixture tx;
+  configure_tdm_word_fixture(tx, true);
+  constexpr unsigned select = 4;
+  constexpr unsigned tx_a = 24;
+  constexpr unsigned tx_b = 26;
+  constexpr unsigned first_pair = 3;
+  constexpr std::uint32_t left = 0x1234;
+  constexpr std::uint32_t right = 0x5678;
+  tx.store(select, first_pair);
+  tx.first.advance_sclk(3);
+  tx.store(tx_a, left);
+  tx.store(tx_b, right);
+  require(!tx.first.buffered_tdm_slot(true));
+  require(tx.first.begin_tdm_slot(true) == lead_a1::SharcTdmWords{left, right});
+  require(!tx.first.buffered_tdm_slot(true));
+  tx.store(tx_a, right);
+  require(!tx.first.buffered_tdm_slot(true));
+  tx.store(tx_b, left);
+  const auto before = tx.first.snapshot();
+  const auto following = tx.first.buffered_tdm_slot(true);
+  require(following == lead_a1::SharcTdmWords{right, left});
+  require(tx.first.snapshot() == before);
+  tx.first.complete_tdm_slot();
+  require(tx.first.buffered_tdm_slot() == following);
+  require(tx.first.begin_tdm_slot(false) == lead_a1::SharcTdmWords{right, left});
+  tx.first.complete_tdm_slot();
+}
+
 void tdm_word_transport_matches_reference() {
   Fixture tx;
   Fixture rx;
@@ -792,6 +821,7 @@ void tdm_word_transport_matches_reference() {
     const auto payload = tx.first.begin_tdm_slot(slot == 0);
     const auto expected = selected ? lead_a1::SharcTdmWords{left, right} : lead_a1::SharcTdmWords{};
     require(payload == expected);
+    if (slot == last_slot) { require(!tx.first.buffered_tdm_slot(true)); }
     require(slot == 0 ? !buffered : buffered == expected);
     require(!tx.first.buffered_tdm_slot() && !rx.first.buffered_tdm_slot());
     require(rx.first.begin_tdm_slot(slot == 0) == lead_a1::SharcTdmWords{});
@@ -880,6 +910,7 @@ int main() try {
   check("early_transmit_overlapping_frame", early_transmit_overlapping_frame);
   check("unknown_frame_during_transfer", unknown_frame_during_transfer);
   check("tdm_waits_for_the_first_known_frame_edge", tdm_waits_for_the_first_known_frame_edge);
+  check("DMA refill during a paired slot", buffered_successor);
   check("TDM word transport matches the reference", tdm_word_transport_matches_reference);
   check("physical_pair_registers_and_clock_gate", physical_pair_registers_and_clock_gate);
   std::cout << "SPORT control/linear-wire/DMA/frame/flush expectations pass\n";
