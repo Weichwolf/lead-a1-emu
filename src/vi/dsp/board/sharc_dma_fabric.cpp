@@ -251,7 +251,8 @@ bool SharcDmaFabric::can_advance_idle(std::uint64_t clocks) const {
 
 bool SharcDmaFabric::advance_idle(std::uint64_t clocks) {
   if (clocks == 0) { return true; }
-  if (!can_advance_idle(clocks) || !bus_.advance_idle(clocks, chain_.has_value())) { return false; }
+  if (!can_advance_idle(clocks)) { return false; }
+  bus_.advance_admitted_idle(clocks, chain_.has_value());
   arbiter_.advance_half_pclk(clocks);
   // A queued request becomes observable only at its SRAM grant. Retain the
   // request if the owner stops between submission and that grant.

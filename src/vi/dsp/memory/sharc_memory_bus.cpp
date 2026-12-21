@@ -209,6 +209,11 @@ std::uint64_t SharcMemoryBus::quiet_prefix(std::uint64_t limit, bool hold_io1) c
 bool SharcMemoryBus::advance_idle(std::uint64_t clocks, bool hold_io1) {
   if (clocks == 0) { return true; }
   if (quiet_prefix(clocks, hold_io1) != clocks) { return false; }
+  advance_admitted_idle(clocks, hold_io1);
+  return true;
+}
+
+void SharcMemoryBus::advance_admitted_idle(std::uint64_t clocks, bool hold_io1) noexcept {
   state_.clocks += clocks;
   state_.io1_held = hold_io1;
   if ((clocks & 1U) != 0) {
@@ -216,7 +221,6 @@ bool SharcMemoryBus::advance_idle(std::uint64_t clocks, bool hold_io1) {
                             ? SharcPeripheralPhase::gap
                             : SharcPeripheralPhase::active;
   }
-  return true;
 }
 
 std::uint64_t SharcMemoryBus::execute(SharcMemoryMaster master) try {
