@@ -248,7 +248,7 @@ private:
   stable_link_prefix(const SharcApplicationIo &peer, WordPeer external, std::uint32_t limit) const;
   enum class Stream : std::uint8_t { stereo, tdm };
   [[nodiscard]] std::uint32_t
-  first_word_limit(Stream stream, std::uint32_t start, std::uint32_t limit) const;
+  word_limit(unsigned words, Stream stream, std::uint32_t start, std::uint32_t limit) const;
   [[nodiscard]] OwnerSpan
   tdm_span(const SharcApplicationIo &peer, WordPeer external, std::uint32_t stable) const;
   [[nodiscard]] LocalEvent next_tdm_event(const OwnerSpan &span) const;

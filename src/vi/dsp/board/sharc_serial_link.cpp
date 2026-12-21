@@ -134,7 +134,10 @@ SharcApplicationIo::mcasp_word_publication_in(unsigned private_words) const {
   if (!paired_tdm_frame_) {
     constexpr unsigned int pcg_b = 1;
     if (!tdm_words_enabled_ || tdm_word_route_dirty_) { return {}; }
-    return quiet_frame_prefix(pcg_b, true, std::numeric_limits<std::uint32_t>::max());
+    constexpr auto limit = std::numeric_limits<std::uint32_t>::max();
+    const auto start = quiet_frame_prefix(pcg_b, true, limit);
+    if (private_words == 0 || private_words > PairedTdmFrame::slots) { return start; }
+    return word_limit(private_words, Stream::tdm, start, limit);
   }
   const auto &frame = *paired_tdm_frame_;
   if (private_words >= PairedTdmFrame::slots - frame.slot) {
@@ -431,7 +434,7 @@ SharcApplicationIo::owner_spans(const SharcApplicationIo &peer,
   const auto half = dac_half_plan_
                         ? std::min(stable, dac_half_plan_->next_half - dac_half_plan_->clock)
                         : quiet_frame_prefix(pcg_a, false, stable);
-  const auto stereo = first_word_limit(Stream::stereo, half, stable);
+  const auto stereo = word_limit(1, Stream::stereo, half, stable);
   // A prior interval may already own the next launch. Drain its immutable
   // records before granting another frame segment.
   const auto queued = [](const SharcApplicationIo &io) {
@@ -519,9 +522,10 @@ void SharcApplicationIo::extend_buffered_slot(OwnerSpan &span,
 
 // A sender owns its DMA refill at launch. Only the completed input requires
 // the peer. Project that deadline from the settled divider in one operation.
-std::uint32_t SharcApplicationIo::first_word_limit(Stream stream,
-                                                   std::uint32_t start,
-                                                   std::uint32_t limit) const {
+std::uint32_t SharcApplicationIo::word_limit(unsigned words,
+                                             Stream stream,
+                                             std::uint32_t start,
+                                             std::uint32_t limit) const {
   if (start >= limit || !source_clock_) { return start; }
   const bool stereo = stream == Stream::stereo;
   const unsigned unit = stereo ? 0U : 1U;
@@ -538,7 +542,8 @@ std::uint32_t SharcApplicationIo::first_word_limit(Stream stream,
   const auto prior = source_clock_->samples_of(*clock, stereo, stereo ? start : start + 1);
   if (!prior) { return start; }
   const bool current_sample = stereo && start == 0 && !*before.clock && *now.clock;
-  constexpr std::uint32_t last_sample = 31;
+  constexpr unsigned word_bits = 32;
+  const auto last_sample = (words * word_bits) - 1;
   const auto complete = source_clock_->sample_of(
       *clock, stereo, *prior + last_sample - static_cast<unsigned>(current_sample));
   if (!complete || *complete <= start) { return start; }
@@ -552,7 +557,7 @@ SharcApplicationIo::OwnerSpan SharcApplicationIo::tdm_span(const SharcApplicatio
   if (!paired_tdm_frame_ && external.mcasp_quiet(external.owner)) {
     constexpr unsigned pcg_b = 1;
     const auto start = quiet_frame_prefix(pcg_b, true, stable);
-    const auto end = first_word_limit(Stream::tdm, start, stable);
+    const auto end = word_limit(1, Stream::tdm, start, stable);
     if (start < end) { return {.limit = end, .transmit = start, .starts_frame = true}; }
     return {.limit = start};
   }

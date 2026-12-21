@@ -450,10 +450,21 @@ void Mcasp::write(MemoryAccess access, std::uint64_t value) {
 }
 
 unsigned Mcasp::private_tdm_words() const noexcept {
-  // MMIO materializes earlier words on demand. Only an IRQ or a DMA
-  // request can otherwise expose the FIFO to ARM within an active frame.
-  if (!tdm_.active || pending_ || serial_control_wait() || serial_fifo_service_pending() ||
-      interrupt_pending() || dma_requested(true) || dma_requested(false)) {
+  // FIFO work stays private until a DMA request or IRQ.
+  // Between frames use the latched directions for the upcoming first slot.
+  if (pending_ || serial_control_wait() || serial_fifo_service_pending() || interrupt_pending() ||
+      dma_requested(true) || dma_requested(false)) {
+    return 0;
+  }
+  const auto slot = tdm_.active ? tdm_.slot : 0U;
+  const bool transmit = tdm_.active ? tdm_.transmitting : (latched_control_ & transmit_frame) != 0;
+  const bool receive = tdm_.active ? tdm_.receiving : (latched_control_ & receive_frame) != 0;
+  const auto can_start = [](const auto &format) {
+    return external_tdm(format) &&
+           (format[interrupt_control_index] & interrupt_causes(status_frame_start)) == 0;
+  };
+  if (!tdm_.active && ((transmit && !can_start(current_.transmit_format)) ||
+                       (receive && !can_start(current_.receive_format)))) {
     return 0;
   }
   const auto capacity = [](std::uint32_t config, std::size_t available) {
@@ -461,8 +472,8 @@ unsigned Mcasp::private_tdm_words() const noexcept {
     if ((config & fifo_enable) == 0 || available >= threshold) { return 0U; }
     return static_cast<unsigned>(threshold - available - 1);
   };
-  auto words = tdm_slots - tdm_.slot;
-  if (tdm_.transmitting) {
+  auto words = tdm_slots - slot;
+  if (transmit) {
     if (!current_.transmit_buffer ||
         (current_.transmit_format[interrupt_control_index] & status_data_ready) != 0) {
       return 0;
@@ -471,7 +482,7 @@ unsigned Mcasp::private_tdm_words() const noexcept {
         words,
         capacity(current_.write_fifo, current_.transmit_words.size() - current_.transmit_level));
   }
-  if (tdm_.receiving) {
+  if (receive) {
     if (current_.receive_buffer ||
         (current_.receive_format[interrupt_control_index] & status_data_ready) != 0) {
       return 0;
@@ -479,8 +490,8 @@ unsigned Mcasp::private_tdm_words() const noexcept {
     words = std::min(words, capacity(current_.read_fifo, current_.receive_level));
   }
   // The final slots are inactive in the qualified 12-slot format.
-  if (!tdm_.transmitting && !tdm_.receiving) { return 0; }
-  if ((tdm_active_mask >> tdm_.slot) == 0) { return tdm_slots - tdm_.slot; }
+  if (!transmit && !receive) { return 0; }
+  if ((tdm_active_mask >> slot) == 0) { return tdm_slots - slot; }
   return words;
 }
 

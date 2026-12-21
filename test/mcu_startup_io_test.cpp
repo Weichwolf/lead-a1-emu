@@ -215,6 +215,28 @@ std::uint32_t transfer_mcasp_word(lead_a1::Mcasp &device, std::uint32_t input, b
   return *transmit;
 }
 
+void check_frame_publication(lead_a1::Mcasp &device, unsigned frame, bool word_events) {
+  if (!word_events) { return; }
+  constexpr unsigned frame_slots = 12;
+  constexpr unsigned active_slots = 8;
+  constexpr unsigned frame_count = 4;
+  if (frame == 0) {
+    constexpr lead_a1::MemoryAccess rx_interrupts{.address = 0x7c, .size = word_bytes};
+    constexpr std::uint32_t frame_irq = 1U << 7;
+    device.write(rx_interrupts, frame_irq);
+    require(!device.interrupt_pending() && device.private_tdm_words() == 0,
+            "Frame-start IRQ must bound the ARM before the first word");
+    device.write(rx_interrupts, 0);
+  }
+  if (frame == 1) {
+    require(device.private_tdm_words() == frame_slots, "Buffered frame should stay private");
+  }
+  if (frame == frame_count - 1) {
+    require(device.private_tdm_words() == active_slots - 2,
+            "Upcoming frame must stop before the TX refill reaches its DMA threshold");
+  }
+}
+
 void check_mcasp_tdm_dma(bool word_events) {
   lead_a1::Mcasp device;
   lead_a1::Edma edma;
@@ -243,6 +265,7 @@ void check_mcasp_tdm_dma(bool word_events) {
   constexpr unsigned int frame_count = 4;
   std::array<std::uint32_t, dma_frame_words> expected{};
   for (unsigned int frame = 0; frame < frame_count; ++frame) {
+    check_frame_publication(device, frame, word_events);
     for (unsigned int slot = 0; slot < frame_slots; ++slot) {
       const auto word = input_pattern ^ (frame << 24) ^ (slot << 8);
       const auto observed = word_events ? transfer_mcasp_word(device, word, slot == 0)
