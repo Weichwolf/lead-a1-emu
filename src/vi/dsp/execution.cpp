@@ -8,7 +8,6 @@
 #include "vi/dsp/peripherals/sharc_spi.hpp"
 
 #include <cstdint>
-#include <exception>
 #include <limits>
 #include <optional>
 #include <sharc/core.hpp>
@@ -201,12 +200,10 @@ void SharcExecution::execute_effect(Effect &effect) {
   const auto outputs = core.flag_outputs();
   effect.ready = (outputs & (flag1_output | flag1_high)) == (flag1_output | flag1_high);
   const bool booting = !startup_.started();
-  auto cycles = effect.deadline_distance;
-  if (cycles > 1) {
-    try {
-      if (spi_.state().interrupt_pending || spi_.dma_word_request()) { cycles = 1; }
-    } catch (const std::exception &) { cycles = 1; }
-  }
+  // The caller already bounds native execution at the boot DMA grant or
+  // the next application transfer. An asserted SPI interrupt still needs
+  // publication before the following issue.
+  const auto cycles = spi_.state().interrupt_pending ? 1U : effect.deadline_distance;
   auto delivery = SharcStartup::ReadDelivery::deferred;
   if (cadence_ && effect.inputs_published && !spi_.state().interrupt_pending) {
     delivery = startup_.advance_held_read(core, effect.transport);
