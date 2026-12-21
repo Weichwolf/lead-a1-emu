@@ -52,6 +52,7 @@ target_link_libraries(lead_a1_board PUBLIC armv5::core sharc::core lead_a1_quali
 
 add_library(lead_a1_vm STATIC
   src/host/arm_native.cpp
+  src/host/arm_register_slots.cpp
   src/host/eeprom_file.cpp
   src/host/native_object_cache.cpp
   src/host/sharc_native.cpp

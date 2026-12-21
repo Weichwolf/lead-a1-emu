@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "host/arm_native.hpp"
 
+#include "host/arm_register_slots.hpp"
 #include "host/compiler_heap.hpp"
 #include "host/native_object_cache.hpp"
 #include "host/native_object_key.hpp"
@@ -94,9 +95,6 @@ private:
     const auto &cache = detail::native_object_cache(detail::NativeObjectCore::armv5);
     if (!cache.enabled()) { return false; }
     auto object = cache.load(self.key(name));
-    if (!object && self.large_darwin_compiler_) {
-      object = cache.load(self.key(name, "arm-exact-bounded-less-1mib-fastisel-darwin-v1"));
-    }
     if (!object) { return false; }
     const auto transaction = self.jit_->getMainJITDylib().createResourceTracker();
     if (auto error = self.jit_->addObjectFile(transaction, std::move(object))) {
@@ -127,7 +125,7 @@ private:
 
   [[nodiscard]] detail::NativeObjectCache::Key key(std::string_view name) {
     return key(name,
-               large_darwin_compiler_ ? "arm-exact-bounded-less-fastisel-darwin-v2"
+               large_darwin_compiler_ ? "arm-exact-register-slots-darwin-v3"
                                       : "arm-exact-bounded-less-1mib-v1");
   }
 
@@ -140,7 +138,7 @@ private:
     module->setTargetTriple(jit_->getTargetTriple().str());
     // Exact mode reports guest faults in the core. No native fault map is needed.
     llvm::StripDebugInfo(*module);
-    const auto *entry = module->getFunction(name);
+    auto *entry = module->getFunction(name);
     if (entry == nullptr || entry->isDeclaration() || !entry->hasPrefixData()) {
       throw std::runtime_error("Missing native ARM entry or prefix: " + std::string(name));
     }
@@ -149,6 +147,7 @@ private:
     // On Darwin, dense control flow can dominate allocation even in small bitcode units.
     if (large_darwin_compiler_ &&
         (bitcode.size() > maximum_optimized_bitcode || entry->size() >= large_block_count)) {
+      detail::compact_arm_registers(*entry);
       return unwrap((*large_darwin_compiler_)(*module));
     }
     if (bitcode.size() <= maximum_optimized_bitcode) {
