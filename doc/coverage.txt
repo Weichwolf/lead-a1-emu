@@ -87,6 +87,10 @@ Each item records the current evidence and the remaining acceptance work.
    They match 2,426 and 2,417 nonzero DAC stereo frames at the host output.
    They report 13,143 and 13,444 underfilled periods. The JACK engine logs
    contain two and one xrun entries, respectively.
+   Linux LLVM 19 Release with ARMv5 c0095aa and SHARC d0dabc4 repeats
+   the complete four-note UART1, stamped DAC and ordered device trace
+   reference from the original ARM0 entry. A fresh chord/pedal replay
+   matches all 12,288 stamped frames and 2,335,556 ordered device effects.
    CoreAudio checks cover stereo order, bounded prefill, variable callback
    sizes, wraparound and underrun recovery. The device smoke test covers
    the MacBook Neo stereo output. The matched workload matrix provides
