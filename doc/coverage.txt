@@ -290,6 +290,13 @@ Each item records the current evidence and the remaining acceptance work.
    matches with no native builds. Two fresh standard JACK runs deliver
    2,516 and 2,440 nonzero stereo frames bit-exact to the firmware DAC.
    Both processes read nine MIDI bytes and report underfilled periods.
+   SHARC 876bdde adds further Classic and VISA pipeline-address stores.
+   Linux cold and warm replays from ARM0 match the earlier readiness,
+   27 MIDI bytes, 8,192 stamped DAC frames at 48 kHz and all 1,772,678
+   ordered board effects. The cold run built 2,087 SHARC objects and
+   the warm run reused all native objects. Two fresh normal headless
+   JACK launches delivered 2,464 and 2,508 nonzero frames matching
+   their DAC captures, with nine MIDI bytes each and output underfills.
    CoreAudio checks cover stereo order, bounded prefill, variable callback
    sizes, wraparound and underrun recovery. The device smoke test covers
    the MacBook Neo stereo output. The matched workload matrix provides
