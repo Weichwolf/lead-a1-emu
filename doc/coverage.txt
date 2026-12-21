@@ -37,6 +37,9 @@ Each item records the current evidence and the remaining acceptance work.
    that an out-of-range native load preserves the preceding store and
    the exact fault PC. The SRAM fixture checks packet retirement and
    rollback across the word and instruction views.
+   The local-control continuation fixture exercises a PC below the first
+   SPORT section. The section index checks that bound before computing
+   the offset, including in the ASan/UBSan build.
    The ARM register test checks both predicate
    outcomes, a deadline after TST, reentry and a back edge across a
    1,801-block LLVM function on Apple Silicon. The owner samples DAI and
@@ -96,6 +99,10 @@ Each item records the current evidence and the remaining acceptance work.
    six Note-offs and two sustain messages, and captures 12,288 DAC frames.
    The Store and Read paths exercise original program SysEx. Isolated
    original USB requests exercise OS and TP descriptor replies.
+   A captured Slot Enable and Note-on replay reaches both DSPs and the
+   UART listener but fails in DSP0 after all six UART bytes. With the
+   same Note-on arrival, an earlier Slot Enable yields original PCM.
+   This timing-dependent case remains open in #347.
    Qualify host MIDI, DIN, controller and program changes, clock and SysEx.
    Qualify full firmware USB-MIDI and Sound Manager separately.
 
@@ -230,6 +237,11 @@ Each item records the current evidence and the remaining acceptance work.
    original four-note replay from ARM0. Both DSPs are ready at tick
    88,564,249. The 27 UART1 bytes, 8,192 stamped 48 kHz DAC frames and
    1,772,678 ordered device effects match the retained reference.
+   The Linux owner runtime with ARMv5 be05714 and SHARC 4090fa3 matches
+   the same original four-note capture. Rendering records 2,771 SHARC
+   and 36,821 serial dispatches and zero serial pin-edge dispatches.
+   The trace-free stock median on the shared Linux host was 15.9904 s
+   for 0.170667 s of PCM (0.01067x). See #347 for the paired comparison.
    CoreAudio checks cover stereo order, bounded prefill, variable callback
    sizes, wraparound and underrun recovery. The device smoke test covers
    the MacBook Neo stereo output. The matched workload matrix provides
