@@ -120,6 +120,10 @@ within its native loop and checks the new access map before issuing the entry
 instruction. On little-endian hosts, a cached binding requires matching
 transport, section bounds, MODE1 and effective SYSCTL state. The owner
 compares every ISA vector and VISA parcel with live PM before reuse.
+Contiguous VISA spans use the same storage ID as PM and DM. Even parcel
+addresses select the low halfword and odd addresses the high halfword.
+DMA writes are visible when the core validates an image. Early and split
+mappings use packed parcels.
 Each verified image retains its ordered I/O access map.
 The DSP thread handles processor control changes and checks pending
 interrupts before resuming. With stable routes and no queued writes,
@@ -173,10 +177,12 @@ following transmit in one interval. The link checks the buffered values at
 publication and consumes each completed pair once. The next unknown input,
 interrupt or control change bounds local execution.
 
-For eligible slots in a frame, each DSP thread publishes its two
-lanes at launch through a single-writer buffer. The receiving DSP runs
-until the corresponding DMA deadline and consumes the published words in
-order. McASP inputs come from the transmit latch and queued FIFO words.
+Each DSP thread owns a single-writer buffer for its two lanes.
+Within a frame DMA may fill the following slot while the current pair
+is in flight. Once every enabled lane is buffered, the sender publishes
+the immutable pair and checks it at launch. Other pairs publish at launch.
+The receiving DSP runs until the corresponding DMA deadline and consumes
+the published words in order. McASP inputs come from the transmit latch and queued FIFO words.
 An early exit closes the sender's buffer. Its peer can finish the published
 prefix and stops at the first missing word. Both threads retire before the
 VM reuses either buffer. The shared cursor checks each staged pair against
@@ -255,8 +261,10 @@ object builds for ARM and SHARC separately before and after readiness. A
 warm render has zero object builds during the timed render interval.
 On Apple Silicon, large SHARC units use scalar IR cleanup and LLVM's
 Less code generation level for register allocation across guest instructions.
-Cold compilation of these units uses a separate 8 MiB stack for recursive
-loop analysis. The native cache keys include the compiler pipeline.
+Each ARM or SHARC builder can compile two large units concurrently.
+Workers own separate LLVM contexts, target machines and 8 MiB stacks.
+The builder publishes each completed batch to the cache and linker.
+The native cache keys include the compiler pipeline.
 Large ARM units on Apple Silicon use FastISel. Before code generation,
 the host maps dense integer PHI groups to function-local register slots.
 Each branch must supply one value per slot across all successors. Fields

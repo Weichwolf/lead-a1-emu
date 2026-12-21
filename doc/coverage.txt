@@ -20,8 +20,10 @@ Each item records the current evidence and the remaining acceptance work.
    accesses index the bank directly and check the mapped range. VISA fetches
    resolve each contiguous mapping once and check execution rights and
    known bits through the last requested parcel. Each SHARC rechecks live PM
-   and the execution context before reusing a handler binding. ARMv5, PRU and
-   EDMA use the same ARM RAM backing. The serial runtime publishes whole
+   and the execution context before reusing a handler binding. Contiguous
+   VISA spans share initialized PM and DM word banks. The owner fixture
+   verifies rejection of code changed by DMA at an odd VISA address.
+   ARMv5, PRU and EDMA share ARM RAM. The serial runtime publishes whole
    words and DMA effects. The serial pin oracle checks both stereo phases,
    McASP FIFO, ACLKX observations and DMA grants across a 374-clock
    interval containing a TDM receive start. Both owners also complete
@@ -81,7 +83,7 @@ Each item records the current evidence and the remaining acceptance work.
    reply across both transfers. The DSP samples its transmit register
    at launch and receives a full 32-bit word at completion.
    The Mac four-note replay records 387,680 SHARC control dispatches
-   and 55,032 serial dispatches before readiness.
+   and 55,005 serial dispatches before readiness.
    Fresh normal JACK processes reproduce that readiness and Slot A playback.
    Qualify slot routing, synthesis, effects, programs and performances in
    the feature matrix.
@@ -98,7 +100,7 @@ Each item records the current evidence and the remaining acceptance work.
    Firmware readiness and committed PCM frames trigger host service.
    JACK can also signal queued MIDI and endpoint errors. The offline
    replay checks that each service after readiness has fresh PCM.
-   VM 0694123 with ARMv5 f786207 and SHARC 2f538c2 matches the Mac
+   VM f0dd7ef with ARMv5 f786207 and SHARC 2f538c2 matches the Mac
    four-note PCM reference from VM 9444617. The replay contains 8,192
    stamped 48 kHz PCM frames, 27 UART1 bytes and 1,772,678 ordered effects. The
    full event trace matches the reference byte for byte.
@@ -106,16 +108,19 @@ Each item records the current evidence and the remaining acceptance work.
    Trace SHA-256 a96a210107f59f6e7626821610ae66b849521590f40c26e8be703077fdad4e94
    Mac17,5 (A18 Pro, macOS 27.2.1), LLVM 19.1.7 Release. Three trace-free
    runs reused every native object. Median trace-free
-   startup was 10.5234 s. Rendering 0.170667 s took 3.02749, 3.12703 and
-   3.14109 s (median 3.12703 s, 0.054578x) under shared host load.
+   startup was 12.7732 s. Rendering 0.170667 s took 3.3203, 3.40322 and
+   3.48014 s (median 3.40322 s, 0.0501486x) under shared host load.
+   In the same interleaved comparison, 0694123 took 3.41753, 3.38389
+   and 3.34619 s (median 3.38389 s). A separate three-run series
+   at f0dd7ef under concurrent builds had a 4.80827 s median.
    With SHARC objects cached, ARMv5 f786207 built 263 objects before
    readiness in 487.582 s.
-   SHARC 2f538c2 built 2,087 objects before readiness in 1,238.45 s
-   with the ARM cache populated at VM e7284aa. All three warm runs
+   With ARM cached and live VISA views, the serial compiler built
+   2,078 SHARC objects before readiness in 1,319.25 s. All three warm runs
    grouped 142,153 GPIO reads into 1,479 batches. Asynchronous DSP work
    starts at the first whole word available for exchange.
-   The 98,341 SHARC handoffs comprised 2,771 control jobs, 91,462
-   native jobs and 4,108 certified waits. Each DSP services DMA during
+   The 98,258 SHARC handoffs comprised 2,771 control jobs, 91,380
+   native jobs and 4,107 certified waits. Each DSP services DMA during
    its wait and can resume on a frame interrupt inside the same job.
    All native jobs made progress and 1,791 retired one clock. ARM received
    another grant before collection of 20,584 native jobs.
@@ -130,15 +135,18 @@ Each item records the current evidence and the remaining acceptance work.
    calls across both SHARCs. Of these, 70,774 retired zero instructions.
    The owner retains a local control fence in the same native image
    through the next interrupt check. Mapped I/O keeps its own deadline.
-   SHARC owners processed 1,426,849 local DMA events including 188,948
-   TDM transmit starts and 168,210 completions.
+   SHARC owners processed 1,426,947 local DMA events including 188,948
+   TDM transmit starts and 168,311 completions.
    A separate instrumented render retained the IOP deadline
    on 1,209,839 of 1,904,991 continuation decisions in private DMA windows.
    DSP0 carries stereo completion and launch deadlines through successive
-   slots of the same exchange. The ARM services buffered McASP FIFO
+   slots of the same exchange. A filled transmit pair becomes available
+   to the peer at DMA refill. A fixture checks missing lanes, stable values
+   through launch and termination at frame end.
+   The ARM services buffered McASP FIFO
    requests via EDMA when the DSP link has no concurrent word.
-   The DSPs received 132,226 slot inputs directly from the other thread.
-   The scheduler dispatched 42,361 word-service events
+   The DSPs received 132,380 slot inputs directly from the other thread.
+   The scheduler dispatched 42,235 word-service events
    and zero periodic PRU events during rendering. A separate local count
    at SharcStartup::write with a bound audio handler records 62 SRAM
    store callbacks across startup and playback, 34 on DSP0 and 28 on
