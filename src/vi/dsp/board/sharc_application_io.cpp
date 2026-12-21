@@ -264,6 +264,7 @@ std::uint32_t SharcApplicationIo::quiet_application_clocks(std::uint32_t limit) 
 }
 
 bool SharcApplicationIo::routes_settled() const {
+  if (routes_stable_) { return true; }
   if (!serial_dma_ || power_.state().remaining_pclk != 0 || pdap_.state().flush_cclk != 0) {
     return false;
   }
@@ -282,19 +283,23 @@ bool SharcApplicationIo::can_age_with_quiet_serial(std::uint32_t clocks) const {
 
 bool SharcApplicationIo::advance_quiet_application(std::uint32_t clocks) {
   if (clocks == 0) { return true; }
-  if (!can_age_with_quiet_serial(clocks) || !iop_.advance_before_delivery(clocks)) { return false; }
-  // Settled control routes and gates keep their values. SPORT still ages the
-  // two-stage DMA status and applies its disabled-lane state on the first CCLK.
+  if (!routes_stable_ && !can_age_with_quiet_serial(clocks)) { return false; }
+  if (!iop_.advance_before_delivery(clocks)) { return false; }
+  // Only a delivered register write can restart a gate, route or flush.
+  // Apply disabled-lane resets once. DMA can still change status on each word.
   for (auto &sport : sports_) {
     if (sport.clock_enabled()) {
-      sport.advance_cclk(clocks);
+      if (!routes_stable_) { sport.advance_cclk(clocks); }
       sport.advance_half_pclk(clocks);
     }
   }
+  routes_stable_ = true;
   return true;
 }
 
 void SharcApplicationIo::advance(std::uint32_t cycles) {
+  // Posted writes can reach a device here, even after their instruction retired.
+  routes_stable_ = false;
   while (cycles != 0) {
     auto elapsed = cycles;
     if (cycles > 1) {

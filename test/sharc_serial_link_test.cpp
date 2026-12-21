@@ -198,6 +198,27 @@ void configure_links(Transport &source,
   peer.application.start_serial_dma(peer.control, peer.spi, {});
 }
 
+void check_route_delivery() {
+  Transport source;
+  Transport peer;
+  configure_links(source, peer);
+  auto &io = peer.application;
+  constexpr std::uint32_t pin_register = 0x2461;
+  constexpr unsigned low = 126;
+  constexpr unsigned before_delivery = 4;
+  constexpr unsigned route_delay = 6;
+  require(io.advance_quiet_application(1), "Initial stable route rejected");
+  peer.post(pin_register, pin_routes({low, low, low, low}));
+  require(io.advance_quiet_application(before_delivery) && !io.advance_quiet_application(1),
+          "A stable interval crossed the posted register delivery");
+  io.advance(1);
+  require(!io.advance_quiet_application(1), "A delivered route retained the old binding");
+  io.advance(route_delay - 1);
+  require(!io.advance_quiet_application(1), "A route became stable before its deadline");
+  io.advance(1);
+  require(io.advance_quiet_application(1), "The delivered route did not settle");
+}
+
 struct Capture {
   lead_a1::PcmPinReference decoder;
   std::uint64_t events{};
@@ -1589,6 +1610,7 @@ void check_dac_attachment() {
 } // namespace
 
 int main() try {
+  check_route_delivery();
   for (const auto phase : {0U, 2U}) { check_full_serial(phase); }
   check_dac_attachment();
   Transport source;

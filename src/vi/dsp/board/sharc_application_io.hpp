@@ -417,6 +417,7 @@ private:
   // Distance from the shared word cursor to the next unprocessed DMA position.
   std::uint32_t dma_ahead_{};
   bool dma_interrupt_{};
+  bool routes_stable_{};
   SharcMemoryBus::CompletionTrace dma_trace_{};
   DacWordPhase dac_word_phase_{DacWordPhase::detached};
   std::optional<unsigned int> dac_next_boundary_;
