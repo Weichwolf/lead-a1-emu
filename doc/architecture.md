@@ -112,9 +112,11 @@ transport, section bounds, MODE1 and effective SYSCTL state. The owner
 compares every ISA vector and VISA parcel with live PM before reuse.
 The DSP thread handles processor control changes and checks pending
 interrupts before resuming. With stable routes and no queued writes,
-the same thread reads IDP DMA parameters and the SPORT0 A chain pointer
-through the next DMA or peer boundary. A DMA hold defers the response across the whole
-interval. Other timed I/O returns to the scheduler.
+the same thread reads IDP DMA parameters and the SPORT0 A and SPORT2 A
+chain pointers. It latches interrupts at DMA boundaries during a held
+read and defers interrupt entry until the response retires. The SHARC
+executes the frame interrupt vector and binds the next handler section
+within the current interval. Other timed I/O returns to the scheduler.
 
 During a scheduled TDM word ARM can run up to the next McASP publication.
 After MIDI readiness, private ARM code transfers retain the current deadline
