@@ -203,9 +203,39 @@ struct SharcOwnerFixture {
     throw std::runtime_error("A native load escaped its declared SRAM region");
   }
 
-  static void verify_native_sram() {
-    verify_store_before_fault(SharcStartup::Stage::application);
-    verify_store_before_fault(SharcStartup::Stage::loader);
+  static void verify_vector_alias(unsigned transport) {
+    // Each aligned 48-bit vector occupies a full word and the low half
+    // of its neighbour. Both normal words must stay on the checked path.
+    constexpr std::array<std::uint32_t, 2> first_words{0x92054, 0x92066};
+    const auto first = first_words.at(transport);
+    constexpr unsigned count = 5;
+    McuStartupIo board(PllResetCause::power_on);
+    auto &dsp = board.dsp_devices_.at(transport);
+    for (unsigned index = 0; index < count; ++index) {
+      dsp.memory().write({.address = first + index}, index);
+    }
+    auto &startup = dsp.startup();
+    startup.native_banks_ = dsp.memory().initialized_word_banks();
+    sharc::VariantLayout layout{
+        .regions = {{.first = first, .count = count},
+                    {.space = sharc::MemorySpace::program, .first = first, .count = count}},
+        .ordinary_regions = true};
+    startup.add_application_sram(layout, transport);
+    require(layout.regions.size() == 4 && layout.journal_mixed_stores,
+            "The application layout did not split the protected vector");
+    for (const auto &region : layout.regions) {
+      if (region.initialized) {
+        require(region.first == first + 2 && region.count == count - 2 &&
+                    region.byte_offset == 2 * sizeof(std::uint32_t) && !region.write_via_io,
+                "The direct SRAM view included an instruction alias or used the wrong offset");
+      } else {
+        require(region.first == first && region.count == 2,
+                "The checked SRAM view must cover both halves of a prepared vector");
+      }
+    }
+  }
+
+  static void verify_native_sram(bool direct) {
     constexpr std::array native_words{load_indexed, store_indexed | 1, load_indexed | 1, nop};
     constexpr unsigned raw_word_shift = 8;
     McuStartupIo board(PllResetCause::power_on);
@@ -223,10 +253,15 @@ struct SharcOwnerFixture {
     auto pm = layout.regions.back();
     pm.space = sharc::MemorySpace::program;
     layout.regions.push_back(pm);
-    startup.add_application_sram(layout);
+    if (direct) {
+      startup.add_application_sram(layout, 0);
+    } else {
+      startup.add_application_sram(layout);
+    }
     require(layout.regions[1].storage_id == layout.regions[2].storage_id &&
-                layout.regions[1].write_via_io && layout.regions[2].write_via_io,
-            "PM and DM need the same physical bank with journaled writes");
+                layout.regions[1].write_via_io == !direct &&
+                layout.regions[2].write_via_io == !direct && layout.journal_mixed_stores == direct,
+            "PM and DM need the same physical bank and store policy");
     const auto native = sharc::Core::compile(image, {.callbacks = {}, .owner_io_boundaries = true});
     for (std::size_t offset = 0; offset < native_words.size(); ++offset) {
       startup.bind_word(
@@ -242,12 +277,21 @@ struct SharcOwnerFixture {
 
     give_dma_input(dsp.memory());
     const auto result = startup.run_native_until(core, {.transport = 0, .cycles = prefix_clocks});
-    require(result.instructions == prefix_clocks && result.ram_packets == 1 &&
+    require(result.instructions == prefix_clocks && result.ram_packets == (direct ? 0U : 1U) &&
                 startup.native_banks_.front().words[1] == dma_word &&
                 core.registers().pe[0].data[0][0] == (std::uint64_t{dma_word} << raw_word_shift),
             "Native reads did not observe the DMA and the preceding RAM store");
     require(dsp.memory().read({.address = ram + 1}) == dma_word,
             "The committed store was not visible through the physical bank");
+  }
+
+  static void verify_sram_paths() {
+    verify_store_before_fault(SharcStartup::Stage::application);
+    verify_store_before_fault(SharcStartup::Stage::loader);
+    verify_vector_alias(0);
+    verify_vector_alias(1);
+    verify_native_sram(false);
+    verify_native_sram(true);
   }
 
   static void verify_wait_boundaries() {
@@ -590,7 +634,7 @@ struct SharcOwnerFixture {
 int main() try {
   lead_a1::SharcOwnerFixture::verify_shaper_write_guard();
   lead_a1::SharcOwnerFixture::verify_wait_boundaries();
-  lead_a1::SharcOwnerFixture::verify_native_sram();
+  lead_a1::SharcOwnerFixture::verify_sram_paths();
   lead_a1::SharcOwnerFixture::verify_masked_interrupt_window();
   lead_a1::SharcOwnerFixture::verify_sampled_requests_during_owner_window();
   lead_a1::SharcOwnerFixture::verify_installed_wait();

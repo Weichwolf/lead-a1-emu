@@ -46,6 +46,12 @@ void check_write_route() {
   const auto direct_code = program(false);
   const auto owned_code = program(true);
   const auto direct = cache.get(direct_code, {0});
+  auto mixed_code = direct_code;
+  mixed_code.layout.journal_mixed_stores = true;
+  const auto mixed = cache.get(mixed_code, {0});
+  if (mixed.report().identity == direct.report().identity) {
+    throw std::runtime_error("The SHARC cache ignored the mixed packet store policy");
+  }
   const auto owned = cache.get(owned_code, {0});
   const sharc::CompileOptions options{.callbacks = {},
                                       .mode1_contexts = std::vector<std::uint32_t>{0}};

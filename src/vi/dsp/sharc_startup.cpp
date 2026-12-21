@@ -524,6 +524,23 @@ prepared_code_aliases(bool visa, std::optional<unsigned int> transport, bool spo
   return aliases.at(static_cast<std::size_t>(visa));
 }
 
+// Keep a single contiguous direct view per bank and bus. A prepared PM
+// instruction can overlap either half of a normal word. Other ranges use
+// the checked mapping, including data gaps between code sections.
+CodeRange direct_words(const SharcWordBank &bank, unsigned transport) {
+  const auto &code = prepared_code_aliases(false, transport, true);
+  auto first = bank.first;
+  CodeRange longest{.first = first, .end = first};
+  for (auto word = first; word - bank.first < bank.words.size(); ++word) {
+    if (code.overlaps({.address = word, .width = SharcWidth::normal32})) {
+      first = word + 1;
+    } else if (word + 1 - first > longest.end - longest.first) {
+      longest = {.first = first, .end = word + 1};
+    }
+  }
+  return longest;
+}
+
 void check_code_alias(SharcAccess access,
                       bool visa,
                       std::optional<unsigned int> transport,
@@ -553,32 +570,38 @@ void SharcStartup::bind_word(InstructionWord word) {
   }
 }
 
-void SharcStartup::add_application_sram(sharc::VariantLayout &layout) const {
+void SharcStartup::add_application_sram(sharc::VariantLayout &layout,
+                                        std::optional<unsigned> stream) const {
+  layout.journal_mixed_stores = stream.has_value();
   for (std::uint32_t index = 0; index < native_banks_.size(); ++index) {
     const auto &bank = native_banks_[index];
-    const auto count = bank.words.size();
-    const auto end = bank.first + count;
+    const auto [first, end] =
+        stream ? direct_words(bank, *stream)
+               : CodeRange{.first = bank.first,
+                           .end = bank.first + static_cast<std::uint32_t>(bank.words.size())};
+    if (first == end) { continue; }
     for (const auto space : {sharc::MemorySpace::data, sharc::MemorySpace::program}) {
       auto region = std::ranges::find_if(layout.regions, [&](const auto &candidate) {
         return candidate.space == space && candidate.view == sharc::MemoryView::normal_word &&
-               bank.first >= candidate.first && end <= candidate.first + candidate.count;
+               first >= candidate.first && end <= candidate.first + candidate.count;
       });
       if (region == layout.regions.end()) {
         throw std::logic_error("SHARC word bank lacks an application view");
       }
       auto before = *region;
       auto after = before;
-      before.count = bank.first - before.first;
-      after.first = static_cast<std::uint32_t>(end);
+      before.count = first - before.first;
+      after.first = end;
       after.count = region->first + region->count - end;
       *region = {.space = space,
-                 .first = bank.first,
-                 .count = count,
+                 .first = first,
+                 .count = end - first,
                  .storage_id = first_sram_storage + index,
+                 .byte_offset = (first - bank.first) * sizeof(std::uint32_t),
                  .byte_stride = sizeof(std::uint32_t),
                  .writable = bank.writable,
                  .initialized = true,
-                 .write_via_io = bank.writable};
+                 .write_via_io = bank.writable && !stream};
       if (before.count != 0) { layout.regions.push_back(before); }
       if (after.count != 0) { layout.regions.push_back(after); }
     }
@@ -888,7 +911,7 @@ void SharcStartup::prepare_sport_handler(sharc::Core &core,
                              .interrupt_vectors = {},
                              .layout = foreground_layout(code_.size() / bytes_per_word, control_),
                              .owner_boundaries = {}};
-  add_application_sram(variant.layout);
+  add_application_sram(variant.layout, transport);
   application_.add_layout(variant.layout, io_storage);
   std::vector<std::byte> parcels;
   const auto mode = core.state().registers.mode1;

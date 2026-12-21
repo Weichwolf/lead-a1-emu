@@ -90,7 +90,8 @@ private:
                               std::optional<std::uint32_t> sport_entry) const;
   [[nodiscard]] bool restore_sport_handler(sharc::Core &core, SportImageCache::Binding binding);
   void bind_memory(sharc::Core &core, std::span<std::byte> visa = {});
-  void add_application_sram(sharc::VariantLayout &layout) const;
+  void add_application_sram(sharc::VariantLayout &layout,
+                            std::optional<unsigned> stream = {}) const;
   void check_sram_width_change(std::uint32_t sysctl) const;
   [[nodiscard]] std::uint64_t enter_spi_interrupt(sharc::Core &core, unsigned int transport);
   [[nodiscard]] std::uint64_t advance_finalizer_foreground(sharc::Core &core, Window window);
