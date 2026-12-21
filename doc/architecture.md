@@ -100,7 +100,7 @@ reads the words. Within a quiet link interval, each SHARC advances DMA on
 its own SRAM and checks pending interrupts and I/O before continuing. Each
 owner tracks how far its DMA has progressed beyond the shared word cursor.
 The scheduler uses this distance to find the next outstanding transfer or
-SPI interrupt. With tracing enabled, a queue holds up to 32 RAM completions
+SPI interrupt. With tracing enabled, a queue holds up to 128 RAM completions
 per owner in a ring. Owners can append across native intervals until the
 ring fills or an interrupt requires publication. The observer merges both
 streams by timestamp and transport index as the shared cursor advances.
@@ -144,6 +144,16 @@ receiver can cross launch, complete the word before local DMA and stage the
 following transmit in one interval. The link checks the buffered values at
 publication and consumes each completed pair once. The next unknown input,
 interrupt or control change bounds local execution.
+
+For eligible slots in a frame, each DSP thread publishes its two
+lanes at launch through a single-writer buffer. The receiving DSP runs
+until the corresponding DMA deadline and consumes the published words in
+order. McASP inputs come from the transmit latch and queued FIFO words.
+An early exit closes the sender's buffer. Its peer can finish the published
+prefix and stops at the first missing word. Both threads retire before the
+VM reuses either buffer. The shared cursor checks each staged pair against
+the original inputs and publishes the host output at its timestamp.
+
 A resumed transfer uses the sender's staged word before any later refill.
 Each owner can start the first word of the next frame and refill its own
 transmit buffer up to the first receive deadline. The link verifies the
