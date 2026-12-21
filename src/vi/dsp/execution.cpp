@@ -166,6 +166,16 @@ bool SharcExecution::start(Interval interval) {
     if (interval.dma->exchange != nullptr) { interval.dma->exchange->close(interval.transport); }
     interval.dma.reset();
   }
+  // The first exchange can already have both lanes in SRAM-backed
+  // transmit buffers. Publish before submission so the peer can consume
+  // them even when the sender is still computing its preceding interval.
+  if (interval.dma && interval.dma->exchange != nullptr && interval.dma->exchange->size() != 0) {
+    auto &window = *interval.dma;
+    if (window.link.starts_frame || (window.link.completion && !window.link.buffered)) {
+      window.published = application_.following_words(!window.link.starts_frame);
+      if (window.published) { window.exchange->send(interval.transport, *window.published, 0); }
+    }
+  }
   auto &owner = worker();
   auto &work = work_.emplace(Work{.owner = *this, .interval = interval, .admitted = admitted});
   try {

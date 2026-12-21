@@ -770,7 +770,11 @@ void buffered_successor() {
   tx.store(select, first_pair);
   tx.first.advance_sclk(3);
   tx.store(tx_a, left);
+  require(!tx.first.buffered_tdm_slot());
   tx.store(tx_b, right);
+  const auto queued = tx.first.snapshot();
+  require(tx.first.buffered_tdm_slot() == lead_a1::SharcTdmWords{left, right});
+  require(tx.first.snapshot() == queued);
   require(!tx.first.buffered_tdm_slot(true));
   require(tx.first.begin_tdm_slot(true) == lead_a1::SharcTdmWords{left, right});
   require(!tx.first.buffered_tdm_slot(true));
@@ -822,7 +826,7 @@ void tdm_word_transport_matches_reference() {
     const auto expected = selected ? lead_a1::SharcTdmWords{left, right} : lead_a1::SharcTdmWords{};
     require(payload == expected);
     if (slot == last_slot) { require(!tx.first.buffered_tdm_slot(true)); }
-    require(slot == 0 ? !buffered : buffered == expected);
+    require(buffered == expected);
     require(!tx.first.buffered_tdm_slot() && !rx.first.buffered_tdm_slot());
     require(rx.first.begin_tdm_slot(slot == 0) == lead_a1::SharcTdmWords{});
     if (slot == 0) {

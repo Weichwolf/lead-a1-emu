@@ -132,8 +132,8 @@ public:
 
   [[nodiscard]] const SharcTdmWords &launched_words() const;
 
-  [[nodiscard]] std::optional<SharcTdmWords> following_words() const {
-    return sports_[0].buffered_tdm_slot(true);
+  [[nodiscard]] std::optional<SharcTdmWords> following_words(bool after_current = true) const {
+    return sports_[0].buffered_tdm_slot(after_current);
   }
 
   [[nodiscard]] bool transmit_pending() const noexcept { return completed_slot_ || outgoing_; }

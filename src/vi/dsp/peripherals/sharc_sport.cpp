@@ -374,13 +374,16 @@ std::optional<SharcTdmWordMode> SharcSport::tdm32_mode() const {
 }
 
 std::optional<SharcTdmWords> SharcSport::buffered_tdm_slot(bool after_current) const {
-  if (staged_ || current_.word_active != after_current || !current_.frame_active ||
-      current_.pending_frame) {
+  if (staged_ || current_.word_active != after_current ||
+      (after_current && !current_.frame_active) || current_.pending_frame) {
     return {};
   }
   const auto mode = tdm32_mode();
   if (!mode || !mode->transmitting) { return {}; }
-  const auto slot = current_.slot + static_cast<unsigned>(after_current);
+  // A new frame always starts at slot zero. Reading the occupied DMA
+  // buffers here leaves the frame and the transmit interrupt untouched.
+  const auto slot =
+      current_.frame_active ? current_.slot + static_cast<unsigned>(after_current) : 0U;
   if (slot >= mode->slots) { return {}; }
   SharcTdmWords words{};
   constexpr unsigned int register_bits = 32;
