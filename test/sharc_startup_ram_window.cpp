@@ -9,7 +9,6 @@
 #include "vi/dsp/memory/sharc_memory.hpp"
 #include "vi/dsp/memory/sharc_memory_bus.hpp"
 #include "vi/dsp/peripherals/sharc_clock.hpp"
-#include "vi/dsp/peripherals/sharc_spi.hpp"
 #include "vi/dsp/peripherals/sharc_sport.hpp"
 #include "vi/dsp/sharc_startup.hpp"
 #include "vi/mcu/pll_reset_status.hpp"
@@ -694,7 +693,13 @@ struct SharcOwnerFixture {
     constexpr unsigned spi = 2;
     constexpr auto arrival = first_tick + 1;
     auto &receiver = vm.dsp_devices_.front();
-    receiver.spi().select_character_endpoint(receiver.memory(), true);
+    vm.spi_bus_.release_receiver(receiver.spi());
+    constexpr std::uint32_t bank2_direction = 0x38;
+    constexpr unsigned select0 = 11;
+    constexpr std::uint32_t inputs = 0xffff;
+    vm.gpio_.write({.address = bank2_direction, .size = 2}, inputs ^ (1U << select0));
+    vm.spi_bus_.observe_character_selects();
+    require(vm.spi_bus_.routed(0) && !vm.spi_bus_.routed(1), "Incorrect ARM SPI route");
     vm.word_serial_cursor_ = first_tick;
     vm.scheduler_.rearm(spi, arrival);
     queue_midi(vm, io_deadline);

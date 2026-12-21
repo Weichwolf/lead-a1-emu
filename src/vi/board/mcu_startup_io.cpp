@@ -350,11 +350,7 @@ bool McuStartupIo::arm_owns_spi_event() const {
   // Hold and gap belong to the ARM throughout upload and playback.
   if (transfer->stage != SpiStage::shifting) { return true; }
   if (spi_bus_.buffered_character(spi_character_started_)) { return true; }
-  if (sharc_owners_running()) { return false; }
-  return !spi_character_started_ &&
-         std::ranges::none_of(dsp_devices_, [](const SharcExecution &dsp) {
-           return dsp.spi().state().serial.selected;
-         });
+  return !spi_character_started_ && !spi_bus_.has_route();
 }
 
 void McuStartupIo::dispatch_arm_local(std::uint64_t horizon) {
@@ -1076,9 +1072,7 @@ std::uint64_t McuStartupIo::sharc_peer_deadline(std::uint64_t before,
     if (receiver && word_serial_cursor_) {
       // GPIO selects stay fixed through the published ARM interval. Only
       // the selected receiver can observe this SPI character.
-      if (index == spi_event && !dsp_devices_.at(*receiver).spi().state().serial.selected) {
-        continue;
-      }
+      if (index == spi_event && !spi_bus_.routed(*receiver)) { continue; }
       if (index == cs3_event) {
         before = cs3_deadline(cs3_command_, *receiver, *at, before);
         continue;
@@ -1953,6 +1947,26 @@ bool McuStartupIo::null_leaf_bus_cycle(MemoryAccess access, bool writing, std::u
   return true;
 }
 
+namespace {
+bool local_gpio_write(std::uint32_t base,
+                      MemoryAccess access,
+                      std::uint32_t value,
+                      std::optional<std::uint64_t> cursor) {
+  if (!cursor) { return false; }
+  if (access.size != sizeof(std::uint16_t) || access.address < base) { return false; }
+  const auto offset = access.address - base;
+  constexpr std::uint32_t bank2_set = 0x40;
+  constexpr std::uint32_t bank2_clear = 0x44;
+  constexpr std::uint32_t bank3_set = 0x42;
+  constexpr std::uint32_t bank3_clear = 0x46;
+  constexpr std::uint32_t release_outputs = 0x5;
+  // Bank 2 routes the next SPI word. Bank 3 also drives both FLAG0
+  // inputs, which must be published before either DSP can continue.
+  return offset == bank2_set || offset == bank2_clear ||
+         ((offset == bank3_set || offset == bank3_clear) && (value & release_outputs) == 0);
+}
+}
+
 bool McuStartupIo::access(MemoryAccess access, bool writing, std::uint32_t &value) noexcept try {
   if (event_faulted()) { return false; }
   fault_.reset();
@@ -1969,9 +1983,11 @@ bool McuStartupIo::access(MemoryAccess access, bool writing, std::uint32_t &valu
     return access.address >= mapping.base && access.address - mapping.base < mapping.size &&
            access.size <= mapping.size - (access.address - mapping.base);
   });
-  const bool receive = !writing && access.address == spi0_base + Spi::buffer_offset;
+  const bool local_transfer = writing
+                                  ? local_gpio_write(gpio_base, access, value, word_serial_cursor_)
+                                  : access.address == spi0_base + Spi::buffer_offset;
   if (arm_io_deadline_ && device != devices_.end() &&
-      (device->base == panel_base || device->base == aintc_base || receive)) {
+      (device->base == panel_base || device->base == aintc_base || local_transfer)) {
     static_cast<void>(arm_io_issue_cycle(*arm_io_deadline_));
     return access_local(*device, access, writing, value);
   }
@@ -2005,6 +2021,16 @@ bool McuStartupIo::access_local(Device device,
                                 std::uint32_t &value) {
   // SPI completion and controller inputs already bound the ARM interval.
   // Buffered replies, panel selection and AINTC reads retire in program order.
+  if (device.base == gpio_base) {
+    device.yield_after_write = false;
+    const auto accepted = access_device(device, access, writing, value);
+    if (spi_character_started_) {
+      spi_bus_.check_character_selects();
+    } else {
+      spi_bus_.observe_character_selects();
+    }
+    return accepted;
+  }
   if (!writing || device.base != aintc_base) {
     return access_device(device, access, writing, value);
   }
@@ -2060,7 +2086,10 @@ bool McuStartupIo::access_device(const Device &device,
     throw;
   }
   registers.commit_instruction();
-  publish_device_access(device.base, writing);
+  // Local GPIO writes publish only the ARM route in access_local.
+  if (device.base != gpio_base || device.yield_after_write) {
+    publish_device_access(device.base, writing);
+  }
   if (i2c != nullptr) {
     constexpr std::uint32_t interrupt_vector = 0x28;
     acknowledge_i2c(

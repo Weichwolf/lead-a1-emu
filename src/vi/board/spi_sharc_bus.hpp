@@ -39,6 +39,10 @@ public:
   void observe_character_selects();
   void check_character_selects() const;
 
+  [[nodiscard]] bool routed(unsigned receiver) const { return endpoints_.at(receiver).routed; }
+
+  [[nodiscard]] bool has_route() const;
+
   // ARM owns the two character transfers between DSP word publications.
   [[nodiscard]] bool buffered_character(bool completing) const noexcept {
     return word_ && word_->low.has_value() != completing;
@@ -56,10 +60,10 @@ private:
     SharcMemory *memory;
     SpiSharcLink link;
     bool held_in_reset;
+    bool routed{};
   };
 
   [[nodiscard]] const Endpoint *selected_dsp() const;
-  [[nodiscard]] bool selected(const Endpoint &endpoint) const;
 
   struct Word {
     SharcSpi *receiver;

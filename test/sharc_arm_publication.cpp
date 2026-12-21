@@ -19,6 +19,19 @@ namespace lead_a1 {
 struct PairedArmIntervalFixture {
   static auto &receiver_memory(McuStartupIo &board) { return board.dsp_devices_.front().memory(); }
 
+  static void enable_word_route(McuStartupIo &board) {
+    constexpr std::uint32_t bank2_direction = 0x38;
+    constexpr std::uint32_t bank2_set = 0x40;
+    constexpr std::uint32_t select0 = 1U << 11;
+    constexpr std::uint32_t all_inputs = 0xffff;
+    board.gpio_.write({.address = bank2_set, .size = 2}, select0);
+    board.gpio_.write({.address = bank2_direction, .size = 2}, all_inputs ^ select0);
+    board.spi_bus_.release_receiver(board.dsp_devices_.front().spi());
+    board.word_serial_cursor_ = 0;
+  }
+
+  static bool routed(const McuStartupIo &board) { return board.spi_bus_.routed(0); }
+
   static void allow(McuStartupIo &board, std::uint64_t before) {
     // Supply the exclusive cut that the two DSPs would publish.
     board.arm_io_deadline_ = before;
@@ -218,6 +231,42 @@ void check_mcasp_dma_publication() {
           "The second transfer did not fill the FIFO and retire its request");
 }
 
+void check_gpio_write(const armv5::NativeImage &native, Code code, bool release) {
+  constexpr std::uint32_t bank2_clear = 0x01e26044;
+  constexpr std::uint32_t bank3_set = 0x01e26042;
+  constexpr std::uint32_t select0 = 1U << 11;
+  constexpr std::uint64_t instructions = 4;
+  McuStartupIo board(PllResetCause::power_on);
+  const std::array regions{armv5::Memory::Region{
+      .address = entry, .bytes = code, .writable = false, .executable = true}};
+  armv5::Core core({.regions = regions}, board.callbacks());
+  static_cast<void>(core.install(native, 0));
+  core.reset(entry);
+  auto registers = core.registers();
+  registers.r[0] = release ? 1U : select0;
+  registers.r[1] = release ? bank3_set : bank2_clear;
+  core.set_registers(registers);
+  board.bind_core(core);
+  PairedArmIntervalFixture::enable_word_route(board);
+  PairedArmIntervalFixture::allow(board, arm_cut);
+  board.publish_arm_interval(0, instructions);
+  auto &memory = PairedArmIntervalFixture::receiver_memory(board);
+  if (!release) { memory.begin_instruction(); }
+  const auto result = core.run_until(instructions);
+  if (release) {
+    require(!board.fault() && result.execution == armv5::ExecutionState::yielded &&
+                PairedArmIntervalFixture::stopped_at(board, callback_offset),
+            "A release write must publish FLAG0 at the ARM issue time");
+  } else {
+    require(!board.fault() && memory.active() && PairedArmIntervalFixture::routed(board) &&
+                PairedArmIntervalFixture::retains_sharc_grant(board, arm_cut) &&
+                result.execution == armv5::ExecutionState::ready &&
+                core.registers().r[2] == next_value,
+            "An ARM SPI route write interrupted native execution");
+    memory.abort_instruction();
+  }
+}
+
 void check_gpio_input(const armv5::NativeImage &native, Code code, bool known) {
   constexpr std::uint16_t ready_flags = 0x000a;
   constexpr std::uint16_t all_pins = 0xffff;
@@ -337,6 +386,11 @@ int main() try {
   lead_a1::check_interrupt_publication(writer, store, true);
   constexpr std::uint32_t aintc_control = 0xfffee004;
   lead_a1::check_controller_status(native, bytes, {.address = aintc_control, .reset = 0});
+  constexpr std::uint32_t store_halfword = 0xe1c100b0U; // STRH R0, [R1]
+  const auto route = lead_a1::program(store_halfword);
+  const auto router = lead_a1::compile(route);
+  lead_a1::check_gpio_write(router, route, false);
+  lead_a1::check_gpio_write(router, route, true);
   constexpr std::uint32_t load_halfword = 0xe1d100b0U; // LDRH R0, [R1]
   const auto halfword = lead_a1::program(load_halfword);
   const auto halfword_native = lead_a1::compile(halfword);
