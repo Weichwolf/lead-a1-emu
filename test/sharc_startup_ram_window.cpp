@@ -726,6 +726,35 @@ struct SharcOwnerFixture {
             "An SRAM publication changed the other owner or the MIDI effect");
   }
 
+  static void verify_dma_status_delivery() {
+    McuStartupIo vm(PllResetCause::power_on);
+    couple(vm);
+    auto &io = vm.dsp_devices_.front().application();
+    auto &sport = io.sports_.front();
+    auto &lane = sport.dma(SharcSportChannel::b);
+    lane.write({.address = 0, .size = 4}, ram);
+    lane.write({.address = 4, .size = 4}, 1);
+    lane.write({.address = 8, .size = 4}, 1);
+    require(io.advance_quiet_application(32) && io.dma_status_.remaining == 0,
+            "Quiet DMA status did not settle");
+    lane.begin_instruction();
+    lane.configure({.enabled = true});
+    lane.abort_instruction();
+    require(io.dma_status_.remaining == 0, "Aborted configuration scheduled status");
+    lane.begin_instruction();
+    lane.configure({.enabled = true});
+    lane.commit_instruction();
+    constexpr auto active = 1U << 25;
+    require(io.advance_quiet_application(1) && sport.dma_status() == 0 &&
+                io.advance_quiet_application(1) && sport.dma_status() == active,
+            "DMA channel B activation lost its status delay");
+    lane.configure({});
+    require(io.advance_quiet_application(1) && sport.dma_status() == active &&
+                io.advance_quiet_application(32) && sport.dma_status() == 0 &&
+                io.dma_status_.remaining == 0,
+            "DMA stop failed to publish through a long native interval");
+  }
+
   static void verify_private_refill_before_io() {
     McuStartupIo vm(PllResetCause::power_on);
     std::array<sharc::Core, 2> cores;
@@ -864,6 +893,7 @@ int main() try {
   lead_a1::SharcOwnerFixture::verify_command_receivers();
   lead_a1::SharcOwnerFixture::verify_selected_receiver();
   lead_a1::SharcOwnerFixture::verify_owner_publication();
+  lead_a1::SharcOwnerFixture::verify_dma_status_delivery();
   lead_a1::SharcOwnerFixture::verify_private_refill_before_io();
   lead_a1::SharcOwnerFixture::verify_dma_read_window();
   lead_a1::SharcOwnerFixture::verify_interrupt_during_dma_read();

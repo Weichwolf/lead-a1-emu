@@ -80,6 +80,10 @@ SharcApplicationIo::SharcApplicationIo(SharcMemory &memory, SharcSpiPort &spi)
                 {iop_, picr_registers, picr_},
                 {iop_, sport01_registers, sport01_},
                 {iop_, sport23_registers, sport23_}}} {
+  for (auto &sport : sports_) {
+    sport.dma(SharcSportChannel::a).bind_status(dma_status_);
+    sport.dma(SharcSportChannel::b).bind_status(dma_status_);
+  }
   memory.map_io(spi_registers, spi_);
   peripheral_registers_.map_io(spi_registers, spi_);
   for (auto &device : devices_) {
@@ -288,14 +292,16 @@ bool SharcApplicationIo::advance_quiet_application(std::uint32_t clocks) {
   if (clocks == 0) { return true; }
   if (!routes_stable_ && !can_age_with_quiet_serial(clocks)) { return false; }
   if (!iop_.advance_before_delivery(clocks)) { return false; }
-  // Only a delivered register write can restart a gate, route or flush.
-  // Apply disabled-lane resets once. DMA can still change status on each word.
+  // Reopening a gate can expose a status transition held while disabled.
+  if (!routes_stable_) { dma_status_.remaining = SharcSportDma::StatusDelivery::latency; }
+  if (dma_status_.remaining == 0) { return true; }
   for (auto &sport : sports_) {
     if (sport.clock_enabled()) {
       if (!routes_stable_) { sport.advance_cclk(clocks); }
       sport.advance_half_pclk(clocks);
     }
   }
+  dma_status_.remaining -= std::min(dma_status_.remaining, clocks);
   routes_stable_ = true;
   return true;
 }

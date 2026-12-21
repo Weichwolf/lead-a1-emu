@@ -212,11 +212,23 @@ const SharcSportDmaState &SharcSportDma::serial_state() const {
   return current_;
 }
 
+void SharcSportDma::publish(const SharcSportDmaState &next) noexcept {
+  if (status_ != nullptr &&
+      (current_.active != next.active || current_.load.has_value() != next.load.has_value())) {
+    status_->remaining = StatusDelivery::latency;
+  }
+  current_ = next;
+}
+
 void SharcSportDma::configure(SharcSportDmaMode mode) {
   require_clock();
   auto next = working();
   lead_a1::configure(next, mode);
-  working() = next;
+  if (staged_) {
+    *staged_ = next;
+  } else {
+    publish(next);
+  }
 }
 
 bool SharcSportDma::locks_iop_buses() const {
@@ -275,7 +287,7 @@ void SharcSportDma::service(SharcMemoryBus &bus) {
       next.receive_buffer.reset();
     }
   }
-  current_ = next;
+  publish(next);
 }
 
 void SharcSportDma::advance_cclk(std::uint32_t clocks) {
@@ -287,7 +299,7 @@ void SharcSportDma::advance_cclk(std::uint32_t clocks) {
     elapsed = clocks >= chain_clocks - elapsed ? chain_clocks : elapsed + clocks;
     finish_load(next);
   }
-  current_ = next;
+  publish(next);
 }
 
 void SharcSportDma::receive_word(std::uint32_t value) {
@@ -409,7 +421,11 @@ void SharcSportDma::write(MemoryAccess access, std::uint64_t value) {
       break;
     default: throw std::logic_error("Invalid SPORT DMA register index");
   }
-  working() = next;
+  if (staged_) {
+    *staged_ = next;
+  } else {
+    publish(next);
+  }
 }
 
 void SharcSportDma::begin_instruction() {
@@ -418,7 +434,7 @@ void SharcSportDma::begin_instruction() {
 }
 
 void SharcSportDma::commit_instruction() noexcept {
-  if (staged_) { current_ = *staged_; }
+  if (staged_) { publish(*staged_); }
   staged_.reset();
 }
 

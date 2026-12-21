@@ -71,6 +71,16 @@ public:
   [[nodiscard]] SharcSportDmaState snapshot() const;
   // Delivered, already synchronized SPORT control inputs, not raw SPCTL bits.
   void configure(SharcSportDmaMode mode);
+
+  // Shared by the channels of one owner. Only active and descriptor
+  // loading transitions change the delayed status read by firmware.
+  struct StatusDelivery {
+    static constexpr unsigned latency = 2;
+    unsigned remaining{latency};
+  };
+
+  void bind_status(StatusDelivery &delivery) noexcept { status_ = &delivery; }
+
   // A pending descriptor needs both IOP buses once it wins arbitration.
   [[nodiscard]] bool locks_iop_buses() const;
   [[nodiscard]] std::optional<SharcMemoryRequest> request() const;
@@ -112,6 +122,8 @@ private:
 
   [[nodiscard]] const SharcSportDmaState &working() const { return staged_ ? *staged_ : current_; }
 
+  void publish(const SharcSportDmaState &next) noexcept;
+  StatusDelivery *status_{};
   SharcPower &power_;
   SharcMemory &memory_;
   SharcClockGate gate_;

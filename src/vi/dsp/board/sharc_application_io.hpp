@@ -384,6 +384,7 @@ private:
   SharcPicr picr_;
   static constexpr unsigned int sport_count = 4;
   static constexpr unsigned int dac_sport = 2;
+  SharcSportDma::StatusDelivery dma_status_;
   std::array<SharcSport, sport_count> sports_;
   SharcSportPair sport01_{sports_[0], sports_[1]};
   SharcSportPair sport23_{sports_[2], sports_[3]};
