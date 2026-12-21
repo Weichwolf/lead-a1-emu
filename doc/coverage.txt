@@ -84,7 +84,7 @@ Each item records the current evidence and the remaining acceptance work.
    Qualify full firmware USB-MIDI and Sound Manager separately.
 
 5. Audio and performance — partial
-   VM ce810e1 with ARMv5 c0095aa and SHARC 7617072 matches the Mac
+   VM 8397240 with ARMv5 c0095aa and SHARC 7617072 matches the Mac
    four-note PCM reference from VM 9444617. The replay contains 8,192
    stamped 48 kHz PCM frames, 27 UART1 bytes and 1,772,678 ordered effects. The
    full event trace matches the reference byte for byte.
@@ -92,10 +92,11 @@ Each item records the current evidence and the remaining acceptance work.
    Trace SHA-256 a96a210107f59f6e7626821610ae66b849521590f40c26e8be703077fdad4e94
    Mac17,5 (A18 Pro, macOS 27.2.1), LLVM 19.1.7 Release. Three trace-free
    runs reused every native object. Median trace-free
-   startup was 16.5014 s. Rendering 0.170667 s took 3.83118, 3.9456 and
-   3.96528 s (median 3.9456 s, 0.0432549x) under shared host load.
-   The traced run built 2,087 objects before readiness in 1,232.53 s
-   with the ARM cache populated. All four runs grouped 134,025 GPIO reads
+   startup was 16.225 s. Rendering 0.170667 s took 3.742, 3.76288 and
+   3.90455 s (median 3.76288 s, 0.0453554x) under shared host load.
+   SHARC 7617072 built 2,087 objects before readiness in 1,232.53 s
+   with the ARM cache populated at VM ce810e1. All four warm runs
+   grouped 134,025 GPIO reads
    into 2,982 batches. The 156,847 SHARC handoffs comprised 4,564 control
    jobs and 152,283 native jobs.
    All native jobs made progress and 7,589 retired one clock. ARM received

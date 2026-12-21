@@ -143,6 +143,11 @@ An uncontended DMA word stays with its SHARC until the first eligible
 SRAM access. The owner retains a queued request across intervening stops.
 The SRAM access commits before the receiver raises its interrupt.
 
+Each SHARC retains settled routing and gate state across private DMA
+events. The first interval applies disabled-lane resets. Posted I/O
+delivery ends the interval and triggers a new check. DMA status follows
+each word through both stages before a register read can observe it.
+
 The TDM schedule projects transmit starts and word completions from the
 configured timing and routes. Inside an active frame each SHARC can load
 its outgoing words and continue local DMA after the transmit start. At the
