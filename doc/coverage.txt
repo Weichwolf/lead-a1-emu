@@ -101,27 +101,32 @@ Each item records the current evidence and the remaining acceptance work.
    Firmware readiness and committed PCM frames trigger host service.
    JACK can also signal queued MIDI and endpoint errors. The offline
    replay checks that each service after readiness has fresh PCM.
-   VM e93d407 with ARMv5 f786207 and SHARC 2f538c2 matches the Mac
+   VM 153e1d2 with ARMv5 f786207 and SHARC 2f538c2 matches the Mac
    four-note PCM reference from VM 9444617. The replay contains 8,192
    stamped 48 kHz PCM frames, 27 UART1 bytes and 1,772,678 ordered effects. The
    full event trace matches the reference byte for byte.
    PCM SHA-256 5c926f100c046b2adde018f26138de6b65a374b160f467b904e3acf6e72ca896
    Trace SHA-256 a96a210107f59f6e7626821610ae66b849521590f40c26e8be703077fdad4e94
    Mac17,5 (A18 Pro, macOS 27.2.1), LLVM 19.1.7 Release. Three trace-free
-   runs at e93d407 reused every native object. Median trace-free
-   startup was 26.5754 s. Rendering 0.170667 s took 8.95063, 7.96569 and
-   7.40044 s (median 7.96569 s, 0.0214252x) under shared host load.
-   Process medians were 0.174870 frames per million host instructions
-   and 334.691 frames per billion host cycles. Median ARM collection
-   time was 48.16% of rendering. Median elapsed durations per column
+   runs at 153e1d2 reused every native object. Median trace-free
+   startup was 21.2575 s. Rendering 0.170667 s took 8.41076, 4.83355 and
+   3.16688 s (median 4.83355 s, 0.0353088x) under shared host load.
+   Process medians were 0.180416 frames per million host instructions
+   and 519.094 frames per billion host cycles. Median ARM collection
+   time was 48.82% of rendering. Median elapsed durations per column
    overlap across threads. See architecture.md for measurement boundaries.
    Worker    ARM collection (ms)    Peer wait (ms)    Idle (ms)
-   DSP0               3236.913           184.651     4640.109
-   DSP1                585.668           131.000     4647.781
-   Live VISA spans use a contiguous comparison before image reuse.
-   Alternating three warm runs each (AB BA AB) gave median process
-   instruction counts per frame of 6,172,106 at a699bd2 and
-   5,716,407 at 61eca05. Both produced identical stamped PCM.
+   DSP0               1975.575           272.336     2702.896
+   DSP1                571.972           159.926     2400.309
+   Alternating warm replays (AB BA AB) compared e93d407 with direct
+   macOS waits on the peer word count at 153e1d2. All six matched the
+   stamped PCM. Median process instructions per frame fell from 5,851,876
+   to 5,542,744. Median combined peer waits fell from 22,852 to 13,048
+   and summed duration from 498.498 to 432.262 ms. Median render time
+   was 4.79826 s and 4.83355 s respectively under shared host load.
+   An instrumented PCM-matched replay counted 152,586 ARM variant
+   transfers across 51,470,833 guest instructions. The five busiest
+   bidirectional pairs accounted for 59,689 transfers.
    With SHARC objects cached, ARMv5 f786207 built 263 objects before
    readiness in 487.582 s.
    With ARM cached and live VISA views, the serial compiler built
