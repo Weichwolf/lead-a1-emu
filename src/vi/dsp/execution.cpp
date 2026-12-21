@@ -275,7 +275,9 @@ bool SharcExecution::transfer_word(Work &work, SharcApplicationIo::LocalEvent &e
     window.link = {.limit = window.received < exchange->size()
                                 ? exchange->step(window.received).complete
                                 : exchange->limit(),
-                   .following_transmit = step->next_launch};
+                   .following_transmit = step->next_launch,
+                   .stereo_completion = window.link.stereo_completion,
+                   .stereo_start = window.link.stereo_start};
   }
   application_.process_local_dma(event, owner);
   if (step != nullptr && event.kind == Kind::transmit && offset == step->launch) {

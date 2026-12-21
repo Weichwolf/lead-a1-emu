@@ -472,22 +472,20 @@ SharcApplicationIo::owner_spans(const SharcApplicationIo &peer,
   OwnerSpans spans{tdm_span(peer, external, stereo), tdm_span(peer, external, stable)};
   extend_buffered_slot(spans.front(), peer, stereo, {});
   if (host_word) { extend_buffered_slot(spans.back(), *this, stable, host_word); }
+  // DSP0 owns the current stereo completion and the following launch.
+  // They may fall in different slots of the same direct exchange.
+  auto through = spans.front().limit;
+  if (exchange != nullptr && !completed_slot_ && !peer.completed_slot_ &&
+      !(incoming_ && (outgoing_ || peer.outgoing_)) &&
+      (paired_tdm_frame_ || (!outgoing_ && !peer.outgoing_))) {
+    plan_exchange(*exchange, spans, external, stereo);
+    if (exchange->size() != 0) { through = exchange->limit(); }
+  }
   if (dac_half_plan_ && !completed_stereo_) {
     const auto offset = dac_half_plan_->boundary.complete - dac_half_plan_->clock;
-    if (offset < spans.front().limit) { spans.front().stereo_completion = offset; }
+    if (offset < through) { spans.front().stereo_completion = offset; }
   }
-  if (half < spans.front().limit) { spans.front().stereo_start = half; }
-  if (exchange != nullptr && !completed_slot_ && !peer.completed_slot_ &&
-      !(incoming_ && (outgoing_ || peer.outgoing_))) {
-    auto stop = stereo;
-    if (!spans.front().stereo_start) { stop = std::min(stop, half); }
-    if (dac_half_plan_ && !completed_stereo_ && !spans.front().stereo_completion) {
-      stop = std::min(stop, dac_half_plan_->boundary.complete - dac_half_plan_->clock);
-    }
-    if (paired_tdm_frame_ || (!outgoing_ && !peer.outgoing_)) {
-      plan_exchange(*exchange, spans, external, stop);
-    }
-  }
+  if (half < through) { spans.front().stereo_start = half; }
   return spans;
 }
 

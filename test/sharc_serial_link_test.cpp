@@ -5,6 +5,7 @@
 #include "vi/board/pcm_output.hpp"
 #include "vi/dsp/board/sharc_application_io.hpp"
 #include "vi/dsp/board/sharc_source_clock.hpp"
+#include "vi/dsp/board/sharc_word_exchange.hpp"
 #include "vi/dsp/memory/sharc_memory.hpp"
 #include "vi/dsp/memory/sharc_memory_bus.hpp"
 #include "vi/dsp/peripherals/sharc_boot.hpp"
@@ -1295,6 +1296,7 @@ struct FullSerialResult {
   std::array<unsigned, 2> following_launches{};
   unsigned private_stereo_words{};
   unsigned stereo_starts{};
+  bool stereo_inside_exchange{};
   std::array<unsigned, 2> frame_starts{};
   unsigned resumed_slots{};
   bool independent_stereo_deadline{};
@@ -1348,6 +1350,22 @@ void stage_buffered(Transport &first,
   const auto project = [&] {
     return first.application.owner_spans(peer.application, host, limit, mcasp.buffered_tdm_word());
   };
+  if (!result.stereo_inside_exchange) {
+    auto buffered = host;
+    buffered.buffered_host = [](const void *context, unsigned ahead) {
+      return static_cast<const FullSerialEndpoints *>(context)->host.mcasp.buffered_tdm_word(ahead);
+    };
+    lead_a1::SharcWordExchange exchange;
+    const auto plan = first.application.owner_spans(
+        peer.application, buffered, limit, mcasp.buffered_tdm_word(), &exchange);
+    const auto later = [&](std::optional<std::uint32_t> deadline) {
+      return deadline && *deadline >= plan.front().limit && *deadline < exchange.limit();
+    };
+    result.stereo_inside_exchange =
+        later(plan.front().stereo_completion) || later(plan.front().stereo_start);
+    require(!plan.back().stereo_start && !plan.back().stereo_completion,
+            "The peer cannot publish DSP0 stereo data");
+  }
   const auto spans = project();
   for (unsigned int owner = 0; owner < spans.size(); ++owner) {
     auto span = spans[owner];
@@ -1527,6 +1545,7 @@ void check_full_serial(unsigned int dac_phase) {
   const auto wire = replay_full_serial(TdmProbeMode::wire, {}, dac_phase);
   const auto words = replay_full_serial(TdmProbeMode::direct_windows, {}, dac_phase);
   const auto buffered = replay_full_serial(TdmProbeMode::buffered, {}, dac_phase);
+  require(buffered.stereo_inside_exchange, "Direct TDM exchange ended before the stereo event");
   require(buffered.stereo_starts != 0 && buffered.frame_starts[0] != 0 &&
               buffered.frame_starts[1] != 0,
           "Owners must stage both frame launches and the stereo transfer");
