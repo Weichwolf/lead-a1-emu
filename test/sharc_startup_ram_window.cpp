@@ -641,6 +641,13 @@ struct SharcOwnerFixture {
     require(masked.instructions == window.cycles && core.interrupt_latched(dai_interrupt_source),
             "The native owner missed sampling the pending DAI request");
     core.restore(initial);
+    auto resumed = window;
+    resumed.native_resume = startup.can_resume_native(core, window.transport);
+    require(resumed.native_resume, "A masked DAI request prevented native resumption");
+    const auto continued = startup.execute_private_interval(core, resumed);
+    require(continued.instructions == window.cycles && core.interrupt_latched(dai_interrupt_source),
+            "Native resumption missed the masked DAI request");
+    core.restore(initial);
 
     registers.mode1 |= interrupt_enable;
     registers.imask |= dai_mask;

@@ -376,9 +376,10 @@ void SharcExecution::execute_interval(Work &work) {
   const auto flags = core.flag_outputs();
   PendingDma pending;
   bool control_pending{};
+  bool native_resume{};
   auto deadline = elapsed + interval.clocks;
   while (interval.clocks != 0) {
-    if (owner.application_.waiting_read_at(core.state().registers.pc) &&
+    if (!native_resume && owner.application_.waiting_read_at(core.state().registers.pc) &&
         !owner.application_.local_dma_read(core.state().registers.pc)) {
       owner.startup_.age_application_foreground(interval.clocks);
       elapsed += interval.clocks;
@@ -388,7 +389,8 @@ void SharcExecution::execute_interval(Work &work) {
         owner.startup_.execute_private_interval(core,
                                                 {.transport = interval.transport,
                                                  .cycles = interval.clocks,
-                                                 .control_pending = control_pending});
+                                                 .control_pending = control_pending,
+                                                 .native_resume = native_resume});
     control_pending = progress.control_pending;
     // Progress by the other DSP cannot clear this owner boundary.
     owner.needs_effect_ = progress.needs_effect;
@@ -405,8 +407,9 @@ void SharcExecution::execute_interval(Work &work) {
     // DMA can assert a request at this boundary. A native SRAM packet
     // preserves posted I/O timing, while a device access requires a new
     // admission even if the core returns to the same PC.
-    if (progress.preserves_dma_schedule && elapsed < work.admitted &&
-        owner.startup_.can_resume_native(core, interval.transport)) {
+    native_resume = progress.preserves_dma_schedule && elapsed < work.admitted &&
+                    owner.startup_.can_resume_native(core, interval.transport);
+    if (native_resume) {
       interval.clocks = std::min(remaining, static_cast<std::uint32_t>(work.admitted - elapsed));
       continue;
     }

@@ -36,6 +36,8 @@ public:
     std::uint64_t cycles;
     bool delivered_read_response{};
     bool control_pending{};
+    // Valid only immediately after can_resume_native on this owner.
+    bool native_resume{};
   };
 
   enum class ReadDelivery : std::uint8_t { deferred, waiting, ready };
@@ -63,6 +65,7 @@ public:
 private:
   friend struct SharcOwnerFixture;
 
+  [[nodiscard]] ApplicationProgress execute_native(sharc::Core &core, Window grant, bool installed);
   [[nodiscard]] bool section_transfer(std::uint32_t pc, unsigned transport) const;
   [[nodiscard]] bool stable_application_io() const;
   [[nodiscard]] bool

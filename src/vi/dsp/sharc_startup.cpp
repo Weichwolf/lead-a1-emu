@@ -1242,7 +1242,9 @@ void latch_application_requests(sharc::Core &core,
 SharcStartup::ApplicationProgress SharcStartup::execute_private_interval(sharc::Core &core,
                                                                          Window grant) {
   const auto pc = core.state().registers.pc;
-  if (application_.local_dma_read(pc)) {
+  // DMA resumption already checked the pending read, PC and interrupt mask.
+  // A masked request still needs to be latched at native entry.
+  if (!grant.native_resume && application_.local_dma_read(pc)) {
     if (!application_.instruction_pending()) {
       return {.clocks = static_cast<std::uint32_t>(advance(core, grant))};
     }
@@ -1262,14 +1264,19 @@ SharcStartup::ApplicationProgress SharcStartup::execute_private_interval(sharc::
             .instructions =
                 static_cast<std::uint32_t>(core.state().progress.instructions - issued)};
   }
-  const bool check_interrupt = application_.sport_frame_pending(grant.transport) &&
+  const bool check_interrupt = !grant.native_resume &&
+                               application_.sport_frame_pending(grant.transport) &&
                                !interrupt_window_clear(core, grant.transport, true);
   // The vector transfer uses the owner's installed image and SRAM. Its
   // successor rebinds the handler inside this same publication interval.
   const bool vector_entry = sport_entry_ != 0 && pc == sport_vectors.at(grant.transport).first;
   if (!grant.control_pending && !vector_entry && !check_interrupt &&
       !section_transfer(pc, grant.transport)) {
-    auto progress = run_native_until(core, grant);
+    // The section check above keeps this PC in the installed application.
+    // The foreground and startup entries have separate image transitions.
+    const bool installed =
+        sport_entry_ != 0 && stage_ == Stage::application && pc != visa_application_foreground;
+    auto progress = execute_native(core, grant, installed);
     if (progress.clocks != 0) {
       age_application_foreground(progress.clocks);
       // A processor control fence requires a fresh interrupt and I/O check
@@ -1301,15 +1308,19 @@ SharcStartup::ApplicationProgress SharcStartup::execute_private_interval(sharc::
           .instructions = static_cast<std::uint32_t>(core.state().progress.instructions - issued)};
 }
 
-SharcStartup::ApplicationProgress SharcStartup::run_native_until(sharc::Core &core,
-                                                                 Window grant) try {
+SharcStartup::ApplicationProgress SharcStartup::run_native_until(sharc::Core &core, Window grant) {
+  return execute_native(core, grant, false);
+}
+
+SharcStartup::ApplicationProgress
+SharcStartup::execute_native(sharc::Core &core, Window grant, bool installed) try {
   const auto start = core.state().progress.base_cycles;
   const auto clocks = grant.cycles;
   if (clocks == 0 || clocks > std::numeric_limits<std::uint32_t>::max() ||
       clocks > std::numeric_limits<std::uint64_t>::max() - start) {
     return {};
   }
-  prepare_at_pc(core, grant.transport);
+  if (!installed) { prepare_at_pc(core, grant.transport); }
   latch_application_requests(core, application_, grant.transport);
   device_fault_ = {};
   RamPacket packet{.core = core, .packet = {}};
