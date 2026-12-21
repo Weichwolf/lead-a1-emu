@@ -91,7 +91,9 @@ effects with their timestamps. Each SHARC execution owner publishes its
 private progress separately. A single atomic word coordinates ownership
 and waiter registration. A publication wakes a registered waiter. On macOS
 14.4 and later the thread waits directly on the ownership word. An acquire
-load checks the published state after each wake.
+load checks the published state after each wake. Each direction of the
+SHARC word exchange registers its reader against the published word count.
+A send or close wakes that reader only if it registered before publication.
 
 A certified wait keeps its branch phase across private DMA completions
 and ends at an interrupt or externally visible deadline.
