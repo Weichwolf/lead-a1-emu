@@ -72,7 +72,10 @@ public:
   [[nodiscard]] std::uint64_t execute(SharcMemoryMaster master);
 
 private:
+  friend class SharcDmaFabric;
   friend class SharcFetch;
+  // The DMA fabric has already checked this bus in its quiet-prefix admission.
+  void advance_admitted_idle(std::uint64_t clocks, bool hold_io1) noexcept;
   SharcMemory &memory_;
   SharcMemoryBusState state_;
   CompletionTrace trace_;
