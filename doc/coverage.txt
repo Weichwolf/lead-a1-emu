@@ -59,6 +59,12 @@ Each item records the current evidence and the remaining acceptance work.
    Full-width VISA counted loops can group turns after checking each
    operand's range against the PM and DM banks. Core tests cover shared
    word ordering, circular wrap, descending transfers and callback exits.
+   A private native continuation carries the DAI and SPORT requests
+   sampled during admission to the next IRQ latch. A device access or
+   changed DMA schedule requires a fresh admission. The owner fixture
+   checks that masked requests are latched and eligible ones stop the
+   interval. The original ARM0 replay matches all 1,772,678 ordered
+   effects on the existing SHARC pin.
    SHARC validates static memory layouts at preparation and artifact load.
    Every install binds live RAM in the owner table and checks storage
    aliases, extents and instruction words.
@@ -429,6 +435,12 @@ Each item records the current evidence and the remaining acceptance work.
    They recorded 521 and 548 underfilled periods and one and two JACK
    engine xruns, respectively. An earlier attempt encountered the known
    phase-dependent DSP0 data-memory access fault during the note.
+   With sampled interrupts carried across private owner continuations,
+   another original ARM0 replay matches the 27 MIDI bytes and 8,192
+   stamped DAC frames. Two normal JACK processes each consumed nine
+   host MIDI bytes and delivered 2,484 and 2,536 bit-exact nonzero stereo
+   frames. They recorded 870 and 824 underfilled periods and two and one
+   JACK engine xruns, respectively.
    CoreAudio checks cover stereo order, bounded prefill, variable callback
    sizes, wraparound and underrun recovery. The device smoke test covers
    the MacBook Neo stereo output. The matched workload matrix provides
