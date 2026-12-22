@@ -441,6 +441,19 @@ Each item records the current evidence and the remaining acceptance work.
    host MIDI bytes and delivered 2,484 and 2,536 bit-exact nonzero stereo
    frames. They recorded 870 and 824 underfilled periods and two and one
    JACK engine xruns, respectively.
+   SHARC 8ba2a7b adds predicated preindexed internal DM loads to MODE2
+   and a combined LOOP and PC pop for a sole active long counted loop.
+   With this pin, original ARM0 startup from an empty SHARC cache and a
+   fresh VM restart both reach readiness at tick 88,564,249. The runs
+   match 27 UART1 bytes, 8,192 stamped 48 kHz DAC frames and 1,772,678
+   ordered device effects. Cold startup builds 2,087 SHARC native objects.
+   The restart reuses all of them, and neither render builds any. Both
+   runs record zero serial pin-edge dispatches and a longest paired
+   native grant of 4,527 CCLK. The normal headless JACK launch and its
+   fresh-process restart each consume nine host MIDI bytes and match
+   2,732 and 2,773 nonzero stereo DAC frames, respectively. JACK records
+   one engine xrun in each process. The application reports 344 and 320
+   underfilled periods.
    CoreAudio checks cover stereo order, bounded prefill, variable callback
    sizes, wraparound and underrun recovery. The device smoke test covers
    the MacBook Neo stereo output. The matched workload matrix provides
