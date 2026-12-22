@@ -196,22 +196,26 @@ void check_cs3_issue_order() {
   constexpr auto before = cs3_at + word_clocks;
   constexpr std::uint32_t word = 0x12345678;
   constexpr std::array midi{std::uint8_t{0x90}};
-  McuStartupIo board(PllResetCause::power_on);
-  PairedArmIntervalFixture::enable_word_route(board);
-  const auto io = board.callbacks();
-  require(io.write(io.owner, second_port, word_bytes, word), "CS3 fixture write failed");
-  board.arm_boundary(arm_boundary);
-  require(board.cs3_write_completion() == cs3_at &&
-              PairedArmIntervalFixture::peer_deadline(board, before) == cs3_at &&
-              PairedArmIntervalFixture::peer_deadline(board, before, 0) == before &&
-              PairedArmIntervalFixture::peer_deadline(board, before, 1) == cs3_at + 1,
-          "The addressed SHARC must issue before the same-time CS3 word with paired DMA fenced");
+  for (const auto uart_clocks : {word_clocks, word_clocks - 1}) {
+    McuStartupIo board(PllResetCause::power_on);
+    PairedArmIntervalFixture::enable_word_route(board);
+    const auto io = board.callbacks();
+    require(io.write(io.owner, second_port, word_bytes, word), "CS3 fixture write failed");
+    board.arm_boundary(arm_boundary);
+    require(board.cs3_write_completion() == cs3_at &&
+                PairedArmIntervalFixture::peer_deadline(board, before) == cs3_at &&
+                PairedArmIntervalFixture::peer_deadline(board, before, 0) == before &&
+                PairedArmIntervalFixture::peer_deadline(board, before, 1) == cs3_at + 1,
+            "The addressed SHARC must issue before the same-time CS3 word with paired DMA fenced");
 
-  board.queue_uart1_receive({.start = arm_boundary, .cycles_per_byte = word_clocks}, midi);
-  require(board.next_event_cycle() == cs3_at &&
-              PairedArmIntervalFixture::peer_deadline(board, before, 0) == cs3_at &&
-              PairedArmIntervalFixture::peer_deadline(board, before, 1) == cs3_at,
-          "A CS3 tie must preserve the coincident UART deadline");
+    const auto uart_at = arm_boundary + uart_clocks;
+    board.queue_uart1_receive({.start = arm_boundary, .cycles_per_byte = uart_clocks}, midi);
+    require(board.next_event_cycle() == uart_at &&
+                PairedArmIntervalFixture::peer_deadline(board, before) == uart_at &&
+                PairedArmIntervalFixture::peer_deadline(board, before, 0) == uart_at + 1 &&
+                PairedArmIntervalFixture::peer_deadline(board, before, 1) == uart_at + 1,
+            "UART delivery must fence shared DMA after permitting the concurrent DSP issues");
+  }
 }
 
 void check_mcasp_dma_publication() {
