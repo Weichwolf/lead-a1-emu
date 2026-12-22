@@ -400,6 +400,15 @@ Each item records the current evidence and the remaining acceptance work.
    reused every object. Both runs preserve the original MIDI, PCM and
    board effects. Two normal headless JACK processes each admitted
    nine MIDI bytes and matched 2,681 and 2,700 nonzero stereo frames.
+   SHARC 237e9fb adds Fetch1 projection per installed VISA variant,
+   CADIS retirement from absolute DM loads, combined PC and status stack
+   pushes with cache flush, and fixed subtraction with uncached Classic
+   PM pipeline-address stores. An empty SHARC cache and a fresh restart
+   matched the original four-note MIDI, 48 kHz DAC and ordered effects.
+   A separate selective cold run built the same four O1 objects in 407 s.
+   A fresh restart built zero objects. Two normal headless JACK processes
+   each admitted nine MIDI bytes and matched 2,716 and 2,672 nonzero
+   stereo frames. Both reported underfills and JACK engine xruns.
    CoreAudio checks cover stereo order, bounded prefill, variable callback
    sizes, wraparound and underrun recovery. The device smoke test covers
    the MacBook Neo stereo output. The matched workload matrix provides
