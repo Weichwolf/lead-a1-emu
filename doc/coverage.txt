@@ -303,6 +303,17 @@ Each item records the current evidence and the remaining acceptance work.
    ordered board effects. Two normal headless JACK launches processed
    nine MIDI bytes each and delivered 2,632 and 2,512 nonzero stereo
    frames matching the DAC captures. Both launches had output underfills.
+   With SHARC ec4ce4c, prepared SPORT handlers can retain a native block
+   across multiple private DMA transfers on either SHARC worker. SRAM
+   retirement precedes each DMA word. Interrupts, executable aliases and
+   serial publication deadlines still bound the work. Both ARM0 cold and
+   warm replays matched DSP readiness, 27 MIDI bytes, all 8,192 DAC frames
+   and all 1,772,678 ordered board effects. An initial headless JACK run
+   delivered 2,620 matching nonzero stereo frames and its restart hit the
+   known post-note DSP0 fault. A fresh pair with the same standard MIDI
+   sequence delivered 2,496 and 2,528 matching nonzero frames with nine
+   MIDI bytes each. Output underfills and the timing-dependent fault
+   remain open under #347.
    CoreAudio checks cover stereo order, bounded prefill, variable callback
    sizes, wraparound and underrun recovery. The device smoke test covers
    the MacBook Neo stereo output. The matched workload matrix provides

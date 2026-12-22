@@ -160,6 +160,7 @@ public:
   };
 
   [[nodiscard]] LocalEvent next_local_event(OwnerSpan span) const;
+  [[nodiscard]] std::optional<SharcMemoryRequest> selected_local_word() const;
   void process_local_dma(LocalEvent event, unsigned transport);
 
   void mark_dma_interrupt() noexcept { dma_interrupt_ = true; }

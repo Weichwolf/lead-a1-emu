@@ -4,6 +4,7 @@
 #include "vi/dsp/board/sharc_serial_timing.hpp"
 #include "vi/dsp/board/sharc_source_clock.hpp"
 #include "vi/dsp/board/sharc_word_exchange.hpp"
+#include "vi/dsp/memory/sharc_dma_arbiter.hpp"
 #include "vi/dsp/memory/sharc_memory_bus.hpp"
 #include "vi/dsp/peripherals/sharc_control.hpp"
 #include "vi/dsp/peripherals/sharc_dai_data.hpp"
@@ -811,6 +812,19 @@ std::uint32_t SharcApplicationIo::next_local_dma(std::uint32_t limit) const {
   const auto offset = dma_ahead_;
   if (offset >= limit) { return limit; }
   return offset + static_cast<std::uint32_t>(serial_dma_->quiet_prefix(limit - offset));
+}
+
+std::optional<SharcMemoryRequest> SharcApplicationIo::selected_local_word() const {
+  if (!serial_dma_ || !can_continue_dma()) { return {}; }
+  const auto fabric = serial_dma_->snapshot();
+  const auto &bus = fabric.memory_bus;
+  if (fabric.chain || !fabric.arbiter.transfer || bus.pending[1] || bus.carried[1]) { return {}; }
+  const auto &selected = *fabric.arbiter.transfer;
+  using Group = SharcDmaGroup;
+  if (selected.candidate.group != Group::sport01 && selected.candidate.group != Group::sport23) {
+    return {};
+  }
+  return selected.candidate.request;
 }
 
 SharcApplicationIo::LocalEvent SharcApplicationIo::next_local_event(OwnerSpan span) const {

@@ -414,6 +414,57 @@ std::uint32_t SharcExecution::native_limit(const Work &work, const PendingDma &p
   return end > work.progress.elapsed ? static_cast<std::uint32_t>(end - work.progress.elapsed) : 0;
 }
 
+std::uint32_t SharcExecution::dma_deadline(const DmaWindow &window, std::uint32_t offset) const {
+  auto serial = window.cadence;
+  const auto timestamp = window.cursor + serial.advance(offset);
+  if (timestamp < window.start) { throw std::logic_error("Late private DMA publication"); }
+  if (!cadence_) { throw std::logic_error("Missing SHARC DMA cadence"); }
+  const auto through = 1 + cadence_->cycles_fitting(timestamp - window.start);
+  return static_cast<std::uint32_t>(std::min(through, std::uint64_t{window.clocks}));
+}
+
+bool SharcExecution::local_dma_irq(unsigned transport) const {
+  return spi_.state().interrupt_pending || application_.dai_low_p2_pending() ||
+         application_.sport_frame_pending(transport);
+}
+
+std::uint32_t SharcExecution::deliver_native_dma(void *opaque,
+                                                 SharcStartup::LocalDmaBoundary boundary) {
+  auto &context = *static_cast<NativeDmaContext *>(opaque);
+  auto &work = context.work;
+  auto &owner = work.owner;
+  if (!work.interval.dma) { throw std::logic_error("Missing native SHARC DMA interval"); }
+  auto &window = *work.interval.dma;
+  const auto elapsed = work.progress.elapsed + boundary.settled;
+  using Kind = SharcApplicationIo::LocalEvent::Kind;
+  if (work.progress.elapsed + boundary.deadline != context.deadline || !context.pending ||
+      context.pending->kind != Kind::dma || context.pending->stereo ||
+      context.pending->stereo_start || context.pending->offset >= window.link.limit ||
+      owner.local_dma_irq(work.interval.transport)) {
+    return 0;
+  }
+  const auto request = owner.application_.selected_local_word();
+  if (!request || !owner.startup_.local_dma_preserves_code(request->access, request->kind)) {
+    return 0;
+  }
+  if (!owner.transfer_word(work, *context.pending)) {
+    throw std::logic_error("A private native DMA fence reached the peer");
+  }
+  ++work.progress.dma_events;
+  context.pending.reset();
+  if (owner.spi_.state().interrupt_pending) { owner.application_.mark_dma_interrupt(); }
+  if (!owner.application_.can_continue_dma() || owner.local_dma_irq(work.interval.transport)) {
+    context.deadline = elapsed;
+    return 0;
+  }
+  const auto next = owner.application_.next_local_event(window.link);
+  const auto through = owner.dma_deadline(window, next.offset);
+  context.deadline = through;
+  if (through < window.clocks) { context.pending = next; }
+  const auto limit = std::min(std::uint64_t{through}, work.admitted);
+  return limit > elapsed ? static_cast<std::uint32_t>(limit - work.progress.elapsed) : 0;
+}
+
 std::uint32_t SharcExecution::continue_dma(Work &work, PendingDma &pending) {
   if (!work.interval.dma || !cadence_) { throw std::logic_error("Missing SHARC DMA interval"); }
   auto &window = *work.interval.dma;
@@ -424,13 +475,10 @@ std::uint32_t SharcExecution::continue_dma(Work &work, PendingDma &pending) {
     // after the core commits its packet, including on an exact tie.
     if (!pending) {
       auto event = application_.next_local_event(window.link);
-      auto serial = window.cadence;
-      const auto timestamp = window.cursor + serial.advance(event.offset);
-      if (timestamp < window.start) { throw std::logic_error("Late private DMA publication"); }
-      const auto through = 1 + cadence_->cycles_fitting(timestamp - window.start);
+      const auto through = dma_deadline(window, event.offset);
       if (through >= window.clocks) { return window.clocks; }
       pending = event;
-      if (elapsed < through) { return static_cast<std::uint32_t>(through); }
+      if (elapsed < through) { return through; }
     }
     auto &event = *pending;
     if (!transfer_word(work, event)) { break; }
@@ -462,6 +510,22 @@ void SharcExecution::execute(void *context) {
   if (exchange != nullptr) { exchange->close(work.interval.transport); }
 }
 
+SharcStartup::ApplicationProgress SharcExecution::run_interval_packet(NativeDmaContext context,
+                                                                      SharcStartup::Window grant) {
+  auto &work = context.work;
+  const auto &pending = context.pending;
+  using Kind = SharcApplicationIo::LocalEvent::Kind;
+  const auto available = work.admitted - std::min(work.admitted, work.progress.elapsed);
+  const SharcStartup::LocalDmaFence fence{.context = &context,
+                                          .limit = static_cast<std::uint32_t>(available),
+                                          .deliver = deliver_native_dma};
+  if (grant.native_resume && work.interval.dma && grant.native_limit == 0 && pending &&
+      pending->kind == Kind::dma && !pending->stereo && !pending->stereo_start) {
+    grant.local_dma = &fence;
+  }
+  return work.owner.startup_.execute_private_interval(work.interval.core, grant);
+}
+
 void SharcExecution::execute_interval(Work &work) {
   auto &owner = work.owner;
   auto &interval = work.interval;
@@ -482,12 +546,12 @@ void SharcExecution::execute_interval(Work &work) {
       return;
     }
     const auto progress =
-        owner.startup_.execute_private_interval(core,
-                                                {.transport = interval.transport,
-                                                 .cycles = interval.clocks,
-                                                 .control_pending = control_pending,
-                                                 .native_resume = native_resume,
-                                                 .native_limit = extended});
+        run_interval_packet({.work = work, .pending = pending, .deadline = deadline},
+                            {.transport = interval.transport,
+                             .cycles = interval.clocks,
+                             .control_pending = control_pending,
+                             .native_resume = native_resume,
+                             .native_limit = extended});
     control_pending = progress.control_pending;
     // Progress by the other DSP cannot clear this owner boundary.
     owner.needs_effect_ = progress.needs_effect;

@@ -18,7 +18,8 @@ public:
   // The declaration depends on the fetched code and the owner's fixed I/O map.
   [[nodiscard]] sharc::NativeImage get(sharc::CodeVariant variant,
                                        std::vector<std::uint32_t> contexts,
-                                       const DeclareBoundaries &declare = {});
+                                       const DeclareBoundaries &declare = {},
+                                       bool local_cycle_fences = false);
 
 private:
   friend class SharcStartup;
@@ -36,7 +37,7 @@ private:
     sharc::CodeVariant variant;
     std::vector<std::uint32_t> contexts;
     sharc::NativeImage image;
-    bool derived_boundaries{};
+    bool derived_boundaries{}, local_cycle_fences{};
     std::optional<Binding> binding = std::nullopt;
     std::vector<sharc::AbsoluteDataAccess> timed_accesses;
   };
