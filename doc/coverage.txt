@@ -378,8 +378,10 @@ Each item records the current evidence and the remaining acceptance work.
    and shutdown with work outstanding. The SHARC owner fixture passes
    ASan/UBSan and TSan with startup, worker, execution, application I/O
    and SPORT DMA instrumented against Release dependencies.
-   Qualify the complete
-   pinned runtime release for #347.
+   Two original ARM0 launches without EEPROM reproduced the exact ARM,
+   SHARC and PRU checkpoint after McASP startup in each of Release,
+   ASan/UBSan and TSan. Peak RSS was 722, 1,195 and 2,121 MiB.
+   Qualify the complete pinned runtime release for #347.
 
 9. Reconstruction equivalence — partial
    coordination.txt and reconstruction-equivalence.txt locate the private
