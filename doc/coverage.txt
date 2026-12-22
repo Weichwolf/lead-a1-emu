@@ -330,6 +330,16 @@ Each item records the current evidence and the remaining acceptance work.
    Two fresh headless JACK launches processed nine MIDI bytes each and
    delivered 2,460 and 2,461 nonzero stereo frames exactly matching their
    DAC captures. Both had output underfills and JACK xruns.
+   SHARC bc370af adds Fetch1 samples in full-width VISA prefixes and
+   Classic absolute PM pipeline-address stores with the cache disabled.
+   ARM0 cold and warm replays reached the same DSP readiness at tick
+   88,564,249. Both matched all 27 MIDI bytes, 8,192 stamped DAC frames
+   and 1,772,678 ordered board effects. The cold replay built 2,087 SHARC
+   objects at startup. The warm replay reused every object.
+   Two fresh headless JACK launches processed nine MIDI bytes each and
+   delivered 2,462 and 2,432 nonzero stereo frames matching their firmware
+   DAC captures exactly. Both launches reported underfilled periods and
+   JACK xruns.
    CoreAudio checks cover stereo order, bounded prefill, variable callback
    sizes, wraparound and underrun recovery. The device smoke test covers
    the MacBook Neo stereo output. The matched workload matrix provides
