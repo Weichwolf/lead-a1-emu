@@ -564,6 +564,45 @@ void second_lane_owns_the_only_request() {
   require(f.memory.read({.address = sport_address}) == sport_data);
 }
 
+void select_local_idp_before_its_first_memory_grant() {
+  using Phase = lead_a1::SharcPeripheralPhase;
+  for (const auto phase : {Phase::gap, Phase::active}) {
+    Fixture baseline;
+    Fixture candidate;
+    for (auto *test : {&baseline, &candidate}) {
+      test->pdap_ready(1);
+      test->dai_interrupt.write(dai_rising, idp0_event);
+      lead_a1::SharcDmaFabricState initial;
+      initial.arbiter.mode = test->control.dma_rotation();
+      initial.memory_bus.next_phase = phase;
+      test->bind(initial, true);
+    }
+    const auto before = candidate.owner().snapshot();
+    const auto receiver = candidate.pdap.snapshot();
+    require(candidate.owner().quiet_prefix(8) == 1 && !candidate.owner().advance_idle(2));
+    require(candidate.owner().snapshot() == before && candidate.pdap.snapshot() == receiver);
+    baseline.owner().deliver_event();
+    require(candidate.owner().advance_idle(1));
+    const auto selected = candidate.owner().snapshot();
+    const auto transfer = must(selected.arbiter.transfer);
+    require(selected == baseline.owner().snapshot() && transfer.candidate.group == Group::idp &&
+            transfer.remaining_half_pclk == lead_a1::SharcDmaTransfer::launch_delay &&
+            !transfer.submitted && candidate.pdap.snapshot() == receiver &&
+            candidate.dai_interrupt.read(dai_shadow_low) == 0);
+    constexpr unsigned replay_clocks = 4;
+    for (unsigned clock = 0; clock < replay_clocks; ++clock) {
+      baseline.owner().deliver_event();
+      candidate.owner().deliver_event();
+      require(candidate.owner().snapshot() == baseline.owner().snapshot() &&
+              candidate.pdap.snapshot() == baseline.pdap.snapshot() &&
+              candidate.dai_interrupt.read(dai_shadow_low) ==
+                  baseline.dai_interrupt.read(dai_shadow_low));
+    }
+    require(candidate.memory.read({.address = pdap_address}) == pdap_data &&
+            candidate.dai_interrupt.read(dai_shadow_low) == idp0_event);
+  }
+}
+
 void idle_run_preserves_first_real_grant() {
   for (const unsigned clocks : {33U, 4096U}) {
     Fixture reference;
@@ -663,6 +702,7 @@ int main() try {
   first_two_sport_pairs_can_own_the_fabric();
   queued_word_waits_for_sram();
   second_lane_owns_the_only_request();
+  select_local_idp_before_its_first_memory_grant();
   idle_run_preserves_first_real_grant();
   pair_refuses_the_second_fabric_before_advancing_the_first();
   idle_run_stops_at_pending_control_effect();

@@ -369,6 +369,13 @@ Each item records the current evidence and the remaining acceptance work.
    and both renders reused prepared objects. Two normal headless JACK
    launches each consumed nine MIDI bytes and delivered 2,476 and 2,424
    bit-exact nonzero stereo frames. Both reported underfills and engine xruns.
+   The sole IDP0 selection remains local for one quiet bus clock at
+   stable rotation. Its SRAM grant and DAI interrupt retain their
+   timestamps. The four-note replay matches every stamped DAC frame and
+   ordered effect, with 36,412 serial service dispatches. Across eight
+   balanced warm runs, median wall time fell from 10.228 s to 9.887 s.
+   Two fresh standard JACK retries matched 2,400 and 2,480 nonzero stereo
+   frames. One initial launch hit the known phase-sensitive DSP0 fault.
    CoreAudio checks cover stereo order, bounded prefill, variable callback
    sizes, wraparound and underrun recovery. The device smoke test covers
    the MacBook Neo stereo output. The matched workload matrix provides

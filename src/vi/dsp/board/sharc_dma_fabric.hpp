@@ -55,6 +55,12 @@ public:
   void retry(); // Actual retained failed grant, with no extra clock or selection.
 
 private:
+  struct IdleSpan {
+    std::uint64_t clocks{};
+    bool select_after{};
+  };
+
+  [[nodiscard]] IdleSpan idle_span(std::uint64_t limit) const;
   static constexpr std::size_t candidate_capacity = 18;
   [[nodiscard]] std::size_t candidates(std::span<SharcDmaCandidate> output) const;
   [[nodiscard]] SharcSportDma *sport_dma(const SharcDmaCandidate &candidate) const;

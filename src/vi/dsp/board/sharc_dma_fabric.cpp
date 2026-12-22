@@ -251,7 +251,8 @@ bool SharcDmaFabric::can_advance_idle(std::uint64_t clocks) const {
 
 bool SharcDmaFabric::advance_idle(std::uint64_t clocks) {
   if (clocks == 0) { return true; }
-  if (!can_advance_idle(clocks)) { return false; }
+  const auto admission = idle_span(clocks);
+  if (admission.clocks != clocks) { return false; }
   bus_.advance_admitted_idle(clocks, chain_.has_value());
   arbiter_.advance_half_pclk(clocks);
   // A queued request becomes observable only at its SRAM grant. Retain the
@@ -266,16 +267,21 @@ bool SharcDmaFabric::advance_idle(std::uint64_t clocks) {
     sport_dma(chain_->first)->advance_cclk(age);
     chain_->read_wait -= std::min(chain_->read_wait, age);
   }
+  if (admission.select_after) { select(); }
   return true;
 }
 
-std::uint64_t SharcDmaFabric::quiet_prefix(std::uint64_t limit) const try {
+std::uint64_t SharcDmaFabric::quiet_prefix(std::uint64_t limit) const {
+  return idle_span(limit).clocks;
+}
+
+SharcDmaFabric::IdleSpan SharcDmaFabric::idle_span(std::uint64_t limit) const try {
   limit = bus_.quiet_prefix(limit, chain_.has_value());
-  if (limit == 0) { return 0; }
+  if (limit == 0) { return {}; }
   const auto control = control_.snapshot();
   if (std::ranges::any_of(control.dma_commands,
                           [](const auto &command) { return command.has_value(); })) {
-    return 0;
+    return {};
   }
   const auto arbitration = arbiter_.snapshot();
   if (arbitration.transfer && !arbitration.transfer->submitted) {
@@ -293,19 +299,24 @@ std::uint64_t SharcDmaFabric::quiet_prefix(std::uint64_t limit) const try {
     if (const auto completion = dma.chain_completion_in()) {
       limit = std::min<std::uint64_t>(limit, *completion - 1);
     }
-    return limit;
+    return {.clocks = limit};
   }
-  if (arbitration.transfer) { return limit; }
+  if (arbitration.transfer) { return {.clocks = limit}; }
+  if (arbitration.mode != control.dma_rotation || pdap_.dma_discard_ready()) { return {}; }
   std::array<SharcDmaCandidate, 1> first{};
-  return arbitration.mode == control.dma_rotation && !pdap_.dma_discard_ready() &&
-                 candidates(first) == 0
-             ? limit
-             : 0;
+  if (candidates(first) == 0) { return {.clocks = limit}; }
+  if (first.front().group != SharcDmaGroup::idp) { return {}; }
+  // Check for a second producer only when an IDP request could stay local.
+  std::array<SharcDmaCandidate, 2> waiting{};
+  if (candidates(waiting) != 1) { return {}; }
+  // Selection follows the bus clock and leaves the word unsubmitted until
+  // the normal arbiter launch delay. Both clocks remain on this owner.
+  return {.clocks = 1, .select_after = true};
 } catch (const std::logic_error &) {
 
   // Event delivery owns fault ordering and diagnostics for an unavailable preview.
-  return 0;
-} catch (const std::runtime_error &) { return 0; }
+  return {};
+} catch (const std::runtime_error &) { return {}; }
 
 void SharcDmaFabric::retry() {
   idle();
