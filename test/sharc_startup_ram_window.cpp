@@ -638,7 +638,8 @@ struct SharcOwnerFixture {
   static sharc::NativeImage prepare(McuStartupIo &board,
                                     std::span<const std::uint64_t> instructions,
                                     std::uint32_t owner_pc,
-                                    std::uint32_t address = dai_pin) {
+                                    std::uint32_t address = dai_pin,
+                                    bool local_cycle_fences = false) {
     auto image = program(instructions);
     board.dsp_devices_.front().application().add_layout(image.variants.front().layout, 1);
     const sharc::AbsoluteDataAccess access{.pc = owner_pc, .address = address};
@@ -648,7 +649,9 @@ struct SharcOwnerFixture {
     board.dsp_devices_.front().startup().application_boundaries(image, 0, {});
     require(std::ranges::contains(image.variants.front().owner_boundaries, owner_pc),
             "The posted device access has no prepared owner cut");
-    return sharc::Core::compile(image, {.callbacks = {}, .owner_io_boundaries = true});
+    return sharc::Core::compile(
+        image,
+        {.callbacks = {}, .owner_io_boundaries = true, .local_cycle_fences = local_cycle_fences});
   }
 
   static void bind_owner(McuStartupIo &board,
@@ -912,15 +915,20 @@ struct SharcOwnerFixture {
             "DMA stop failed to publish through a long native interval");
   }
 
-  static void verify_private_refill_before_io() {
+  static void verify_private_refill_before_io(bool local_cycle_fences) {
     McuStartupIo vm(PllResetCause::power_on);
     std::array<sharc::Core, 2> cores;
     vm.bind_dsps(cores);
-    const auto native = prepare(vm, words, iop_pc);
+    const auto native = prepare(vm, words, iop_pc, dai_pin, local_cycle_fences);
     bind_owner(vm, 0, native, words);
     couple(vm);
     auto &owner = vm.dsp_devices_.front();
     auto &core = cores.front();
+    if (local_cycle_fences) {
+      owner.startup().application_transport_ = 0;
+      owner.startup().sport_entry_ = entry;
+      owner.startup().sport_fences_ = true;
+    }
     auto &lane = owner.application().sports_.front().dma(SharcSportChannel::a);
     lane.write({.address = 0, .size = 4}, ram + 1);
     lane.write({.address = 4, .size = 4}, 1);
@@ -1054,7 +1062,8 @@ int main() try {
   lead_a1::SharcOwnerFixture::verify_selected_receiver();
   lead_a1::SharcOwnerFixture::verify_owner_publication();
   lead_a1::SharcOwnerFixture::verify_dma_status_delivery();
-  lead_a1::SharcOwnerFixture::verify_private_refill_before_io();
+  lead_a1::SharcOwnerFixture::verify_private_refill_before_io(false);
+  lead_a1::SharcOwnerFixture::verify_private_refill_before_io(true);
   lead_a1::SharcOwnerFixture::verify_dma_read_window();
   lead_a1::SharcOwnerFixture::verify_interrupt_during_dma_read();
   lead_a1::SharcOwnerFixture::verify_serial_order();

@@ -31,6 +31,16 @@ public:
 
   [[nodiscard]] bool loader_active(const sharc::Core &core) const noexcept;
 
+  struct LocalDmaBoundary {
+    std::uint32_t deadline, settled;
+  };
+
+  struct LocalDmaFence {
+    void *context;
+    std::uint32_t limit;
+    std::uint32_t (*deliver)(void *, LocalDmaBoundary);
+  };
+
   struct Window {
     unsigned int transport;
     std::uint64_t cycles;
@@ -40,6 +50,7 @@ public:
     bool native_resume{};
     // Only the installed SRAM path may cross a buffered launch.
     std::uint32_t native_limit{};
+    const LocalDmaFence *local_dma{};
   };
 
   enum class ReadDelivery : std::uint8_t { deferred, waiting, ready };
@@ -54,6 +65,7 @@ public:
     std::uint32_t clocks{};
     std::uint32_t instructions{};
     std::uint32_t ram_packets{};
+    std::uint32_t aged{};
     bool preserves_dma_schedule{};
     bool needs_effect{};
     bool control_pending{};
@@ -64,6 +76,7 @@ public:
   [[nodiscard]] bool can_resume_native(const sharc::Core &core, unsigned transport) const;
   void age_application_foreground(std::uint32_t clocks);
   [[nodiscard]] bool age_before_serial_poll(const sharc::Core &core, Window window);
+  [[nodiscard]] bool local_dma_preserves_code(SharcAccess access, AccessKind kind) const;
 
 private:
   friend struct SharcOwnerFixture;
@@ -128,6 +141,18 @@ private:
     std::uint32_t packets{};
   };
 
+  struct NativeDmaGrant {
+    SharcStartup &owner;
+    RamPacket &packet;
+    const LocalDmaFence &fence;
+    std::uint64_t start;
+    std::uint32_t aged{};
+    std::exception_ptr fault;
+  };
+
+  static std::uint64_t deliver_local_dma(void *context,
+                                         std::uint64_t deadline_clock,
+                                         std::uint64_t settled_clock) noexcept;
   void bind_word(InstructionWord word);
   [[nodiscard]] sharc::RunResult
   run_effect(sharc::Core &core, std::uint64_t interval, bool control_pending);
@@ -157,6 +182,7 @@ private:
   std::optional<sharc::DeferredArithmeticLoop> foreground_loop_;
   std::optional<unsigned int> application_transport_;
   std::uint32_t sport_entry_{};
+  bool sport_fences_{};
   Stage stage_{Stage::reset};
   bool clock_access_{};
 };

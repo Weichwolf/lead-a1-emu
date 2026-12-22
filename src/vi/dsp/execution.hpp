@@ -122,6 +122,18 @@ private:
   void retire_wait(sharc::Core &core);
   [[nodiscard]] std::uint32_t local_limit(const Interval &interval) const;
   using PendingDma = std::optional<SharcApplicationIo::LocalEvent>;
+
+  struct NativeDmaContext {
+    Work &work;
+    PendingDma &pending;
+    std::uint64_t &deadline;
+  };
+
+  [[nodiscard]] std::uint32_t dma_deadline(const DmaWindow &window, std::uint32_t offset) const;
+  static std::uint32_t deliver_native_dma(void *opaque, SharcStartup::LocalDmaBoundary boundary);
+  static SharcStartup::ApplicationProgress run_interval_packet(NativeDmaContext context,
+                                                               SharcStartup::Window grant);
+  [[nodiscard]] bool local_dma_irq(unsigned transport) const;
   [[nodiscard]] static std::uint32_t
   buffered_limit(const DmaWindow &window, std::uint32_t launch, std::uint32_t next_dma);
   [[nodiscard]] std::uint32_t native_limit(const Work &work, const PendingDma &pending) const;

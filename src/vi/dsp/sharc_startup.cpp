@@ -937,6 +937,7 @@ bool SharcStartup::restore_sport_handler(sharc::Core &core, SportImageCache::Bin
   static_cast<void>(core.install(cached.image, cached.variant.id));
   application_.bind_timed_accesses(cached.timed_accesses);
   sport_entry_ = entry;
+  sport_fences_ = cached.local_cycle_fences;
   return true;
 }
 
@@ -1005,9 +1006,12 @@ void SharcStartup::prepare_sport_handler(sharc::Core &core,
   auto parcels = map_visa(variant);
   const auto variant_id = variant.id;
   const auto image = sport_images_.get(
-      std::move(variant), std::move(contexts), [this, transport, entry](sharc::CodeImage &code) {
+      std::move(variant),
+      std::move(contexts),
+      [this, transport, entry](sharc::CodeImage &code) {
         application_boundaries(code, transport, entry);
-      });
+      },
+      body_end.has_value());
   if (!body_end) {
     bind_word({.address = sport_vector.first,
                .value = memory_.read({.address = sport_vector.first, .width = SharcWidth::wide48},
@@ -1023,6 +1027,7 @@ void SharcStartup::prepare_sport_handler(sharc::Core &core,
   cached.timed_accesses = application_.accesses_;
   cached.binding = binding;
   sport_entry_ = entry;
+  sport_fences_ = cached.local_cycle_fences;
 }
 
 bool SharcStartup::loader_active(const sharc::Core &core) const noexcept {
@@ -1283,7 +1288,7 @@ SharcStartup::ApplicationProgress SharcStartup::execute_private_interval(sharc::
         sport_entry_ != 0 && stage_ == Stage::application && pc != visa_application_foreground;
     auto progress = execute_native(core, grant, installed);
     if (progress.clocks != 0) {
-      age_application_foreground(progress.clocks);
+      age_application_foreground(progress.clocks - progress.aged);
       // A processor control fence requires a fresh interrupt and I/O check
       // on this owner. Only a mapped I/O instruction needs a shared deadline.
       if (progress.needs_effect && !application_.instruction_pending() &&
@@ -1333,8 +1338,24 @@ SharcStartup::execute_native(sharc::Core &core, Window grant, bool installed) tr
   device_fault_ = {};
   RamPacket packet{.core = core, .packet = {}};
   ram_packet_ = &packet;
-  const auto result =
-      core.run_until_before_io(start + clocks, sharc::OwnerIoPolicy::local_callbacks);
+  auto aged = std::uint32_t{};
+  const auto result = [&] {
+    constexpr auto local = sharc::OwnerIoPolicy::local_callbacks;
+    if (!installed || !sport_fences_ || !grant.native_resume || grant.local_dma == nullptr ||
+        grant.local_dma->limit <= clocks ||
+        grant.local_dma->limit > std::numeric_limits<std::uint64_t>::max() - start) {
+      return core.run_until_before_io(start + clocks, local);
+    }
+    NativeDmaGrant native{
+        .owner = *this, .packet = packet, .fence = *grant.local_dma, .start = start, .fault = {}};
+    const auto run = core.run_until_before_io(
+        start + native.fence.limit,
+        local,
+        {.context = &native, .advance = deliver_local_dma, .first = start + clocks});
+    if (native.fault) { std::rethrow_exception(native.fault); }
+    aged = native.aged;
+    return run;
+  }();
   ram_packet_ = nullptr;
   const auto [instructions, elapsed] = result.progress;
   if (result.has_fault) {
@@ -1350,13 +1371,14 @@ SharcStartup::execute_native(sharc::Core &core, Window grant, bool installed) tr
     throw std::logic_error("Invalid retirement progress in the SHARC owner loop");
   }
   if (packet.packet) { memory_.commit_instruction(); }
-  if (elapsed > clocks &&
-      !application_.can_age_with_quiet_serial(static_cast<std::uint32_t>(elapsed))) {
+  if (elapsed > clocks && elapsed != aged &&
+      !application_.can_age_with_quiet_serial(static_cast<std::uint32_t>(elapsed) - aged)) {
     throw std::logic_error("A SHARC refill crossed a local publication");
   }
   return {.clocks = static_cast<std::uint32_t>(elapsed),
           .instructions = static_cast<std::uint32_t>(instructions),
           .ram_packets = packet.packets,
+          .aged = aged,
           .preserves_dma_schedule = true,
           .needs_effect =
               result.before_owner_io && core.state().registers.pc != visa_application_foreground};
@@ -1365,6 +1387,45 @@ SharcStartup::execute_native(sharc::Core &core, Window grant, bool installed) tr
   ram_packet_ = nullptr;
   memory_.abort_instruction();
   throw;
+}
+
+std::uint64_t SharcStartup::deliver_local_dma(void *context,
+                                              std::uint64_t deadline_clock,
+                                              std::uint64_t settled_clock) noexcept {
+  auto &grant = *static_cast<NativeDmaGrant *>(context);
+  try {
+    if (deadline_clock < grant.start || settled_clock < deadline_clock) {
+      throw std::logic_error("SHARC native DMA fence received inconsistent clocks");
+    }
+    const auto elapsed = settled_clock - grant.start;
+    if (elapsed < grant.aged || elapsed > grant.fence.limit) {
+      throw std::logic_error("SHARC native DMA fence left its owner grant");
+    }
+    if (grant.packet.packet) {
+      grant.owner.memory_.commit_instruction();
+      grant.packet.packet.reset();
+    }
+    const auto intervals = static_cast<std::uint32_t>(elapsed);
+    grant.owner.age_application_foreground(intervals - grant.aged);
+    grant.aged = intervals;
+    const auto next =
+        grant.fence.deliver(grant.fence.context,
+                            {.deadline = static_cast<std::uint32_t>(deadline_clock - grant.start),
+                             .settled = intervals});
+    return next == 0 ? 0 : grant.start + next;
+  } catch (...) {
+    grant.fault = std::current_exception();
+    return 0;
+  }
+}
+
+bool SharcStartup::local_dma_preserves_code(SharcAccess access, AccessKind kind) const {
+  if (sport_entry_ == 0 || !application_transport_ || !normal_ram_address(access.address) ||
+      access.width != SharcWidth::normal32) {
+    return false;
+  }
+  return kind == AccessKind::read ||
+         !prepared_code_aliases(false, application_transport_, true).overlaps(access);
 }
 
 bool SharcStartup::prepare_ram_access(std::uint32_t address) {
