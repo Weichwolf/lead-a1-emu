@@ -834,13 +834,13 @@ struct SharcOwnerFixture {
     };
     post(1);
     require(vm.sharc_peer_deadline(end, true, 0) == end &&
-                vm.sharc_peer_deadline(end, true, 1) == first_tick,
-            "A posted word should bound only its own receiver");
+                vm.sharc_peer_deadline(end, true, 1) == first_tick + 1,
+            "The first word should bound its receiver after the simultaneous issue");
     post(0);
-    require(vm.sharc_peer_deadline(end, true, 0) == first_tick + word_interval &&
-                vm.sharc_peer_deadline(end, true, 1) == first_tick &&
+    require(vm.sharc_peer_deadline(end, true, 0) == first_tick + word_interval + 1 &&
+                vm.sharc_peer_deadline(end, true, 1) == first_tick + 1 &&
                 vm.sharc_peer_deadline(end, true) == first_tick,
-            "The second port lost its delivery deadline or changed the common DMA window");
+            "Both receivers should issue before delivery with paired DMA fenced at the first word");
   }
 
   static void verify_selected_receiver() {

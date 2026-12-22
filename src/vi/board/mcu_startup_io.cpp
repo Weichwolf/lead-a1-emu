@@ -1075,7 +1075,13 @@ std::uint64_t McuStartupIo::sharc_peer_deadline(std::uint64_t before,
       // the selected receiver can observe this SPI character.
       if (index == spi_event && !spi_bus_.routed(*receiver)) { continue; }
       if (index == cs3_event) {
-        before = cs3_deadline(cs3_command_, *receiver, *at, before);
+        const auto deadline = cs3_deadline(cs3_command_, *receiver, *at, before);
+        const auto core = first_sharc_event + *receiver;
+        // At an equal timestamp the scheduler may issue the DSP before
+        // publishing the ARM's CS3 write into its PDAP queue.
+        const bool issue_first =
+            std::pair{sources[core].priority, core} < std::pair{sources[index].priority, index};
+        before = deadline + static_cast<unsigned int>(deadline < before && issue_first);
         continue;
       }
     }
