@@ -63,11 +63,17 @@ std::atomic<std::uint64_t> compiled_objects{};
 constexpr std::string_view optimized_pipeline = "sharc-exact-streamed-o3-v1";
 constexpr std::string_view scalar_pipeline = "sharc-exact-streamed-scalar-v1";
 constexpr std::string_view linux_large_pipeline = "sharc-exact-linux-scalar-ir-less-v1";
+constexpr std::string_view linux_o1_pipeline = "sharc-exact-linux-o1-ir-less-v1";
 // Larger Linux bodies benefit from register allocation before linking.
 constexpr std::size_t linux_large_body_bytes = std::size_t{1} << 19U;
+// The two sampled bodies that benefit from O1 exceed this size
+// after the bounded scalar pipeline and optimized register allocation.
+constexpr std::size_t linux_o1_body_bytes = 1'000'000;
 
-bool large_native_body(const llvm::MemoryBuffer &buffer, llvm::StringRef expected) {
-  if (buffer.getBufferSize() < linux_large_body_bytes) { return false; }
+bool native_body_at_least(const llvm::MemoryBuffer &buffer,
+                          llvm::StringRef expected,
+                          std::size_t threshold) {
+  if (buffer.getBufferSize() < threshold) { return false; }
   auto object = llvm::object::ObjectFile::createObjectFile(buffer.getMemBufferRef());
   if (!object) {
     llvm::consumeError(object.takeError());
@@ -79,7 +85,7 @@ bool large_native_body(const llvm::MemoryBuffer &buffer, llvm::StringRef expecte
       llvm::consumeError(name.takeError());
       return false;
     }
-    if (*name == expected) { return size >= linux_large_body_bytes; }
+    if (*name == expected) { return size >= threshold; }
   }
   return false;
 }
@@ -90,7 +96,9 @@ bool uses_scalar_pipeline(const llvm::Triple &target) {
   return target.isOSLinux() && target.getArch() == llvm::Triple::x86_64;
 }
 
-void optimize(llvm::Module &module, llvm::TargetMachine &machine, bool use_scalar_pipeline) {
+enum class IrPipeline : std::uint8_t { scalar, o1, o3 };
+
+void optimize(llvm::Module &module, llvm::TargetMachine &machine, IrPipeline ir) {
   llvm::LoopAnalysisManager loops;
   llvm::FunctionAnalysisManager functions;
   llvm::CGSCCAnalysisManager calls;
@@ -101,10 +109,12 @@ void optimize(llvm::Module &module, llvm::TargetMachine &machine, bool use_scala
   passes.registerFunctionAnalyses(functions);
   passes.registerLoopAnalyses(loops);
   passes.crossRegisterProxies(loops, functions, calls, modules);
-  auto pipeline = use_scalar_pipeline
+  const auto level =
+      ir == IrPipeline::o1 ? llvm::OptimizationLevel::O1 : llvm::OptimizationLevel::O3;
+  auto pipeline = ir == IrPipeline::scalar
                       ? passes.buildO0DefaultPipeline(llvm::OptimizationLevel::O0)
-                      : passes.buildPerModuleDefaultPipeline(llvm::OptimizationLevel::O3);
-  if (use_scalar_pipeline) {
+                      : passes.buildPerModuleDefaultPipeline(level);
+  if (ir == IrPipeline::scalar) {
     llvm::FunctionPassManager scalars;
     scalars.addPass(llvm::SROAPass(llvm::SROAOptions::PreserveCFG));
     scalars.addPass(llvm::InstCombinePass());
@@ -178,8 +188,14 @@ private:
     auto &self = *static_cast<SharcObjects *>(owner);
     const auto &cache = detail::native_object_cache(detail::NativeObjectCore::sharc);
     if (!cache.enabled()) { return false; }
-    return (self.use_scalar_pipeline_ && self.reuse_cached(cache, name, linux_large_pipeline)) ||
-           self.reuse_cached(cache, name, optimized_pipeline) ||
+    if (self.use_scalar_pipeline_) {
+      if (self.reuse_cached(cache, name, linux_o1_pipeline) ||
+          self.reuse_cached(cache, name, linux_large_pipeline)) {
+        return true;
+      }
+      if (self.linux_o1_units_.contains(std::string(name))) { return false; }
+    }
+    return self.reuse_cached(cache, name, optimized_pipeline) ||
            (self.darwin_aarch64_ && self.reuse_cached(cache, name, bounded_darwin_pipeline)) ||
            (self.use_scalar_pipeline_ && self.reuse_cached(cache, name, scalar_pipeline));
   }
@@ -192,8 +208,14 @@ private:
         !has_text_export(*object, target_.getTargetTriple().getArch(), jit_->mangle(name))) {
       return false;
     }
+    const auto unit = jit_->mangle(std::string(name) + ".unit");
+    if (pipeline == linux_large_pipeline &&
+        native_body_at_least(*object, unit, linux_o1_body_bytes)) {
+      linux_o1_units_.emplace(name);
+      return false;
+    }
     if (pipeline == scalar_pipeline &&
-        large_native_body(*object, jit_->mangle(std::string(name) + ".unit"))) {
+        native_body_at_least(*object, unit, linux_large_body_bytes)) {
       linux_large_units_.emplace(name);
       return false;
     }
@@ -220,22 +242,43 @@ private:
     };
   }
 
-  void publish_linux_large(std::string_view name, llvm::Module &module) {
+  std::unique_ptr<llvm::Module> parse(llvm::MemoryBufferRef input, llvm::LLVMContext &context) {
+    auto module = unwrap(llvm::parseBitcodeFile(input, context));
+    module->setDataLayout(jit_->getDataLayout());
+    module->setTargetTriple(jit_->getTargetTriple().str());
+    return module;
+  }
+
+  std::unique_ptr<llvm::MemoryBuffer> compile_linux_large(llvm::Module &module,
+                                                          IrPipeline pipeline) {
     auto target = target_;
     target.setCodeGenOptLevel(llvm::CodeGenOptLevel::Less);
     auto machine = unwrap(target.createTargetMachine());
-    optimize(module, *machine, true);
+    optimize(module, *machine, pipeline);
     llvm::orc::TMOwningSimpleCompiler compiler(std::move(machine));
-    publish(name, linux_large_pipeline, unwrap(compiler(module)));
+    return unwrap(compiler(module));
+  }
+
+  void
+  publish_linux_large(std::string_view name, llvm::Module &module, llvm::MemoryBufferRef input) {
+    auto object = compile_linux_large(module, IrPipeline::scalar);
+    if (native_body_at_least(
+            *object, jit_->mangle(std::string(name) + ".unit"), linux_o1_body_bytes)) {
+      // Native emission can rewrite the IR. The O1 pipeline uses the original module.
+      llvm::LLVMContext context;
+      auto original = parse(input, context);
+      publish(name, linux_o1_pipeline, compile_linux_large(*original, IrPipeline::o1));
+      return;
+    }
+    publish(name, linux_large_pipeline, std::move(object));
   }
 
   static void emit(void *owner, std::string_view name, std::span<const std::byte> bitcode) {
     auto &self = *static_cast<SharcObjects *>(owner);
     auto context = std::make_unique<llvm::LLVMContext>();
     const llvm::StringRef bytes(reinterpret_cast<const char *>(bitcode.data()), bitcode.size());
-    auto module = unwrap(llvm::parseBitcodeFile(llvm::MemoryBufferRef(bytes, name), *context));
-    module->setDataLayout(self.jit_->getDataLayout());
-    module->setTargetTriple(self.jit_->getTargetTriple().str());
+    const llvm::MemoryBufferRef input(bytes, name);
+    auto module = self.parse(input, *context);
     const auto *entry = module->getFunction(name);
     if (entry == nullptr || entry->isDeclaration() || !entry->hasPrefixData()) {
       throw std::runtime_error("Missing native SHARC entry or prefix: " + std::string(name));
@@ -254,7 +297,7 @@ private:
            target = self.target_]() mutable {
             return unit.withModuleDo([&](llvm::Module &ir) {
               auto machine = unwrap(target.createTargetMachine());
-              optimize(ir, *machine, true);
+              optimize(ir, *machine, IrPipeline::scalar);
               auto compiler = configure_bounded_darwin_compiler(target);
               return unwrap((*compiler)(ir));
             });
@@ -262,22 +305,24 @@ private:
           self.publisher());
       return;
     }
-    if (self.use_scalar_pipeline_ && self.linux_large_units_.erase(std::string(name)) != 0) {
-      self.publish_linux_large(name, *module);
+    if (self.use_scalar_pipeline_ && self.linux_o1_units_.erase(std::string(name)) != 0) {
+      self.publish(name, linux_o1_pipeline, self.compile_linux_large(*module, IrPipeline::o1));
       return;
     }
-    optimize(*module, *self.machine_, self.use_scalar_pipeline_);
+    if (self.use_scalar_pipeline_ && self.linux_large_units_.erase(std::string(name)) != 0) {
+      self.publish_linux_large(name, *module, input);
+      return;
+    }
+    optimize(
+        *module, *self.machine_, self.use_scalar_pipeline_ ? IrPipeline::scalar : IrPipeline::o3);
     auto &compile = self.jit_->getIRCompileLayer().getCompiler();
     auto object = unwrap(compile(*module));
     if (self.use_scalar_pipeline_ &&
-        large_native_body(*object, self.jit_->mangle(std::string(name) + ".unit"))) {
-      // Rebuild from the input because native emission can rewrite the IR.
+        native_body_at_least(
+            *object, self.jit_->mangle(std::string(name) + ".unit"), linux_large_body_bytes)) {
       llvm::LLVMContext original_context;
-      auto original =
-          unwrap(llvm::parseBitcodeFile(llvm::MemoryBufferRef(bytes, name), original_context));
-      original->setDataLayout(self.jit_->getDataLayout());
-      original->setTargetTriple(self.jit_->getTargetTriple().str());
-      self.publish_linux_large(name, *original);
+      auto original = self.parse(input, original_context);
+      self.publish_linux_large(name, *original, input);
       return;
     }
     self.publish(
@@ -303,6 +348,7 @@ private:
   const bool darwin_aarch64_{target_.getTargetTriple().isMacOSX() &&
                              target_.getTargetTriple().isAArch64()};
   std::unordered_set<std::string> linux_large_units_;
+  std::unordered_set<std::string> linux_o1_units_;
   detail::NativeCompilation pending_;
   std::unique_ptr<llvm::TargetMachine> machine_{unwrap(target_.createTargetMachine())};
   // Dispatch dependent Mach-O objects off the SHARC owner's stack. The
