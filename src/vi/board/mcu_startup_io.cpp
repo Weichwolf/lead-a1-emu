@@ -1074,16 +1074,16 @@ std::uint64_t McuStartupIo::sharc_peer_deadline(std::uint64_t before,
       // GPIO selects stay fixed through the published ARM interval. Only
       // the selected receiver can observe this SPI character.
       if (index == spi_event && !spi_bus_.routed(*receiver)) { continue; }
-      if (index == cs3_event) {
-        const auto deadline = cs3_deadline(cs3_command_, *receiver, *at, before);
-        const auto core = first_sharc_event + *receiver;
-        // At an equal timestamp the scheduler may issue the DSP before
-        // publishing the ARM's CS3 write into its PDAP queue.
-        const bool issue_first =
-            std::pair{sources[core].priority, core} < std::pair{sources[index].priority, index};
-        before = deadline + static_cast<unsigned int>(deadline < before && issue_first);
-        continue;
-      }
+      const bool cs3 = index == cs3_event;
+      const auto deadline = cs3 ? cs3_deadline(cs3_command_, *receiver, *at, before) : *at;
+      const auto core = first_sharc_event + *receiver;
+      // A private DSP issue follows the calendar order at a CS3 or UART
+      // tie. The shared DMA horizon still ends at the peripheral event.
+      const bool issue_first =
+          std::pair{sources[core].priority, core} < std::pair{sources[index].priority, index};
+      const bool tied_issue = (cs3 || index == midi_receive_event) && issue_first;
+      before = deadline + static_cast<unsigned int>(deadline < before && tied_issue);
+      continue;
     }
     before = *at;
   }
