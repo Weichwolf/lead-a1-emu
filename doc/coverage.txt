@@ -297,6 +297,12 @@ Each item records the current evidence and the remaining acceptance work.
    the warm run reused all native objects. Two fresh normal headless
    JACK launches delivered 2,464 and 2,508 nonzero frames matching
    their DAC captures, with nine MIDI bytes each and output underfills.
+   SHARC 4c719f0 adds guest MODE2 cache-freeze and alignment-monitor
+   writes. ARM0 cold and warm replays reached the same DSP readiness
+   tick and matched all 27 MIDI bytes, 8,192 DAC frames and 1,772,678
+   ordered board effects. Two normal headless JACK launches processed
+   nine MIDI bytes each and delivered 2,632 and 2,512 nonzero stereo
+   frames matching the DAC captures. Both launches had output underfills.
    CoreAudio checks cover stereo order, bounded prefill, variable callback
    sizes, wraparound and underrun recovery. The device smoke test covers
    the MacBook Neo stereo output. The matched workload matrix provides
