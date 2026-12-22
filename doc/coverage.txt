@@ -68,10 +68,13 @@ Each item records the current evidence and the remaining acceptance work.
    SHARC validates static memory layouts at preparation and artifact load.
    Every install binds live RAM in the owner table and checks storage
    aliases, extents and instruction words.
-   SHARC d012c77 pairs fixed PASS, NEG and NOT with uncached indexed
-   internal PM stores from FADDR and DADDR. The installed fixtures check
-   the shared predicates, ALU results, SRAM writes and fetch-conflict
-   clock. An external address refuses before either effect.
+   SHARC ed1f129 pairs all fixed single-ALU operations with uncached
+   indexed internal PM stores from FADDR and DADDR. Installed fixtures
+   check the shared predicates, ALU and status results, SRAM writes and
+   fetch conflict. An external address refuses before either effect.
+   Classic nested counted frames and a sole long VISA counted frame can
+   pop their loop and PC stacks together before the measured Fetch1
+   sample. The VISA fixture covers mixed-width packets before the sample.
    ARMv5 f786207 batches stable 16-bit and 32-bit controller polls within
    the interval certified by the VM. Bit polling accepts a separate entry at
    the load and preserves the final halfword, byte and comparison flags.
@@ -478,6 +481,16 @@ Each item records the current evidence and the remaining acceptance work.
    nine host MIDI bytes and deliver 2,734 and 2,696 bit-exact nonzero
    stereo DAC frames. They record 389 and 348 underfilled periods and
    one JACK engine xrun each.
+   With SHARC ed1f129, a cold-cache ARM0 launch and a fresh process both
+   reach DSP and MIDI readiness at tick 88,564,249 and match the complete
+   four-note MIDI, stamped DAC and ordered effect references. Cold startup
+   builds 2,087 SHARC objects. The restart and both renders reuse the cache.
+   Both runs retain a longest paired grant of 4,527 CCLK and zero serial
+   pin-edge dispatches. The first standard JACK attempt reproduced the
+   timing-dependent DSP0 read fault after six MIDI bytes. A standard
+   repeat and its fresh restart each admitted nine MIDI bytes. Their JACK
+   outputs match 2,568 and 2,486 nonzero stereo DAC frames and report 520
+   and 614 underfilled periods. Each reports two JACK engine xruns.
    CoreAudio checks cover stereo order, bounded prefill, variable callback
    sizes, wraparound and underrun recovery. The device smoke test covers
    the MacBook Neo stereo output. The matched workload matrix provides
