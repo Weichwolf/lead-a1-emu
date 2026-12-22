@@ -83,8 +83,10 @@ Each item records the current evidence and the remaining acceptance work.
    SHARCs, and reaches the foreground MIDI listener at tick 88,564,249.
    Each SHARC keeps private loader work through the next input deadline,
    flag change, DMA request, interrupt, sleep or finalizer entry.
-   Each DSP observes SPI and CS3 deadlines for its own receiver. Shared
-   DMA retains the earlier deadline across both receivers.
+   Each DSP observes SPI and CS3 deadlines for its own receiver. A private
+   owner may issue at the CS3 timestamp when its scheduler order precedes
+   the word publication. Shared DMA retains the earlier deadline across
+   both receivers, and UART retains its exclusive deadline.
    ARM GPIO selects the SPI receiver locally until word launch.
    ARM assembles each SPI word from two halfwords and retains the DSP
    reply across both transfers. The DSP samples its transmit register

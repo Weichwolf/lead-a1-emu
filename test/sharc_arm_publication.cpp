@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <exception>
 #include <iostream>
+#include <optional>
 #include <stdexcept>
 
 namespace lead_a1 {
@@ -31,6 +32,12 @@ struct PairedArmIntervalFixture {
   }
 
   static bool routed(const McuStartupIo &board) { return board.spi_bus_.routed(0); }
+
+  static std::uint64_t peer_deadline(const McuStartupIo &board,
+                                     std::uint64_t before,
+                                     std::optional<unsigned> receiver = std::nullopt) {
+    return board.sharc_peer_deadline(before, true, receiver);
+  }
 
   static void allow(McuStartupIo &board, std::uint64_t before) {
     // Supply the exclusive cut that the two DSPs would publish.
@@ -179,6 +186,32 @@ void check_spi_controller_ownership() {
   board.arm_boundary(1);
   require(!board.fault() && memory.active(), "ARM controller write entered the DSP");
   memory.abort_instruction();
+}
+
+void check_cs3_issue_order() {
+  constexpr std::uint32_t second_port = 0x62000004;
+  constexpr std::uint64_t arm_boundary = 100;
+  constexpr std::uint64_t word_clocks = 64;
+  constexpr auto cs3_at = arm_boundary + word_clocks;
+  constexpr auto before = cs3_at + word_clocks;
+  constexpr std::uint32_t word = 0x12345678;
+  constexpr std::array midi{std::uint8_t{0x90}};
+  McuStartupIo board(PllResetCause::power_on);
+  PairedArmIntervalFixture::enable_word_route(board);
+  const auto io = board.callbacks();
+  require(io.write(io.owner, second_port, word_bytes, word), "CS3 fixture write failed");
+  board.arm_boundary(arm_boundary);
+  require(board.cs3_write_completion() == cs3_at &&
+              PairedArmIntervalFixture::peer_deadline(board, before) == cs3_at &&
+              PairedArmIntervalFixture::peer_deadline(board, before, 0) == before &&
+              PairedArmIntervalFixture::peer_deadline(board, before, 1) == cs3_at + 1,
+          "The addressed SHARC must issue before the same-time CS3 word with paired DMA fenced");
+
+  board.queue_uart1_receive({.start = arm_boundary, .cycles_per_byte = word_clocks}, midi);
+  require(board.next_event_cycle() == cs3_at &&
+              PairedArmIntervalFixture::peer_deadline(board, before, 0) == cs3_at &&
+              PairedArmIntervalFixture::peer_deadline(board, before, 1) == cs3_at,
+          "A CS3 tie must preserve the coincident UART deadline");
 }
 
 void check_mcasp_dma_publication() {
@@ -416,6 +449,7 @@ int main() try {
   lead_a1::check_early_access(native, bytes, lead_a1::timer_edge, 1);
   lead_a1::check_early_access(native, bytes, lead_a1::timer_edge + 1, 1);
   lead_a1::check_spi_controller_ownership();
+  lead_a1::check_cs3_issue_order();
   lead_a1::check_mcasp_dma_publication();
   constexpr std::uint32_t store_word = 0xe5810000U; // STR R0, [R1]
   const auto store = lead_a1::program(store_word);
