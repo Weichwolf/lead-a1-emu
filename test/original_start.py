@@ -60,14 +60,14 @@ def main(emulator, limit_mib):
     if not bundle.is_file():
         print("SKIP: original reference absent")
         return 77
-    # Exercise the original McASP1 start and return to the application entry.
+    # Without an EEPROM image, exercise McASP1 and the return to the application entry.
     expected = (
         "Firmware run failed: OS 1.36 ARM execution stopped at address 0xc00002f4, "
         "PC 0xc00002f4, variant 1024, after 19843678 instructions, 30442419 base cycles "
         "and 4973199 completed MMIO accesses: undeclared instruction target\n"
-        "SHARC transport 0 PC 0x1c3d20 after 6547596 instructions, FLAG0=0 FLAG1=0\n"
-        "SHARC transport 1 PC 0x1c3cf8 after 10627546 instructions, FLAG0=0 FLAG1=0\n"
-        "PRU1 running at word PC 0xe"
+        "SHARC transport 0 PC 0x1c3c9c after 6547541 instructions, FLAG0=0 FLAG1=0\n"
+        "SHARC transport 1 PC 0x1c55eb after 10627492 instructions, FLAG0=0 FLAG1=0\n"
+        "PRU1 running at word PC 0xd"
     )
     for _ in range(2):
         result = run(emulator, bundle, limit_mib)

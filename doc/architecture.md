@@ -367,8 +367,10 @@ python3 test/original_four_note_reference.py "$capture" "$log" \
 The ARM and SHARC cores emit native units through `NativeBuilder`. The host
 compiles each LLVM module to an object and releases the module. Prepared
 images keep their core revision, memory layout and binding identity. The
-ARM startup regression runs two normal launches and records peak RSS. Its
-limits are 3 GiB in Release and 5 GiB with sanitizer instrumentation.
+ARM startup regression runs two headless launches without an EEPROM image.
+It checks the ARM, SHARC and PRU state after the original McASP startup
+returns to the application entry and records peak RSS. Its limits are
+3 GiB in Release and 5 GiB with sanitizer instrumentation.
 
 ```sh
 ctest --preset release -V -R '^original_arm0_start$'
