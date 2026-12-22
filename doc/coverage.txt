@@ -376,6 +376,14 @@ Each item records the current evidence and the remaining acceptance work.
    balanced warm runs, median wall time fell from 10.228 s to 9.887 s.
    Two fresh standard JACK retries matched 2,400 and 2,480 nonzero stereo
    frames. One initial launch hit the known phase-sensitive DSP0 fault.
+   SHARC 37a9e8d adds disjoint VISA Fetch1 projection, paired PC and
+   status pushes and the combined PC push and cache flush. The original
+   cold and warm ARM0 runs reached both DSPs at tick 88,564,249 and
+   matched 27 MIDI bytes, 8,192 stamped 48 kHz DAC frames and 1,772,678
+   ordered board effects. Startup built 2,087 SHARC objects cold and
+   zero warm. Two normal JACK launches consumed nine MIDI bytes each
+   and matched 2,468 and 2,488 nonzero stereo frames. Both reported
+   underfilled periods and JACK engine xruns.
    CoreAudio checks cover stereo order, bounded prefill, variable callback
    sizes, wraparound and underrun recovery. The device smoke test covers
    the MacBook Neo stereo output. The matched workload matrix provides
