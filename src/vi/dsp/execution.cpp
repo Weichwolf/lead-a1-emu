@@ -519,11 +519,19 @@ SharcStartup::ApplicationProgress SharcExecution::run_interval_packet(NativeDmaC
   const SharcStartup::LocalDmaFence fence{.context = &context,
                                           .limit = static_cast<std::uint32_t>(available),
                                           .deliver = deliver_native_dma};
-  if (grant.native_resume && work.interval.dma && grant.native_limit == 0 && pending &&
+  if (grant.resume_requests && work.interval.dma && grant.native_limit == 0 && pending &&
       pending->kind == Kind::dma && !pending->stereo && !pending->stereo_start) {
     grant.local_dma = &fence;
   }
   return work.owner.startup_.execute_private_interval(work.interval.core, grant);
+}
+
+std::optional<SharcStartup::InterruptSample>
+SharcExecution::native_resume_requests(const Work &work, bool preserves_dma_schedule) const {
+  // DMA can assert a request here. A device access requires new admission
+  // even if the core returns to the same PC.
+  if (!preserves_dma_schedule || work.progress.elapsed >= work.admitted) { return std::nullopt; }
+  return startup_.native_resume_requests(work.interval.core, work.interval.transport);
 }
 
 void SharcExecution::execute_interval(Work &work) {
@@ -535,11 +543,11 @@ void SharcExecution::execute_interval(Work &work) {
   const auto flags = core.flag_outputs();
   PendingDma pending;
   bool control_pending{};
-  bool native_resume{};
+  std::optional<SharcStartup::InterruptSample> resume_requests;
   std::uint32_t extended{};
   auto deadline = elapsed + interval.clocks;
   while (interval.clocks != 0) {
-    if (!native_resume && owner.application_.waiting_read_at(core.state().registers.pc) &&
+    if (!resume_requests && owner.application_.waiting_read_at(core.state().registers.pc) &&
         !owner.application_.local_dma_read(core.state().registers.pc)) {
       owner.startup_.age_application_foreground(interval.clocks);
       elapsed += interval.clocks;
@@ -550,7 +558,7 @@ void SharcExecution::execute_interval(Work &work) {
                             {.transport = interval.transport,
                              .cycles = interval.clocks,
                              .control_pending = control_pending,
-                             .native_resume = native_resume,
+                             .resume_requests = resume_requests,
                              .native_limit = extended});
     control_pending = progress.control_pending;
     // Progress by the other DSP cannot clear this owner boundary.
@@ -565,13 +573,9 @@ void SharcExecution::execute_interval(Work &work) {
       if (elapsed >= deadline) { return; }
     }
     const auto remaining = static_cast<std::uint32_t>(deadline - elapsed);
-    // DMA can assert a request at this boundary. A native SRAM packet
-    // preserves posted I/O timing, while a device access requires a new
-    // admission even if the core returns to the same PC.
-    native_resume = progress.preserves_dma_schedule && elapsed < work.admitted &&
-                    owner.startup_.can_resume_native(core, interval.transport);
+    resume_requests = owner.native_resume_requests(work, progress.preserves_dma_schedule);
     extended = 0;
-    if (native_resume) {
+    if (resume_requests) {
       extended = owner.native_limit(work, pending);
       interval.clocks = std::min(remaining, static_cast<std::uint32_t>(work.admitted - elapsed));
       continue;

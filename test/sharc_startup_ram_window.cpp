@@ -795,8 +795,10 @@ struct SharcOwnerFixture {
             "The native owner missed sampling the pending DAI request");
     core.restore(initial);
     auto resumed = window;
-    resumed.native_resume = startup.can_resume_native(core, window.transport);
-    require(resumed.native_resume, "A masked DAI request prevented native resumption");
+    resumed.resume_requests = startup.native_resume_requests(core, window.transport);
+    require(resumed.resume_requests && resumed.resume_requests->dai &&
+                !resumed.resume_requests->sport && !core.interrupt_latched(dai_interrupt_source),
+            "Native resumption did not retain the masked DAI request for issue");
     const auto continued = startup.execute_private_interval(core, resumed);
     require(continued.instructions == window.cycles && core.interrupt_latched(dai_interrupt_source),
             "Native resumption missed the masked DAI request");
@@ -806,7 +808,7 @@ struct SharcOwnerFixture {
     registers.imask |= dai_mask;
     core.set_registers(registers);
     require(startup.application_window_limit(core, window) == 0 &&
-                !startup.can_resume_native(core, 0) &&
+                !startup.native_resume_requests(core, 0) &&
                 !core.interrupt_latched(dai_interrupt_source),
             "A new eligible DAI interrupt was admitted into a native window");
     registers.imaskp |= dai_mask;
