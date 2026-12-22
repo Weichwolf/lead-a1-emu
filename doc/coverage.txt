@@ -384,6 +384,16 @@ Each item records the current evidence and the remaining acceptance work.
    zero warm. Two normal JACK launches consumed nine MIDI bytes each
    and matched 2,468 and 2,488 nonzero stereo frames. Both reported
    underfilled periods and JACK engine xruns.
+   LLVM 19 O1 IR optimization on Linux selects four large SHARC bodies
+   by installed native text size. Cache migration and a selective cold
+   start generated identical objects. The same original four-note PCM,
+   MIDI and ordered board effects match on a fresh warm run. Eight
+   balanced trace-free runs reduced the median from 9.988 s to 9.460 s.
+   Two standard JACK retries matched 2,636 and 2,724 nonzero stereo
+   frames after an initial recurrence of the phase-sensitive DSP0 fault. Selective cold
+   startup with those four records absent took 241 s with the scalar
+   pipeline and 725 s with O1 in separate Linux runs. Warm playback
+   reused all compiled objects.
    CoreAudio checks cover stereo order, bounded prefill, variable callback
    sizes, wraparound and underrun recovery. The device smoke test covers
    the MacBook Neo stereo output. The matched workload matrix provides
