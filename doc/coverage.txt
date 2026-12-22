@@ -409,6 +409,12 @@ Each item records the current evidence and the remaining acceptance work.
    A fresh restart built zero objects. Two normal headless JACK processes
    each admitted nine MIDI bytes and matched 2,716 and 2,672 nonzero
    stereo frames. Both reported underfills and JACK engine xruns.
+   SHARC a94feac adds preindexed internal DM loads to MODE2 and combined
+   linear LOOP and PC stack pushes with optional status push and cache
+   flush. Both original ARM0 runs reached both DSPs at tick 88,564,249
+   and matched 27 MIDI bytes, 8,192 stamped 48 kHz DAC frames and
+   1,772,678 ordered effects. Cold startup built 2,087 SHARC objects.
+   The fresh restart reused every object, and neither render built any.
    CoreAudio checks cover stereo order, bounded prefill, variable callback
    sizes, wraparound and underrun recovery. The device smoke test covers
    the MacBook Neo stereo output. The matched workload matrix provides
