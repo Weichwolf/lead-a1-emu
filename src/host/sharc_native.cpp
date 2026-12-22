@@ -64,7 +64,7 @@ constexpr std::string_view optimized_pipeline = "sharc-exact-streamed-o3-v1";
 constexpr std::string_view scalar_pipeline = "sharc-exact-streamed-scalar-v1";
 constexpr std::string_view linux_large_pipeline = "sharc-exact-linux-scalar-ir-less-v1";
 // Larger Linux bodies benefit from register allocation before linking.
-constexpr std::size_t linux_large_body_bytes = std::size_t{1} << 20U;
+constexpr std::size_t linux_large_body_bytes = std::size_t{1} << 19U;
 
 bool large_native_body(const llvm::MemoryBuffer &buffer, llvm::StringRef expected) {
   if (buffer.getBufferSize() < linux_large_body_bytes) { return false; }
