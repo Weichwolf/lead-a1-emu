@@ -394,6 +394,12 @@ Each item records the current evidence and the remaining acceptance work.
    startup with those four records absent took 241 s with the scalar
    pipeline and 725 s with O1 in separate Linux runs. Warm playback
    reused all compiled objects.
+   The 4 MiB LLVM input cutoff selects the same four O1 bodies across
+   all 2,087 units of the retained Linux replay. A selective cold run
+   compiled the four matching objects directly in 468 s. A fresh VM
+   reused every object. Both runs preserve the original MIDI, PCM and
+   board effects. Two normal headless JACK processes each admitted
+   nine MIDI bytes and matched 2,681 and 2,700 nonzero stereo frames.
    CoreAudio checks cover stereo order, bounded prefill, variable callback
    sizes, wraparound and underrun recovery. The device smoke test covers
    the MacBook Neo stereo output. The matched workload matrix provides

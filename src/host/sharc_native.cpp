@@ -69,6 +69,9 @@ constexpr std::size_t linux_large_body_bytes = std::size_t{1} << 19U;
 // The two sampled bodies that benefit from O1 exceed this size
 // after the bounded scalar pipeline and optimized register allocation.
 constexpr std::size_t linux_o1_body_bytes = 1'000'000;
+// Large inputs can select O1 before generating a scalar object. The text
+// size check still applies to smaller inputs and prepared scalar records.
+constexpr std::size_t linux_o1_input_bytes = std::size_t{4} << 20U;
 
 bool native_body_at_least(const llvm::MemoryBuffer &buffer,
                           llvm::StringRef expected,
@@ -305,7 +308,8 @@ private:
           self.publisher());
       return;
     }
-    if (self.use_scalar_pipeline_ && self.linux_o1_units_.erase(std::string(name)) != 0) {
+    if (self.use_scalar_pipeline_ && (self.linux_o1_units_.erase(std::string(name)) != 0 ||
+                                      bitcode.size() >= linux_o1_input_bytes)) {
       self.publish(name, linux_o1_pipeline, self.compile_linux_large(*module, IrPipeline::o1));
       return;
     }
