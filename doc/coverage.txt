@@ -454,6 +454,16 @@ Each item records the current evidence and the remaining acceptance work.
    2,732 and 2,773 nonzero stereo DAC frames, respectively. JACK records
    one engine xrun in each process. The application reports 344 and 320
    underfilled periods.
+   SHARC 2bdcc8c preserves old MODE1.TRUNC for a decoded FIX or FIX BY
+   through its Decode hold. Original ARM0 boots with an empty SHARC cache
+   and after a fresh restart match the same readiness, MIDI, stamped DAC
+   and ordered device-effect reference. The first startup builds 2,087
+   SHARC objects. The restart and both renders build zero. Both runs
+   record zero serial pin-edge dispatches. Normal headless JACK playback
+   consumes nine host MIDI bytes in each fresh process. The first launch
+   and restart deliver 2,536 and 2,436 matched nonzero stereo frames and
+   record 556 and 1,268 underfilled periods and one and two JACK engine
+   xruns, respectively.
    CoreAudio checks cover stereo order, bounded prefill, variable callback
    sizes, wraparound and underrun recovery. The device smoke test covers
    the MacBook Neo stereo output. The matched workload matrix provides
