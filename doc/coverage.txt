@@ -321,6 +321,15 @@ Each item records the current evidence and the remaining acceptance work.
    15.818 s of median process CPU time at 1 MiB and 512 KiB respectively.
    Two fresh headless JACK runs processed nine MIDI bytes each and
    delivered 2,564 and 2,596 nonzero frames matching their DAC captures.
+   SHARC 568e175 adds qualified explicit loop-stack operations and
+   normal DM pipeline-address stores with parallel register-count shifts.
+   Cold and warm ARM0 replays reached the same DSP readiness at tick
+   88,564,249 and matched all 27 MIDI bytes, 8,192 stamped DAC frames and
+   1,772,678 ordered board effects. Cold startup built 2,087 SHARC objects.
+   The warm run reused every native object.
+   Two fresh headless JACK launches processed nine MIDI bytes each and
+   delivered 2,460 and 2,461 nonzero stereo frames exactly matching their
+   DAC captures. Both had output underfills and JACK xruns.
    CoreAudio checks cover stereo order, bounded prefill, variable callback
    sizes, wraparound and underrun recovery. The device smoke test covers
    the MacBook Neo stereo output. The matched workload matrix provides
