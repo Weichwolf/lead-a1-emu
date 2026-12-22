@@ -340,6 +340,16 @@ Each item records the current evidence and the remaining acceptance work.
    delivered 2,462 and 2,432 nonzero stereo frames matching their firmware
    DAC captures exactly. Both launches reported underfilled periods and
    JACK xruns.
+   SHARC 118b0df adds early counted-loop POP LOOP and the Decode address
+   in the second slot of a qualified mixed-width VISA delayed jump.
+   Cold and warm ARM0 runs matched DSP readiness at tick 88,564,249,
+   all 27 UART MIDI bytes, 8,192 stamped DAC frames at 48 kHz and
+   1,772,678 ordered board effects. Cold startup built 2,087 SHARC objects.
+   Warm startup and both renders reused the prepared objects.
+   Two fresh headless JACK launches consumed nine MIDI bytes each and
+   delivered 2,674 and 2,684 nonzero stereo frames matching the firmware
+   captures exactly. Both launches had underfilled periods and JACK
+   engine xruns.
    CoreAudio checks cover stereo order, bounded prefill, variable callback
    sizes, wraparound and underrun recovery. The device smoke test covers
    the MacBook Neo stereo output. The matched workload matrix provides
