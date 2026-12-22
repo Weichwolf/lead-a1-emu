@@ -415,6 +415,9 @@ Each item records the current evidence and the remaining acceptance work.
    and matched 27 MIDI bytes, 8,192 stamped 48 kHz DAC frames and
    1,772,678 ordered effects. Cold startup built 2,087 SHARC objects.
    The fresh restart reused every object, and neither render built any.
+   Two normal headless JACK processes each consumed nine MIDI bytes and
+   delivered 2,752 and 2,728 bit-exact nonzero stereo frames. Both runs
+   recorded underfilled periods and JACK engine xruns.
    CoreAudio checks cover stereo order, bounded prefill, variable callback
    sizes, wraparound and underrun recovery. The device smoke test covers
    the MacBook Neo stereo output. The matched workload matrix provides
