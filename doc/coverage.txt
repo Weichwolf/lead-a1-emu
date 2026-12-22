@@ -68,6 +68,10 @@ Each item records the current evidence and the remaining acceptance work.
    SHARC validates static memory layouts at preparation and artifact load.
    Every install binds live RAM in the owner table and checks storage
    aliases, extents and instruction words.
+   SHARC d012c77 pairs fixed PASS, NEG and NOT with uncached indexed
+   internal PM stores from FADDR and DADDR. The installed fixtures check
+   the shared predicates, ALU results, SRAM writes and fetch-conflict
+   clock. An external address refuses before either effect.
    ARMv5 f786207 batches stable 16-bit and 32-bit controller polls within
    the interval certified by the VM. Bit polling accepts a separate entry at
    the load and preserves the final halfword, byte and comparison flags.
@@ -464,6 +468,16 @@ Each item records the current evidence and the remaining acceptance work.
    and restart deliver 2,536 and 2,436 matched nonzero stereo frames and
    record 556 and 1,268 underfilled periods and one and two JACK engine
    xruns, respectively.
+   With SHARC d012c77, the ARM0 launch from an empty SHARC cache and its
+   fresh restart match 27 MIDI reads, 8,192 stamped 48 kHz DAC frames and
+   1,772,678 ordered effects. The first launch prepares 2,087 SHARC
+   objects. The restart and both renders prepare zero. The longest paired
+   native grant is 4,527 CCLK and serial pin-edge dispatches are zero.
+   A standard headless JACK attempt failed after a backward host capture
+   timestamp. A subsequent standard launch and fresh restart each commit
+   nine host MIDI bytes and deliver 2,734 and 2,696 bit-exact nonzero
+   stereo DAC frames. They record 389 and 348 underfilled periods and
+   one JACK engine xrun each.
    CoreAudio checks cover stereo order, bounded prefill, variable callback
    sizes, wraparound and underrun recovery. The device smoke test covers
    the MacBook Neo stereo output. The matched workload matrix provides
