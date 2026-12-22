@@ -259,8 +259,8 @@ Each item records the current evidence and the remaining acceptance work.
    the 27 UART1 bytes, 8,192 stamped DAC frames and all 1,772,678 ordered
    device effects from the original ARM0 entry. Both SHARCs reach readiness
    at tick 88,564,249 with zero serial pin-edge dispatches.
-   For Linux x86-64, the host compiler uses optimized register allocation for
-   SHARC native bodies at least 1 MiB in baseline text. The original four-note
+   The first Linux x86-64 register-allocation threshold was 1 MiB of
+   baseline SHARC native text. The original four-note
    replay recompiled 25 objects before readiness and matched the full DAC and
    ordered effect reference. The settled-note replay matched 14,336 stamped
    DAC frames and the complete effect trace. Across six alternating four-note
@@ -314,6 +314,13 @@ Each item records the current evidence and the remaining acceptance work.
    sequence delivered 2,496 and 2,528 matching nonzero frames with nine
    MIDI bytes each. Output underfills and the timing-dependent fault
    remain open under #347.
+   The Linux x86-64 register-allocation threshold is 512 KiB. Cache
+   migration compiled 43 SHARC objects before readiness. The migration
+   and subsequent warm run matched the complete MIDI, DAC and ordered
+   board references. The matched warm four-note runs used 18.256 s and
+   15.818 s of median process CPU time at 1 MiB and 512 KiB respectively.
+   Two fresh headless JACK runs processed nine MIDI bytes each and
+   delivered 2,564 and 2,596 nonzero frames matching their DAC captures.
    CoreAudio checks cover stereo order, bounded prefill, variable callback
    sizes, wraparound and underrun recovery. The device smoke test covers
    the MacBook Neo stereo output. The matched workload matrix provides
