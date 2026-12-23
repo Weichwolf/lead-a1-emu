@@ -594,6 +594,22 @@ Each item records the current evidence and the remaining acceptance work.
    29.00450 s (0.00588x) and reports 894 SHARC and 36,412 serial dispatches
    during rendering. The throughput and zero-periodic-dispatch gates remain
    open under #347.
+   SHARC a71c586 qualifies floating ADD in selected MODE2 transfers and
+   immediate LIRPTL writes in Classic and VISA. Unmodified OS 1.36 from
+   ARM0 reaches the same DSP and MIDI readiness at board tick 88,564,249
+   in both cold and fresh warm processes. The four-note workload matches
+   27 UART reads, 8,192 stamped 48 kHz DAC frames and 1,772,678 ordered
+   effects. Time to readiness is 1,436.05 s with 2,087 new SHARC objects,
+   and 34.1195 s on restart with zero new objects. Both renders build zero
+   objects, dispatch zero serial pin edges and reach 4,527 CCLK per grant.
+   Two normal headless JACK processes each admit nine MIDI bytes. Launch
+   and restart deliver 2,484 and 2,480 nonzero stereo frames matching the
+   firmware DAC samples, with 642 and 687 underfilled periods, one JACK
+   engine xrun each and zero and two driver-reported xruns respectively.
+   The warm Linux replay with detailed tracing disabled matches the entire
+   DAC capture in 18.4019 s (0.00927x). Rendering issues 894 SHARC and
+   36,412 serial dispatches. Real-time and zero-periodic-dispatch
+   qualification remains open in #347.
    CoreAudio checks cover stereo order, bounded prefill, variable callback
    sizes, wraparound and underrun recovery. The device smoke test covers
    the MacBook Neo stereo output. The matched workload matrix provides
