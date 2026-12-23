@@ -526,6 +526,21 @@ Each item records the current evidence and the remaining acceptance work.
    replay matches all stamped PCM in 18.7107 s (0.00912x) and reports
    894 SHARC and 36,412 serial dispatches during rendering. The throughput
    and zero-periodic-dispatch gates remain open under #347.
+   SHARC 3cedcb2 restores SIMD and ALUSAT on a combined loop, PC and
+   status stack pop and pairs Classic multiply and ADD with uncached
+   indexed PM stores. Both original ARM0 processes match the DSP and
+   UART1 readiness, 27 MIDI reads, 8,192 stamped 48 kHz DAC frames and
+   1,772,678 ordered effects. Startup takes 1,449.5 s from an empty
+   SHARC cache and 29.7568 s in a fresh warm process. The warm process
+   builds zero objects. Both renders use native grants up to 4,527 CCLK
+   and dispatch zero serial pin edges. Two regular headless JACK
+   processes each admit nine host MIDI bytes and deliver 2,704 and
+   2,632 matching nonzero stereo DAC frames. They record 338 and 377
+   underfilled periods and one JACK engine xrun each. The driver reports
+   zero xruns in both runs. The trace-free Linux replay matches all
+   stamped PCM in 10.132 s (0.01684x) with 894 SHARC and 36,412 serial
+   dispatches during rendering. Both throughput and zero-periodic-
+   dispatch gates remain open under #347.
    CoreAudio checks cover stereo order, bounded prefill, variable callback
    sizes, wraparound and underrun recovery. The device smoke test covers
    the MacBook Neo stereo output. The matched workload matrix provides
