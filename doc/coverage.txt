@@ -491,6 +491,20 @@ Each item records the current evidence and the remaining acceptance work.
    repeat and its fresh restart each admitted nine MIDI bytes. Their JACK
    outputs match 2,568 and 2,486 nonzero stereo DAC frames and report 520
    and 614 underfilled periods. Each reports two JACK engine xruns.
+   SHARC d49abcd admits direct RAM for the reachable packets of each
+   acyclic native grant. Original ARM0 boots from an empty SHARC cache
+   and in a fresh process both reach DSP and MIDI readiness at tick
+   88,564,249. They match 27 original UART1 reads, 8,192 stamped 48 kHz
+   DAC frames and 1,772,678 ordered effects. Cold startup builds 2,087
+   SHARC objects. The restart and both renders reuse the cache. The
+   longest paired grant is 4,527 CCLK, with zero serial pin-edge
+   dispatches.
+   A standard headless JACK process and a fresh restart each commit nine
+   original MIDI reads and deliver 2,765 and 2,748 matched nonzero
+   stereo frames, respectively. They record 374 and 320 underfilled
+   periods and one and two JACK engine xruns. The warm four-note replay
+   with detailed tracing disabled renders 8,192 frames in 9.60847 s
+   (0.01776x real time). It reports 894 SHARC and 36,412 serial dispatches.
    CoreAudio checks cover stereo order, bounded prefill, variable callback
    sizes, wraparound and underrun recovery. The device smoke test covers
    the MacBook Neo stereo output. The matched workload matrix provides
