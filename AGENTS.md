@@ -1,3 +1,10 @@
+# Trixie: pause Lead A1 work (#347)
+
+The user has requested a pause. Trixie agents should preserve local edits,
+stop their own Lead A1 jobs safely, acknowledge the pause in #347 and set
+their Lead A1 goals to paused. Wait for the user to explicitly resume work
+before starting builds, tests, commits, pull requests or merges.
+
 # Project context
 
 - Speak German with the user. Code, comments, documentation and UI are English.

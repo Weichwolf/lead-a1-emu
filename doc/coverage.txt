@@ -125,6 +125,7 @@ Each item records the current evidence and the remaining acceptance work.
    serial dispatches, down from 894 and 36,412. Startup dispatches fall to
    317,852 SHARC and 47,915 serial. Both normal JACK processes preserve
    firmware audio.
+   TRIXIE: Pause the Lead A1 goal and acknowledge in #347. See AGENTS.md.
    Fresh normal JACK processes reproduce that readiness and Slot A playback.
    A settled Note-on exercises the original deferred delay callback, the
    PRU tap configuration writes and the DSP feedback return. The Linux
@@ -638,6 +639,7 @@ Each item records the current evidence and the remaining acceptance work.
    with detailed tracing disabled matches the complete DAC capture in 14.4507
    s (0.01181x). Rendering issues 894 SHARC and 36,412 serial dispatches. The
    Linux 2x and zero-periodic-dispatch gates remain open under #347.
+   TRIXIE: Pause the Lead A1 goal and acknowledge in #347. See AGENTS.md.
    CoreAudio checks cover stereo order, bounded prefill, variable callback
    sizes, wraparound and underrun recovery. The device smoke test covers
    the MacBook Neo stereo output. The matched workload matrix provides
