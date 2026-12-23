@@ -640,6 +640,24 @@ Each item records the current evidence and the remaining acceptance work.
    s (0.01181x). Rendering issues 894 SHARC and 36,412 serial dispatches. The
    Linux 2x and zero-periodic-dispatch gates remain open under #347.
    TRIXIE: Pause the Lead A1 goal and acknowledge in #347. See AGENTS.md.
+   SHARC c86d084 qualifies backed internal DM loads into LIRPTL. Classic and
+   full-width VISA support absolute, immediate-offset and register-indexed
+   forms. Compact VISA supports the immediate-offset and register-indexed
+   loads. Selected full-width indexed packets can pair a supported single ALU
+   operation with the load. Unmodified OS 1.36 from ARM0 reaches both SHARC
+   and MIDI readiness at board tick 88,564,249 in a cold and a fresh warm
+   process. Both match all 27 UART reads, 8,192 timestamped 48 kHz DAC frames
+   and 1,772,678 ordered effects. Startup takes 1,524.96 s with 2,087 new
+   SHARC objects and 37.2301 s with zero new objects after restart. Both
+   renders build zero objects, dispatch zero serial pin edges and reach paired
+   grants of 4,527 CCLK. Two normal headless JACK processes each admit nine
+   MIDI bytes. Launch and restart deliver 2,564 and 2,600 nonzero stereo
+   frames matching the firmware DAC samples. They report 511 and 427
+   underfilled periods, 1 and 1 JACK engine xruns, and 0 and 0 driver-reported
+   xruns. The warm Linux replay with detailed tracing disabled matches the
+   complete DAC capture in 16.8842 s (0.010108x). Rendering issues 447 SHARC
+   and 35,521 serial dispatches. The Linux 2x and zero-periodic-dispatch gates
+   remain open under #347.
    CoreAudio checks cover stereo order, bounded prefill, variable callback
    sizes, wraparound and underrun recovery. The device smoke test covers
    the MacBook Neo stereo output. The matched workload matrix provides
