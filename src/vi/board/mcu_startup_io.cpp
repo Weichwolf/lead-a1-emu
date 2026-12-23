@@ -477,6 +477,7 @@ void McuStartupIo::dispatch_due_events(std::uint64_t horizon, bool overlap_arm) 
     service_buffered_word(horizon);
     const auto next = scheduler_.next();
     if (!next || next->timestamp > horizon) { return; }
+    if (resume_boot_polls(*next)) { continue; }
     // A word or controller publication can open the next ARM interval
     // inside dispatch. Keep its private DSP tail for the next observation.
     if (overlap_arm && sharc_core_source(next->source) && arm_word_publication() > horizon) {
@@ -825,13 +826,78 @@ void McuStartupIo::dispatch_sharc(BoardEvent event) {
   if (!grant.ready) { throw std::logic_error("SHARC owner did not publish its FLAG sample"); }
   publish_sharc_ready(transport, *grant.ready);
   const auto following_at = event.timestamp + grant.elapsed;
-  complete_event(event, grant.runnable ? std::optional{following_at} : std::nullopt);
+  const auto following = project_boot_poll({.transport = transport, .cycles = following_at}, grant);
+  complete_event(event, grant.runnable ? std::optional{following} : std::nullopt);
   // DSP writes can enable an already buffered receive group on a quiet bus.
   publish_spi_events({.transport = transport, .cycles = following_at});
   if (transport == 0 && !scheduler_.state().sources[sharc_serial_event].next &&
       dsp.application().serial_clock_running()) {
     // This source follows both DSPs at the same clock boundary.
     scheduler_.rearm(sharc_serial_event, event.timestamp);
+  }
+}
+
+std::uint64_t McuStartupIo::project_boot_poll(DspBoundary boundary,
+                                              const SharcExecution::Effect &effect) {
+  if (!effect.deferred_flag_poll || word_serial_cursor_) { return boundary.cycles; }
+  const auto deadline = sharc_peer_deadline(future_sharc_counter_limit);
+  if (deadline <= boundary.cycles || deadline == future_sharc_counter_limit) {
+    return boundary.cycles;
+  }
+  auto prospective = effect;
+  prospective.deadline_distance = deadline - boundary.cycles;
+  if (!dsp_devices_.at(boundary.transport).can_defer_flag_poll(prospective)) {
+    return boundary.cycles;
+  }
+  // Leave the poll at its last proven issue. The next board input or an
+  // earlier GPIO write materializes the wait against the old FLAG level.
+  boot_polls_.at(boundary.transport) =
+      BootPoll{.next_issue = boundary.cycles, .deadline = deadline};
+  return deadline;
+}
+
+bool McuStartupIo::resume_boot_polls(BoardEvent event) {
+  bool resumed = false;
+  const auto &sources = scheduler_.state().sources;
+  for (unsigned int index = 0; index < boot_polls_.size(); ++index) {
+    const auto source = first_sharc_event + index;
+    if (!boot_polls_[index] || (sharc_core_source(event.source) && source != event.source)) {
+      continue;
+    }
+    const bool core_precedes = std::pair{sources[source].priority, source} <
+                               std::pair{sources[event.source].priority, event.source};
+    const auto include =
+        core_precedes && event.timestamp != std::numeric_limits<std::uint64_t>::max();
+    resume_boot_poll(
+        {.transport = index, .cycles = event.timestamp + static_cast<unsigned int>(include)}, true);
+    resumed = true;
+  }
+  return resumed;
+}
+
+void McuStartupIo::resume_boot_poll(DspBoundary boundary, bool schedule) {
+  const auto [transport, before] = boundary;
+  const auto pending = std::exchange(boot_polls_.at(transport), std::nullopt);
+  if (!pending) { return; }
+  auto next = pending->next_issue;
+  const auto cutoff = std::min(before, pending->deadline);
+  if (cutoff > next) {
+    SharcExecution::Effect effect{.core = dsps_->at(transport),
+                                  .transport = transport,
+                                  .released = sharc_release_level(transport),
+                                  .deadline_distance = cutoff - next,
+                                  .audio_clock = audio_clock_,
+                                  .inputs_published =
+                                      sharc_application_inputs_published(transport)};
+    if (!dsp_devices_.at(transport).defer_flag_poll(effect)) {
+      throw std::logic_error("SHARC deferred setup poll crossed its qualified deadline");
+    }
+    next += effect.elapsed;
+  }
+  if (schedule) {
+    const auto source = first_sharc_event + transport;
+    scheduler_.park(source);
+    scheduler_.rearm(source, next);
   }
 }
 
@@ -1265,6 +1331,10 @@ bool McuStartupIo::finish_sharc_owners() {
 void McuStartupIo::flush_sharc_waits() {
   if (dsps_ != nullptr) {
     for (unsigned int index = 0; index < dsp_devices_.size(); ++index) {
+      const auto include = arm_cycles_ != std::numeric_limits<std::uint64_t>::max();
+      resume_boot_poll(
+          {.transport = index, .cycles = arm_cycles_ + static_cast<unsigned int>(include)},
+          !event_faulted());
       dsp_devices_[index].flush_wait(dsps_->at(index));
     }
   }
@@ -1717,13 +1787,21 @@ std::uint64_t McuStartupIo::arm_access_cycle() const noexcept {
              : mcu_->state().progress.base_cycles + arm_interval_.bus_wait;
 }
 
-void McuStartupIo::synchronize_time_access(std::uint32_t base) {
+void McuStartupIo::synchronize_time_access(std::uint32_t base, bool writing) {
   if (base == timer0_base || base == timer1_base) { age_timers_through(arm_access_cycle()); }
   if (base == mcasp1_base || base == edma_base) {
     materialize_word_serial_before(arm_access_cycle() + 1);
   }
   if (base == pru0_control_base || base == pru1_control_base) {
     prus_[base == pru0_control_base ? 0 : 1].settle(arm_access_cycle());
+  }
+  if ((base == gpio_base && writing) || base == mcasp1_base) {
+    const auto issue = arm_access_cycle();
+    const auto include = issue != std::numeric_limits<std::uint64_t>::max();
+    for (unsigned int index = 0; index < boot_polls_.size(); ++index) {
+      resume_boot_poll({.transport = index, .cycles = issue + static_cast<unsigned int>(include)},
+                       true);
+    }
   }
 }
 
@@ -2074,7 +2152,7 @@ bool McuStartupIo::access_device(const Device &device,
                                  MemoryAccess access,
                                  bool writing,
                                  std::uint32_t &value) {
-  synchronize_time_access(device.base);
+  synchronize_time_access(device.base, writing);
   publish_mcasp_clock_for_access(device.base);
   auto &registers = *device.registers;
   const bool uart_access = device.base == uart1_base;

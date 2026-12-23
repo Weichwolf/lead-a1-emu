@@ -81,7 +81,8 @@ public:
   [[nodiscard]] std::optional<InterruptSample> native_resume_requests(const sharc::Core &core,
                                                                       unsigned transport) const;
   void age_application_foreground(std::uint32_t clocks);
-  [[nodiscard]] bool age_before_serial_poll(const sharc::Core &core, Window window);
+  [[nodiscard]] bool can_age_before_serial_poll(const sharc::Core &core, Window window) const;
+  void age_before_serial_poll(std::uint32_t clocks);
   [[nodiscard]] bool local_dma_preserves_code(SharcAccess access, AccessKind kind) const;
 
 private:

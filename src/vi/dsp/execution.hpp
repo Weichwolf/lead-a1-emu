@@ -50,6 +50,7 @@ public:
     std::optional<bool> ready{std::nullopt};
     std::uint64_t elapsed{};
     bool runnable{};
+    bool deferred_flag_poll{};
   };
 
   void bind();
@@ -72,6 +73,8 @@ public:
   [[nodiscard]] Retirement finish();
   void flush_wait(sharc::Core &core);
   void publish_effect(Effect &effect);
+  [[nodiscard]] bool can_defer_flag_poll(const Effect &effect) const;
+  [[nodiscard]] bool defer_flag_poll(Effect &effect);
   [[nodiscard]] bool publish_spi(sharc::Core &core, bool parked);
 
   [[nodiscard]] SharcSpi &spi() noexcept { return spi_; }
@@ -143,7 +146,7 @@ private:
   static void execute(void *context);
   [[nodiscard]] bool transfer_word(Work &work, SharcApplicationIo::LocalEvent &event);
   static void execute_interval(Work &work);
-  [[nodiscard]] bool park_before_serial(Effect &effect);
+  [[nodiscard]] std::optional<std::uint32_t> flag_poll_clocks(const Effect &effect) const;
   void execute_effect(Effect &effect);
   std::optional<Work> work_;
   std::optional<SharcWorker> worker_;

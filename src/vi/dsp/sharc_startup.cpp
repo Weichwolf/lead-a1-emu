@@ -1460,7 +1460,7 @@ bool SharcStartup::prepare_ram_access(std::uint32_t address) {
   return true;
 }
 
-bool SharcStartup::age_before_serial_poll(const sharc::Core &core, Window window) {
+bool SharcStartup::can_age_before_serial_poll(const sharc::Core &core, Window window) const {
   if (stage_ != Stage::application || sport_entry_ != 0 || !stable_application_io() ||
       application_.instruction_pending()) {
     return false;
@@ -1471,11 +1471,12 @@ bool SharcStartup::age_before_serial_poll(const sharc::Core &core, Window window
       !std::in_range<std::uint32_t>(window.cycles)) {
     return false;
   }
-  const auto clocks = static_cast<std::uint32_t>(window.cycles);
-  if (!application_.can_age_before_serial(clocks)) { return false; }
+  return application_.can_age_before_serial(static_cast<std::uint32_t>(window.cycles));
+}
+
+void SharcStartup::age_before_serial_poll(std::uint32_t clocks) {
   application_.advance(clocks);
   clock_.advance({.core_cycles = clocks});
-  return true;
 }
 
 void SharcStartup::age_application_foreground(std::uint32_t clocks) {
