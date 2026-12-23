@@ -231,6 +231,10 @@ private:
   void dispatch_pru(BoardEvent event);
   void publish_pru_inputs(std::uint64_t timestamp, unsigned int source);
   void dispatch_sharc(BoardEvent event);
+  [[nodiscard]] std::uint64_t project_boot_poll(DspBoundary boundary,
+                                                const SharcExecution::Effect &effect);
+  [[nodiscard]] bool resume_boot_polls(BoardEvent event);
+  void resume_boot_poll(DspBoundary boundary, bool schedule);
   void publish_link_interval(BoardEvent event, std::uint64_t horizon);
   [[nodiscard]] bool publish_dma_span(std::uint32_t clocks, std::uint64_t &timestamp);
   void service_word_fifo();
@@ -304,7 +308,7 @@ private:
   void age_timers_through(std::uint64_t timestamp);
   void dispatch_timer_match(BoardEvent event);
   [[nodiscard]] std::uint64_t arm_access_cycle() const noexcept;
-  void synchronize_time_access(std::uint32_t base);
+  void synchronize_time_access(std::uint32_t base, bool writing);
 
   static constexpr std::uint32_t pll_base = 0x01c11000;
   static constexpr std::uint32_t edma_base = 0x01c00000;
@@ -374,6 +378,13 @@ private:
   SharcWordExchange exchange_;
   std::array<SharcExecution, 2> dsp_devices_;
   std::array<std::optional<NativeWork>, 2> running_sharc_;
+
+  struct BootPoll {
+    std::uint64_t next_issue;
+    std::uint64_t deadline;
+  };
+
+  std::array<std::optional<BootPoll>, 2> boot_polls_;
   std::array<DmaTrace, 2> dsp_dma_trace_;
   SpiSharcBus spi_bus_;
   bool dsp_reset_released_{};

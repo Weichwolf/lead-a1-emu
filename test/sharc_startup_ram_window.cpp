@@ -478,14 +478,16 @@ struct SharcOwnerFixture {
     constexpr std::array sequence{nop, test_pin, repeat, nop, nop};
     const auto native =
         sharc::Core::compile(program(sequence), {.callbacks = {}, .owner_io_boundaries = true});
-    SharcExecution owner;
-    owner.bind();
+    McuStartupIo board(PllResetCause::power_on);
+    std::array<sharc::Core, 2> cores;
+    board.bind_dsps(cores);
+    auto &owner = board.dsp_devices_.front();
     auto &startup = owner.startup();
     startup.stage_ = SharcStartup::Stage::application;
     for (std::uint32_t offset = 0; offset < sequence.size(); ++offset) {
       startup.bind_word({.address = entry + offset, .value = sequence.at(offset)});
     }
-    sharc::Core core;
+    auto &core = cores.front();
     startup.bind_memory(core);
     core.reset(entry);
     static_cast<void>(core.install(native, 0));
@@ -499,14 +501,15 @@ struct SharcOwnerFixture {
                                     .audio_clock = {},
                                     .inputs_published = sampled};
       owner.publish_effect(effect);
-      return effect.elapsed;
+      return effect;
     };
     const auto before = core.state().progress;
-    require(advance(period, false, true) == period &&
+    require(advance(period, false, true).elapsed == period &&
                 core.state().progress.instructions == before.instructions + 2,
             "The first owner grant must execute the native FLAG pair");
     const auto before_flush = core.state().progress;
-    require(advance(period, false, true) == period && core.state().progress == before_flush,
+    const auto deferred = advance(period, false, true);
+    require(deferred.elapsed == period && core.state().progress == before_flush,
             "An unchanged turn must defer the owner retirement until observation");
     owner.flush_wait(core);
     const auto acquired = core.state().progress;
@@ -514,13 +517,33 @@ struct SharcOwnerFixture {
                 acquired.base_cycles == before_flush.base_cycles + period &&
                 core.registers().pc == poll,
             "The owner must complete the deferred turn before publishing a DMA boundary");
-    require(advance(1, false, true) == 1 && core.state().progress == acquired,
-            "The unchanged poll did not defer the single test before FLAG publication");
-    require(advance(1, true, false) == branch_clocks && core.registers().pc == poll &&
+    constexpr unsigned spi = 2;
+    constexpr std::uint64_t spi_wait_turns = 20;
+    constexpr auto spi_deadline = first_tick + (spi_wait_turns * period);
+    board.scheduler_.rearm(spi, spi_deadline);
+    const auto project = [&] {
+      const auto deadline =
+          board.project_boot_poll({.transport = 0, .cycles = first_tick}, deferred);
+      require(deadline == spi_deadline && core.state().progress == acquired,
+              "Projecting the FLAG wait retired code before the next board input");
+      board.scheduler_.rearm(first_dsp_event, deadline);
+    };
+    project();
+    require(board.resume_boot_polls({.timestamp = first_tick, .source = spi, .sequence = 0}) &&
+                board.scheduler_.state().sources[first_dsp_event].next == first_tick &&
+                core.state().progress == acquired,
+            "An SPI input at the issue tick must precede the first deferred test");
+    board.scheduler_.park(first_dsp_event);
+    project();
+    board.resume_boot_poll({.transport = 0, .cycles = first_tick + 1}, true);
+    require(board.scheduler_.state().sources[first_dsp_event].next == first_tick + 1 &&
+                core.state().progress == acquired,
+            "A FLAG release at the issue tick must preserve the old sample for the test");
+    require(advance(1, true, false).elapsed == branch_clocks && core.registers().pc == poll &&
                 core.state().progress.instructions == acquired.instructions + 2 &&
                 core.state().progress.base_cycles == acquired.base_cycles + period,
             "The owner sampled FLAG before the previous test or truncated the taken refill");
-    require(advance(active_clocks, true, true) == active_clocks &&
+    require(advance(active_clocks, true, true).elapsed == active_clocks &&
                 core.registers().pc == poll + 2 &&
                 core.state().progress.instructions == acquired.instructions + 4,
             "The first published high sample did not make the original branch fall through");

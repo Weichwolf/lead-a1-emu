@@ -112,6 +112,12 @@ Each item records the current evidence and the remaining acceptance work.
    DAC frames and ordered effects.
    The Mac four-note replay records 387,679 SHARC control dispatches
    and 50,759 serial dispatches before readiness.
+   A certified SHARC boot FLAG poll projects to the next observable owner
+   deadline. The original ARM0 four-note replay on SHARC 2345137 reaches both
+   DSPs and MIDI readiness at the same tick, with startup control dispatches
+   falling from 374,783 to 318,366. All 27 MIDI bytes, 8,192 stamped DAC
+   frames and 1,772,678 ordered effects match. The same change passes the
+   normal headless JACK launch and restart.
    Fresh normal JACK processes reproduce that readiness and Slot A playback.
    A settled Note-on exercises the original deferred delay callback, the
    PRU tap configuration writes and the DSP feedback return. The Linux

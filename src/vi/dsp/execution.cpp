@@ -215,14 +215,14 @@ SharcExecution::Retirement SharcExecution::finish() {
   return elapsed;
 }
 
-bool SharcExecution::park_before_serial(Effect &effect) {
+std::optional<std::uint32_t> SharcExecution::flag_poll_clocks(const Effect &effect) const {
   if (cadence_ || needs_effect_ || !effect.inputs_published || spi_.state().interrupt_pending ||
       spi_.dma_word_request() || application_.has_serial_dma()) {
-    return false;
+    return {};
   }
-  if (boot_poll_entry_ != effect.core.state().registers.pc) { return false; }
+  if (boot_poll_entry_ != effect.core.state().registers.pc) { return {}; }
   const auto period = effect.core.fixed_flag_poll_cycles();
-  if (period == 0 || !std::in_range<std::uint32_t>(effect.deadline_distance)) { return false; }
+  if (period == 0 || !std::in_range<std::uint32_t>(effect.deadline_distance)) { return {}; }
   // A grant that admits the branch also retires its full refill. The test
   // itself retires in one clock, so its continuation can straddle a grant.
   const auto phase = ((wait_clocks_ % period) + (effect.deadline_distance % period)) % period;
@@ -231,20 +231,32 @@ bool SharcExecution::park_before_serial(Effect &effect) {
   const auto left =
       std::numeric_limits<std::uint64_t>::max() - effect.core.state().progress.base_cycles;
   if (wait_clocks_ > left || elapsed > left - wait_clocks_ ||
-      !startup_.age_before_serial_poll(effect.core,
-                                       {.transport = effect.transport, .cycles = elapsed})) {
-    return false;
+      !startup_.can_age_before_serial_poll(effect.core,
+                                           {.transport = effect.transport, .cycles = elapsed})) {
+    return {};
   }
-  wait_clocks_ += elapsed;
+  return static_cast<std::uint32_t>(elapsed);
+}
+
+bool SharcExecution::can_defer_flag_poll(const Effect &effect) const {
+  return flag_poll_clocks(effect).has_value();
+}
+
+bool SharcExecution::defer_flag_poll(Effect &effect) {
+  const auto elapsed = flag_poll_clocks(effect);
+  if (!elapsed) { return false; }
+  startup_.age_before_serial_poll(*elapsed);
+  wait_clocks_ += *elapsed;
   const auto outputs = effect.core.flag_outputs();
   effect.ready = (outputs & (flag1_output | flag1_high)) == (flag1_output | flag1_high);
-  effect.elapsed = elapsed;
+  effect.elapsed = *elapsed;
+  effect.deferred_flag_poll = true;
   effect.runnable = true;
   return true;
 }
 
 void SharcExecution::publish_effect(Effect &effect) {
-  if (park_before_serial(effect)) { return; }
+  if (defer_flag_poll(effect)) { return; }
   boot_poll_entry_.reset();
   const auto &core = effect.core;
   const bool setup = !cadence_ && !application_.has_serial_dma() && wait_clocks_ == 0;
