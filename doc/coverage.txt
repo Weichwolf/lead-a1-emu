@@ -513,6 +513,19 @@ Each item records the current evidence and the remaining acceptance work.
    underfilled periods and one JACK engine xrun each.
    The warm replay with tracing disabled renders 8,192 exact frames in
    9.38626 s (0.01818x) without building native objects.
+   SHARC 56da8e9 adds combined loop, PC and status frame pops, Classic
+   arithmetic paired with uncached indexed PM stores and a compact VISA
+   pre-indexed DM store with a qualified Fetch1 sample. Cold and fresh
+   warm ARM0 runs match the DSP and UART1 readiness, 27 original MIDI
+   bytes, 8,192 DAC frames and 1,772,678 ordered effects. The warm run
+   builds no native objects. Both runs report zero serial pin dispatches.
+   Two standard headless JACK processes consume nine MIDI bytes each
+   and deliver 2,515 and 2,588 nonzero frames matching the original DAC.
+   They record 560 and 437 underfilled periods, two and one JACK engine
+   xruns and zero and two driver-reported xruns. The warm trace-free Linux
+   replay matches all stamped PCM in 18.7107 s (0.00912x) and reports
+   894 SHARC and 36,412 serial dispatches during rendering. The throughput
+   and zero-periodic-dispatch gates remain open under #347.
    CoreAudio checks cover stereo order, bounded prefill, variable callback
    sizes, wraparound and underrun recovery. The device smoke test covers
    the MacBook Neo stereo output. The matched workload matrix provides
