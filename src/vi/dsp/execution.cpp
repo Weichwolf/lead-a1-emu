@@ -23,6 +23,13 @@ constexpr std::uint32_t flag0_sample = 1U;
 constexpr std::uint32_t flag1_high = 1U << 2;
 constexpr std::uint32_t flag1_output = 1U << 3;
 
+void sample_release(sharc::Core &core, bool released) {
+  if (released == ((core.state().registers.flags & flag0_sample) != 0)) { return; }
+  auto registers = core.registers();
+  registers.flags = (registers.flags & ~flag0_sample) | (released ? flag0_sample : 0U);
+  core.set_registers(registers);
+}
+
 }
 
 SharcExecution::SharcExecution() {
@@ -72,13 +79,16 @@ std::uint32_t SharcExecution::local_limit(const Interval &interval) const {
 }
 
 bool SharcExecution::park(Work &work) {
-  const auto &[core, transport, clocks, dma] = work.interval;
+  const auto &interval = work.interval;
+  const auto &core = interval.core;
+  const auto transport = interval.transport;
+  const auto &dma = interval.dma;
   const auto period = core.fixed_point_branch_cycles();
   if (period == 0) { return false; }
   const auto available =
       std::numeric_limits<std::uint64_t>::max() - core.state().progress.base_cycles;
   PendingDma pending;
-  auto deadline = clocks;
+  auto deadline = interval.clocks;
   while (deadline > work.progress.elapsed && !application_.instruction_pending() &&
          !application_.dai_low_p2_pending() && !application_.sport_frame_pending(transport)) {
     // A branch issues before the event and can complete after its refill.
@@ -288,11 +298,7 @@ void SharcExecution::execute_effect(Effect &effect) {
   auto &core = effect.core;
   retire_wait(core);
   needs_effect_ = false;
-  if (effect.released != ((core.state().registers.flags & flag0_sample) != 0)) {
-    auto registers = core.registers();
-    registers.flags = (registers.flags & ~flag0_sample) | (effect.released ? flag0_sample : 0U);
-    core.set_registers(registers);
-  }
+  sample_release(core, effect.released);
   const auto outputs = core.flag_outputs();
   effect.ready = (outputs & (flag1_output | flag1_high)) == (flag1_output | flag1_high);
   const bool booting = !startup_.started();
@@ -512,6 +518,12 @@ void SharcExecution::execute(void *context) {
   const auto &dma = work.interval.dma;
   auto *exchange = dma ? dma->exchange : nullptr;
   try {
+    if (work.interval.release) {
+      // Finish the parked prefix with the old input. The new input
+      // is visible from this issue, including a new certified wait.
+      work.owner.retire_wait(work.interval.core);
+      sample_release(work.interval.core, *work.interval.release);
+    }
     // A certified wait still owns its DMA stream. Both peers must be able
     // to publish and receive words while their branch retirement is deferred.
     if (!work.owner.park(work)) { execute_interval(work); }

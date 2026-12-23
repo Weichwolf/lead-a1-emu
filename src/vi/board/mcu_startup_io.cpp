@@ -487,7 +487,7 @@ void McuStartupIo::dispatch_due_events(std::uint64_t horizon, bool overlap_arm) 
     if (sharc_core_source(next->source) && run_sharc_owners(horizon)) { continue; }
     const bool word_visibility = word_serial_fence(next->source);
     if (word_visibility) { materialize_word_serial_at(*next); }
-    if (admit_sharc_ready(*next, horizon)) { continue; }
+    if (admit_sharc_pin_change(*next, horizon)) { continue; }
     const auto pending = scheduler_.claim();
     if (!pending) { throw std::logic_error("Board event disappeared"); }
     dispatch(pending->event, horizon);
@@ -808,13 +808,7 @@ void McuStartupIo::dispatch_sharc(BoardEvent event) {
     if (grant.ready) { publish_sharc_ready(boundary, *grant.ready); }
     throw;
   }
-  if (flag0_changed) {
-    board_trace_.emit({.tick = event.timestamp,
-                       .value = static_cast<std::uint64_t>(grant.released),
-                       .address = 0,
-                       .kind = BoardTraceKind::flag,
-                       .transport = static_cast<std::uint8_t>(transport)});
-  }
+  trace_sharc_release(boundary, flag0_changed ? std::optional{grant.released} : std::nullopt);
   if (!grant.ready) { throw std::logic_error("SHARC owner did not publish its FLAG sample"); }
   publish_sharc_ready(boundary, *grant.ready);
   const auto following_at = event.timestamp + grant.elapsed;
@@ -1105,13 +1099,17 @@ void McuStartupIo::schedule_word_serial() {
   scheduler_.rearm(sharc_serial_event, deadline);
 }
 
-bool McuStartupIo::admit_sharc_ready(BoardEvent event, std::uint64_t horizon) {
+bool McuStartupIo::admit_sharc_pin_change(BoardEvent event, std::uint64_t horizon) {
   if (!word_serial_cursor_ || !sharc_core_source(event.source) || scheduler_.next() != event) {
     return false;
   }
   const auto transport = event.source - first_sharc_event;
-  const auto ready = pending_sharc_ready(transport);
-  if (!ready || !run_sharc_owners(horizon, false, transport, ready)) { return false; }
+  const SharcPins pins{.release = pending_sharc_release(transport),
+                       .ready = pending_sharc_ready(transport)};
+  if (pins.release.has_value() == pins.ready.has_value() ||
+      !run_sharc_owners(horizon, false, transport, pins)) {
+    return false;
+  }
   if (!event_faulted()) { schedule_word_serial(); }
   return true;
 }
@@ -1126,10 +1124,20 @@ std::optional<bool> McuStartupIo::pending_sharc_ready(unsigned int transport) co
   return {};
 }
 
-bool McuStartupIo::sharc_application_inputs_published(unsigned int transport) const {
+std::optional<bool> McuStartupIo::pending_sharc_release(unsigned int transport) const {
   const auto &core = dsps_->at(transport);
-  return !pending_sharc_ready(transport) &&
-         sharc_release_level(transport) == ((core.state().registers.flags & flag0_sample) != 0);
+  const auto released = sharc_release_level(transport);
+  if (released != ((core.state().registers.flags & flag0_sample) != 0)) { return released; }
+  return {};
+}
+
+bool McuStartupIo::sharc_pins_admitted(unsigned int transport, SharcPins pins) const {
+  return pending_sharc_release(transport) == pins.release &&
+         pending_sharc_ready(transport) == pins.ready;
+}
+
+bool McuStartupIo::sharc_application_inputs_published(unsigned int transport) const {
+  return sharc_pins_admitted(transport, {});
 }
 
 namespace {
@@ -1249,7 +1257,7 @@ void extend_owner_dma(SharcExecution::Interval &interval,
 bool McuStartupIo::run_sharc_owners(std::uint64_t horizon,
                                     bool overlap_arm,
                                     std::optional<unsigned> producer,
-                                    std::optional<bool> ready) try {
+                                    SharcPins pins) try {
   if (dsps_ == nullptr || horizon >= future_sharc_counter_limit) { return false; }
   const auto peer = sharc_peer_deadline(horizon + 1, true);
   const auto before = sharc_input_deadline(peer);
@@ -1265,15 +1273,13 @@ bool McuStartupIo::run_sharc_owners(std::uint64_t horizon,
                            ? sharc_input_deadline(sharc_peer_deadline(horizon + 1, true, index))
                            : before;
     if (producer.value_or(index) != index || !start || *start >= input || !cadence) { continue; }
-    const auto &core = dsps_->at(index);
-    const auto sampled = (core.state().registers.flags & flag0_sample) != 0;
-    if (sharc_release_level(index) != sampled || (!ready && pending_sharc_ready(index))) {
-      continue;
-    }
+    if (!sharc_pins_admitted(index, pins)) { continue; }
     const auto limit = 1 + cadence->cycles_fitting(input - *start - 1);
     if (!std::in_range<std::uint32_t>(limit)) { continue; }
-    SharcExecution::Interval interval{
-        .core = dsps_->at(index), .transport = index, .clocks = static_cast<std::uint32_t>(limit)};
+    SharcExecution::Interval interval{.core = dsps_->at(index),
+                                      .transport = index,
+                                      .clocks = static_cast<std::uint32_t>(limit),
+                                      .release = pins.release};
     if (serial_cadence_ && word_serial_cursor_) {
       extend_owner_dma(interval,
                        links.at(index),
@@ -1284,10 +1290,14 @@ bool McuStartupIo::run_sharc_owners(std::uint64_t horizon,
                         .cursor = *word_serial_cursor_,
                         .peer = peer});
     }
-    start_sharc_owner({.dsp = &dsp, .transport = index, .start = *start, .cadence = *cadence},
+    start_sharc_owner({.dsp = &dsp,
+                       .transport = index,
+                       .start = *start,
+                       .cadence = *cadence,
+                       .release = pins.release},
                       interval,
                       exchange,
-                      ready);
+                      pins.ready);
   }
   close_absent_senders();
   if (overlap_arm && word_serial_cursor_ && sharc_owners_running()) { return true; }
@@ -1328,6 +1338,7 @@ bool McuStartupIo::finish_sharc_owners() {
     try {
       const auto [elapsed, parked, dma_events, transmits, completions, exchanged] =
           work->dsp->finish();
+      trace_sharc_release({.transport = work->transport, .cycles = work->start}, work->release);
       handoffs_.direct_words += exchanged;
       handoffs_.local_completions += completions;
       handoffs_.local_transmits += transmits;
@@ -1598,6 +1609,16 @@ void McuStartupIo::publish_sharc_ready(DspBoundary boundary, bool ready) {
                        .kind = BoardTraceKind::flag,
                        .transport = static_cast<std::uint8_t>(transport)});
   }
+}
+
+void McuStartupIo::trace_sharc_release(DspBoundary boundary,
+                                       std::optional<bool> released) const noexcept {
+  if (!released) { return; }
+  board_trace_.emit({.tick = boundary.cycles,
+                     .value = static_cast<std::uint64_t>(*released),
+                     .address = 0,
+                     .kind = BoardTraceKind::flag,
+                     .transport = static_cast<std::uint8_t>(boundary.transport)});
 }
 
 void McuStartupIo::complete_event(BoardEvent event, std::optional<std::uint64_t> following) {
