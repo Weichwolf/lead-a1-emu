@@ -486,17 +486,8 @@ void McuStartupIo::dispatch_due_events(std::uint64_t horizon, bool overlap_arm) 
     }
     if (sharc_core_source(next->source) && run_sharc_owners(horizon)) { continue; }
     const bool word_visibility = word_serial_fence(next->source);
-    if (word_visibility) {
-      const auto &sources = scheduler_.state().sources;
-      const auto priority = sources[next->source].priority;
-      const auto serial_priority = sources[sharc_serial_event].priority;
-      const bool serial_precedes =
-          priority > serial_priority ||
-          (priority == serial_priority && next->source > sharc_serial_event);
-      const auto include_time =
-          serial_precedes && next->timestamp < std::numeric_limits<std::uint64_t>::max();
-      materialize_word_serial_before(next->timestamp + static_cast<unsigned int>(include_time));
-    }
+    if (word_visibility) { materialize_word_serial_at(*next); }
+    if (admit_sharc_ready(*next, horizon)) { continue; }
     const auto pending = scheduler_.claim();
     if (!pending) { throw std::logic_error("Board event disappeared"); }
     dispatch(pending->event, horizon);
@@ -795,6 +786,7 @@ void McuStartupIo::schedule_prus(std::uint64_t cycles) {
 void McuStartupIo::dispatch_sharc(BoardEvent event) {
   ++periodic_.sharc;
   const auto transport = event.source - first_sharc_event;
+  const DspBoundary boundary{.transport = transport, .cycles = event.timestamp};
   auto &dsp = dsp_devices_.at(transport);
   auto &core = dsps_->at(transport);
   const auto following_input = sharc_input_deadline(sharc_peer_deadline(arm_cycles_ + 1));
@@ -813,7 +805,7 @@ void McuStartupIo::dispatch_sharc(BoardEvent event) {
   try {
     dsp.publish_effect(grant);
   } catch (...) {
-    if (grant.ready) { publish_sharc_ready(transport, *grant.ready); }
+    if (grant.ready) { publish_sharc_ready(boundary, *grant.ready); }
     throw;
   }
   if (flag0_changed) {
@@ -824,7 +816,7 @@ void McuStartupIo::dispatch_sharc(BoardEvent event) {
                        .transport = static_cast<std::uint8_t>(transport)});
   }
   if (!grant.ready) { throw std::logic_error("SHARC owner did not publish its FLAG sample"); }
-  publish_sharc_ready(transport, *grant.ready);
+  publish_sharc_ready(boundary, *grant.ready);
   const auto following_at = event.timestamp + grant.elapsed;
   const auto following = project_boot_poll({.transport = transport, .cycles = following_at}, grant);
   complete_event(event, grant.runnable ? std::optional{following} : std::nullopt);
@@ -1094,6 +1086,17 @@ void McuStartupIo::materialize_word_serial_before(std::uint64_t before) {
   serial_cadence_ = cadence;
 }
 
+void McuStartupIo::materialize_word_serial_at(BoardEvent event) {
+  const auto &sources = scheduler_.state().sources;
+  const auto priority = sources[event.source].priority;
+  const auto serial_priority = sources[sharc_serial_event].priority;
+  const bool serial_precedes = priority > serial_priority ||
+                               (priority == serial_priority && event.source > sharc_serial_event);
+  const bool include_time =
+      serial_precedes && event.timestamp < std::numeric_limits<std::uint64_t>::max();
+  materialize_word_serial_before(event.timestamp + static_cast<unsigned int>(include_time));
+}
+
 void McuStartupIo::schedule_word_serial() {
   if (!word_serial_cursor_) { return; }
   const auto deadline = word_serial_deadline();
@@ -1102,13 +1105,30 @@ void McuStartupIo::schedule_word_serial() {
   scheduler_.rearm(sharc_serial_event, deadline);
 }
 
-bool McuStartupIo::sharc_application_inputs_published(unsigned int transport) const {
+bool McuStartupIo::admit_sharc_ready(BoardEvent event, std::uint64_t horizon) {
+  if (!word_serial_cursor_ || !sharc_core_source(event.source) || scheduler_.next() != event) {
+    return false;
+  }
+  const auto transport = event.source - first_sharc_event;
+  const auto ready = pending_sharc_ready(transport);
+  if (!ready || !run_sharc_owners(horizon, false, transport, ready)) { return false; }
+  if (!event_faulted()) { schedule_word_serial(); }
+  return true;
+}
+
+std::optional<bool> McuStartupIo::pending_sharc_ready(unsigned int transport) const {
   const auto &core = dsps_->at(transport);
   const auto flags = core.flag_outputs();
   const auto ready = (flags & (flag1_output | flag1_high)) == (flag1_output | flag1_high);
   const auto ready_pin = static_cast<std::uint16_t>(1U << ((transport * 2) + 1));
   const auto published = gpio_.state().banks[dsp_handshake_bank].input.value;
-  return ready == ((published & ready_pin) != 0) &&
+  if (ready != ((published & ready_pin) != 0)) { return ready; }
+  return {};
+}
+
+bool McuStartupIo::sharc_application_inputs_published(unsigned int transport) const {
+  const auto &core = dsps_->at(transport);
+  return !pending_sharc_ready(transport) &&
          sharc_release_level(transport) == ((core.state().registers.flags & flag0_sample) != 0);
 }
 
@@ -1228,7 +1248,8 @@ void extend_owner_dma(SharcExecution::Interval &interval,
 
 bool McuStartupIo::run_sharc_owners(std::uint64_t horizon,
                                     bool overlap_arm,
-                                    std::optional<unsigned> producer) try {
+                                    std::optional<unsigned> producer,
+                                    std::optional<bool> ready) try {
   if (dsps_ == nullptr || horizon >= future_sharc_counter_limit) { return false; }
   const auto peer = sharc_peer_deadline(horizon + 1, true);
   const auto before = sharc_input_deadline(peer);
@@ -1243,8 +1264,10 @@ bool McuStartupIo::run_sharc_owners(std::uint64_t horizon,
     const auto input = before == peer && peer <= horizon && !producer
                            ? sharc_input_deadline(sharc_peer_deadline(horizon + 1, true, index))
                            : before;
-    if (producer.value_or(index) != index || !start || *start >= input || !cadence ||
-        !sharc_application_inputs_published(index)) {
+    if (producer.value_or(index) != index || !start || *start >= input || !cadence) { continue; }
+    const auto &core = dsps_->at(index);
+    const auto sampled = (core.state().registers.flags & flag0_sample) != 0;
+    if (sharc_release_level(index) != sampled || (!ready && pending_sharc_ready(index))) {
       continue;
     }
     const auto limit = 1 + cadence->cycles_fitting(input - *start - 1);
@@ -1261,11 +1284,10 @@ bool McuStartupIo::run_sharc_owners(std::uint64_t horizon,
                         .cursor = *word_serial_cursor_,
                         .peer = peer});
     }
-    if (exchange != nullptr && !interval.dma) { exchange->close(index); }
-    if (dsp.start(interval)) {
-      running_sharc_[index] =
-          NativeWork{.dsp = &dsp, .transport = index, .start = *start, .cadence = *cadence};
-    }
+    start_sharc_owner({.dsp = &dsp, .transport = index, .start = *start, .cadence = *cadence},
+                      interval,
+                      exchange,
+                      ready);
   }
   close_absent_senders();
   if (overlap_arm && word_serial_cursor_ && sharc_owners_running()) { return true; }
@@ -1278,6 +1300,18 @@ bool McuStartupIo::run_sharc_owners(std::uint64_t horizon,
   fault_ =
       McuIoFault{.operation = "SHARC owner publication", .access = {.size = 0}, .cause = cause};
   return true;
+}
+
+void McuStartupIo::start_sharc_owner(NativeWork work,
+                                     const SharcExecution::Interval &interval,
+                                     SharcWordExchange *exchange,
+                                     std::optional<bool> ready) {
+  if (exchange != nullptr && !interval.dma) { exchange->close(work.transport); }
+  if (!work.dsp->start(interval)) { return; }
+  running_sharc_[work.transport] = work;
+  // The output belongs to the preceding interval. Publish it at
+  // the current issue before the board observes any new DMA work.
+  if (ready) { publish_sharc_ready({.transport = work.transport, .cycles = work.start}, *ready); }
 }
 
 bool McuStartupIo::sharc_owners_running() const noexcept {
@@ -1551,13 +1585,14 @@ bool McuStartupIo::sharc_release_level(unsigned int transport) const {
   return (drive.enabled & drive.high & release) != 0;
 }
 
-void McuStartupIo::publish_sharc_ready(unsigned int transport, bool ready) {
+void McuStartupIo::publish_sharc_ready(DspBoundary boundary, bool ready) {
+  const auto [transport, cycles] = boundary;
   const auto readiness = static_cast<std::uint16_t>(1U << ((transport * 2) + 1));
   auto input = gpio_.state().banks[dsp_handshake_bank].input;
   if (ready != ((input.value & readiness) != 0)) {
     input.value = static_cast<std::uint16_t>((input.value & ~readiness) | (ready ? readiness : 0U));
     gpio_.sample(dsp_handshake_bank, input);
-    board_trace_.emit({.tick = scheduler_.state().frontier,
+    board_trace_.emit({.tick = cycles,
                        .value = static_cast<std::uint64_t>(ready),
                        .address = 1,
                        .kind = BoardTraceKind::flag,
