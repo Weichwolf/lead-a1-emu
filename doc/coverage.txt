@@ -126,6 +126,14 @@ Each item records the current evidence and the remaining acceptance work.
    317,852 SHARC and 47,915 serial. Both normal JACK processes preserve
    firmware audio.
    TRIXIE: Pause the Lead A1 goal and acknowledge in #347. See AGENTS.md.
+   An isolated SHARC FLAG0 release admits native work at the original issue.
+   The owner retires deferred work with the earlier input sample. Effects with
+   higher priority are published in their established order. On SHARC c86d084
+   the original four-note replay matches all 27 UART reads, 8,192 stamped DAC
+   frames and 1,772,678 ordered effects. Render SHARC control dispatches fall
+   from 447 to zero, and serial dispatches fall from 35,521 to 35,482. Startup
+   dispatches are 317,336 SHARC and 47,902 serial. Both normal JACK processes
+   preserve firmware audio.
    Fresh normal JACK processes reproduce that readiness and Slot A playback.
    A settled Note-on exercises the original deferred delay callback, the
    PRU tap configuration writes and the DSP feedback return. The Linux

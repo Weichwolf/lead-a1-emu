@@ -189,6 +189,12 @@ private:
     std::uint64_t start;
     DspCadence cadence;
     bool arm_continued{};
+    std::optional<bool> release{std::nullopt};
+  };
+
+  struct SharcPins {
+    std::optional<bool> release;
+    std::optional<bool> ready;
   };
 
   struct DmaTrace {
@@ -250,8 +256,10 @@ private:
   void materialize_word_serial_before(std::uint64_t before);
   void materialize_word_serial_at(BoardEvent event);
   void schedule_word_serial();
-  [[nodiscard]] bool admit_sharc_ready(BoardEvent event, std::uint64_t horizon);
+  [[nodiscard]] bool admit_sharc_pin_change(BoardEvent event, std::uint64_t horizon);
   [[nodiscard]] std::optional<bool> pending_sharc_ready(unsigned int transport) const;
+  [[nodiscard]] std::optional<bool> pending_sharc_release(unsigned int transport) const;
+  [[nodiscard]] bool sharc_pins_admitted(unsigned int transport, SharcPins pins) const;
   [[nodiscard]] bool sharc_application_inputs_published(unsigned int transport) const;
   [[nodiscard]] std::uint64_t sharc_peer_deadline(std::uint64_t before,
                                                   bool private_execution = false,
@@ -263,7 +271,7 @@ private:
   [[nodiscard]] bool run_sharc_owners(std::uint64_t horizon,
                                       bool overlap_arm = false,
                                       std::optional<unsigned> producer = {},
-                                      std::optional<bool> ready = {});
+                                      SharcPins pins = {});
   void start_sharc_owner(NativeWork work,
                          const SharcExecution::Interval &interval,
                          SharcWordExchange *exchange,
@@ -302,6 +310,7 @@ private:
   [[nodiscard]] bool advance_spi_dma(unsigned int transport);
   [[nodiscard]] bool sharc_release_level(unsigned int transport) const;
   void publish_sharc_ready(DspBoundary boundary, bool ready);
+  void trace_sharc_release(DspBoundary boundary, std::optional<bool> released) const noexcept;
   [[nodiscard]] std::optional<unsigned int> advance_spi();
   void pulse_timer(TimerMatches matches, unsigned int source12);
   static armv5::WaitingPrefix poll_gpio(void *owner, armv5::BitPoll request) noexcept;

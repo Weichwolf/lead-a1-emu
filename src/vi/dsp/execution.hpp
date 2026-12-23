@@ -38,6 +38,7 @@ public:
     unsigned int transport;
     std::uint32_t clocks;
     std::optional<DmaWindow> dma{std::nullopt};
+    std::optional<bool> release{std::nullopt};
   };
 
   struct Effect {

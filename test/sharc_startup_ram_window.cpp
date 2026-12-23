@@ -1068,6 +1068,36 @@ struct SharcOwnerFixture {
                 vm.dsp_devices_.back().memory().read({.address = ram + 1}) == 0,
             "DMA must observe the simultaneous store and exclude the later peer store");
   }
+
+  static void verify_release_during_native_admission() {
+    constexpr auto poll = entry + 1;
+    constexpr std::uint64_t test_pin = 0x148500000001;
+    constexpr std::uint64_t repeat = 0x063a00000000 | poll;
+    constexpr std::array code{nop, test_pin, repeat, nop, nop};
+    const auto image =
+        sharc::Core::compile(program(code), {.callbacks = {}, .owner_io_boundaries = true});
+    McuStartupIo board(PllResetCause::power_on);
+    std::array<sharc::Core, 2> cores;
+    board.bind_dsps(cores);
+    bind_owner(board, 0, image, code);
+    couple(board);
+    auto &owner = board.dsp_devices_.front();
+    auto &core = cores.front();
+    const auto saved = core.save();
+    constexpr auto branch_issue = 2U;
+    const auto before = core.state().progress;
+    for (const bool released : {false, true}) {
+      core.restore(saved);
+      require(
+          owner.start({.core = core, .transport = 0, .clocks = branch_issue, .release = released}),
+          "A release sample must fit into a native interval at its issue time");
+      const auto progress = owner.finish();
+      require(progress.elapsed > 0 &&
+                  core.state().progress.instructions == before.instructions + 2 &&
+                  core.registers().pc == (released ? poll + 2 : poll),
+              "The native branch must use the FLAG0 sample supplied for its original issue");
+    }
+  }
 };
 
 } // namespace lead_a1
@@ -1092,6 +1122,7 @@ int main() try {
   lead_a1::SharcOwnerFixture::verify_dma_read_window();
   lead_a1::SharcOwnerFixture::verify_interrupt_during_dma_read();
   lead_a1::SharcOwnerFixture::verify_serial_order();
+  lead_a1::SharcOwnerFixture::verify_release_during_native_admission();
 } catch (const std::exception &error) {
 
   std::cerr << error.what() << '\n';
