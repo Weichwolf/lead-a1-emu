@@ -558,6 +558,24 @@ Each item records the current evidence and the remaining acceptance work.
    10.41760 s (0.01638x) and reports 894 SHARC and 36,412 serial dispatches
    during rendering. The throughput and zero-periodic-dispatch gates remain
    open under #347.
+   SHARC 1749ced qualifies signed immediate-offset internal DM loads into
+   MODE2 in Classic and full-width VISA Type 15a and compact VISA Type 15b.
+   Original ARM0 cold and fresh warm processes both reach DSP and MIDI
+   readiness at tick 88,564,249. They match 27 MIDI reads, 8,192 stamped 48
+   kHz DAC frames and 1,772,678 ordered effects. Startup takes 1,435.64 s
+   from an empty SHARC cache and 28.0221 s in a fresh warm process. The
+   first process prepares 2,087 SHARC objects. The fresh warm process and
+   both renders build zero objects. Both runs dispatch zero serial pin edges
+   and allow paired grants up to 4,527 CCLK.
+   The initial standard JACK pair reproduced the recorded DSP0 read fault.
+   In the unchanged repeat, a headless JACK launch and fresh restart each
+   admit nine MIDI bytes and deliver 2,620 and 2,616 nonzero stereo DAC
+   frames matching the JACK output. They report 502 and 490 underfilled
+   periods, 2 and 2 JACK engine xruns, and 0 and 0 driver-reported xruns.
+   The warm trace-free Linux replay matches all stamped DAC frames in
+   18.65190 s (0.00915x) and reports 894 SHARC and 36,412 serial dispatches
+   during rendering. The throughput and zero-periodic-dispatch gates remain
+   open under #347.
    CoreAudio checks cover stereo order, bounded prefill, variable callback
    sizes, wraparound and underrun recovery. The device smoke test covers
    the MacBook Neo stereo output. The matched workload matrix provides
