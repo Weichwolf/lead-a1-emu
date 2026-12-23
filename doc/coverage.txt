@@ -576,6 +576,24 @@ Each item records the current evidence and the remaining acceptance work.
    18.65190 s (0.00915x) and reports 894 SHARC and 36,412 serial dispatches
    during rendering. The throughput and zero-periodic-dispatch gates remain
    open under #347.
+   SHARC 71dfa5b qualifies signed immediate-offset internal PM FADDR and
+   DADDR stores in the uncached Classic sequencer and cache flush with an
+   early paired active loop and PC stack pop in Classic and VISA. Original
+   ARM0 cold and fresh warm processes both reach DSP and MIDI readiness at
+   tick 88,564,249. They match 27 MIDI reads, 8,192 stamped 48 kHz DAC
+   frames and 1,772,678 ordered effects. Startup takes 1,457.84 s from an
+   empty SHARC cache and 30.0214 s in a fresh warm process. The first
+   process prepares 2,087 SHARC objects. The fresh warm process and both
+   renders build zero objects. Both runs dispatch zero serial pin edges and
+   allow paired grants up to 4,527 CCLK.
+   A headless JACK launch and fresh restart each admit nine MIDI bytes and
+   deliver 2,548 and 2,572 nonzero stereo DAC frames matching the JACK
+   output. They report 507 and 578 underfilled periods, 1 and 2 JACK engine
+   xruns, and 1 and 0 driver-reported xruns.
+   The warm trace-free Linux replay matches all stamped DAC frames in
+   29.00450 s (0.00588x) and reports 894 SHARC and 36,412 serial dispatches
+   during rendering. The throughput and zero-periodic-dispatch gates remain
+   open under #347.
    CoreAudio checks cover stereo order, bounded prefill, variable callback
    sizes, wraparound and underrun recovery. The device smoke test covers
    the MacBook Neo stereo output. The matched workload matrix provides
