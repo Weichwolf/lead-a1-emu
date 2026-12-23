@@ -248,7 +248,10 @@ private:
   [[nodiscard]] std::optional<std::uint64_t> arm_word_publication() const;
   [[nodiscard]] std::uint64_t word_serial_deadline();
   void materialize_word_serial_before(std::uint64_t before);
+  void materialize_word_serial_at(BoardEvent event);
   void schedule_word_serial();
+  [[nodiscard]] bool admit_sharc_ready(BoardEvent event, std::uint64_t horizon);
+  [[nodiscard]] std::optional<bool> pending_sharc_ready(unsigned int transport) const;
   [[nodiscard]] bool sharc_application_inputs_published(unsigned int transport) const;
   [[nodiscard]] std::uint64_t sharc_peer_deadline(std::uint64_t before,
                                                   bool private_execution = false,
@@ -259,7 +262,12 @@ private:
   void close_absent_senders() noexcept;
   [[nodiscard]] bool run_sharc_owners(std::uint64_t horizon,
                                       bool overlap_arm = false,
-                                      std::optional<unsigned> producer = {});
+                                      std::optional<unsigned> producer = {},
+                                      std::optional<bool> ready = {});
+  void start_sharc_owner(NativeWork work,
+                         const SharcExecution::Interval &interval,
+                         SharcWordExchange *exchange,
+                         std::optional<bool> ready);
   [[nodiscard]] bool sharc_owners_running() const noexcept;
   [[nodiscard]] bool finish_sharc_owners();
   void flush_sharc_waits();
@@ -293,7 +301,7 @@ private:
   void publish_spi_events(DspBoundary boundary);
   [[nodiscard]] bool advance_spi_dma(unsigned int transport);
   [[nodiscard]] bool sharc_release_level(unsigned int transport) const;
-  void publish_sharc_ready(unsigned int transport, bool ready);
+  void publish_sharc_ready(DspBoundary boundary, bool ready);
   [[nodiscard]] std::optional<unsigned int> advance_spi();
   void pulse_timer(TimerMatches matches, unsigned int source12);
   static armv5::WaitingPrefix poll_gpio(void *owner, armv5::BitPoll request) noexcept;
