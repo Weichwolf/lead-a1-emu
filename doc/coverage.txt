@@ -12,8 +12,9 @@ Each item records the current evidence and the remaining acceptance work.
 
 2. Processor ownership and native scheduling — partial
    The pinned ARMv5 core and both independent SHARC cores execute prepared
-   native code. Each SHARC has its own execution thread and canonical finite
-   SRAM. PM, DM and local DMA share its physical 32-bit words. The audio
+   native code. Each SHARC owns canonical finite SRAM and a worker. The
+   caller can run both owners sequentially before a peer receive or while
+   checking a GPIO wait. PM, DM and DMA use the same words. The audio
    handler binds native stores to initialized data ranges outside prepared
    code. Tests verify DMA visibility, direct store readback, both vector
    aliases and cache separation for mixed packet journals. Normal
@@ -163,6 +164,15 @@ Each item records the current evidence and the remaining acceptance work.
    UART listener but fails in DSP0 after all six UART bytes. With the
    same Note-on arrival, an earlier Slot Enable yields original PCM.
    This timing-dependent case remains open in #347.
+   A separate local 44.1 kHz four-note comparison scheduled MIDI from
+   the observed readiness tick 89,543,021. With Slot Enable at frame 512
+   and the first Note-on at 2,176, both playback paths agree through
+   the final DAC timestamp on 8,192 stamped frames, 27 UART bytes and
+   1,740,227 ordered effects. At capture return the new path has retired
+   9, 4 and 7 additional instructions on ARM, DSP0 and DSP1 respectively.
+   With Slot Enable at 2,048 both paths agree on 930,149 prefix records
+   and fail on the same DSP0 read after 27,501,186 instructions. Neither
+   comparison establishes a physical 44.1 kHz reference.
    Qualify host MIDI, DIN, controller and program changes, clock and SysEx.
    Qualify full firmware USB-MIDI and Sound Manager separately.
 
@@ -188,23 +198,61 @@ Each item records the current evidence and the remaining acceptance work.
    voice-pressure            195     12,288             10,004        0
    midi-stress               609     49,152             46,868        0
 
-   ARMv5 801888a and SHARC af07755 on Mac17,5 (A18 Pro, macOS 27.2.1)
-   reproduce the reference PCM and complete ordered trace below. ARM0
-   reaches both DSPs and the UART listener at tick 88,564,249. The replay
-   dispatches no periodic SHARC, serial, PRU or AUXCLK events and makes
-   no calls to the serial pin reference. The two owners grant 241,134
-   startup control intervals and 164 deferred polls. There are 47,208
-   link intervals at startup and 34,834 in playback.
+   ARMv5 801888a and SHARC 4393214 on Mac17,5 (A18 Pro, macOS 27.2.1)
+   reproduce the four-note PCM and complete ordered trace below. Both
+   DSPs and the UART listener are ready at tick 88,564,249. Startup has
+   241,134 control intervals, 164 deferred polls and 47,208 serial link
+   intervals. Playback uses the two independent lanes in architecture.md.
+   Workers run 16,424 grants covering 73,214,201 CCLKs. The caller runs
+   another 37,892 covering 2,295,251 CCLKs, including bounded GPIO polls.
+   The capture reports 1,118,547 DMA grants. There are no periodic SHARC,
+   serial, PRU or AUXCLK events and no calls to the serial pin reference.
+
    Five fresh trace-free LLVM 19.1.7 Release processes reused every ARM
-   and DSP object. Startup took 4.91932 s median. Rendering 0.170667 s
-   took 1.39965, 1.40267, 1.40017, 1.38446 and 1.39073 s in order
-   (median 1.39965 s, 0.121935x). Median work was 2,566,836 host
-   instructions and 735,681 cycles per frame. ARM collection accounted
-   for 77.04% of playback at the median. The 1x gate remains open.
-   There is no live qualification for this build.
+   and DSP object. Startup took 4.79365 s median. Rendering 0.170667 s
+   took 0.810594, 0.842866, 1.347810, 0.837871 and 0.963578 s in order
+   (median 0.842866 s, 0.202484x). Median work was 1,641,400 host
+   instructions and 424,024 cycles per frame, down from 2,566,836 and
+   735,681 with 610828f. ARM collection accounted for 72.75% of playback
+   at the median. The 1x gate remains open. There is no live qualification
+   for this build.
    Worker    ARM collection (ms)    Peer wait (ms)    Idle (ms)
-   DSP0                902.253            70.109      484.880
-   DSP1                171.813            16.554      420.227
+   DSP0                589.930            54.799      269.748
+   DSP1                 25.319            52.549      255.644
+
+   Millions of retired guest instructions and DMA grants per second of
+   audio at 48 kHz, measured between readiness and the capture cutoff.
+   The counts include both caller and worker execution.
+   Workload              ARM       DSP0       DSP1      DMA
+   idle                303.25     174.74     172.39     6.54
+   single              301.96     181.54     179.12     6.55
+   four-note           301.59     187.21     185.09     6.55
+   chords-pedal        305.01     183.04     180.93     6.55
+   voice-pressure      305.90     196.85     195.00     6.58
+   midi-stress         301.79     198.06     196.30     6.64
+
+   The process counters in original_four_note_reference.py include all
+   three processors and the VM. The four-note median is 13,446,349,591
+   host instructions for 115,009,320 guest instructions, or 116.92 per
+   guest instruction. In three separate local instrumented replays the
+   sum of thread counts differed from each process count by at most
+   24,865 host instructions. Columns are medians. The caller includes
+   short DSP grants. Worker counts include local DMA and synchronization.
+   Each denominator includes all instructions of the named guest.
+
+   Thread     Host instructions/guest    Host cycles/guest    Active GIPS
+   ARM caller                  53.65                13.52          10.86
+   DSP0 worker                163.42                43.15          10.27
+   DSP1 worker                172.45                44.04          10.59
+
+   Capacity estimate for MIDI stress using four-note active rates.
+   Divide active host instructions/s times the fraction of CPU time
+   available by guest instructions/s times target speed. For DSP0,
+   10.272 billion / 198.06 million leaves 51.9 host instructions per
+   guest instruction at 1x and full occupancy, or 31.9 at 1.3x and
+   80% occupancy. Ten times the measured median speed would leave
+   20.5 at 80%. These budgets include all work on the thread. Memory
+   stalls, synchronization and host scheduling can change the rates.
 
    VM 4697649 with ARMv5 be05714 and SHARC 4090fa3 matches the Mac
    four-note PCM reference from VM 9444617. The replay contains 8,192

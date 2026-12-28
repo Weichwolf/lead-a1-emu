@@ -61,6 +61,30 @@ def host_telemetry(output, frames):
             "frames_per_billion_cycles": frames * 1e9 / cycles,
             "frames_per_million_instructions": frames * 1e6 / instructions,
         }
+    guest = re.findall(r"^Guest instructions render (.*)$", output, re.MULTILINE)
+    if guest:
+        fields = re.fullmatch(r"arm=(\d+) dsp0=(\d+) dsp1=(\d+) dma_grants=(\d+)", guest[0])
+        if len(guest) != 1 or not fields or frames <= 0:
+            raise ValueError("Invalid guest instruction report")
+        arm, dsp0, dsp1, grants = map(int, fields.groups())
+        owners = {"arm": arm, "dsp0": dsp0, "dsp1": dsp1}
+        if not all(owners.values()):
+            raise ValueError("Expected retired instructions from all processors")
+        result["guest_instructions"] = owners
+        result["instructions_per_audio_second"] = {
+            key: value * RATE / frames for key, value in owners.items()
+        }
+        result["dma_grants"] = grants
+        if host := result.get("host_work"):
+            # Process counters include the caller, both workers and all VM overhead.
+            result["process_instructions_per_guest"] = host["instructions"] / sum(owners.values())
+            result["process_cycles_per_guest"] = host["cycles"] / sum(owners.values())
+    callers = re.findall(r"^SHARC caller windows render (.*)$", output, re.MULTILINE)
+    if callers:
+        fields = re.fullmatch(r"total=(\d+) clocks=(\d+)", callers[0])
+        if len(callers) != 1 or not fields:
+            raise ValueError("Invalid SHARC caller report")
+        result["sharc_caller"] = dict(zip(("windows", "clocks"), map(int, fields.groups())))
     owners = re.findall(r"^DSP ownership (.*)$", output, re.MULTILINE)
     if owners:
         keys = ("control", "deferred", "link_intervals")

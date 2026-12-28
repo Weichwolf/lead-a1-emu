@@ -63,6 +63,7 @@ struct SharcSportDmaState {
 // owner arbitrates pending loads and clocks only the selected load.
 class SharcSportDma final : public MemoryDevice {
 public:
+  static constexpr unsigned chain_clocks = 26;
   SharcSportDma(SharcPower &power,
                 SharcMemory &memory,
                 unsigned int sport,
@@ -83,6 +84,11 @@ public:
 
   // A pending descriptor needs both IOP buses once it wins arbitration.
   [[nodiscard]] bool locks_iop_buses() const;
+
+  [[nodiscard]] bool request_pending() const noexcept {
+    return word_ready() || current_.load.has_value();
+  }
+
   [[nodiscard]] std::optional<SharcMemoryRequest> request() const;
   [[nodiscard]] std::optional<std::uint32_t> chain_completion_in() const;
   void service(SharcMemoryBus &bus);

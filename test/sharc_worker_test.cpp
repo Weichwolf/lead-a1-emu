@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+#include "vi/dsp/board/sharc_stream_link.hpp"
 #include "vi/dsp/board/sharc_word_exchange.hpp"
 #include "vi/dsp/board/sharc_worker.hpp"
 #include "vi/dsp/peripherals/sharc_sport.hpp"
@@ -7,6 +8,7 @@
 #include <cstdint>
 #include <exception>
 #include <iostream>
+#include <optional>
 #include <stdexcept>
 #include <thread>
 
@@ -31,6 +33,45 @@ void verify_waits(lead_a1::SharcWorker &worker) {
   }
   worker.measure_waits();
   if (worker.waits().peer.count != 0) { throw std::runtime_error("Wait counter failed to reset"); }
+}
+
+void verify_stream(lead_a1::SharcWorker &producer) {
+  struct Pair {
+    lead_a1::SharcStreamLink input;
+    lead_a1::SharcStreamLink output;
+  } pair;
+
+  constexpr auto first = lead_a1::SharcStreamLink::mask - 16;
+  constexpr auto last = first + 4096;
+  producer.submit({.context = &pair, .execute = [](void *context) {
+                     auto &link = *static_cast<Pair *>(context);
+                     for (auto index = first; index <= last; ++index) {
+                       const auto input = link.input.receive(index, nullptr);
+                       if (!input) { break; }
+                       link.output.send(index, {input->back(), input->front()});
+                     }
+                     link.output.close();
+                   }});
+  bool matches = true;
+  pair.input.send(first, {first, {}});
+  for (auto index = first; index <= last; ++index) {
+    if (index < last) { pair.input.send(index + 1, {index + 1, {}}); }
+    matches &= pair.input.matches(index, {index, {}});
+    matches &= pair.output.receive(index, nullptr) == lead_a1::SharcTdmWords{std::nullopt, index};
+  }
+  pair.input.close();
+  const auto end = pair.output.receive(last + 1, nullptr);
+  producer.complete();
+  if (!matches || end) { throw std::runtime_error("Playback sequence wrap or prefix changed"); }
+  lead_a1::SharcStreamLink failure;
+  producer.submit({.context = &failure, .execute = [](void *context) {
+                     auto &link = *static_cast<lead_a1::SharcStreamLink *>(context);
+                     if (link.receive(1, nullptr)) {
+                       throw std::runtime_error("Missing word survived writer failure");
+                     }
+                   }});
+  failure.close();
+  producer.complete();
 }
 
 void verify_exchange(lead_a1::SharcWorker &producer) {
@@ -114,6 +155,7 @@ int main() try {
     lead_a1::SharcWorker second;
     verify_waits(first);
     verify_exchange(first);
+    verify_stream(first);
     verify_duplex(first);
     constexpr unsigned int rounds = 4096;
     for (unsigned int index = 0; index < rounds; ++index) {

@@ -101,6 +101,7 @@ public:
   [[nodiscard]] bool transfer_boot_word();
 
 private:
+  friend class SharcPlayback;
   friend struct SharcOwnerFixture;
   SharcControl control_{true};
   SharcSpi spi_{SharcSpiSlaveBootReference{}};

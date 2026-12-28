@@ -42,8 +42,10 @@ Weichwolf/sharc#29 and Lead A1 #14.
    origin, size and SHA-256. Decode the original images and document the
    entry, guest memory layout, supplied processor state and section contents.
    Identify required inputs at their first use. Keep original assets local.
-2. Execute with armv5::core and two independent sharc::core instances. Run
-   each SHARC instance on its own execution thread. Keep generic instruction,
+2. Execute with armv5::core and two independent sharc::core instances.
+   Give each DSP exclusive ownership of its state, SRAM and DMA. Use
+   separate workers for concurrent grants. The caller may run short grants
+   serially with both workers idle. Keep generic instruction,
    architectural state, exception and processor semantics in the respective
    core repositories. The VM caller supplies firmware-specific memory
    backing, peripheral behavior, clocks, interprocessor links and scheduling

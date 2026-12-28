@@ -205,6 +205,7 @@ private:
       startup_sport_slots_ = board.scheduled_sport_slots();
       startup_periodic_ = board.periodic_dispatches();
       startup_handoffs_ = board.sharc_handoffs();
+      startup_instructions_ = board.playback_instructions();
       board.measure_sharc_waits();
       schedule(board, cycles);
     }
@@ -249,6 +250,11 @@ private:
       report_host_work(ready_work_, final_work, workload_.frames);
       report_periodic_dispatches(board.periodic_dispatches());
       report_handoffs(board.sharc_handoffs());
+      const auto retired = board.playback_instructions();
+      std::clog << "Guest instructions render arm=" << retired.arm - startup_instructions_.arm
+                << " dsp0=" << retired.dsp0 - startup_instructions_.dsp0
+                << " dsp1=" << retired.dsp1 - startup_instructions_.dsp1
+                << " dma_grants=" << retired.dma_grants - startup_instructions_.dma_grants << '\n';
       report_native_objects();
       throw CaptureFinished{};
     }
@@ -313,6 +319,8 @@ private:
               << " deferred=" << total.deferred - start.deferred
               << " link_intervals=" << total.link_intervals - start.link_intervals << '\n';
     const auto parked = total.parked - start.parked;
+    std::clog << "SHARC caller windows render total=" << total.caller - start.caller
+              << " clocks=" << total.caller_clocks - start.caller_clocks << '\n';
     std::clog << "SHARC worker handoffs render total=" << native + control + spi + parked
               << " native=" << native << " control=" << control << " spi=" << spi
               << " parked=" << parked << " local_dma=" << total.local_dma - start.local_dma
@@ -347,6 +355,7 @@ private:
   std::uint64_t startup_sport_slots_{};
   McuStartupIo::PeriodicDispatches startup_periodic_{};
   McuStartupIo::SharcHandoffs startup_handoffs_{};
+  McuStartupIo::GuestInstructions startup_instructions_{};
   std::uint64_t received_{};
   std::uint64_t serviced_{};
   std::size_t reads_{};

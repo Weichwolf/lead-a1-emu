@@ -183,6 +183,57 @@ void malformed_state_and_boundaries() {
   require(exhausted.state() == before);
 }
 
+void phase_ordering() {
+  constexpr lead_a1::SharcClockRatio ratio{.numerator = 5, .denominator = 4};
+  const lead_a1::DspCadence issue(ratio);
+  auto effect = issue;
+  require(issue == effect && issue.precedes_within_cycle(effect));
+  require(effect.advance(1) == 1 && issue.precedes_within_cycle(effect) &&
+          !effect.precedes_within_cycle(issue));
+  require(effect.advance(1) == 1 && !issue.precedes_within_cycle(effect));
+  require(effect.advance(2) == 3 && issue == effect);
+  require(!issue.precedes_within_cycle(lead_a1::DspCadence({.numerator = 2})));
+}
+
+void staggered_handoff() {
+  constexpr auto rate = 44'100U;
+  const lead_a1::DspCadence first(lead_a1::application_clock(rate));
+  auto second = first;
+  const auto ticks = second.advance(1);
+  require(ticks == 2 && first.issue_offset(second, ticks) == 1);
+  require(first.issue_offset(first, 0) == 0);
+  rejected([&] { static_cast<void>(first.issue_offset(first, ticks)); }, "issue phases");
+  rejected([&] { static_cast<void>(first.issue_offset(second, ticks - 1)); }, "issue phases");
+  require(first.precedes_within_cycle(first, 1));
+  require(!first.precedes_within_cycle(first, 2));
+  require(!first.precedes_within_cycle(first, std::numeric_limits<std::uint64_t>::max()));
+  // Compare the admission proof against a complete period of actual
+  // issue and DMA timestamps for every starting phase of this divider.
+  constexpr lead_a1::SharcClockRatio divider{.numerator = 11, .denominator = 5};
+  lead_a1::DspCadence cpu(divider);
+  for (unsigned i = 0; i < divider.denominator; ++i) {
+    lead_a1::DspCadence serial(divider);
+    for (unsigned j = 0; j < divider.denominator; ++j) {
+      for (std::uint64_t skew = 0; skew <= 3; ++skew) {
+        auto issue = cpu;
+        auto effect = serial;
+        std::uint64_t begin = 0;
+        auto at = skew;
+        bool ordered = true;
+        for (unsigned k = 0; k < divider.denominator; ++k) {
+          const auto end = begin + issue.advance(1);
+          ordered = ordered && begin <= at && at < end;
+          begin = end;
+          at += effect.advance(1);
+        }
+        require(ordered == cpu.precedes_within_cycle(serial, skew));
+      }
+      static_cast<void>(serial.advance(1));
+    }
+    static_cast<void>(cpu.advance(1));
+  }
+}
+
 void cadence_budget_matches_scalar_steps() {
   constexpr auto rate_44_1_khz = 44'100U;
   constexpr auto rate_48_khz = 48'000U;
@@ -219,6 +270,8 @@ void cadence_budget_matches_scalar_steps() {
 }
 
 int main() try {
+  phase_ordering();
+  staggered_handoff();
   literal_order_and_source_cadences();
   owner_interval();
   retained_execution_and_publication();
