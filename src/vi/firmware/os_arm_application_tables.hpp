@@ -1432,6 +1432,46 @@ inline constexpr auto a1r_foreground_timer_callback_ranges = std::to_array<ArmRa
     {.start = 0xc0186b88, .end = 0xc0186c2c},
 });
 
+// Additional instructions fetched by OS 1.36 in the single-slot A1R
+// voice-pressure and midi-stress replays. Each end address is exclusive.
+inline constexpr auto a1r_polyphonic_control_ranges = std::to_array<ArmRange>({
+    {.start = 0xc00172c0, .end = 0xc00172d8}, {.start = 0xc00180c0, .end = 0xc00180d4},
+    {.start = 0xc00180dc, .end = 0xc001810c}, {.start = 0xc00181ac, .end = 0xc00181c0},
+    {.start = 0xc00181c8, .end = 0xc00181f8}, {.start = 0xc0018298, .end = 0xc00182ac},
+    {.start = 0xc00182b4, .end = 0xc00182e4}, {.start = 0xc0018388, .end = 0xc00183b8},
+    {.start = 0xc001f780, .end = 0xc001f78c}, {.start = 0xc0023074, .end = 0xc00230a4},
+    {.start = 0xc00230c4, .end = 0xc00230e4}, {.start = 0xc0024e60, .end = 0xc0024e6c},
+    {.start = 0xc002acc8, .end = 0xc002acd4}, {.start = 0xc0032520, .end = 0xc003252c},
+    {.start = 0xc0037bcc, .end = 0xc0037bd8}, {.start = 0xc003953c, .end = 0xc003957c},
+    {.start = 0xc003d270, .end = 0xc003d2c0}, {.start = 0xc003eea8, .end = 0xc003eeb8},
+    {.start = 0xc005de9c, .end = 0xc005ded8}, {.start = 0xc010e278, .end = 0xc010e28c},
+    {.start = 0xc013488c, .end = 0xc01348b4}, {.start = 0xc0137ecc, .end = 0xc0137f84},
+    {.start = 0xc0137f8c, .end = 0xc0137fb0}, {.start = 0xc0138410, .end = 0xc0138478},
+    {.start = 0xc013849c, .end = 0xc013853c}, {.start = 0xc0138548, .end = 0xc0138648},
+    {.start = 0xc01387b4, .end = 0xc01387c4}, {.start = 0xc0138894, .end = 0xc01388a8},
+    {.start = 0xc01388c0, .end = 0xc01388ec}, {.start = 0xc01388f4, .end = 0xc0138910},
+    {.start = 0xc013b260, .end = 0xc013b308}, {.start = 0xc014161c, .end = 0xc0141664},
+    {.start = 0xc014167c, .end = 0xc01417a8}, {.start = 0xc01417cc, .end = 0xc01417f8},
+    {.start = 0xc0141814, .end = 0xc0141824}, {.start = 0xc014182c, .end = 0xc0141844},
+    {.start = 0xc0141a54, .end = 0xc0141a80}, {.start = 0xc0141a9c, .end = 0xc0141aec},
+    {.start = 0xc01472b8, .end = 0xc01472c0}, {.start = 0xc01472d4, .end = 0xc01472f8},
+    {.start = 0xc0148334, .end = 0xc0148394}, {.start = 0xc014864c, .end = 0xc014871c},
+    {.start = 0xc01495ac, .end = 0xc014962c}, {.start = 0xc014aa98, .end = 0xc014aacc},
+    {.start = 0xc0163360, .end = 0xc01633c4}, {.start = 0xc0163cc8, .end = 0xc0163cf0},
+    {.start = 0xc0163db4, .end = 0xc0163e30}, {.start = 0xc0163ed4, .end = 0xc0163ed8},
+    {.start = 0xc0164524, .end = 0xc0164560}, {.start = 0xc01645e8, .end = 0xc01645f0},
+    {.start = 0xc0164f20, .end = 0xc0164f34}, {.start = 0xc016d88c, .end = 0xc016d94c},
+    {.start = 0xc016d990, .end = 0xc016d998}, {.start = 0xc01753fc, .end = 0xc0175428},
+    {.start = 0xc0186c3c, .end = 0xc0186c44}, {.start = 0xc0189fb4, .end = 0xc0189fe8},
+    {.start = 0xc018fe18, .end = 0xc018fe44},
+});
+
+inline constexpr auto a1r_polyphonic_control_sram = std::to_array<ArmRange>({
+    {.start = 0x80001320, .end = 0x8000136c},
+    {.start = 0x80001788, .end = 0x8000178c},
+    {.start = 0x80001800, .end = 0x80001804},
+});
+
 inline constexpr auto a1r_held_note_callback_ranges = std::to_array<ArmRange>({
     {.start = 0xc00024f4, .end = 0xc0002510}, {.start = 0xc0002648, .end = 0xc0002684},
     {.start = 0xc0002694, .end = 0xc00026ec}, {.start = 0xc00042b0, .end = 0xc00042b4},

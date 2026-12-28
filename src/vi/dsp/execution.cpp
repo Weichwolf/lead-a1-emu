@@ -456,36 +456,52 @@ std::uint32_t SharcExecution::deliver_native_dma(void *opaque,
   if (!work.interval.dma) { throw std::logic_error("Missing native SHARC DMA interval"); }
   auto &window = *work.interval.dma;
   const auto elapsed = work.progress.elapsed + boundary.settled;
-  using Kind = SharcApplicationIo::LocalEvent::Kind;
+  const auto transport = work.interval.transport;
   if (work.progress.elapsed + boundary.deadline != context.deadline || !context.pending ||
       context.pending->offset > window.link.limit ||
-      owner.new_dma_irq(work.interval.transport, context.latched)) {
+      owner.new_dma_irq(transport, context.latched)) {
     return 0;
   }
-  const auto grant = owner.application_.local_grant();
-  if (!grant || (grant->word && !owner.startup_.local_dma_preserves_code(grant->word->access,
-                                                                         grant->word->kind))) {
-    return 0;
+
+  // A refill can retire beyond several clocks. Retain the original
+  // deadline of every word and recheck SRAM, interrupts and peer input
+  // after each one before issuing the next native packet.
+  for (;;) {
+    const auto grant = owner.application_.local_grant();
+    if (!grant || (grant->word && !owner.startup_.local_dma_preserves_code(grant->word->access,
+                                                                           grant->word->kind))) {
+      return 0;
+    }
+    if (!owner.deliver_word(work, context.pending)) { return 0; }
+    if (!owner.application_.can_continue_dma() || owner.new_dma_irq(transport, context.latched)) {
+      context.deadline = elapsed;
+      return 0;
+    }
+    const auto next = owner.application_.next_local_event(window.link);
+    const auto through = owner.dma_deadline(window, next.offset);
+    context.deadline = through;
+    if (through < window.clocks) { context.pending = next; }
+    const auto limit = std::min(std::uint64_t{through}, work.admitted);
+    if (limit > elapsed) { return static_cast<std::uint32_t>(limit - work.progress.elapsed); }
+    if (elapsed >= window.clocks || elapsed >= work.admitted || !context.pending ||
+        next.offset >= window.link.limit) {
+      return 0;
+    }
   }
-  // At the link deadline transfer_word requires the peer's immutable
-  // word. A closed or absent peer leaves the event for ordinary issue.
-  if (!owner.transfer_word(work, *context.pending)) { return 0; }
-  work.progress.transmits += static_cast<unsigned>(context.pending->kind == Kind::transmit);
-  work.progress.completions += static_cast<unsigned>(context.pending->kind == Kind::completion);
+}
+
+bool SharcExecution::deliver_word(Work &work, PendingDma &pending) {
+  // A closed or absent peer leaves the word pending for ordinary issue.
+  if (!pending) { throw std::logic_error("Missing pending SHARC DMA word"); }
+  auto &event = *pending;
+  if (!transfer_word(work, event)) { return false; }
+  using Kind = SharcApplicationIo::LocalEvent::Kind;
+  work.progress.transmits += static_cast<unsigned>(event.kind == Kind::transmit);
+  work.progress.completions += static_cast<unsigned>(event.kind == Kind::completion);
+  pending.reset();
   ++work.progress.dma_events;
-  context.pending.reset();
-  if (owner.spi_.state().interrupt_pending) { owner.application_.mark_dma_interrupt(); }
-  if (!owner.application_.can_continue_dma() ||
-      owner.new_dma_irq(work.interval.transport, context.latched)) {
-    context.deadline = elapsed;
-    return 0;
-  }
-  const auto next = owner.application_.next_local_event(window.link);
-  const auto through = owner.dma_deadline(window, next.offset);
-  context.deadline = through;
-  if (through < window.clocks) { context.pending = next; }
-  const auto limit = std::min(std::uint64_t{through}, work.admitted);
-  return limit > elapsed ? static_cast<std::uint32_t>(limit - work.progress.elapsed) : 0;
+  if (spi_.state().interrupt_pending) { application_.mark_dma_interrupt(); }
+  return true;
 }
 
 std::uint32_t SharcExecution::continue_dma(Work &work, PendingDma &pending) {
@@ -503,17 +519,7 @@ std::uint32_t SharcExecution::continue_dma(Work &work, PendingDma &pending) {
       pending = event;
       if (elapsed < through) { return through; }
     }
-    auto &event = *pending;
-    if (!transfer_word(work, event)) { break; }
-    using Kind = SharcApplicationIo::LocalEvent::Kind;
-    work.progress.transmits += static_cast<unsigned>(event.kind == Kind::transmit);
-    work.progress.completions += static_cast<unsigned>(event.kind == Kind::completion);
-    pending.reset();
-    ++work.progress.dma_events;
-    if (spi_.state().interrupt_pending) {
-      application_.mark_dma_interrupt();
-      break;
-    }
+    if (!deliver_word(work, pending) || spi_.state().interrupt_pending) { break; }
   }
   return 0;
 }

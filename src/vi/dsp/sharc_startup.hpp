@@ -89,7 +89,6 @@ private:
   friend struct SharcOwnerFixture;
 
   [[nodiscard]] ApplicationProgress execute_native(sharc::Core &core, Window grant, bool installed);
-  [[nodiscard]] bool section_transfer(std::uint32_t pc, unsigned transport) const;
   [[nodiscard]] bool stable_application_io() const;
   [[nodiscard]] InterruptSample application_requests(unsigned transport) const;
   [[nodiscard]] static bool interrupt_window_clear(const sharc::Core &core,
@@ -116,14 +115,9 @@ private:
   void prepare_foreground(sharc::Core &core);
   void prepare_dai_handler(sharc::CodeVariant &variant);
   void prepare_visa(sharc::Core &core, unsigned int transport);
-  void prepare_sport_handler(sharc::Core &core,
-                             unsigned int transport,
-                             std::optional<std::uint32_t> body_end = std::nullopt);
+  void prepare_sport_handler(sharc::Core &core, unsigned int transport);
   void prepare_at_pc(sharc::Core &core, unsigned int transport);
-  void application_boundaries(sharc::CodeImage &image,
-                              unsigned int transport,
-                              std::optional<std::uint32_t> sport_entry) const;
-  [[nodiscard]] bool restore_sport_handler(sharc::Core &core, SportImageCache::Binding binding);
+  void application_boundaries(sharc::CodeImage &image, unsigned int transport, bool sport) const;
   void bind_memory(sharc::Core &core);
   [[nodiscard]] sharc::RegionLayout visa_layout(const sharc::CodeSpan &span,
                                                 std::size_t offset) const;
@@ -191,8 +185,7 @@ private:
   std::uint64_t effect_start_{};
   std::optional<sharc::DeferredArithmeticLoop> foreground_loop_;
   std::optional<unsigned int> application_transport_;
-  std::uint32_t sport_entry_{};
-  bool sport_fences_{};
+  bool sport_installed_{};
   Stage stage_{Stage::reset};
   bool clock_access_{};
 };

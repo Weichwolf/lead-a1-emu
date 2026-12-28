@@ -45,8 +45,9 @@ public:
 
   [[nodiscard]] SharcMemoryBus &memory_bus() { return bus_; }
 
-  // An admitted clock can either move one selected SPORT word or
-  // select a later transfer. A competing grant stays with the owner.
+  // Expose the possible SRAM request before a local clock. Selection
+  // and descriptor publication can also proceed without a memory access.
+  // Competing masters and retry state require ordinary owner service.
   struct LocalGrant {
     std::optional<SharcMemoryRequest> word;
   };
