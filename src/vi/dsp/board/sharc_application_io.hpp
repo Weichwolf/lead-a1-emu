@@ -212,7 +212,6 @@ public:
 
 private:
   friend struct SharcOwnerFixture;
-  friend class SharcStartup;
   void bind_timed_accesses(std::span<const sharc::AbsoluteDataAccess> accesses);
 
   enum class DacWordPhase : std::uint8_t { detached, acquire, streaming };

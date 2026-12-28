@@ -40,9 +40,10 @@ Each item records the current evidence and the remaining acceptance work.
    that an out-of-range native load preserves the preceding store and
    the exact fault PC. The SRAM fixture checks packet retirement and
    rollback across the word and instruction views.
-   The local-control continuation fixture exercises a PC below the first
-   SPORT section. The section index checks that bound before computing
-   the offset, including in the ASan/UBSan build.
+   The local-control continuation fixture exercises a PC outside the
+   installed SPORT code. Other fixtures check the transfer selected
+   before an SRAM write, a descriptor read refused and retried at its
+   original timestamp, and multiple DMA deadlines crossed in one refill.
    The ARM owner fixture checks interrupt delivery across the 8 KiB unit
    boundary. The serial test changes a live route through the posted IOP
    bridge. The DMA test checks an active-phase SPORT launch, contention
@@ -153,6 +154,9 @@ Each item records the current evidence and the remaining acceptance work.
    UART1 listener. The four-note fixture checks every admitted byte.
    The chord/pedal replay checks all 45 UART reads, including six Note-ons,
    six Note-offs and two sustain messages, and captures 12,288 DAC frames.
+   The single-slot workload profile prepares 82,457 ARM instructions.
+   The additional 902 cover control paths exercised by voice pressure
+   and MIDI stress, including a conditional poll in SRAM.
    The Store and Read paths exercise original program SysEx. Isolated
    original USB requests exercise OS and TP descriptor replies.
    A captured Slot Enable and Note-on replay reaches both DSPs and the
@@ -170,7 +174,21 @@ Each item records the current evidence and the remaining acceptance work.
    Firmware readiness and committed PCM frames trigger host service.
    JACK can also signal queued MIDI and endpoint errors. The offline
    replay checks that each service after readiness has fresh PCM.
-   ARMv5 801888a and SHARC d866215 on Mac17,5 (A18 Pro, macOS 27.2.1)
+   Six single-slot workloads reproduce the earlier stamped DAC captures
+   from the instrumented VM. Each run reused all native objects with
+   zero periodic or reference serial dispatches. The independent ordered
+   trace check applies to four-note only. These are software comparisons.
+   The two four-slot cases still need an EEPROM with channels 1 to 4.
+
+   Workload           UART bytes     Frames   Active on pair 1   Pair 2
+   idle                        0      8,192                  0        0
+   single                     21      8,192              5,908        0
+   four-note                  27      8,192              5,908        0
+   chords-pedal               45     12,288              9,952        0
+   voice-pressure            195     12,288             10,004        0
+   midi-stress               609     49,152             46,868        0
+
+   ARMv5 801888a and SHARC af07755 on Mac17,5 (A18 Pro, macOS 27.2.1)
    reproduce the reference PCM and complete ordered trace below. ARM0
    reaches both DSPs and the UART listener at tick 88,564,249. The replay
    dispatches no periodic SHARC, serial, PRU or AUXCLK events and makes
@@ -178,15 +196,15 @@ Each item records the current evidence and the remaining acceptance work.
    startup control intervals and 164 deferred polls. There are 47,208
    link intervals at startup and 34,834 in playback.
    Five fresh trace-free LLVM 19.1.7 Release processes reused every ARM
-   and DSP object. Startup took 5.16499 s median. Rendering 0.170667 s
-   took 4.51850, 1.37960, 1.37389, 1.77619 and 1.52418 s in order
-   (median 1.52418 s, 0.111973x). The first run overlapped heavy compiler
-   activity. Median work was 2,850,175 host instructions and 849,610
-   cycles per frame. ARM collection accounted for 80.96% of playback
-   at the median. The 1x gate remains open. No live qualification here.
+   and DSP object. Startup took 4.91932 s median. Rendering 0.170667 s
+   took 1.39965, 1.40267, 1.40017, 1.38446 and 1.39073 s in order
+   (median 1.39965 s, 0.121935x). Median work was 2,566,836 host
+   instructions and 735,681 cycles per frame. ARM collection accounted
+   for 77.04% of playback at the median. The 1x gate remains open.
+   There is no live qualification for this build.
    Worker    ARM collection (ms)    Peer wait (ms)    Idle (ms)
-   DSP0               1023.447           123.073      491.902
-   DSP1                210.511            74.531      417.727
+   DSP0                902.253            70.109      484.880
+   DSP1                171.813            16.554      420.227
 
    VM 4697649 with ARMv5 be05714 and SHARC 4090fa3 matches the Mac
    four-note PCM reference from VM 9444617. The replay contains 8,192

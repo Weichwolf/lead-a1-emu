@@ -145,7 +145,7 @@ struct SharcOwnerFixture {
       auto &dsp = board.dsp_devices_.at(transport);
       dsp.startup().stage_ = SharcStartup::Stage::application;
       dsp.startup().application_transport_ = transport;
-      dsp.startup().sport_entry_ = entry;
+      dsp.startup().sport_installed_ = true;
       for (const auto target : protected_accesses) {
         dsp.memory().write(target, before);
         dsp.startup().device_fault_ = {};
@@ -559,15 +559,15 @@ struct SharcOwnerFixture {
       const auto vector = sport_vectors.at(transport);
       auto &startup = board.dsp_devices_.at(transport).startup();
       auto active = wait_program(vector);
-      startup.application_boundaries(active, transport, visa_wait);
+      startup.application_boundaries(active, transport, true);
       require(active.variants.front().owner_boundaries == std::vector{vector},
               "The already-bound SPORT wait still requires scalar issue");
 
       auto rebind = wait_program(vector);
       rebind.variants.front().entries.insert(rebind.variants.front().entries.begin(), vector);
-      startup.application_boundaries(rebind, transport, vector);
+      startup.application_boundaries(rebind, transport, false);
       require(rebind.variants.front().owner_boundaries == std::vector{vector, visa_wait},
-              "The native grant could pass the entry that needs the board to rebind it");
+              "The startup image must still stop before installing the SPORT program");
     }
   }
 
@@ -580,7 +580,7 @@ struct SharcOwnerFixture {
     auto parcels = wait_branch;
     McuStartupIo board(PllResetCause::power_on);
     auto image = wait_program(vector);
-    board.dsp_devices_.front().startup().application_boundaries(image, 0, visa_wait);
+    board.dsp_devices_.front().startup().application_boundaries(image, 0, true);
     const auto native = sharc::Core::compile(image, {.callbacks = {}, .owner_io_boundaries = true});
     sharc::Core core(
         {.regions = {{.storage_id = 0, .bytes = vector_bytes},
@@ -673,7 +673,7 @@ struct SharcOwnerFixture {
     const auto operands = sharc::Core::absolute_data_accesses(image);
     require(operands.size() == 1 && operands.front() == access,
             "The static absolute operand scan included an indexed RAM access");
-    board.dsp_devices_.front().startup().application_boundaries(image, 0, {});
+    board.dsp_devices_.front().startup().application_boundaries(image, 0, false);
     require(std::ranges::contains(image.variants.front().owner_boundaries, owner_pc),
             "The posted device access has no prepared owner cut");
     return sharc::Core::compile(
@@ -731,7 +731,7 @@ struct SharcOwnerFixture {
     bind(board, native, words);
     couple(board);
     auto &startup = dsp.startup();
-    startup.sport_entry_ = entry;
+    startup.sport_installed_ = true;
     auto &core = cores.front();
     SharcStartup::Window window{.transport = 0, .cycles = prefix_clocks};
     const auto prefix = startup.execute_private_interval(core, window);
@@ -955,8 +955,7 @@ struct SharcOwnerFixture {
     auto &core = cores.front();
     if (local_cycle_fences) {
       owner.startup().application_transport_ = 0;
-      owner.startup().sport_entry_ = entry;
-      owner.startup().sport_fences_ = true;
+      owner.startup().sport_installed_ = true;
     }
     auto &lane = owner.application().sports_.front().dma(SharcSportChannel::a);
     lane.write({.address = 0, .size = 4}, ram + 1);
@@ -982,7 +981,7 @@ struct SharcOwnerFixture {
             "The same-time TX refill missed the preceding native store");
   }
 
-  static void verify_native_selection() {
+  static void verify_native_selection(bool refill) {
     McuStartupIo vm(PllResetCause::power_on);
     std::array<sharc::Core, 2> cores;
     vm.bind_dsps(cores);
@@ -991,7 +990,7 @@ struct SharcOwnerFixture {
     couple(vm);
     auto &owner = vm.dsp_devices_.front();
     owner.startup().application_transport_ = 0;
-    owner.startup().sport_entry_ = entry;
+    owner.startup().sport_installed_ = true;
     auto &io = owner.application();
     auto &lane = io.sports_.front().dma(SharcSportChannel::a);
     lane.write({.address = 0, .size = 4}, ram);
@@ -1032,13 +1031,22 @@ struct SharcOwnerFixture {
     require(deliver(1) == 0 && pending && work.progress.dma_events == 0,
             "An unlatched interrupt must stop before selection");
     context.latched.dai = true;
-    require(deliver(1) == prefix_clocks && pending && pending->offset == 2 &&
-                !lane.snapshot().transmit_buffer,
-            "A masked level must allow selection without reading SRAM");
-    owner.memory().write({.address = ram}, dma_word);
-    require(deliver(prefix_clocks) == limit + 1 && lane.read_transmit_word() == dma_word &&
-                work.progress.dma_events == 2,
-            "The selected grant read ahead of its issue clock");
+    if (refill) {
+      owner.memory().write({.address = ram}, dma_word);
+      const auto next =
+          SharcExecution::deliver_native_dma(&context, {.deadline = 1, .settled = prefix_clocks});
+      require(next == limit + 1 && deadline == next && lane.read_transmit_word() == dma_word &&
+                  work.progress.dma_events == 2,
+              "A refill must settle selection and the due word before the next issue");
+    } else {
+      require(deliver(1) == prefix_clocks && pending && pending->offset == 2 &&
+                  !lane.snapshot().transmit_buffer,
+              "A masked level must allow selection without reading SRAM");
+      owner.memory().write({.address = ram}, dma_word);
+      require(deliver(prefix_clocks) == limit + 1 && lane.read_transmit_word() == dma_word &&
+                  work.progress.dma_events == 2,
+              "The selected grant read ahead of its issue clock");
+    }
     require(deliver(limit + 1) == 0 && pending && pending->offset == limit &&
                 work.progress.dma_events == 2 && work.progress.completions == 0,
             "A closed peer must leave the same completion outstanding");
@@ -1212,7 +1220,8 @@ int main() try {
   lead_a1::SharcOwnerFixture::verify_dma_status_delivery();
   lead_a1::SharcOwnerFixture::verify_private_refill_before_io(false);
   lead_a1::SharcOwnerFixture::verify_private_refill_before_io(true);
-  lead_a1::SharcOwnerFixture::verify_native_selection();
+  lead_a1::SharcOwnerFixture::verify_native_selection(false);
+  lead_a1::SharcOwnerFixture::verify_native_selection(true);
   lead_a1::SharcOwnerFixture::verify_dma_read_window();
   lead_a1::SharcOwnerFixture::verify_interrupt_during_dma_read();
   lead_a1::SharcOwnerFixture::verify_arm_word_limit();

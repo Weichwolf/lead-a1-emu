@@ -185,10 +185,6 @@ constexpr auto sport_transport1_output =
 struct SportSection {
   CodeRange code;
   std::span<const CodeRange> targets;
-  std::uint32_t set_mode{};
-  std::uint32_t clear_mode{};
-  bool phase_callbacks{};
-  bool shaper_callbacks{};
 };
 
 constexpr SportSection
@@ -196,106 +192,46 @@ sport_section(std::uint32_t first, std::uint32_t end, std::span<const CodeRange>
   return {.code = {.first = first, .end = end}, .targets = targets};
 }
 
-constexpr SportSection sport_phase_section(std::uint32_t first, std::uint32_t end) {
-  return {.code = {.first = first, .end = end}, .targets = {}, .phase_callbacks = true};
-}
-
 constexpr std::array transport0_sport_body{
-    SportSection{.code = {.first = 0x1c4885, .end = 0x1c499c},
-                 .targets = {},
-                 .set_mode = sport_handler_simd_bits},
+    sport_section(0x1c4885, 0x1c499c),
     sport_section(0x1c499c, 0x1c4ad1),
     sport_section(0x1c4ad1, 0x1c4c06),
     sport_section(0x1c4c06, 0x1c4d3b),
     sport_section(0x1c4d3b, 0x1c4e3a),
-    sport_phase_section(0x1c4e3a, 0x1c502e),
-    sport_phase_section(0x1c502e, 0x1c5222),
-    sport_phase_section(0x1c5222, 0x1c5416),
-    sport_phase_section(0x1c5416, 0x1c5493),
-    SportSection{.code = {.first = 0x1c5493, .end = 0x1c550b},
-                 .targets = sport_table_callbacks,
-                 .set_mode = sport_handler_simd_bits | sport_handler_alusat},
+    sport_section(0x1c4e3a, 0x1c502e),
+    sport_section(0x1c502e, 0x1c5222),
+    sport_section(0x1c5222, 0x1c5416),
+    sport_section(0x1c5416, 0x1c5493),
+    sport_section(0x1c5493, 0x1c550b, sport_table_callbacks),
     sport_section(0x1c550b, 0x1c5589),
     sport_section(0x1c5589, 0x1c55bd, sport_phase_loop_targets),
-    SportSection{.code = {.first = 0x1c55bd, .end = 0x1c56ff},
-                 .targets = sport_transport0_effects,
-                 .clear_mode = sport_handler_alusat},
+    sport_section(0x1c55bd, 0x1c56ff, sport_transport0_effects),
     sport_section(0x1c56ff, 0x1c572b, {&sport_setup_callback, 1}),
-    SportSection{.code = {.first = 0x1c572b, .end = 0x1c5b7e},
-                 .targets = sport_transport0_output,
-                 .set_mode = sport_handler_alusat,
-                 .clear_mode = sport_handler_pey | sport_handler_alusat,
-                 .phase_callbacks = true,
-                 .shaper_callbacks = true},
-    SportSection{.code = {.first = 0x1c5b7e, .end = 0x1c5b82},
-                 .targets = {&visa_foreground_loop, 1},
-                 .clear_mode = sport_handler_simd_bits}};
+    sport_section(0x1c572b, 0x1c5b7e, sport_transport0_output),
+    sport_section(0x1c5b7e, 0x1c5b82, {&visa_foreground_loop, 1})};
 constexpr std::array transport1_sport_body{
-    SportSection{.code = {.first = sport_handler_simd_start, .end = 0x1c4982},
-                 .targets = {},
-                 .set_mode = sport_handler_simd_bits},
+    sport_section(sport_handler_simd_start, 0x1c4982),
     sport_section(0x1c4982, 0x1c4ab7),
     sport_section(0x1c4ab7, 0x1c4bec),
     sport_section(0x1c4bec, 0x1c4d21),
     sport_section(0x1c4d21, 0x1c4e06),
-    sport_phase_section(0x1c4e06, 0x1c4efc),
-    sport_phase_section(0x1c4efc, 0x1c50f0),
-    sport_phase_section(0x1c50f0, 0x1c52e4),
-    sport_phase_section(0x1c52e4, 0x1c54d8),
-    SportSection{.code = {.first = 0x1c54d8, .end = 0x1c54ea},
-                 .targets = {},
-                 .set_mode = sport_handler_alusat},
+    sport_section(0x1c4e06, 0x1c4efc),
+    sport_section(0x1c4efc, 0x1c50f0),
+    sport_section(0x1c50f0, 0x1c52e4),
+    sport_section(0x1c52e4, 0x1c54d8),
+    sport_section(0x1c54d8, 0x1c54ea),
     sport_section(0x1c54ea, 0x1c5550, sport_table_callbacks),
     sport_section(0x1c5550, 0x1c556a),
     sport_section(0x1c556a, 0x1c55ce),
     sport_section(0x1c55ce, 0x1c55e8),
     sport_section(0x1c55e8, 0x1c5602, sport_phase_loop_targets),
-    SportSection{.code = {.first = 0x1c5602, .end = 0x1c5704},
-                 .targets = sport_transport1_effects,
-                 .clear_mode = sport_handler_alusat},
+    sport_section(0x1c5602, 0x1c5704, sport_transport1_effects),
     sport_section(0x1c5704, 0x1c5730, {&sport_setup_callback, 1}),
-    SportSection{.code = {.first = 0x1c5730, .end = 0x1c5b08},
-                 .targets = sport_transport1_output,
-                 .set_mode = sport_handler_alusat,
-                 .phase_callbacks = true,
-                 .shaper_callbacks = true},
-    SportSection{.code = {.first = 0x1c5b08, .end = 0x1c5b0c},
-                 .targets = {&visa_foreground_loop, 1},
-                 .clear_mode = sport_handler_simd_bits}};
+    sport_section(0x1c5730, 0x1c5b08, sport_transport1_output),
+    sport_section(0x1c5b08, 0x1c5b0c, {&visa_foreground_loop, 1})};
 
-// A DMA continuation usually resumes inside the installed section. Index
-// exact entry PCs, leaving interior instructions and callbacks unmarked.
-template <const auto &Body> consteval auto section_index() {
-  constexpr auto first = Body.front().code.first;
-  constexpr auto last = Body.back().code.first;
-  static_assert(Body.size() <= std::numeric_limits<std::uint8_t>::max());
-  std::array<std::uint8_t, last - first + 1> entries{};
-  for (std::size_t index = 0; index < Body.size(); ++index) {
-    auto &entry = entries.at(Body[index].code.first - first);
-    if (entry != 0) { throw std::logic_error("Duplicate SHARC section entry"); }
-    entry = static_cast<std::uint8_t>(index + 1);
-  }
-  return entries;
-}
-
-struct SportProgram {
-  std::span<const SportSection> body;
-  std::span<const std::uint8_t> entries;
-
-  [[nodiscard]] constexpr const SportSection *section_at(std::uint32_t address) const {
-    const auto first = body.front().code.first;
-    if (address < first) { return nullptr; }
-    const auto offset = address - first;
-    if (offset >= entries.size() || entries[offset] == 0) { return nullptr; }
-    return &body[entries[offset] - 1U];
-  }
-};
-
-template <const auto &Body> constexpr auto section_entries = section_index<Body>();
-template <const auto &Body>
-constexpr SportProgram sport_program{.body = Body, .entries = section_entries<Body>};
-constexpr std::array sport_programs{sport_program<transport0_sport_body>,
-                                    sport_program<transport1_sport_body>};
+constexpr std::array<std::span<const SportSection>, 2> sport_programs{transport0_sport_body,
+                                                                      transport1_sport_body};
 
 auto visa_application_spans(CodeRange body) {
   return std::array{CodeRange{.first = visa_second_call, .end = visa_application_call_end}, body};
@@ -504,7 +440,7 @@ CodeAliases application_code_aliases(unsigned int transport, bool sport) {
     aliases.add(sport_handlers.at(transport), SharcWidth::short16);
     aliases.add(sport_phase_bank, SharcWidth::short16);
     aliases.add(sport_shaper_bank, SharcWidth::short16);
-    const auto body = sport_programs.at(transport).body;
+    const auto body = sport_programs.at(transport);
     aliases.add(CodeRange{.first = body.front().code.first, .end = body.back().code.end},
                 SharcWidth::short16);
     for (const auto &section : body) { aliases.add(section.targets, SharcWidth::short16); }
@@ -816,16 +752,12 @@ void SharcStartup::prepare_dai_handler(sharc::CodeVariant &variant) {
 
 void SharcStartup::application_boundaries(sharc::CodeImage &image,
                                           unsigned int transport,
-                                          std::optional<std::uint32_t> sport_entry) const {
+                                          bool sport) const {
   auto &variant = image.variants.front();
-  // On the already-bound SPORT wait image the foreground branch returns to
-  // this same binding. The core can retire it in a grant until the board's
-  // interrupt boundary. The vector still requires ordinary dispatch.
+  // One SPORT image covers the vector, handler and foreground wait.
+  // The owner still issues the vector and publishes timed device accesses.
   auto &boundaries = variant.owner_boundaries;
-  const auto scalar_entry = sport_entry == visa_application_foreground
-                                ? sport_vectors.at(transport).first
-                                : variant.entries.front();
-  boundaries.push_back(scalar_entry);
+  boundaries.push_back(sport ? sport_vectors.at(transport).first : variant.entries.front());
   for (const auto &access : sharc::Core::absolute_data_accesses(image)) {
     if (application_.timed_access(access.address)) { boundaries.push_back(access.pc); }
   }
@@ -837,14 +769,9 @@ void SharcStartup::application_boundaries(sharc::CodeImage &image,
       boundaries.push_back(pc);
     }
   };
-  if (!sport_entry) {
+  if (!sport) {
     declare(visa_application_foreground);
     for (const auto entry : application_mode_entries.at(transport)) { declare(entry); }
-  } else {
-    if (*sport_entry != visa_application_foreground) { declare(visa_application_foreground); }
-    for (const auto &section : sport_programs.at(transport).body) {
-      if (section.code.first != *sport_entry) { declare(section.code.first); }
-    }
   }
   std::ranges::sort(boundaries);
   boundaries.erase(std::ranges::unique(boundaries).begin(), boundaries.end());
@@ -882,7 +809,7 @@ void SharcStartup::prepare_visa(sharc::Core &core, unsigned int transport) {
   auto parcels = map_visa(variant);
   const auto variant_id = variant.id;
   sharc::CodeImage code{.variants = {std::move(variant)}, .transitions = {}};
-  if (application) { application_boundaries(code, transport, {}); }
+  if (application) { application_boundaries(code, transport, false); }
   const auto image = prepare_sharc(
       code, {.callbacks = {}, .mode1_contexts = std::move(contexts), .owner_io_boundaries = true});
   if (!application) {
@@ -903,57 +830,10 @@ void SharcStartup::prepare_visa(sharc::Core &core, unsigned int transport) {
   stage_ = application ? Stage::application : Stage::visa;
 }
 
-bool SharcStartup::restore_sport_handler(sharc::Core &core, SportImageCache::Binding binding) {
-  if constexpr (std::endian::native != std::endian::little) { return false; }
-  const auto entry = core.state().registers.pc;
-  const auto found = sport_images_.entries_.find(entry);
-  if (found == sport_images_.entries_.end() || found->second.binding != binding) { return false; }
-  const auto &cached = found->second;
-  // The installed SRAM spans remain live across image changes. Rebuild
-  // the declaration if DMA or a checked store changed the code.
-  for (const auto &span : cached.variant.spans) {
-    if (span.instruction_set == sharc::InstructionSet::visa) {
-      const auto layout = visa_layout(span, 0);
-      if (layout.storage_id == visa_storage) { return false; }
-      const auto &bank = native_banks_.at(layout.storage_id - first_sram_storage);
-      const auto expected = std::as_bytes(std::span(span.parcels));
-      const auto live = std::as_bytes(bank.words).subspan(layout.byte_offset, expected.size());
-      if (!expected.empty() && std::memcmp(live.data(), expected.data(), expected.size()) != 0) {
-        return false;
-      }
-      continue;
-    }
-    auto pc = span.address;
-    for (std::size_t index = 0; index < span.parcels.size(); index += 3, ++pc) {
-      const auto word =
-          memory_.read({.address = pc, .width = SharcWidth::wide48}, AccessKind::fetch);
-      const auto expected = (std::uint64_t{span.parcels[index]} << 32) |
-                            (std::uint64_t{span.parcels[index + 1]} << 16) |
-                            span.parcels[index + 2];
-      if (word != expected) { return false; }
-      bind_word({.address = pc, .value = word});
-    }
-  }
-  static_cast<void>(core.install(cached.image, cached.variant.id));
-  application_.bind_timed_accesses(cached.timed_accesses);
-  sport_entry_ = entry;
-  sport_fences_ = cached.local_cycle_fences;
-  return true;
-}
-
-void SharcStartup::prepare_sport_handler(sharc::Core &core,
-                                         unsigned int transport,
-                                         std::optional<std::uint32_t> body_end) {
+void SharcStartup::prepare_sport_handler(sharc::Core &core, unsigned int transport) {
   const auto sport_vector = sport_vectors.at(transport);
   const auto entry = core.state().registers.pc;
   memory_.set_pc(entry);
-  const auto control = control_.snapshot();
-  const SportImageCache::Binding binding{.transport = transport,
-                                         .body_end = body_end,
-                                         .mode = core.state().registers.mode1,
-                                         .effective = control.effective,
-                                         .known = control.effective_known};
-  if (restore_sport_handler(core, binding)) { return; }
   sharc::CodeVariant variant{.spans = {},
                              .entries = {entry},
                              .interrupt_vectors = {},
@@ -962,72 +842,59 @@ void SharcStartup::prepare_sport_handler(sharc::Core &core,
   add_application_sram(variant.layout, transport);
   application_.add_layout(variant.layout, io_storage);
   const auto mode = core.state().registers.mode1;
-  std::vector contexts{mode, dai_handler_mode1};
+  // The two owners share the SIMD and saturating arithmetic paths.
+  // The first handler also disables PEY while keeping its other mode bits.
+  constexpr auto multiplier_swap = 1U << 2;
+  const auto simd = mode | sport_handler_simd_bits;
+  std::vector contexts{
+      mode, dai_handler_mode1, sport_handler_mode1, simd, simd | sport_handler_alusat};
+  if (transport == 0) { contexts.push_back(simd & ~sport_handler_pey); }
+  // The decoded successor of each bank switch still uses the old
+  // multiplier bank, including a return to the foreground context.
+  contexts.push_back(sport_handler_mode1 & ~multiplier_swap);
+  contexts.push_back(mode | multiplier_swap);
   prepare_dai_handler(variant);
-  if (!body_end) {
-    variant.spans.push_back(code_span(memory_, sport_vector));
-    variant.interrupt_vectors.push_back(sport_interrupts.at(transport));
-    contexts.push_back(sport_handler_mode1);
-    append_visa_span(memory_, visa_foreground_loop, variant);
-    append_visa_span(memory_, sport_handlers.at(transport), variant);
-    variant.entries.push_back(idp_block_setup);
-    variant.entries.push_back(idp_block_count);
-    append_visa_span(memory_, idp_block_callbacks, variant);
-  } else {
-    const auto *section = sport_programs.at(transport).section_at(entry);
-    if (section == nullptr || section->code.end != *body_end) {
-      throw std::logic_error("Missing SPORT section");
-    }
-    append_visa_span(memory_, section->code, variant);
-    if (section->set_mode != 0) { contexts.push_back(mode | section->set_mode); }
-    if (section->clear_mode != 0) { contexts.push_back(mode & ~section->clear_mode); }
-    if (section->phase_callbacks) {
-      variant.entries.insert(
-          variant.entries.end(), sport_phase_entries.begin(), sport_phase_entries.end());
-      append_visa_span(memory_, sport_phase_bank, variant);
-    }
-    if (section->shaper_callbacks) {
-      variant.entries.insert(
-          variant.entries.end(), sport_shaper_entries.begin(), sport_shaper_entries.end());
-      append_visa_span(memory_, sport_shaper_bank, variant);
-    }
-    for (const auto target : section->targets) {
+  variant.spans.push_back(code_span(memory_, sport_vector));
+  variant.interrupt_vectors.push_back(sport_interrupts.at(transport));
+  append_visa_span(memory_, visa_foreground_loop, variant);
+  append_visa_span(memory_, sport_handlers.at(transport), variant);
+  variant.entries.push_back(idp_block_setup);
+  variant.entries.push_back(idp_block_count);
+  append_visa_span(memory_, idp_block_callbacks, variant);
+  const auto sections = sport_programs.at(transport);
+  for (const auto &section : sections) {
+    variant.entries.push_back(section.code.first);
+    append_visa_span(memory_, section.code, variant);
+  }
+  variant.entries.insert(
+      variant.entries.end(), sport_phase_entries.begin(), sport_phase_entries.end());
+  append_visa_span(memory_, sport_phase_bank, variant);
+  variant.entries.insert(
+      variant.entries.end(), sport_shaper_entries.begin(), sport_shaper_entries.end());
+  append_visa_span(memory_, sport_shaper_bank, variant);
+  // Several sections can call the same callback or return to the same wait.
+  for (const auto &section : sections) {
+    for (const auto &target : section.targets) {
+      if (std::ranges::contains(variant.entries, target.first)) { continue; }
       variant.entries.push_back(target.first);
       append_visa_span(memory_, target, variant);
     }
-  }
-  const auto next = body_end.value_or(sport_handlers.at(transport).end);
-  if (sport_programs.at(transport).section_at(next) != nullptr) {
-    variant.owner_boundaries.push_back(next);
-  }
-  if (entry != visa_application_foreground) {
-    variant.owner_boundaries.push_back(visa_application_foreground);
   }
   auto parcels = map_visa(variant);
   const auto variant_id = variant.id;
   const auto image = sport_images_.get(
       std::move(variant),
       std::move(contexts),
-      [this, transport, entry](sharc::CodeImage &code) {
-        application_boundaries(code, transport, entry);
-      },
-      body_end.has_value());
-  if (!body_end) {
-    bind_word({.address = sport_vector.first,
-               .value = memory_.read({.address = sport_vector.first, .width = SharcWidth::wide48},
-                                     AccessKind::fetch)});
-  }
+      [this, transport](sharc::CodeImage &code) { application_boundaries(code, transport, true); },
+      true);
+  bind_word({.address = sport_vector.first,
+             .value = memory_.read({.address = sport_vector.first, .width = SharcWidth::wide48},
+                                   AccessKind::fetch)});
   visa_code_ = std::move(parcels);
   bind_memory(core);
   static_cast<void>(core.install(image, variant_id));
   application_.bind_accesses(image.absolute_data_accesses());
-  // The DSP's I/O map is fixed. Keep the ordered subset with its image so
-  // a replacement at the same PC also replaces the access classification.
-  auto &cached = sport_images_.entries_.at(entry);
-  cached.timed_accesses = application_.accesses_;
-  cached.binding = binding;
-  sport_entry_ = entry;
-  sport_fences_ = cached.local_cycle_fences;
+  sport_installed_ = true;
 }
 
 bool SharcStartup::loader_active(const sharc::Core &core) const noexcept {
@@ -1047,15 +914,9 @@ void SharcStartup::prepare_at_pc(sharc::Core &core, unsigned int transport) {
     prepare_foreground(core);
   } else if ((stage_ == Stage::foreground && entry == foreground_end) ||
              (stage_ == Stage::visa && entry == visa_second_call) ||
-             (stage_ == Stage::application && sport_entry_ == 0 &&
+             (stage_ == Stage::application && !sport_installed_ &&
               std::ranges::contains(application_mode_entries.at(transport), entry))) {
     prepare_visa(core, transport);
-  } else if (sport_entry_ != 0 && sport_entry_ != entry) {
-    const auto *section = sport_programs.at(transport).section_at(entry);
-    if (section != nullptr || entry == visa_application_foreground) {
-      const auto end = section == nullptr ? std::nullopt : std::optional{section->code.end};
-      prepare_sport_handler(core, transport, end);
-    }
   }
 }
 
@@ -1074,7 +935,7 @@ std::uint64_t SharcStartup::service_interrupt(sharc::Core &core, unsigned int tr
   if (!application_.sport_frame_pending(transport)) { return 0; }
   core.latch_interrupt(request.source);
   if (application_.instruction_pending()) { return 0; }
-  if (sport_entry_ == 0 && core.state().registers.pc == visa_application_foreground) {
+  if (!sport_installed_ && core.state().registers.pc == visa_application_foreground) {
     prepare_sport_handler(core, transport);
   }
   if (!core.interrupt_latched(request.source) || !core.interrupt_ready(request)) { return 0; }
@@ -1243,11 +1104,6 @@ SharcStartup::ReadDelivery SharcStartup::advance_held_read(const sharc::Core &co
   return ReadDelivery::waiting;
 }
 
-bool SharcStartup::section_transfer(std::uint32_t pc, unsigned transport) const {
-  return sport_entry_ != 0 && sport_entry_ != pc &&
-         sport_programs.at(transport).section_at(pc) != nullptr;
-}
-
 namespace {
 void latch_application_requests(sharc::Core &core,
                                 SharcStartup::InterruptSample requests,
@@ -1286,15 +1142,9 @@ SharcStartup::ApplicationProgress SharcStartup::execute_private_interval(sharc::
       !grant.resume_requests && application_.sport_frame_pending(grant.transport) &&
       !interrupt_window_clear(
           core, grant.transport, {.dai = application_.dai_low_p2_pending(), .sport = true}, true);
-  // The vector transfer uses the owner's installed image and SRAM. Its
-  // successor rebinds the handler inside this same publication interval.
-  const bool vector_entry = sport_entry_ != 0 && pc == sport_vectors.at(grant.transport).first;
-  if (!grant.control_pending && !vector_entry && !check_interrupt &&
-      !section_transfer(pc, grant.transport)) {
-    // The section check above keeps this PC in the installed application.
-    // The foreground and startup entries have separate image transitions.
-    const bool installed =
-        sport_entry_ != 0 && stage_ == Stage::application && pc != visa_application_foreground;
+  const bool vector_entry = sport_installed_ && pc == sport_vectors.at(grant.transport).first;
+  if (!grant.control_pending && !vector_entry && !check_interrupt) {
+    const bool installed = sport_installed_ && stage_ == Stage::application;
     auto progress = execute_native(core, grant, installed);
     if (progress.clocks != 0) {
       age_application_foreground(progress.clocks - progress.aged);
@@ -1305,10 +1155,9 @@ SharcStartup::ApplicationProgress SharcStartup::execute_private_interval(sharc::
            application_.local_dma_read(core.state().registers.pc))) {
         progress.needs_effect = false;
         // Only a control fence in the same installed image can be reused.
-        // Section changes and local reads need their own admission.
+        // Local reads need their own admission.
         const auto next = core.state().registers.pc;
-        progress.control_pending = sport_entry_ != 0 && !application_.local_dma_read(next) &&
-                                   !section_transfer(next, grant.transport) &&
+        progress.control_pending = sport_installed_ && !application_.local_dma_read(next) &&
                                    next != sport_vectors.at(grant.transport).first;
       }
       return progress;
@@ -1354,7 +1203,7 @@ SharcStartup::execute_native(sharc::Core &core, Window grant, bool installed) tr
     // Constant ALUSAT and PEYEN edits cannot change the sampled IRQ levels.
     // The core keeps their Decode holds and the next owner deadline.
     constexpr auto local = sharc::OwnerIoPolicy::local_arithmetic;
-    if (!installed || !sport_fences_ || !grant.resume_requests || grant.local_dma == nullptr ||
+    if (!installed || !grant.resume_requests || grant.local_dma == nullptr ||
         grant.local_dma->limit <= clocks ||
         grant.local_dma->limit > std::numeric_limits<std::uint64_t>::max() - start) {
       return core.run_until_before_io(start + clocks, local);
@@ -1433,7 +1282,7 @@ std::uint64_t SharcStartup::deliver_local_dma(void *context,
 }
 
 bool SharcStartup::local_dma_preserves_code(SharcAccess access, AccessKind kind) const {
-  if (sport_entry_ == 0 || !application_transport_ || !normal_ram_address(access.address) ||
+  if (!sport_installed_ || !application_transport_ || !normal_ram_address(access.address) ||
       access.width != SharcWidth::normal32) {
     return false;
   }
@@ -1463,7 +1312,7 @@ bool SharcStartup::prepare_ram_access(std::uint32_t address) {
 }
 
 bool SharcStartup::can_age_before_serial_poll(const sharc::Core &core, Window window) const {
-  if (stage_ != Stage::application || sport_entry_ != 0 || !stable_application_io() ||
+  if (stage_ != Stage::application || sport_installed_ || !stable_application_io() ||
       application_.instruction_pending()) {
     return false;
   }
@@ -1653,7 +1502,7 @@ bool SharcStartup::write(sharc::MemorySpace space,
       return true;
     }
     if (stage_ != Stage::foreground && access.address >= normal_ram_first) {
-      check_code_alias(access, stage_ == Stage::visa, application_transport_, sport_entry_ != 0);
+      check_code_alias(access, stage_ == Stage::visa, application_transport_, sport_installed_);
     }
     check_bound_data_width(access);
     if (space == sharc::MemorySpace::data && access.address == sharc_sysctl_word) {

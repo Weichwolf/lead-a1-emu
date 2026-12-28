@@ -218,16 +218,25 @@ std::optional<SharcDmaFabric::LocalGrant> SharcDmaFabric::local_grant() const {
   idle();
   const auto &bus = bus_.state();
   const auto &transfer = arbiter_.current_.transfer;
-  if (chain_ || bus.pending[1] || bus.carried[1] || bus.pending[2] || bus.pending[3] ||
+  if (bus.pending[1] || bus.carried[1] || bus.pending[2] || bus.pending[3] ||
       std::ranges::any_of(bus.granted, [](const auto &grant) { return grant.has_value(); })) {
     return {};
   }
   if (!transfer) {
+    if (chain_) {
+      // The descriptor owns both buses. After its initial selection an
+      // outstanding read takes precedence over the next descriptor word.
+      if (bus.pending[0]) { return LocalGrant{.word = bus.pending[0]}; }
+      const auto *dma = sport_dma(chain_->first);
+      if (dma == nullptr || !dma->locks_iop_buses()) { return {}; }
+      return LocalGrant{.word = dma->request()};
+    }
     if (bus.pending[0]) { return {}; }
     return LocalGrant{};
   }
   const auto &selected = transfer->candidate;
-  if (selected.group != SharcDmaGroup::sport01 && selected.group != SharcDmaGroup::sport23) {
+  if (selected.group != SharcDmaGroup::sport01 && selected.group != SharcDmaGroup::sport23 &&
+      selected.group != SharcDmaGroup::idp) {
     return {};
   }
   return LocalGrant{.word = selected.request};

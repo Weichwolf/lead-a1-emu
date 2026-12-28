@@ -144,6 +144,7 @@ private:
   [[nodiscard]] std::uint32_t native_limit(const Work &work, const PendingDma &pending) const;
   [[nodiscard]] std::optional<SharcStartup::InterruptSample>
   native_resume_requests(const Work &work, bool preserves_dma_schedule) const;
+  [[nodiscard]] bool deliver_word(Work &work, PendingDma &pending);
   [[nodiscard]] std::uint32_t continue_dma(Work &work, PendingDma &pending);
   static void execute(void *context);
   [[nodiscard]] bool transfer_word(Work &work, SharcApplicationIo::LocalEvent &event);

@@ -1341,6 +1341,7 @@ void add_application_code(std::vector<armv5::CodeSpan> &spans, const OsArmMemory
   add(arm_profile::a1r_foreground_callback_ranges);
   add(arm_profile::a1r_deferred_delay_update_ranges);
   add(arm_profile::a1r_held_note_callback_ranges);
+  add(arm_profile::a1r_polyphonic_control_ranges);
   add(arm_profile::a1r_uart_receive_code);
   add(arm_profile::a1r_uart_receive_critical_ranges);
 
@@ -1366,6 +1367,7 @@ void add_shared_code(std::vector<armv5::CodeSpan> &spans, const OsArmMemoryView 
   add(arm_profile::a1r_timer_callbacks);
   add(arm_profile::a1r_contact_scan_veneers);
   add(arm_profile::a1r_uart_receive_sram);
+  add(arm_profile::a1r_polyphonic_control_sram);
   append_code(spans, memory.shared, os_arm_shared_base, shared);
 }
 

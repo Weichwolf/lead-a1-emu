@@ -403,6 +403,33 @@ void tcb_waits_for_an_already_launched_iod1_carry() {
           must(f.sport(0).dma(Channel::a).snapshot().load).elapsed_cclk == 1);
 }
 
+void local_descriptor_reads_in_order() {
+  constexpr std::uint32_t top = 0x80044;
+  constexpr std::uint32_t target = 0x80065;
+  Fixture f;
+  f.write_chain(top, target);
+  queue_chain(f.sport(0), top);
+  f.bind();
+  auto &owner = f.owner();
+  require(!must(owner.local_grant()).word);
+  owner.deliver_event();
+  for (unsigned age = 0; age < internal_tcb_clocks; ++age) {
+    const auto before = owner.snapshot();
+    const auto next = must(owner.local_grant());
+    const auto read = age < 2 ? 0U : 1U + ((age - 2) / 4);
+    if (read < 4) {
+      const auto word = must(next.word);
+      require(word.access.address == top - read && word.kind == lead_a1::AccessKind::read);
+    } else {
+      require(!next.word);
+    }
+    require(owner.snapshot() == before);
+    owner.deliver_event();
+  }
+  const auto loaded = f.sport(0).dma(Channel::a).snapshot();
+  require(!loaded.load && loaded.index == target && loaded.remaining == 1);
+}
+
 void dma_windows_end_at_launch_reads_and_publication() {
   Fixture f;
   constexpr std::uint32_t top = 0x80044;
@@ -420,6 +447,7 @@ void dma_windows_end_at_launch_reads_and_publication() {
   auto &bus = f.owner().memory_bus();
   bus.request(Bus::io1, external);
   const auto selected = f.owner().snapshot();
+  require(!f.owner().local_grant());
   require(f.owner().quiet_prefix(long_window) == 1 && !f.owner().advance_idle(2));
   require(f.owner().snapshot() == selected);
   require(f.owner().advance_idle(1));
@@ -625,6 +653,9 @@ void select_local_idp_before_its_first_memory_grant() {
     require(candidate.owner().advance_idle(1));
     const auto selected = candidate.owner().snapshot();
     const auto transfer = must(selected.arbiter.transfer);
+    const auto word = must(must(candidate.owner().local_grant()).word);
+    require(word.kind == lead_a1::AccessKind::write && word.access.address == pdap_address &&
+            word.value == pdap_data && candidate.owner().snapshot() == selected);
     require(selected == baseline.owner().snapshot() && transfer.candidate.group == Group::idp &&
             transfer.remaining_half_pclk == lead_a1::SharcDmaTransfer::launch_delay &&
             !transfer.submitted && candidate.pdap.snapshot() == receiver &&
@@ -736,6 +767,7 @@ int main() try {
   dai_event_masks_and_latch_clear_order();
   tcb_owns_both_buses_until_publication();
   tcb_waits_for_an_already_launched_iod1_carry();
+  local_descriptor_reads_in_order();
   dma_windows_end_at_launch_reads_and_publication();
   failed_tcb_word_restores_and_retries_without_time();
   malformed_bus_owner_pair();

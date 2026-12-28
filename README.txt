@@ -156,7 +156,10 @@ DAC frame counts per stereo pair, scheduled inter-SHARC slots and the
 remaining SHARC reference dispatches before and after readiness.
 Add --reference DIRECTORY to compare full stamped
 captures against an earlier matrix with matching firmware, EEPROM and MIDI
-schedule. Supply --multi-eeprom PATH when selecting either four-slot case.
+schedule. The six single-slot cases use the same EEPROM. Both four-slot
+cases require --multi-eeprom PATH with slots A through D listening on
+channels 1 through 4 respectively. The single-slot comparison in
+doc/coverage.txt leaves the four-slot cases open.
 Each load starts a fresh VM. Failed loads retain their logs and cause a
 nonzero exit after the selected workloads have run.
 

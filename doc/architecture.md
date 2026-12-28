@@ -121,36 +121,38 @@ core retains the Decode hold and switches its prepared context. Declared
 stops, interrupt controls and mixed masks still return to the owner. A
 pending request sampled as masked at admission can stay latched through
 a local DMA grant. The DSP rechecks a new level before further issue.
-A local fence can select the next DMA producer without reading SRAM. An
-already selected SPORT word requires a code-safe transfer, an uncontested
-bus and any peer input due at that clock. A closed sender leaves the
-missing word pending. The owner publishes transfers at their original
-clocks even when a processor refill settles later.
+A local fence can select a DMA producer without reading SRAM. The
+owner checks the selected SPORT or IDP word against the installed code,
+the bus grants and any peer input due at that clock. Once the chain
+owns both buses it can read the four descriptor words locally. A queued
+read precedes the next descriptor word. A closed sender leaves a missing
+word pending. A pipeline refill may span several deadlines. After each
+word the owner checks for contention and newly asserted interrupts before
+servicing the next deadline. Transfers retain their own timestamps.
 
-Each SHARC indexes exact audio handler entry addresses in its own
-compile-time table. Interior PCs and callbacks retain the current
-binding. Each SHARC installs successive audio handler sections
-within its native loop and checks the new access map before issuing the entry
-instruction. On little-endian hosts, a cached binding requires matching
-transport, section bounds, MODE1 and effective SYSCTL state. The owner
-compares every ISA vector and VISA parcel with live PM before reuse.
-Contiguous VISA spans use the same storage ID as PM and DM. Even parcel
-addresses select the low halfword and odd addresses the high halfword.
-DMA writes are visible when the core validates an image. Early and split
-mappings use packed parcels.
-Each verified image retains its ordered I/O access map.
+At the first pending SPORT frame in the foreground wait each SHARC
+installs one native image for its transport. The image includes the frame
+and DAI vectors, foreground, handler sections, callbacks and shared phase
+and shaping code. Calls, returns and arithmetic mode changes stay in this
+image. The prepared contexts include the instruction decoded before a
+multiplier bank change takes effect. The frame vector and timed absolute
+I/O accesses remain explicit owner boundaries. The owner binds the
+image's ordered access map on installation. The core checks code against
+the installed memory. Contiguous VISA spans use the same storage ID as
+PM and DM. Even parcel addresses select the low halfword and odd addresses
+the high halfword. Early and split mappings use packed parcels.
 The DSP thread handles processor control changes and checks pending
 interrupts before resuming. With stable routes and no queued writes,
 the same thread reads IDP DMA parameters and the SPORT0 A and SPORT2 A
 chain pointers. It latches interrupts at DMA boundaries during a held
 read and defers interrupt entry until the response retires. The SHARC
-executes the frame interrupt vector and binds the next handler section
-within the current interval. Other timed I/O returns to the scheduler.
+executes the frame interrupt vector within the current interval. Other
+timed I/O returns to the scheduler.
 
 The DSP threads can exchange words directly from the first slot of a
 frame when both launch times agree and the McASP input is buffered.
 Publication verifies the frame start and the values from both senders.
-An installed SHARC section can run across a buffered transmit start when
+An installed SHARC image can run across a buffered transmit start when
 the peer already owns the immutable pair for that slot. The next eligible
 SRAM access, input, stereo event and owner deadline bound the extension.
 A simultaneous DMA grant keeps the launch boundary. The owner publishes
@@ -188,7 +190,7 @@ Each SHARC retains the posted I/O deadline, settled routing and gate
 state across private DMA events. At a RAM grant the owner checks the
 next instruction, pending requests and core timer before resuming.
 The next native entry reuses these checks within the same owner call.
-It latches masked requests and checks for a section change before running.
+It latches masked requests before running.
 The first interval applies disabled-lane resets. Posted I/O
 delivery ends the interval and triggers a new check. A committed change to channel
 activity or descriptor loading schedules a status update. The owner
