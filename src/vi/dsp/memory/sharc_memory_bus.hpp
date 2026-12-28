@@ -72,6 +72,7 @@ public:
   [[nodiscard]] std::uint64_t execute(SharcMemoryMaster master);
 
 private:
+  friend class SharcPlaybackDma;
   friend class SharcDmaFabric;
   friend class SharcFetch;
   // The DMA fabric has already checked this bus in its quiet-prefix admission.

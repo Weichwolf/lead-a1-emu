@@ -174,7 +174,7 @@ public:
       callbacks_->start(callbacks_->owner);
       // PCM publication runs on the ARM owner. Defer host service until
       // the event has committed and the scheduler can accept new MIDI.
-      board_.bind_pcm(this, [](void *owner, const PcmOutputFrame &frame) noexcept {
+      board_.begin_playback(this, [](void *owner, const PcmOutputFrame &frame) noexcept {
         auto &session = *static_cast<OsHostSession *>(owner);
         session.callbacks_->frame(session.callbacks_->owner, frame);
         session.frame_pending_ = true;

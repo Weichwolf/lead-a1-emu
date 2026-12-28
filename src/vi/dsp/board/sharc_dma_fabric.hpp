@@ -63,6 +63,8 @@ public:
   void retry(); // Actual retained failed grant, with no extra clock or selection.
 
 private:
+  friend class SharcPlaybackDma;
+
   struct IdleSpan {
     std::uint64_t clocks{};
     bool select_after{};

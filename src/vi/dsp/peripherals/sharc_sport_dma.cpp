@@ -21,7 +21,7 @@ constexpr std::uint32_t index_mask = 0x0fffffff;
 constexpr std::uint32_t chain_mask = 0x1fffffff;
 constexpr std::uint32_t pci = 0x80000;
 constexpr std::uint32_t internal_bits = 0x7ffff;
-constexpr unsigned int chain_clocks = 26;
+constexpr auto chain_clocks = SharcSportDma::chain_clocks;
 constexpr std::uint32_t full_count = 65536;
 constexpr std::uint32_t short_mask = 0xffff;
 

@@ -29,6 +29,8 @@ public:
 
   [[nodiscard]] bool started() const noexcept { return stage_ != Stage::reset; }
 
+  [[nodiscard]] bool sport_installed() const noexcept { return sport_installed_; }
+
   [[nodiscard]] bool loader_active(const sharc::Core &core) const noexcept;
 
   struct LocalDmaBoundary {

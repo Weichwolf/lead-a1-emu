@@ -95,6 +95,45 @@ wakes that reader only if it registered before publication. On macOS
 14.4 and later the workers wait directly on the ownership word or the
 peer's published count. An acquire load checks the state after each wake.
 
+### Startup and playback
+
+At the first foreground with streaming McASP and a live MIDI listener,
+the ARM drains startup work, settles outstanding word events through
+the current tick and hands both processors to `SharcPlayback`. Each
+lane keeps the installed core, canonical RAM, peripheral state and
+fractional clock position. An outstanding shift already owns its
+incoming data. A pending DMA grant, unsettled route or incompatible
+clock rejects the handoff. The startup path continues to support
+firmware launches without a PCM host.
+
+Playback grants end at controller events and McASP publications. Between
+them, the owners issue native code and advance local serial and DMA
+events in CCLK order. Each owner schedules two SPORT pairs and IDP,
+including IOD0 arbitration, descriptor reads and chain completion.
+A failed memory operation retains the original grant for retry.
+Issue wins a tie with DMA. A native callback commits older stores
+before servicing eligible grants. A new interrupt or conflicting
+access returns control to the owner. Unsupported transport changes
+stop the run.
+
+Two independent workers exchange complete words through one eight-slot
+ring per direction. Each sender consumes the previous input before
+launching its next word and can also publish one immutable buffered
+word. Launch verifies the advertised pair. The reader checks the
+sequence before waiting. An exception closes the sender and wakes
+its peer. The caller collects both workers before propagating the error.
+When neither owner can reach a receive, the caller runs the lanes
+sequentially. For a bounded GPIO poll it runs the sampled owner to
+the first change and advances the other to the same cutoff. The
+workers stay idle throughout either operation.
+
+The caller merges committed flags, stereo deliveries and optional
+RAM trace records by board tick and tie priority. Only this thread
+calls the PCM sink or publishes McASP effects to the ARM. No periodic
+bit or device clocks run in the playback schedule.
+
+### Startup scheduling
+
 A certified wait keeps its branch phase across private DMA completions
 and ends at an interrupt or externally visible deadline.
 At equal timestamps both SHARCs commit their SRAM stores before serial DMA

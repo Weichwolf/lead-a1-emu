@@ -26,6 +26,30 @@ inline constexpr std::uint32_t arm_reference_hz = 456'000'000;
 
 class DspCadence {
 public:
+  bool operator==(const DspCadence &) const = default;
+
+  // In units of 1 / denominator board ticks, leave at least one
+  // complete tick between the effect and the next issue. This proves
+  // the ordering for every phase, including a wrap of the divider.
+  [[nodiscard]] bool precedes_within_cycle(const DspCadence &effect,
+                                           std::uint64_t delay = 0) const noexcept {
+    const auto [numerator, denominator] = ratio_;
+    if (ratio_ != effect.ratio_ || delay > numerator / denominator) { return false; }
+    const auto position = (delay * denominator) + effect.phase_;
+    return phase_ <= position && position - phase_ <= numerator - denominator;
+  }
+
+  // The other owner may have retired additional clocks in its last
+  // startup packet. Both next issue times must lie on the same grid.
+  [[nodiscard]] std::uint64_t issue_offset(const DspCadence &other, std::uint64_t elapsed) const {
+    const auto clocks = cycles_fitting(elapsed);
+    auto position = *this;
+    if (position.advance(clocks) != elapsed || position != other) {
+      throw std::logic_error("Unequal SHARC issue phases");
+    }
+    return clocks;
+  }
+
   explicit DspCadence(SharcClockRatio ratio) : ratio_(ratio) {
     if (ratio.denominator == 0 || ratio.numerator < ratio.denominator) {
       throw std::invalid_argument("Invalid ARM to DSP clock ratio");

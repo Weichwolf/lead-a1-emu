@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "vi/dsp/board/sharc_dma_fabric.hpp"
+#include "vi/dsp/board/sharc_playback_dma.hpp"
 #include "vi/dsp/memory/sharc_dma_arbiter.hpp"
 #include "vi/dsp/memory/sharc_iop_bridge.hpp"
 #include "vi/dsp/memory/sharc_memory.hpp"
@@ -181,6 +182,135 @@ void queue_chain(lead_a1::SharcSport &sport, std::uint32_t top) {
 
 Group selected(Fixture &f) {
   return must(f.owner().snapshot().arbiter.transfer).candidate.group;
+}
+
+void bind_playback(Fixture &fixture,
+                   bool rotating = false,
+                   lead_a1::SharcPeripheralPhase phase = lead_a1::SharcPeripheralPhase::active) {
+  if (rotating) {
+    fixture.control.write(control_word, rotating_dma_control);
+    fixture.control.advance_internal_clocks(1);
+    fixture.control.advance_half_pclk(4);
+  }
+  const std::array ports{
+      &fixture.sport(0), &fixture.sport(1), &fixture.sport(2), &fixture.sport(3)};
+  const lead_a1::SharcDmaFabricState initial{.memory_bus = {.next_phase = phase},
+                                             .arbiter = {.heads = 1, .mode = rotating}};
+  fixture.fabric.emplace(fixture.control,
+                         fixture.memory,
+                         fixture.spi,
+                         fixture.pdap,
+                         ports,
+                         initial,
+                         &fixture.dai_interrupt);
+}
+
+std::uint32_t scheduled_address(const lead_a1::SharcPlaybackDma &dma, unsigned clock) {
+  const auto *request = dma.access_at(clock);
+  if (request == nullptr) { throw std::runtime_error("Missing scheduled playback grant"); }
+  return request->access.address;
+}
+
+void playback_priority_and_bus_phase() {
+  constexpr std::uint32_t address_b = 0x80018;
+  for (const auto rotating : {false, true}) {
+    Fixture f;
+    f.sport_ready();
+    auto &other = f.sport(1).dma(Channel::b);
+    other.write(control_word, address_b);
+    other.write({.address = 4, .size = 4}, 1);
+    other.write({.address = 8, .size = 4}, 1);
+    other.configure({.enabled = true});
+    other.receive_word(spi_data);
+    f.pdap_ready(1);
+    f.dai_interrupt.write(dai_rising, idp0_event);
+    bind_playback(f, rotating, lead_a1::SharcPeripheralPhase::gap);
+    lead_a1::SharcPlaybackDma dma(f.owner());
+    require(dma.deadline() == 0 && dma.access_at(0) == nullptr);
+    dma.advance(0);
+    require(dma.deadline() == 3 && scheduled_address(dma, 3) == sport_address &&
+            dma.access_at(2) == nullptr);
+    dma.advance(3);
+    require(f.memory.read({.address = sport_address}) == sport_data &&
+            scheduled_address(dma, 5) == (rotating ? pdap_address : address_b));
+    dma.advance(5);
+    require(scheduled_address(dma, 7) == (rotating ? address_b : pdap_address));
+    require(f.dai_interrupt.read(dai_shadow_low) == (rotating ? idp0_event : 0U));
+    dma.advance(7);
+    require(dma.deadline() == lead_a1::SharcPlaybackDma::never &&
+            f.memory.read({.address = address_b}) == spi_data &&
+            f.memory.read({.address = pdap_address}) == pdap_data &&
+            f.dai_interrupt.read(dai_low) == idp0_event &&
+            f.owner().memory_bus().state().clocks == 8);
+  }
+}
+
+void playback_chain() {
+  Fixture f;
+  constexpr std::uint32_t descriptor = 0x80044;
+  f.write_chain(descriptor, sport_address);
+  queue_chain(f.sport(1), descriptor);
+  f.pdap_ready(1);
+  bind_playback(f);
+  lead_a1::SharcPlaybackDma dma(f.owner());
+  dma.advance(0);
+  auto &channel = f.sport(1).dma(Channel::a);
+  for (unsigned index = 0; index < 4; ++index) {
+    const auto clock = 2 + (4 * index);
+    require(dma.deadline() == clock && scheduled_address(dma, clock) == descriptor - index);
+    dma.advance(clock);
+    require(channel.locks_iop_buses() && must(channel.snapshot().load).received == index + 1);
+  }
+  require(dma.deadline() == internal_tcb_clocks && dma.access_at(internal_tcb_clocks) == nullptr);
+  dma.advance(internal_tcb_clocks);
+  require(!channel.locks_iop_buses() && channel.snapshot().index == sport_address &&
+          channel.snapshot().active);
+  constexpr auto next = internal_tcb_clocks + 2;
+  require(scheduled_address(dma, next) == pdap_address);
+  dma.advance(next);
+  require(f.memory.read({.address = pdap_address}) == pdap_data);
+}
+
+void playback_failure_and_repair() {
+  Fixture f;
+  constexpr std::uint32_t missing = 0x80100;
+  bind_playback(f);
+  lead_a1::SharcPlaybackDma dma(f.owner());
+  require(dma.deadline() == lead_a1::SharcPlaybackDma::never);
+  f.pdap_ready(1, missing);
+  f.dai_interrupt.write(dai_rising, idp0_event);
+  dma.external(8);
+  require(dma.deadline() == 8);
+  dma.advance(8);
+  const auto receiver = f.pdap.snapshot();
+  rejected([&] { dma.advance(10); }, "word-address=0x80100");
+  const auto held = f.owner().memory_bus().state();
+  require(held.clocks == 11 && held.granted[0].has_value() && f.pdap.snapshot() == receiver &&
+          scheduled_address(dma, 10) == missing && f.dai_interrupt.read(dai_shadow_low) == 0);
+  rejected([&] { dma.advance(11); }, "Missed playback");
+  require(f.owner().memory_bus().state() == held);
+  constexpr unsigned int repaired_cell = 0x200;
+  f.memory.map({.bank = 0,
+                .first_halfword = repaired_cell,
+                .halfwords = 2,
+                .name = "owned playback repair"});
+  dma.advance(10);
+  require(f.memory.read({.address = missing}) == pdap_data &&
+          f.dai_interrupt.read(dai_low) == idp0_event &&
+          !f.owner().memory_bus().state().granted[0] &&
+          f.owner().memory_bus().state().clocks == 11);
+  f.control.write(control_word, rotating_dma_control);
+  f.control.advance_internal_clocks(1);
+  rejected([&] { dma.external(11); }, "SYSCTL");
+}
+
+void playback_refuses_unsettled_bus() {
+  Fixture f;
+  bind_playback(f);
+  f.owner().memory_bus().request(Bus::dm, {.access = {.address = sport_address}});
+  rejected([&] { static_cast<void>(lead_a1::SharcPlaybackDma(f.owner())); }, "outstanding DMA");
+  f.bind();
+  rejected([&] { static_cast<void>(lead_a1::SharcPlaybackDma(f.owner())); }, "settled IOD0");
 }
 
 void real_producers_and_mode_changes_order() {
@@ -761,6 +891,10 @@ void idle_run_stops_at_pending_control_effect() {
 }
 
 int main() try {
+  playback_priority_and_bus_phase();
+  playback_chain();
+  playback_failure_and_repair();
+  playback_refuses_unsettled_bus();
   real_producers_and_mode_changes_order();
   failure_and_independent_owner_repair();
   dai_latch_requires_the_final_grant();

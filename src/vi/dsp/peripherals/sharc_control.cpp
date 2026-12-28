@@ -4,6 +4,7 @@
 #include "vi/dsp/memory/sharc_memory.hpp"
 #include "vi/memory.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <limits>
 #include <optional>
@@ -155,6 +156,12 @@ std::optional<bool> SharcControl::dma_rotation() const {
     throw std::logic_error("SYSCTL DMA arbitration during an active transaction");
   }
   return current_.dma_rotation;
+}
+
+bool SharcControl::settled_dma_rotation(bool rotating) const {
+  if (dma_rotation() != rotating) { return false; }
+  return std::ranges::none_of(current_.dma_commands,
+                              [](const auto &command) { return command.has_value(); });
 }
 
 void SharcControl::advance_half_pclk(unsigned int half_periods) {

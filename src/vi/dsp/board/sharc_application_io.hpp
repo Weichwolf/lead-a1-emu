@@ -211,6 +211,7 @@ public:
   void acknowledge_sport_frame(unsigned int transport);
 
 private:
+  friend class SharcPlayback;
   friend struct SharcOwnerFixture;
   void bind_timed_accesses(std::span<const sharc::AbsoluteDataAccess> accesses);
 

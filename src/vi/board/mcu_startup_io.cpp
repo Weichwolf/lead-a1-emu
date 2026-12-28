@@ -10,6 +10,7 @@
 #include "vi/board/pru_runtime.hpp"
 #include "vi/board/scheduler.hpp"
 #include "vi/board/serial_eeprom.hpp"
+#include "vi/board/sharc_playback.hpp"
 #include "vi/board/spi_sharc_bus.hpp"
 #include "vi/board/spi_sharc_link.hpp"
 #include "vi/dsp/memory/sharc_memory_bus.hpp"
@@ -32,6 +33,7 @@
 #include <exception>
 #include <iostream>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <sharc/core.hpp>
 #include <span>
@@ -218,20 +220,21 @@ void McuStartupIo::bind_mcasp_dma(std::span<const armv5::Memory::Region> ram) no
   mcasp_dma_ram_ = ram;
 }
 
-void McuStartupIo::bind_pcm(void *owner, PcmSink sink) {
-  static_cast<void>(finish_sharc_owners());
-  if (sink != nullptr && arm_cycles_ != std::numeric_limits<std::uint64_t>::max()) {
-    dispatch_due_events(arm_cycles_);
-    materialize_word_serial_before(arm_cycles_ + 1);
-    flush_sharc_waits(arm_cycles_);
+McuStartupIo::~McuStartupIo() = default;
+
+void McuStartupIo::begin_playback(void *owner, PcmSink sink) {
+  if (playback_ || dsps_ == nullptr || sink == nullptr || !mcasp_streaming() ||
+      arm_cycles_ == std::numeric_limits<std::uint64_t>::max()) {
+    throw std::logic_error("Playback requires the first ready foreground handoff");
   }
-  pcm_output_ = {};
-  pcm_phase_known_ = false;
-  if (sink != nullptr) {
-    if (const auto phase = dsp_devices_.front().application().dac_partial_phase()) {
-      pcm_output_.synchronize_half(*phase);
-      pcm_phase_known_ = true;
-    }
+  static_cast<void>(finish_sharc_owners());
+  dispatch_due_events(arm_cycles_);
+  materialize_word_serial_before(arm_cycles_ + 1);
+  flush_sharc_waits(arm_cycles_);
+  playback_ = std::make_unique<SharcPlayback>(*this);
+  if (const auto phase = dsp_devices_.front().application().dac_partial_phase()) {
+    pcm_output_.synchronize_half(*phase);
+    pcm_phase_known_ = true;
   }
   pcm_owner_ = owner;
   pcm_sink_ = sink;
@@ -239,6 +242,16 @@ void McuStartupIo::bind_pcm(void *owner, PcmSink sink) {
 
 std::uint64_t McuStartupIo::sharc_reference_serial_dispatches() const noexcept {
   return dsp_devices_.front().application().reference_serial_dispatches();
+}
+
+McuStartupIo::GuestInstructions McuStartupIo::playback_instructions() const {
+  if (!playback_ || mcu_ == nullptr || dsps_ == nullptr) {
+    throw std::logic_error("Instruction counters require active playback");
+  }
+  return {.arm = mcu_->state().progress.instructions,
+          .dsp0 = dsps_->front().state().progress.instructions,
+          .dsp1 = dsps_->back().state().progress.instructions,
+          .dma_grants = playback_->dma_grants()};
 }
 
 std::uint64_t McuStartupIo::direct_serial_words() const noexcept {
@@ -298,6 +311,10 @@ std::optional<McuStartupIo::DspBoundary> McuStartupIo::first_issue() const noexc
 }
 
 std::optional<std::uint64_t> McuStartupIo::next_event_cycle() const {
+  if (playback_) {
+    const auto next = scheduler_.next();
+    return next ? std::min(playback_->deadline(), next->timestamp) : playback_->deadline();
+  }
   auto before = link_deadline_;
   if (const auto issue = first_issue(); issue && (!before || issue->cycles < *before)) {
     before = issue->cycles;
@@ -316,6 +333,7 @@ bool McuStartupIo::word_serial_fence(unsigned int source) const noexcept {
 }
 
 std::optional<std::uint64_t> McuStartupIo::arm_link_publication() {
+  if (playback_) { return playback_->deadline(); }
   auto before = future_sharc_counter_limit;
   if (!mcasp_word_clock_quiet(this)) {
     // The buffered word is already owned by McASP. Its next FIFO, DMA or
@@ -449,11 +467,11 @@ void McuStartupIo::arm_boundary(std::uint64_t cycles) {
   }
   dispatch_arm_local(cycles);
   if (event_faulted()) { return; }
-  service_buffered_word(cycles);
+  if (!playback_) { service_buffered_word(cycles); }
   const auto next_arm_effect = arm_word_publication();
   const bool overlap_arm = next_arm_effect && *next_arm_effect < future_sharc_counter_limit;
   if (next_arm_effect && *next_arm_effect > cycles) {
-    if (overlap_arm) { start_private_dma(cycles); }
+    if (overlap_arm && !playback_) { start_private_dma(cycles); }
     return;
   }
   dispatch_due_events(cycles, overlap_arm);
@@ -533,7 +551,27 @@ bool McuStartupIo::advance_dsps(std::uint64_t horizon,
   return true;
 }
 
+void McuStartupIo::dispatch_playback(std::uint64_t horizon) {
+  while (!event_faulted()) {
+    const auto next = scheduler_.next();
+    if (!next || next->timestamp > horizon) {
+      playback_->through(horizon);
+      return;
+    }
+    auto before = next->timestamp;
+    if (before != 0 && !dsp_first(next->source)) { --before; }
+    playback_->through(before);
+    const auto pending = scheduler_.claim();
+    if (!pending) { throw std::logic_error("Playback event disappeared"); }
+    dispatch(pending->event);
+  }
+}
+
 void McuStartupIo::dispatch_due_events(std::uint64_t horizon, bool overlap_arm) {
+  if (playback_) {
+    dispatch_playback(horizon);
+    return;
+  }
   static_cast<void>(finish_sharc_owners());
   while (!event_faulted() && !sharc_owners_running()) {
     service_buffered_word(horizon);
@@ -1086,7 +1124,11 @@ std::uint64_t McuStartupIo::word_serial_deadline() {
 }
 
 void McuStartupIo::materialize_word_serial_before(std::uint64_t before) {
-  if (!word_serial_cursor_) { return; }
+  if (!word_serial_cursor_ || before == 0) { return; }
+  if (playback_) {
+    playback_->through(before - 1);
+    return;
+  }
   const auto deadline = link_deadline_;
   if (!deadline || !serial_cadence_) {
     throw std::logic_error("The direct serial owner lost its publication time");
@@ -1143,6 +1185,10 @@ void McuStartupIo::materialize_word_serial_at(BoardEvent event) {
 }
 
 void McuStartupIo::project_link() {
+  if (playback_) {
+    playback_->project();
+    return;
+  }
   arm_word_limit_.reset();
   if (word_serial_cursor_) { link_deadline_ = word_serial_deadline(); }
 }
@@ -2012,6 +2058,7 @@ armv5::WaitingPrefix McuStartupIo::poll_ready(armv5::BitPoll request) {
   static_cast<void>(finish_sharc_owners());
   const auto sample = gpio_.state().banks[dsp_handshake_bank].input;
   if (sample.known != all_gpio_inputs || ((sample.value >> bit) & 1U) == expected) { return {}; }
+  if (playback_) { return playback_->prefix(request, first, sample.value); }
 
   // Only the selected producer can end the wait. Its private DMA can
   // continue to the first unbuffered input. A FLAG change is published

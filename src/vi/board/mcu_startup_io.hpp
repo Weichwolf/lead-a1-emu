@@ -42,6 +42,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <memory>
 #include <optional>
 #include <sharc/core.hpp>
 #include <span>
@@ -49,6 +50,8 @@
 #include <vector>
 
 namespace lead_a1 {
+
+class SharcPlayback;
 
 struct McuIoFault {
   std::string_view operation;
@@ -71,6 +74,10 @@ public:
   explicit McuStartupIo(PllResetCause cause,
                         PanelStartupInput panel = PanelStartupInput::reference,
                         StartupStorageInput storage = {});
+  ~McuStartupIo();
+  McuStartupIo(const McuStartupIo &) = delete;
+  McuStartupIo &operator=(const McuStartupIo &) = delete;
+
   [[nodiscard]] armv5::Io callbacks();
 
   void bind_core(armv5::Core &mcu) noexcept { mcu_ = &mcu; }
@@ -83,7 +90,7 @@ public:
   }
 
   void bind_mcasp_dma(std::span<const armv5::Memory::Region> ram) noexcept;
-  void bind_pcm(void *owner, PcmSink sink);
+  void begin_playback(void *owner, PcmSink sink);
   void drain_sharc_owners() noexcept;
   [[nodiscard]] std::uint64_t direct_serial_words() const noexcept;
   [[nodiscard]] std::uint64_t longest_native_interval() const noexcept;
@@ -123,6 +130,8 @@ public:
     std::uint64_t local_completions{};
     std::uint64_t direct_words{};
     std::uint64_t native{};
+    std::uint64_t caller{};
+    std::uint64_t caller_clocks{};
     std::uint64_t arm_continued{};
     std::uint64_t gpio_turns{};
     std::uint64_t gpio_batches{};
@@ -134,6 +143,16 @@ public:
   };
 
   [[nodiscard]] SharcHandoffs sharc_handoffs() const noexcept { return handoffs_; }
+
+  struct GuestInstructions {
+    std::uint64_t arm{};
+    std::uint64_t dsp0{};
+    std::uint64_t dsp1{};
+    std::uint64_t dma_grants{};
+  };
+
+  // The host polls only after both playback owners have retired.
+  [[nodiscard]] GuestInstructions playback_instructions() const;
 
   [[nodiscard]] std::uint64_t scheduled_dac_boundaries() const noexcept {
     return dsp_devices_.front().application().scheduled_dac_boundaries();
@@ -175,6 +194,7 @@ public:
   }
 
 private:
+  friend class SharcPlayback;
   friend struct PairedArmIntervalFixture;
   friend struct SharcOwnerFixture;
 
@@ -232,6 +252,7 @@ private:
   void service_buffered_word(std::uint64_t horizon);
   void start_private_dma(std::uint64_t horizon);
   void dispatch_due_events(std::uint64_t horizon, bool overlap_arm = false);
+  void dispatch_playback(std::uint64_t horizon);
   void dispatch_cs3(BoardEvent event);
   void dispatch_uart(BoardEvent event);
   void dispatch_uart_transmit(BoardEvent event);
@@ -534,6 +555,7 @@ private:
   ArmInterval arm_interval_{};
   std::optional<std::uint64_t> next_auxclk_;
   std::optional<std::uint64_t> arm_io_deadline_;
+  std::unique_ptr<SharcPlayback> playback_;
 };
 
 }

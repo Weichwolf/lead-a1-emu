@@ -159,6 +159,18 @@ def verify_fixture_capture():
         counters = "Host process render cycles=6000000 instructions=1500000\n"
         waits = ("Host waits dsp=0 collection_count=2 collection_ns=500 peer_count=0 peer_ns=0 idle_ns=40\n"
                  "Host waits dsp=1 collection_count=0 collection_ns=0 peer_count=1 peer_ns=50 idle_ns=80\n")
+        guests = "Guest instructions render arm=10000 dsp0=7000 dsp1=8000 dma_grants=33\n"
+        callers = "SHARC caller windows render total=9 clocks=2000\n"
+        log.write_text(output + counters + waits + guests + callers)
+        result = verify_capture(workload, dac, log)
+        assert result["guest_instructions"] == {"arm": 10000, "dsp0": 7000, "dsp1": 8000}
+        assert result["instructions_per_audio_second"]["dsp0"] == 112_000_000
+        assert result["dma_grants"] == 33
+        assert result["process_instructions_per_guest"] == 60
+        assert result["process_cycles_per_guest"] == 240
+        assert result["sharc_caller"] == {"windows": 9, "clocks": 2000}
+        log.write_text(output + guests)
+        assert "process_cycles_per_guest" not in verify_capture(workload, dac, log)
         log.write_text(output + counters + waits)
         result = verify_capture(workload, dac, log)
         assert result["host_work"]["frames_per_million_instructions"] == 2
@@ -167,7 +179,9 @@ def verify_fixture_capture():
         assert result["host_waits"][1]["peer_ns"] == 50
         log.write_text(output + "Host process render counters unavailable\n" + waits)
         assert "host_work" not in verify_capture(workload, dac, log)
-        for malformed in (counters + counters, counters.replace("6000000", "0"),
+        for malformed in (guests + guests, guests.replace("7000", "0"), guests.replace("dsp0", "dsp1"),
+                          callers + callers, callers.replace("total=", "count="),
+                          counters + counters, counters.replace("6000000", "0"),
                           waits.replace("dsp=1", "dsp=0"), waits.splitlines()[0]):
             log.write_text(output + malformed)
             try:

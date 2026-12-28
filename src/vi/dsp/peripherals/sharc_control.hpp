@@ -40,6 +40,8 @@ public:
   void advance_internal_clocks(unsigned int core_cycles);
   void advance_half_pclk(unsigned int half_periods);
   [[nodiscard]] std::optional<bool> dma_rotation() const;
+  [[nodiscard]] bool settled_dma_rotation(bool rotating) const;
+
   [[nodiscard]] std::uint64_t read(MemoryAccess access) override;
   void write(MemoryAccess access, std::uint64_t value) override;
   void begin_instruction() override;

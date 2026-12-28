@@ -57,6 +57,7 @@ add_library(lead_a1_vm STATIC
   src/host/native_object_cache.cpp
   src/host/sharc_native.cpp
   src/vi/board/mcu_startup_io.cpp
+  src/vi/board/sharc_playback.cpp
   src/vi/dsp/board/sharc_application_io.cpp
   src/vi/dsp/board/sharc_worker.cpp
   src/vi/dsp/board/sharc_serial_link.cpp
@@ -112,6 +113,7 @@ add_library(lead_a1_hardware STATIC
   src/vi/board/spi_sharc_bus.cpp
   src/vi/board/spi_sharc_link.cpp
   src/vi/dsp/board/sharc_dma_fabric.cpp
+  src/vi/dsp/board/sharc_playback_dma.cpp
   src/vi/dsp/memory/sharc_dma_arbiter.cpp
   src/vi/dsp/memory/sharc_iop_bridge.cpp
   src/vi/dsp/memory/sharc_iop_port.cpp
