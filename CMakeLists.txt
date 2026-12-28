@@ -165,6 +165,21 @@ add_library(lead_a1_hardware STATIC
 target_include_directories(lead_a1_hardware PUBLIC src)
 target_link_libraries(lead_a1_hardware PUBLIC lead_a1_quality)
 
+# Inline across owner, serial and DMA boundaries on Darwin. The linker must
+# read the same bitcode dialect as Clang. Keep the cores and JITs independent.
+if(APPLE AND LEAD_A1_SANITIZER STREQUAL "none")
+  find_library(lead_a1_lto NAMES LTO PATHS ${LLVM_LIBRARY_DIRS} NO_DEFAULT_PATH NO_CACHE)
+  if(lead_a1_lto)
+    get_target_property(vi_sources lead_a1_vm SOURCES)
+    list(FILTER vi_sources INCLUDE REGEX "^src/vi/")
+    set_property(SOURCE ${vi_sources} APPEND PROPERTY COMPILE_OPTIONS "$<$<CONFIG:Release>:-flto=full>")
+    target_compile_options(lead_a1_hardware PRIVATE "$<$<CONFIG:Release>:-flto=full>")
+    target_link_options(lead_a1_hardware INTERFACE
+      "$<$<CONFIG:Release>:-flto=full>"
+      "$<$<CONFIG:Release>:LINKER:-dead_strip,-lto_library,${lead_a1_lto}>")
+  endif()
+endif()
+
 if(BUILD_TESTING)
   set(hardware_tests)
   function(lead_a1_test target source name library)

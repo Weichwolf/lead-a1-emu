@@ -112,8 +112,20 @@ streams by timestamp and transport index as the shared cursor advances.
 One scheduler claim publishes queued transfers and FIFO refills through
 the ARM horizon or up to the next competing event, whichever comes first.
 A simultaneous event admits only the current issue in priority order.
-Control changes and pending interrupts end the interval. Each DMA effect
-and PCM frame retains its original timestamp.
+A newly asserted interrupt or an I/O control change ends the interval.
+Each DMA effect and PCM frame retains its original timestamp.
+
+The application uses the SHARC `local_arithmetic` grant. A BIT instruction
+that only edits MODE1 ALUSAT or PEYEN changes local arithmetic while the
+core retains the Decode hold and switches its prepared context. Declared
+stops, interrupt controls and mixed masks still return to the owner. A
+pending request sampled as masked at admission can stay latched through
+a local DMA grant. The DSP rechecks a new level before further issue.
+A local fence can select the next DMA producer without reading SRAM. An
+already selected SPORT word requires a code-safe transfer, an uncontested
+bus and any peer input due at that clock. A closed sender leaves the
+missing word pending. The owner publishes transfers at their original
+clocks even when a processor refill settles later.
 
 Each SHARC indexes exact audio handler entry addresses in its own
 compile-time table. Interior PCs and callbacks retain the current
@@ -302,15 +314,28 @@ Each ARM or SHARC builder can compile two large units concurrently.
 Workers own separate LLVM contexts, target machines and 8 MiB stacks.
 The builder publishes each completed batch to the cache and linker.
 The native cache keys include the compiler pipeline.
-Large ARM units on Apple Silicon use FastISel. Before code generation,
-the host maps dense integer PHI groups to function-local register slots.
-Each branch must supply one value per slot across all successors. Fields
-with conflicting values stay in SSA form. The compiler omits a store or
-moves a reload to its use only when every incoming path supplies the same
-value. Each invocation has private slots. The cache key identifies this
-pipeline. Record object counts and times separately for startup and playback.
+Large ARM units on Apple Silicon use a deterministic traversal to map dense
+integer PHI groups to function-local register slots. Each branch must supply
+one value per slot across all successors. Fields with conflicting values stay
+in SSA form. The compiler omits a store or moves a reload to its use only
+when every incoming path supplies the same value. Each invocation has private
+slots. Up to one indirect call per six input blocks, the host simplifies the
+control flow and slot accesses and uses LLVM's Less code generation level.
+More frequent calls favor the shorter compilation path. The Darwin v4
+cache identity covers both decisions.
 
-The production scheduler target follows Blofeld's owner publication model.
+At the first IRQ, the A1R profile combines adjacent or overlapping ARM
+ranges in the same backing and mode, preserving the holes. The core
+partitions execution into 8 KiB address windows within that image. The
+foreground load retains a separate variant so the host can observe the
+entry PC and link register before the load retires. The IRQ vector is
+also available there. A return to the application follows either the
+load or an interrupt at that boundary. Polling spans end at the first
+unproved read or owner deadline.
+
+## Owner deadlines
+
+The production scheduler follows Blofeld's publication model.
 ARM and the two SHARCs each execute to the earliest of their own visible
 effect or a peer's published boundary. A cross-owner record carries its
 timestamp and data. Receiving owners may run through a published quiet
@@ -318,6 +343,15 @@ interval and wait when an earlier effect can still arrive. A proven quiet
 serial interval can bound ARM execution even when neither SHARC has native
 work in that interval. The RAM that a core accesses is the same RAM its
 DMA accesses.
+
+The controller queue holds device events. Each SHARC keeps its own next
+issue time. The serial link projects its next publication from the word
+cursor and clock phase. The earliest eligible owner advances up to the ARM
+horizon or an earlier peer effect. Both DSPs precede a simultaneous link
+publication. The controller priority decides ties with a device event.
+After a transfer the board checks newly pending inputs before extending
+the interval. The runner reports actual control grants, deferred FLAG polls
+and link intervals separately from recurring clock dispatches.
 
 The ARM owns buffered McASP words. At ARM boundaries and between events it
 moves a buffered word at the next FIFO deadline if all other inputs are
@@ -345,10 +379,14 @@ next possible status change. The other SHARC advances through the final read so
 the ARM receives the complete GPIO halfword. The first possible matching
 read executes normally.
 
-Schedule UART and timer events, IOP deliveries, DMA memory effects, IRQs,
-serial words and PCM deliveries. Apply elapsed time in each owner at those
-boundaries. Compare against the recorded PCM and effect trace during the
-rewrite. The production acceptance replay requires zero recurring tick
+A selected IOD0 request may reach SRAM on its launch clock when the phase
+is active, the buses are free and no descriptor chain owns the transfer.
+The fabric publishes a real grant before service. A refused access retains
+that grant for retry at the same time. Contenders and queued launches go
+through ordinary arbitration. The SPORT route checks are reusable until a
+write or a posted effect can change a relevant route or peripheral gate.
+
+The production acceptance replay requires zero recurring tick
 dispatches from ARM0 through the last PCM frame. The offline log reports
 SHARC, serial, PRU and AUXCLK dispatch counts separately before and after
 readiness. Timer64P publishes compare deadlines and derives its counter and
@@ -358,7 +396,7 @@ use four on macOS and two on Linux x86-64.
 
 ```sh
 python3 test/original_four_note_reference.py "$capture" "$log" \
-  --min-realtime-factor 1 --require-zero-sharc-reference-dispatches \
+  --require-warm --min-realtime-factor 1 --require-zero-sharc-reference-dispatches \
   --require-zero-periodic-dispatches
 ```
 

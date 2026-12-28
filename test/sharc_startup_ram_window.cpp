@@ -49,10 +49,7 @@ constexpr unsigned int parcel_bits = std::numeric_limits<std::uint16_t>::digits;
 constexpr std::uint32_t first_word = 0x12345678;
 constexpr std::uint32_t peer_word = 0x87654321;
 constexpr std::uint32_t dma_word = 0xabcdef01;
-constexpr unsigned int first_dsp_event = 7;
-constexpr unsigned int peer_dsp_event = 8;
-constexpr unsigned int serial_event = 9;
-constexpr unsigned int midi_event = 12;
+constexpr unsigned int midi_event = 9;
 constexpr std::uint64_t first_tick = 100;
 constexpr std::uint64_t peer_tick = 101;
 constexpr std::uint64_t io_deadline = 106;
@@ -520,24 +517,31 @@ struct SharcOwnerFixture {
     constexpr unsigned spi = 2;
     constexpr std::uint64_t spi_wait_turns = 20;
     constexpr auto spi_deadline = first_tick + (spi_wait_turns * period);
+    constexpr unsigned peer_dma = 6;
+    constexpr unsigned timer = 1;
     board.scheduler_.rearm(spi, spi_deadline);
+    board.scheduler_.rearm(peer_dma, first_tick + 1);
+    board.scheduler_.rearm(timer, first_tick + 2);
     const auto project = [&] {
       const auto deadline =
           board.project_boot_poll({.transport = 0, .cycles = first_tick}, deferred);
       require(deadline == spi_deadline && core.state().progress == acquired,
               "Projecting the FLAG wait retired code before the next board input");
-      board.scheduler_.rearm(first_dsp_event, deadline);
+      board.dsp_issue_[0] = deadline;
     };
     project();
+    require(
+        !board.resume_boot_polls({.timestamp = first_tick, .source = peer_dma, .sequence = 0}) &&
+            !board.resume_boot_polls({.timestamp = first_tick, .source = timer, .sequence = 0}) &&
+            board.dsp_issue_[0] == spi_deadline && core.state().progress == acquired,
+        "An unrelated receiver or timer shortened the admitted FLAG wait");
     require(board.resume_boot_polls({.timestamp = first_tick, .source = spi, .sequence = 0}) &&
-                board.scheduler_.state().sources[first_dsp_event].next == first_tick &&
-                core.state().progress == acquired,
+                board.dsp_issue_[0] == first_tick && core.state().progress == acquired,
             "An SPI input at the issue tick must precede the first deferred test");
-    board.scheduler_.park(first_dsp_event);
+    board.dsp_issue_[0].reset();
     project();
     board.resume_boot_poll({.transport = 0, .cycles = first_tick + 1}, true);
-    require(board.scheduler_.state().sources[first_dsp_event].next == first_tick + 1 &&
-                core.state().progress == acquired,
+    require(board.dsp_issue_[0] == first_tick + 1 && core.state().progress == acquired,
             "A FLAG release at the issue tick must preserve the old sample for the test");
     require(advance(1, true, false).elapsed == branch_clocks && core.registers().pc == poll &&
                 core.state().progress.instructions == acquired.instructions + 2 &&
@@ -648,8 +652,8 @@ struct SharcOwnerFixture {
       dsp.application().bind_source_clock(source_cadence);
       dsp.start_serial_dma({});
     }
-    board.scheduler_.rearm(first_dsp_event, first_tick);
-    board.scheduler_.rearm(peer_dsp_event, peer_tick);
+    board.dsp_issue_[0] = first_tick;
+    board.dsp_issue_[1] = peer_tick;
   }
 
   static void queue_midi(McuStartupIo &board, std::uint64_t deadline) {
@@ -846,7 +850,7 @@ struct SharcOwnerFixture {
 
   static void verify_command_receivers() {
     McuStartupIo vm(PllResetCause::power_on);
-    constexpr unsigned cs3 = 15;
+    constexpr unsigned cs3 = 12;
     constexpr std::uint64_t word_interval = 64;
     constexpr auto end = first_tick + (2 * word_interval);
     vm.word_serial_cursor_ = first_tick;
@@ -978,6 +982,68 @@ struct SharcOwnerFixture {
             "The same-time TX refill missed the preceding native store");
   }
 
+  static void verify_native_selection() {
+    McuStartupIo vm(PllResetCause::power_on);
+    std::array<sharc::Core, 2> cores;
+    vm.bind_dsps(cores);
+    const auto image = prepare(vm, words, iop_pc, dai_pin, true);
+    bind_owner(vm, 0, image, words);
+    couple(vm);
+    auto &owner = vm.dsp_devices_.front();
+    owner.startup().application_transport_ = 0;
+    owner.startup().sport_entry_ = entry;
+    auto &io = owner.application();
+    auto &lane = io.sports_.front().dma(SharcSportChannel::a);
+    lane.write({.address = 0, .size = 4}, ram);
+    lane.write({.address = 4, .size = 4}, 1);
+    lane.write({.address = 8, .size = 4}, 2);
+    lane.configure({.enabled = true, .transmit = true});
+
+    constexpr unsigned limit = 6;
+    constexpr unsigned clocks = 8;
+    SharcWordExchange exchange;
+    exchange.reset();
+    exchange.append({.launch = 0, .complete = limit, .host = 0}, clocks);
+    exchange.close(1);
+    const DspCadence cadence(SharcClockRatio{.numerator = 2});
+    SharcExecution::Work work{.owner = owner,
+                              .interval = {.core = cores.front(),
+                                           .transport = 0,
+                                           .clocks = 1,
+                                           .dma = {{.cadence = cadence,
+                                                    .cursor = first_tick,
+                                                    .start = first_tick,
+                                                    .link = {.limit = limit},
+                                                    .clocks = clocks,
+                                                    .exchange = &exchange}}},
+                              .admitted = clocks};
+    SharcExecution::PendingDma pending = SharcApplicationIo::LocalEvent{.offset = 0};
+    std::uint64_t deadline = 1;
+    SharcExecution::NativeDmaContext context{
+        .work = work, .pending = pending, .deadline = deadline};
+    const auto deliver = [&](unsigned due) {
+      return SharcExecution::deliver_native_dma(&context, {.deadline = due, .settled = due});
+    };
+    constexpr std::uint32_t idp0_event = 1U << 10;
+    constexpr std::uint32_t dai_route = 12U << 10;
+    io.dai_interrupt_.write({.address = 4, .size = 4}, idp0_event);
+    io.picr_.write({.address = 0, .size = 4}, dai_route);
+    io.dai_interrupt_.complete_idp_dma(1);
+    require(deliver(1) == 0 && pending && work.progress.dma_events == 0,
+            "An unlatched interrupt must stop before selection");
+    context.latched.dai = true;
+    require(deliver(1) == prefix_clocks && pending && pending->offset == 2 &&
+                !lane.snapshot().transmit_buffer,
+            "A masked level must allow selection without reading SRAM");
+    owner.memory().write({.address = ram}, dma_word);
+    require(deliver(prefix_clocks) == limit + 1 && lane.read_transmit_word() == dma_word &&
+                work.progress.dma_events == 2,
+            "The selected grant read ahead of its issue clock");
+    require(deliver(limit + 1) == 0 && pending && pending->offset == limit &&
+                work.progress.dma_events == 2 && work.progress.completions == 0,
+            "A closed peer must leave the same completion outstanding");
+  }
+
   static void verify_dma_read_window() {
     McuStartupIo vm(PllResetCause::power_on);
     couple(vm);
@@ -1047,6 +1113,35 @@ struct SharcOwnerFixture {
             "The owner must latch the request and defer entry through the held read");
   }
 
+  static void verify_arm_word_limit() {
+    McuStartupIo vm(PllResetCause::power_on);
+    couple(vm);
+    constexpr SharcClockRatio cadence{.numerator = 2};
+    vm.serial_cadence_.emplace(cadence);
+    vm.word_serial_cursor_ = first_tick;
+    auto &serial = vm.dsp_devices_.front().application();
+    auto &frame = serial.paired_tdm_frame_.emplace();
+    constexpr unsigned launch = 12;
+    constexpr unsigned completion = 40;
+    frame.boundaries.front() = {
+        .transmit_start = launch, .receive_start = launch, .complete = completion};
+    constexpr auto first_launch = first_tick + (2ULL * launch);
+    require(vm.arm_link_publication() == first_launch && vm.arm_link_publication() == first_launch,
+            "Two ARM grants must share the pending launch time");
+    vm.mcasp_service_due_ = true;
+    require(vm.arm_link_publication() == first_tick,
+            "Pending FIFO service must precede a projected link deadline");
+    vm.mcasp_service_due_ = false;
+    frame.clock = launch + 1;
+    *vm.word_serial_cursor_ += 2ULL * frame.clock;
+    require(vm.arm_link_publication() == first_tick + (2ULL * completion),
+            "Moving the cursor past launch must expose completion");
+    vm.project_link();
+    require(!vm.arm_word_limit_, "Rescheduling the link must discard its old projection");
+    serial.paired_tdm_frame_.reset();
+    require(!vm.arm_link_publication(), "An unsettled route has no reusable publication");
+  }
+
   static void verify_serial_order() {
     McuStartupIo vm(PllResetCause::power_on);
     std::array<sharc::Core, 2> cores;
@@ -1056,13 +1151,11 @@ struct SharcOwnerFixture {
     couple(vm);
     // Both stores are the third private issue, at 104 and 105 respectively.
     constexpr auto publication = first_tick + 4;
-    vm.scheduler_.rearm(serial_event, publication);
+    vm.link_deadline_ = publication;
     require(vm.run_sharc_owners(publication, true) && !vm.sharc_owners_running(),
             "The serial observer must join both owners at its publication");
-    const auto &sources = vm.scheduler_.state().sources;
-    require(sources[serial_event].next == publication &&
-                sources[first_dsp_event].next == io_deadline &&
-                sources[peer_dsp_event].next == publication + 1,
+    require(vm.scheduler_.pending().empty() && vm.link_deadline_ == publication &&
+                vm.dsp_issue_[0] == io_deadline && vm.dsp_issue_[1] == publication + 1,
             "A serial publication moved the native issue boundary");
     require(vm.dsp_devices_.front().memory().read({.address = ram + 1}) == first_word &&
                 vm.dsp_devices_.back().memory().read({.address = ram + 1}) == 0,
@@ -1119,8 +1212,10 @@ int main() try {
   lead_a1::SharcOwnerFixture::verify_dma_status_delivery();
   lead_a1::SharcOwnerFixture::verify_private_refill_before_io(false);
   lead_a1::SharcOwnerFixture::verify_private_refill_before_io(true);
+  lead_a1::SharcOwnerFixture::verify_native_selection();
   lead_a1::SharcOwnerFixture::verify_dma_read_window();
   lead_a1::SharcOwnerFixture::verify_interrupt_during_dma_read();
+  lead_a1::SharcOwnerFixture::verify_arm_word_limit();
   lead_a1::SharcOwnerFixture::verify_serial_order();
   lead_a1::SharcOwnerFixture::verify_release_during_native_admission();
 } catch (const std::exception &error) {

@@ -6,7 +6,6 @@
 #include <array>
 #include <cstdint>
 #include <limits>
-#include <numeric>
 #include <optional>
 #include <stdexcept>
 
@@ -38,23 +37,16 @@ std::uint32_t remaining(std::uint32_t count, std::uint32_t elapsed) {
   return count > elapsed ? count - elapsed : 0;
 }
 
-SharcClockRatio ratio(std::uint32_t numerator, std::uint32_t denominator) {
-  if (numerator == 0 || denominator == 0) { throw std::logic_error("Invalid SHARC clock ratio"); }
-  const auto common = std::gcd(numerator, denominator);
-  if (common == 0) { throw std::logic_error("Invalid SHARC clock divisor"); }
-  return {.numerator = numerator / common, .denominator = denominator / common};
-}
-
 std::optional<SharcClockRatio> core(const SharcClockState &state) {
   if (!state.input_stable || !state.reset_settled) { return {}; }
-  if ((state.control & bypass) != 0) { return ratio(1, 1); }
+  if ((state.control & bypass) != 0) { return reduced_clock_ratio(1, 1); }
   if (!state.multiplier_known || state.pll_remaining != 0 || state.pending_dividers) { return {}; }
   const auto encoded = state.control & multiplier;
   constexpr std::uint32_t zero_multiplier = 128;
   const auto vco = encoded == 0 ? zero_multiplier : encoded * 2;
   const auto input = (state.control & input_divider) != 0 ? 2U : 1U;
   const auto output = 2U << ((state.effective_dividers & divider) >> 6);
-  return ratio(vco, input * output);
+  return reduced_clock_ratio(vco, input * output);
 }
 
 void program(SharcClockState &state, std::uint32_t value) {
@@ -130,10 +122,10 @@ SharcClockRates SharcClock::rates() const {
   if (!core_clock) { return rates; }
   const auto clock = *core_clock;
   rates.core = clock;
-  rates.peripheral = ratio(clock.numerator, clock.denominator * 2);
+  rates.peripheral = reduced_clock_ratio(clock.numerator, clock.denominator * 2);
   if (!state.pending_dividers) {
     const auto code = (state.effective_dividers & external_divider) >> external_shift;
-    rates.external = ratio(clock.numerator * 2, clock.denominator * (4 + code));
+    rates.external = reduced_clock_ratio(clock.numerator * 2, clock.denominator * (4 + code));
   }
   return rates;
 }

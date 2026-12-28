@@ -12,6 +12,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <llvm/ADT/StringRef.h>
+#include <llvm/Analysis/CGSCCPassManager.h>
+#include <llvm/Analysis/LoopAnalysisManager.h>
 #include <llvm/Bitcode/BitcodeReader.h>
 #include <llvm/ExecutionEngine/Orc/CompileUtils.h>
 #include <llvm/ExecutionEngine/Orc/IRCompileLayer.h>
@@ -20,8 +22,12 @@
 #include <llvm/ExecutionEngine/Orc/ThreadSafeModule.h>
 #include <llvm/IR/DebugInfo.h>
 #include <llvm/IR/Function.h>
+#include <llvm/IR/Instructions.h>
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Module.h>
+#include <llvm/IR/PassManager.h>
+#include <llvm/Passes/PassBuilder.h>
+#include <llvm/Support/Casting.h>
 #include <llvm/Support/CodeGen.h>
 #include <llvm/Support/Error.h>
 #include <llvm/Support/MemoryBufferRef.h>
@@ -61,13 +67,54 @@ configure_optimized_machine(llvm::orc::JITTargetMachineBuilder target) {
   return unwrap(target.createTargetMachine());
 }
 
-std::unique_ptr<llvm::orc::TMOwningSimpleCompiler>
-configure_large_darwin_compiler(llvm::orc::JITTargetMachineBuilder target) {
+// A dense unit with an indirect call on most instruction paths pays the
+// allocation cost at preparation but still has to spill at the call sites.
+// Count calls in the incoming IR. No dependency on core symbol spelling.
+bool optimize_registers(const llvm::Function &entry) {
+  constexpr std::size_t blocks_per_call = 6;
+  const auto limit = entry.size() / blocks_per_call;
+  std::size_t calls{};
+  for (const auto &block : entry) {
+    for (const auto &op : block) {
+      const auto *call = llvm::dyn_cast<llvm::CallInst>(&op);
+      if (call != nullptr && call->isIndirectCall() && ++calls > limit) { return false; }
+    }
+  }
+  return true;
+}
+
+void simplify_registers(llvm::Module &module, llvm::TargetMachine &machine) {
+  llvm::LoopAnalysisManager loops;
+  llvm::FunctionAnalysisManager functions;
+  llvm::CGSCCAnalysisManager calls;
+  llvm::ModuleAnalysisManager modules;
+  llvm::PassBuilder passes(&machine);
+  passes.registerModuleAnalyses(modules);
+  passes.registerCGSCCAnalyses(calls);
+  passes.registerFunctionAnalyses(functions);
+  passes.registerLoopAnalyses(loops);
+  passes.crossRegisterProxies(loops, functions, calls, modules);
+  // Keep the slots local. Full scalar replacement would reconstruct
+  // the joins just removed by compact_arm_registers.
+  llvm::ModulePassManager pipeline;
+  check(passes.parsePassPipeline(
+      pipeline, "function(simplifycfg,early-cse,instcombine<max-iterations=6>,simplifycfg,adce)"));
+  pipeline.run(module, modules);
+}
+
+std::unique_ptr<llvm::MemoryBuffer> compile_dense_arm(llvm::Module &module,
+                                                      llvm::Function &entry,
+                                                      llvm::orc::JITTargetMachineBuilder target) {
+  const bool optimize = optimize_registers(entry);
+  detail::compact_arm_registers(entry);
+  if (optimize) { target.setCodeGenOptLevel(llvm::CodeGenOptLevel::Less); }
   auto machine = unwrap(target.createTargetMachine());
   // LLVM 19 enables GlobalISel for AArch64 at O0. Its register-bank pass
   // repeatedly walks nested PHIs in the original ARM interrupt units.
   machine->setGlobalISel(false);
-  return std::make_unique<llvm::orc::TMOwningSimpleCompiler>(std::move(machine));
+  if (optimize) { simplify_registers(module, *machine); }
+  llvm::orc::TMOwningSimpleCompiler compiler(std::move(machine));
+  return unwrap(compiler(module));
 }
 
 std::atomic<std::uint64_t> compiled_objects{};
@@ -133,7 +180,7 @@ private:
 
   [[nodiscard]] detail::NativeObjectCache::Key key(std::string_view name) {
     return key(name,
-               darwin_aarch64_ ? "arm-exact-register-slots-darwin-v3"
+               darwin_aarch64_ ? "arm-exact-register-slots-darwin-v4"
                                : "arm-exact-bounded-less-1mib-v1");
   }
 
@@ -159,11 +206,8 @@ private:
           [unit = llvm::orc::ThreadSafeModule(std::move(module), std::move(context)),
            entry,
            target = target_]() mutable {
-            return unit.withModuleDo([&](llvm::Module &ir) {
-              detail::compact_arm_registers(*entry);
-              auto compiler = configure_large_darwin_compiler(target);
-              return unwrap((*compiler)(ir));
-            });
+            return unit.withModuleDo(
+                [&](llvm::Module &ir) { return compile_dense_arm(ir, *entry, target); });
           },
           publisher());
       return;

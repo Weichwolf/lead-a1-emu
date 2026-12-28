@@ -1351,7 +1351,9 @@ SharcStartup::execute_native(sharc::Core &core, Window grant, bool installed) tr
   ram_packet_ = &packet;
   auto aged = std::uint32_t{};
   const auto result = [&] {
-    constexpr auto local = sharc::OwnerIoPolicy::local_callbacks;
+    // Constant ALUSAT and PEYEN edits cannot change the sampled IRQ levels.
+    // The core keeps their Decode holds and the next owner deadline.
+    constexpr auto local = sharc::OwnerIoPolicy::local_arithmetic;
     if (!installed || !sport_fences_ || !grant.resume_requests || grant.local_dma == nullptr ||
         grant.local_dma->limit <= clocks ||
         grant.local_dma->limit > std::numeric_limits<std::uint64_t>::max() - start) {

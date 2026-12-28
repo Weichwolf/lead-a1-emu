@@ -7,6 +7,7 @@ import json
 import math
 from pathlib import Path
 import re
+import struct
 
 
 RATE = 48_000
@@ -14,10 +15,34 @@ FRAMES = 8_192
 STAMPED_DAC_BYTES = FRAMES * 24
 READY_TICK = 88_564_249
 DAC_SHA256 = "5c926f100c046b2adde018f26138de6b65a374b160f467b904e3acf6e72ca896"
+TRACE_EVENTS = 1_772_678
+TRACE_SHA256 = "a96a210107f59f6e7626821610ae66b849521590f40c26e8be703077fdad4e94"
 PITCHES = (60, 64, 67, 72)
 MIDI = (176, 115, 8) + tuple(value for pitch in PITCHES for value in (144, pitch, 111)) + tuple(
     value for pitch in PITCHES for value in (128, pitch, 0)
 )
+
+
+def verify_trace(path, expected_events, expected_digest):
+    """The digest covers the header, every ordered event and the final cutoff record."""
+    header = b"A1TRACE1"
+    event = struct.Struct("<QQIBBBB")
+    size = len(header) + (expected_events + 1) * event.size
+    with path.open("rb") as stream:
+        if stream.read(len(header)) != header or stream.seek(0, 2) != size:
+            raise ValueError("Invalid board trace header or size")
+        stream.seek(-event.size, 2)
+        footer = stream.read(event.size)
+        if len(footer) != event.size or event.unpack(footer)[1:] != (expected_events, 0, 7, 0, 0, 0):
+            raise ValueError("Missing board trace cutoff or wrong event count")
+        stream.seek(0)
+        fingerprint = hashlib.sha256()
+        while block := stream.read(1024 * 1024):
+            fingerprint.update(block)
+    digest = fingerprint.hexdigest()
+    if digest != expected_digest:
+        raise ValueError(f"Ordered board effects differ from the reference ({digest})")
+    return {"events": expected_events, "sha256": digest}
 
 
 def host_telemetry(output, frames):
@@ -36,6 +61,19 @@ def host_telemetry(output, frames):
             "frames_per_billion_cycles": frames * 1e9 / cycles,
             "frames_per_million_instructions": frames * 1e6 / instructions,
         }
+    owners = re.findall(r"^DSP ownership (.*)$", output, re.MULTILINE)
+    if owners:
+        keys = ("control", "deferred", "link_intervals")
+        pattern = "(startup|render) " + " ".join(key + r"=(\d+)" for key in keys)
+        report = {}
+        for row in owners:
+            fields = re.fullmatch(pattern, row)
+            if not fields or fields[1] in report:
+                raise ValueError("Invalid DSP ownership report")
+            report[fields[1]] = dict(zip(keys, map(int, fields.groups()[1:])))
+        if len(report) != 2:
+            raise ValueError("Expected DSP ownership for startup and rendering")
+        result["dsp_ownership"] = report
     waits = re.findall(r"^Host waits (.*)$", output, re.MULTILINE)
     if waits:
         keys = ("collection_count", "collection_ns", "peer_count", "peer_ns", "idle_ns")
@@ -66,18 +104,20 @@ def periodic_dispatches(output, *, require_zero=False):
     return report
 
 
-def native_objects_built(output):
+def native_objects_built(output, *, require_warm=False):
     rows = re.findall(r"^Native objects built (startup|render) armv5=(\d+) sharc=(\d+)$",
                       output, re.MULTILINE)
-    if not rows:
+    if not rows and not require_warm:
         return {}
     report = {phase: {"armv5": int(arm), "sharc": int(sharc)} for phase, arm, sharc in rows}
     if len(rows) != 2 or report.keys() != {"startup", "render"}:
         raise ValueError("Expected one native object build report for startup and one for rendering")
+    if require_warm and any(any(counts.values()) for counts in report.values()):
+        raise ValueError("A warm run must reuse every ARM and SHARC object")
     return report
 
 
-def verify(capture, log, *, require_zero_periodic_dispatches=False):
+def verify(capture, log, *, require_zero_periodic_dispatches=False, require_warm=False):
     with capture.open("rb") as stream:
         data = stream.read(STAMPED_DAC_BYTES + 1)
     if len(data) != STAMPED_DAC_BYTES:
@@ -121,7 +161,7 @@ def verify(capture, log, *, require_zero_periodic_dispatches=False):
     periodic = periodic_dispatches(output, require_zero=require_zero_periodic_dispatches)
     if periodic:
         result["periodic_dispatches"] = periodic
-    if builds := native_objects_built(output):
+    if builds := native_objects_built(output, require_warm=require_warm):
         result["native_objects_built"] = builds
     return result
 
@@ -130,6 +170,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dac", type=Path)
     parser.add_argument("log", type=Path)
+    parser.add_argument("--trace", type=Path,
+                        help="Verify the full ordered board trace from a diagnostic replay.")
+    parser.add_argument("--require-warm", action="store_true",
+                        help="Require zero new ARM or SHARC objects in both phases.")
     parser.add_argument("--min-realtime-factor", type=float,
                         help="Require this render rate. Measure with detailed tracing disabled.")
     parser.add_argument("--require-zero-sharc-reference-dispatches", action="store_true",
@@ -141,8 +185,10 @@ def main():
     if minimum is not None and (not math.isfinite(minimum) or minimum <= 0):
         parser.error("The minimum real-time factor must be finite and positive")
     try:
-        result = verify(args.dac, args.log,
+        result = verify(args.dac, args.log, require_warm=args.require_warm,
                         require_zero_periodic_dispatches=args.require_zero_periodic_dispatches)
+        if args.trace:
+            result["board_trace"] = verify_trace(args.trace, TRACE_EVENTS, TRACE_SHA256)
     except (OSError, ValueError) as error:
         parser.exit(1, f"{error}\n")
     print(json.dumps(result, sort_keys=True))

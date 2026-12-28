@@ -1495,15 +1495,10 @@ void advance_full_serial(Transport &first,
   }
 }
 
-FullSerialResult replay_full_serial(TdmProbeMode mode,
-                                    std::optional<std::uint32_t> attach = {},
-                                    unsigned int dac_phase = 0) {
-  constexpr lead_a1::SharcClockRatio clock_ratio{.numerator = 18};
-  Transport first(clock_ratio);
-  Transport peer(clock_ratio);
-  FullSerialResult result;
-  FullSerialEndpoints endpoints;
-  endpoints.dac_attached = !attach.has_value();
+void start_combined_serial(Transport &first,
+                           Transport &peer,
+                           FullSerialResult &result,
+                           unsigned int dac_phase) {
   setup_combined_route(first, peer);
   arm_paired_dma(first, tx_first_dma);
   arm_paired_dma(peer, tx_peer_dma);
@@ -1515,6 +1510,59 @@ FullSerialResult replay_full_serial(TdmProbeMode mode,
   program_combined_clock(first, dac_phase);
   first.application.start_serial_dma(first.control, first.spi, {}, result.first.completions());
   peer.application.start_serial_dma(peer.control, peer.spi, {}, result.peer.completions());
+}
+
+void check_live_route_write(bool change_peer) {
+  constexpr lead_a1::SharcClockRatio ratio{.numerator = 18};
+  Transport first(ratio);
+  Transport peer(ratio);
+  FullSerialResult result;
+  FullSerialEndpoints endpoints;
+  start_combined_serial(first, peer, result, 0);
+  const auto callbacks = endpoints.callbacks(TdmProbeMode::direct_windows);
+  constexpr std::uint32_t stop = 18'000;
+  constexpr std::uint32_t interval = 32;
+  const auto quiet = [&] {
+    return first.application.quiet_serial_clocks(peer.application, callbacks, interval);
+  };
+  for (std::uint32_t tick = 0; tick < stop; ++tick) {
+    first.application.advance(1);
+    peer.application.advance(1);
+    first.application.advance_serial_with(peer.application, callbacks, tick);
+    if (first.application.scheduled_sport_slots() == 0 || quiet() != interval) { continue; }
+
+    // Disrupt either endpoint after the old path has already delivered words.
+    constexpr unsigned int low = 126;
+    (change_peer ? peer : first).post(dai_pin_base + 1, pin_routes({low, low, low, low}));
+    require(quiet() == 0, "The word interval crossed a posted routing change");
+    constexpr unsigned int delivery = 12;
+    first.application.advance(delivery);
+    peer.application.advance(delivery);
+    require(quiet() == 0, "Invalid route admitted as a stable word interval");
+    try {
+      first.application.advance_serial_with(peer.application, callbacks, tick + 1);
+    } catch (const std::runtime_error &error) {
+      const std::string_view message(error.what());
+      require(
+          message.contains(change_peer ? "route to McASP changed" : "Unsupported DAC word route"),
+          "The invalid word route failed at a different boundary");
+      return;
+    }
+    throw std::runtime_error("An active word route survived a change of source");
+  }
+  throw std::runtime_error("The word fixture never reached a stable interval");
+}
+
+FullSerialResult replay_full_serial(TdmProbeMode mode,
+                                    std::optional<std::uint32_t> attach = {},
+                                    unsigned int dac_phase = 0) {
+  constexpr lead_a1::SharcClockRatio clock_ratio{.numerator = 18};
+  Transport first(clock_ratio);
+  Transport peer(clock_ratio);
+  FullSerialResult result;
+  FullSerialEndpoints endpoints;
+  endpoints.dac_attached = !attach.has_value();
+  start_combined_serial(first, peer, result, dac_phase);
   advance_full_serial(first, peer, endpoints, mode, result, attach);
   require(!endpoints.dac.overflow, "The DAC fixture exceeded its capture limit");
   result.stereo = endpoints.dac;
@@ -1630,6 +1678,8 @@ void check_dac_attachment() {
 
 int main() try {
   check_route_delivery();
+  check_live_route_write(false);
+  check_live_route_write(true);
   for (const auto phase : {0U, 2U}) { check_full_serial(phase); }
   check_dac_attachment();
   Transport source;

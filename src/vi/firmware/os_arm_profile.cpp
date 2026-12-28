@@ -10,7 +10,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
-#include <set>
 #include <span>
 #include <vector>
 
@@ -1193,7 +1192,7 @@ constexpr RuntimePartition pre_mmu{.base = runtime_base_variant,
                                    .ranges = runtime_ranges,
                                    .jumps = runtime_jumps};
 // The first eligible IRQ replaces the startup image with the complete runtime
-// image. Both use the same variant IDs before and after that installation.
+// image. Only the startup reference retains the initial variant numbering.
 constexpr RuntimePartition startup_mmu{
     .base = mmu_base_variant,
     .entry = mmu_enable_return,
@@ -1206,12 +1205,7 @@ constexpr RuntimePartition a1r_startup_mmu{
     .entry = mmu_enable_return,
     .ranges =
         std::span(arm_profile::a1r_mmu_ranges).first<arm_profile::a1r_startup_mmu_range_count>(),
-    .jumps =
-        std::span(arm_profile::a1r_mmu_jumps).first<arm_profile::a1r_startup_mmu_jump_count>()};
-constexpr RuntimePartition a1r_post_mmu{.base = mmu_base_variant,
-                                        .entry = mmu_enable_return,
-                                        .ranges = arm_profile::a1r_mmu_ranges,
-                                        .jumps = arm_profile::a1r_mmu_jumps};
+    .jumps = arm_profile::a1r_startup_mmu_jumps};
 
 struct RuntimeGroup {
   std::vector<armv5::CodeSpan> spans;
@@ -1279,147 +1273,85 @@ void add_runtime_jumps(std::map<std::uint32_t, RuntimeGroup> &groups,
   }
 }
 
-std::uint32_t add_irq_dispatch(std::map<std::uint32_t, RuntimeGroup> &groups,
-                               const RuntimePartition &partition,
-                               std::vector<armv5::CodeTransition> &transitions,
-                               std::uint32_t dispatch) {
-  const auto handler = partition.variant(dispatch);
-  auto &entries = groups.at(handler).entries;
-  if (std::ranges::find(entries, dispatch) == entries.end()) { entries.push_back(dispatch); }
-  for (const auto &[id, group] : groups) {
-    if (id == handler || std::ranges::any_of(transitions, [id, dispatch](const auto &edge) {
-          return edge.source_variant == id && edge.address == dispatch;
-        })) {
-      continue;
+auto irq_code(const OsArmMemoryView &memory) {
+  const auto local = [&memory](ArmRange range, const std::uint32_t &mode) {
+    return span(memory.local, range, mode, os_arm_local_base);
+  };
+  return std::array{local({.start = irq_vector, .end = irq_vector + instruction_bytes}, irq),
+                    local({.start = irq_wrapper, .end = irq_system}, irq),
+                    local({.start = irq_system, .end = irq_epilogue}, system),
+                    local({.start = irq_epilogue, .end = irq_wrapper_end}, irq)};
+}
+
+// Several observed paths cover the same instruction. Form the exact union
+// in one backing at a time, preserving unobserved holes and processor modes.
+// Leave the entry instruction to the foreground observation variant.
+void append_code(std::vector<armv5::CodeSpan> &spans,
+                 std::span<const std::byte> memory,
+                 std::uint32_t base,
+                 std::vector<ArmRange> &ranges) {
+  std::ranges::sort(ranges, {}, &ArmRange::start);
+  for (std::size_t i = 0; i < ranges.size();) {
+    auto block = ranges[i++];
+    while (i < ranges.size() && ranges[i].start <= block.end) {
+      block.end = std::max(block.end, ranges[i++].end);
     }
-    transitions.push_back(
-        {.source_variant = id, .destination_variant = handler, .address = dispatch});
-  }
-  return handler;
-}
-
-void add_panel_interrupt(std::map<std::uint32_t, RuntimeGroup> &groups,
-                         const RuntimePartition &partition,
-                         std::vector<armv5::CodeTransition> &transitions) {
-  // The interrupt handler crosses into the original I2C0 driver from any running region.
-  const auto handler = add_irq_dispatch(groups, partition, transitions, 0xc018c2d4);
-
-  // Retain the panel delay's software returns. The core resumes an interrupted
-  // instruction in its saved region on architectural IRQ return.
-  std::set<std::uint32_t> returns;
-  for (const auto &edge : transitions) {
-    if (edge.source_variant == handler) { returns.insert(edge.address); }
-  }
-  constexpr ArmRange panel_delay{.start = 0xc0005eec, .end = 0xc00065cc};
-  const auto destination = partition.variant(panel_delay.start);
-  for (auto pc = panel_delay.start; pc < panel_delay.end; pc += instruction_bytes) {
-    if (destination == handler || !returns.insert(pc).second) { continue; }
-    groups.at(destination).entries.push_back(pc);
-    transitions.push_back(
-        {.source_variant = handler, .destination_variant = destination, .address = pc});
-  }
-}
-
-void add_contact_scan_callback(std::map<std::uint32_t, RuntimeGroup> &groups,
-                               const RuntimePartition &partition,
-                               std::span<const std::byte> shared,
-                               std::vector<armv5::CodeTransition> &transitions) {
-  constexpr ArmRange callback{.start = 0x80000030, .end = 0x8000019c};
-  constexpr std::uint32_t return_address = 0x80000054;
-  const auto entry_variant = partition.variant(0xc0190000);
-  const auto return_variant = partition.variant(0xc018ba38);
-  // The timer dispatcher sees the registered SRAM entry from any runtime region.
-  for (const auto &[id, group] : groups) {
-    if (id != entry_variant) {
-      transitions.push_back(
-          {.source_variant = id, .destination_variant = entry_variant, .address = callback.start});
+    const auto append = [&](ArmRange range) {
+      if (range.start < range.end) { spans.push_back(span(memory, range, system, base)); }
+    };
+    if (block.start <= os_foreground_entry && os_foreground_entry < block.end) {
+      append({.start = block.start, .end = os_foreground_entry});
+      block.start = os_foreground_entry + instruction_bytes;
     }
-  }
-  for (const auto id : {entry_variant, return_variant}) {
-    auto &group = groups.at(id);
-    const auto start = id == entry_variant ? callback.start : return_address;
-    group.spans.push_back(
-        span(shared, {.start = start, .end = callback.end}, system, os_arm_shared_base));
-    for (const auto range : arm_profile::a1r_contact_scan_veneers) {
-      group.spans.push_back(span(shared, range, system, os_arm_shared_base));
-    }
-    group.entries.push_back(start);
-    std::ranges::sort(group.entries);
+    append(block);
   }
 }
 
-void add_delay_update_dispatch(const RuntimePartition &partition,
-                               std::uint32_t callback_region,
-                               const auto &transfer) {
-  constexpr auto delay_update_callback = 0xc00801ecU;
-  constexpr auto apply_delay_update = 0xc007fd58U;
-  constexpr auto deferred_callback_return = 0xc0001594U;
-  const auto delay_callback_region = partition.variant(delay_update_callback);
-  // The deferred callback transfers to the timing update and shares the foreground return.
-  const auto apply_delay_region = partition.variant(apply_delay_update);
-  transfer(callback_region, delay_callback_region, delay_update_callback);
-  transfer(delay_callback_region, apply_delay_region, apply_delay_update);
-  transfer(apply_delay_region, callback_region, deferred_callback_return);
-  constexpr auto transition_delay_taps = 0xc007fc00U;
-  constexpr auto matching_taps_return = 0xc007fd88U;
-  constexpr auto ping_pong_taps_return = 0xc007fdf0U;
-  constexpr auto feedback_writer = 0xc00801f0U;
-  constexpr auto get_delay_processor = 0xc0134cd0U;
-  constexpr auto dispatch_delay_group = 0xc0134f84U;
-  constexpr auto busy_delay = 0xc0005ee8U;
-  const auto command_region = partition.variant(0xc0089c24U);
-  const auto dispatch_region = partition.variant(dispatch_delay_group);
-  const auto taps_region = partition.variant(transition_delay_taps);
-  transfer(apply_delay_region, taps_region, transition_delay_taps);
-  transfer(taps_region, apply_delay_region, matching_taps_return);
-  transfer(taps_region, apply_delay_region, ping_pong_taps_return);
-  // The DSP feedback writer also returns to the timing update through a tail call.
-  const auto feedback_region = partition.variant(feedback_writer);
-  transfer(feedback_region, apply_delay_region, matching_taps_return);
-  transfer(feedback_region, apply_delay_region, ping_pong_taps_return);
-  transfer(taps_region, partition.variant(busy_delay), busy_delay);
-  transfer(command_region, dispatch_region, get_delay_processor);
-  transfer(command_region, dispatch_region, dispatch_delay_group);
-  for (const auto entry :
-       {0xc0089c24U, 0xc008a898U, 0xc008b50cU, 0xc008c180U, 0xc008cdf4U, 0xc008da68U}) {
-    transfer(taps_region, command_region, entry);
-  }
-  for (const auto entry :
-       {0xc0089c34U, 0xc008a8a8U, 0xc008b51cU, 0xc008c190U, 0xc008ce04U, 0xc008da78U}) {
-    transfer(dispatch_region, command_region, entry);
-  }
-  for (const auto entry : {0xc0134fa8U, 0xc0134fb4U, 0xc0134fc0U, 0xc0134fccU, 0xc0134fd8U}) {
-    transfer(dispatch_region, dispatch_region, entry);
-  }
-  for (const auto entry : {0xc007fc44U,
-                           0xc007fc50U,
-                           0xc007fc64U,
-                           0xc007fcacU,
-                           0xc007fcb8U,
-                           0xc007fcc4U,
-                           0xc007fcd8U,
-                           0xc007fce4U,
-                           0xc007fcf0U,
-                           0xc007fcfcU,
-                           0xc007fd14U,
-                           0xc007fd20U,
-                           0xc007fd2cU,
-                           0xc007fd40U}) {
-    transfer(dispatch_region, taps_region, entry);
-  }
-  for (const auto entry : {0xc007fc58U, 0xc007fcccU, 0xc007fd34U, 0xc007fd48U}) {
-    transfer(partition.variant(busy_delay), taps_region, entry);
-  }
+void add_application_code(std::vector<armv5::CodeSpan> &spans, const OsArmMemoryView &memory) {
+  std::vector<ArmRange> code{timer_runtime_helper, timer_queue_callback, timer_queue_trampoline};
+  const auto add = [&](std::span<const ArmRange> ranges) {
+    code.insert(code.end(), ranges.begin(), ranges.end());
+  };
+  add(arm_profile::a1r_mmu_ranges);
+  add(arm_profile::a1r_eeprom_ranges);
+  add(arm_profile::a1r_storage_continuation_ranges);
+  add(arm_profile::a1r_post_command_ranges);
+  add(arm_profile::a1r_foreground_ranges);
+  add(arm_profile::a1r_timer_dispatch_ranges);
+  add(arm_profile::a1r_midi_dispatch_ranges);
+  add(arm_profile::a1r_midi_dispatch_continuation);
+  add(arm_profile::a1r_midi_dispatch_voices);
+  add(arm_profile::a1r_loaded_program_note_ranges);
+  add(arm_profile::a1r_voice_list_completion);
+  add(arm_profile::a1r_voice_dispatch_followup);
+  add(arm_profile::a1r_voice_irq_return);
+  add(arm_profile::a1r_midi_slot_control_ranges);
+  add(arm_profile::a1r_midi_command_ranges);
+  add(arm_profile::a1r_midi_effect_ranges);
+  add(arm_profile::a1r_sysex_dispatch_ranges);
+  add(arm_profile::a1r_sysex_live_program_ranges);
+  add(arm_profile::a1r_sysex_read_program_ranges);
+  add(arm_profile::a1r_sysex_program_media_ranges);
+  add(arm_profile::a1r_sysex_protected_program_ranges);
+  add(arm_profile::a1r_panel_followup);
+  add(arm_profile::a1r_startup_table_followup);
+  add(arm_profile::a1r_foreground_panel_eeprom_ranges);
+  add(arm_profile::a1r_foreground_panel_cleanup_ranges);
+  add(arm_profile::a1r_foreground_timer_callback_ranges);
+  add(arm_profile::a1r_foreground_callback_ranges);
+  add(arm_profile::a1r_deferred_delay_update_ranges);
+  add(arm_profile::a1r_held_note_callback_ranges);
+  add(arm_profile::a1r_uart_receive_code);
+  add(arm_profile::a1r_uart_receive_critical_ranges);
+
+  append_code(spans, memory.code, os_code_base, code);
 }
 
-void add_application_timer_dispatch(std::map<std::uint32_t, RuntimeGroup> &groups,
-                                    const RuntimePartition &partition,
-                                    std::span<const std::byte> shared,
-                                    std::vector<armv5::CodeTransition> &transitions) {
-  constexpr auto dispatch_tail = 0x800010d0U;
-  const auto owner = partition.variant(timer_runtime_helper.start);
-  constexpr std::array shared_code{
-      ArmRange{.start = dispatch_tail, .end = 0x80001260},
+void add_shared_code(std::vector<armv5::CodeSpan> &spans, const OsArmMemoryView &memory) {
+  constexpr std::array shared_callbacks{
+      timer_queue_poll,
+      ArmRange{.start = 0x80000030, .end = 0x8000019c},
+      ArmRange{.start = 0x800010d0, .end = 0x80001260},
       ArmRange{.start = 0x800013a8, .end = 0x80001418},
       ArmRange{.start = 0x80001454, .end = 0x80001468},
       ArmRange{.start = 0x800017a0, .end = 0x800017a4},
@@ -1427,90 +1359,59 @@ void add_application_timer_dispatch(std::map<std::uint32_t, RuntimeGroup> &group
       ArmRange{.start = 0x800017f8, .end = 0x800017fc},
       ArmRange{.start = 0x80001810, .end = 0x80001814},
   };
-  for (const auto range : shared_code) {
-    groups.at(owner).spans.push_back(span(shared, range, system, os_arm_shared_base));
-  }
-  const auto transfer = [&](std::uint32_t from, std::uint32_t to, std::uint32_t pc) {
-    auto &entries = groups.at(to).entries;
-    if (!std::ranges::contains(entries, pc)) { entries.push_back(pc); }
-    if (from == to) { return; }
-    const armv5::CodeTransition edge{
-        .source_variant = from, .destination_variant = to, .address = pc};
-    if (!std::ranges::contains(transitions, edge)) { transitions.push_back(edge); }
+  std::vector shared(shared_callbacks.begin(), shared_callbacks.end());
+  const auto add = [&](std::span<const ArmRange> ranges) {
+    shared.insert(shared.end(), ranges.begin(), ranges.end());
   };
-  // The nested prefix stays local. The outer dispatch resumes in the timer
-  // helper's region from whichever region the hardware IRQ interrupted.
-  for (const auto &[id, group] : groups) { transfer(id, owner, dispatch_tail); }
-  for (const auto pc : {0xc0158350U, 0xc0159c9cU, 0xc0172224U, 0xc0172228U, 0xc017245cU}) {
-    transfer(owner, partition.variant(pc), pc);
-  }
-  constexpr auto returns = std::to_array<RuntimeJump>({
-      {.source_group = 0xc0000000, .target = 0x80001218},
-      {.source_group = 0xc0018000, .target = 0x80001218},
-      {.source_group = 0xc0170000, .target = 0x800010ec},
-      {.source_group = 0xc0170000, .target = 0x80001150},
-      {.source_group = 0xc0170000, .target = 0x80001160},
-      {.source_group = 0xc0170000, .target = 0x80001228},
-      {.source_group = 0xc0158000, .target = 0x80001140},
-      {.source_group = 0xc0158000, .target = 0x80001218},
-      {.source_group = 0xc01b8000, .target = 0x800013a8},
-  });
-  for (const auto entry : returns) {
-    transfer(partition.variant(entry.source_group), owner, entry.target);
-  }
-  // The foreground timer table also calls a shared SRAM veneer in place.
-  constexpr auto foreground_resume = 0xc0159f08U;
-  constexpr auto shared_callback = 0x800013a4U;
-  const auto foreground = partition.variant(foreground_resume);
-  transfer(foreground, foreground, shared_callback);
-  transfer(foreground, foreground, timer_queue_poll.start);
-  constexpr auto foreground_callback = 0xc000157cU;
-  const auto callback_region = partition.variant(foreground_callback);
-  transfer(foreground, callback_region, foreground_callback);
-  transfer(callback_region, foreground, foreground_resume);
-  add_delay_update_dispatch(partition, callback_region, transfer);
-  transfer(callback_region, callback_region, timer_queue_poll.end - instruction_bytes);
-  transfer(callback_region, owner, timer_runtime_helper.end - instruction_bytes);
-  constexpr auto panel_dispatch = 0xc0162690U;
-  constexpr auto panel_callback = 0x80000894U;
-  const auto panel = partition.variant(panel_dispatch);
-  transfer(panel, panel, panel_callback);
-  constexpr auto queue_resume = 0x80001408U;
-  for (const auto pc : {0xc016f9bcU, 0xc015d14cU, 0xc00042b0U}) {
-    const auto queue = partition.variant(pc);
-    transfer(owner, queue, pc);
-    transfer(queue, owner, queue_resume);
-  }
-  transfer(owner, owner, timer_runtime_helper.end - instruction_bytes);
-  const auto poll_result = partition.variant(0xc0018624);
-  transfer(poll_result, poll_result, timer_queue_poll.end - instruction_bytes);
-  for (auto &[id, group] : groups) { std::ranges::sort(group.entries); }
+  add(arm_profile::a1r_timer_callbacks);
+  add(arm_profile::a1r_contact_scan_veneers);
+  add(arm_profile::a1r_uart_receive_sram);
+  append_code(spans, memory.shared, os_arm_shared_base, shared);
 }
 
-void add_application_uart_handler(RuntimeGroup &group,
-                                  const OsArmMemoryView &memory,
-                                  const RuntimePartition &partition,
-                                  std::span<const armv5::CodeTransition> transitions,
-                                  std::uint32_t id) {
-  for (const auto range : arm_profile::a1r_uart_receive_sram) {
-    group.spans.push_back(span(memory.shared, range, system, os_arm_shared_base));
-  }
-  for (const auto range : arm_profile::a1r_uart_receive_code) {
-    group.spans.push_back(span(memory.code, range, system));
-  }
-  // Keep declared foreground transfers and let other interrupted variants
-  // reach the queue helpers in the same variant as the receive handler.
-  constexpr auto queue_entry = arm_profile::a1r_uart_receive_critical_ranges.front().start;
-  if (std::ranges::any_of(transitions, [id](const auto &transfer) {
-        return transfer.source_variant == id && transfer.address == queue_entry;
-      })) {
-    return;
-  }
-  for (const auto range : arm_profile::a1r_uart_receive_critical_ranges) {
-    if (id != partition.variant(range.start)) {
-      group.spans.push_back(span(memory.code, range, system));
-    }
-  }
+armv5::NativeImage prepare_application(const OsArmMemoryView &memory) {
+  const auto local = irq_code(memory);
+  std::vector<armv5::CodeSpan> code(local.begin(), local.end());
+  add_shared_code(code, memory);
+  add_application_code(code, memory);
+
+  // The host observes PC and LR before the foreground load. The original
+  // vector remains available if an interrupt wins this exact boundary.
+  constexpr auto resume = os_foreground_entry + instruction_bytes;
+  constexpr std::uint32_t foreground_variant = 1;
+  const std::array foreground{
+      span(memory.code, {.start = os_foreground_entry, .end = resume}, system), local.front()};
+  const std::array entries{resume, irq_wrapper};
+  const std::array observe{os_foreground_entry, irq_vector};
+  const std::array variants{armv5::CodeVariant{.id = os_application_variant,
+                                               .spans = code,
+                                               .entries = entries,
+                                               .mapping = os_runtime_mapping},
+                            armv5::CodeVariant{.id = foreground_variant,
+                                               .spans = foreground,
+                                               .entries = observe,
+                                               .mapping = os_runtime_mapping}};
+  const std::array transitions{armv5::CodeTransition{.source_variant = os_application_variant,
+                                                     .destination_variant = foreground_variant,
+                                                     .address = os_foreground_entry},
+                               armv5::CodeTransition{.source_variant = foreground_variant,
+                                                     .destination_variant = os_application_variant,
+                                                     .address = resume},
+                               armv5::CodeTransition{.source_variant = foreground_variant,
+                                                     .destination_variant = os_application_variant,
+                                                     .address = irq_wrapper}};
+  const std::array vectors{irq_vector};
+  // The original panel Store uses an ARM926 pair store from a word-aligned stack.
+  constexpr std::uint32_t unit_bytes = 8192;
+  return prepare_arm({.identity = "lead-a1-os-1.36-a1r-runtime",
+                      .variants = variants,
+                      .layouts = {},
+                      .transitions = transitions,
+                      .interrupt_vectors = vectors},
+                     {.callbacks = {},
+                      .doubleword_alignment = armv5::CompileOptions::DoublewordAlignment::word,
+                      .stable_polling = true,
+                      .arm_unit_bytes = unit_bytes});
 }
 
 }
@@ -1584,97 +1485,32 @@ armv5::NativeImage prepare_os_arm(std::span<const std::byte> code,
 }
 
 armv5::NativeImage prepare_os_irq(const OsArmMemoryView &memory, OsArmProfile profile) {
-  const bool application_profile = profile == OsArmProfile::a1r_application;
-  const auto &partition = application_profile ? a1r_post_mmu : post_mmu;
-  auto groups = runtime_groups(memory.code, partition);
-  if (application_profile) {
-    add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_eeprom_ranges);
-    add_runtime_ranges(
-        groups, memory.code, partition, arm_profile::a1r_storage_continuation_ranges);
-    add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_post_command_ranges);
-    add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_foreground_ranges);
-    add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_timer_dispatch_ranges);
-    add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_midi_dispatch_ranges);
-    add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_midi_dispatch_continuation);
-    add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_midi_dispatch_voices);
-    add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_loaded_program_note_ranges);
-    add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_voice_list_completion);
-    add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_voice_dispatch_followup);
-    add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_voice_irq_return);
-    add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_midi_slot_control_ranges);
-    add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_midi_command_ranges);
-    add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_midi_effect_ranges);
-    add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_sysex_dispatch_ranges);
-    add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_sysex_live_program_ranges);
-    add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_sysex_read_program_ranges);
-    add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_sysex_program_media_ranges);
-    add_runtime_ranges(
-        groups, memory.code, partition, arm_profile::a1r_sysex_protected_program_ranges);
-    add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_panel_followup);
-    add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_startup_table_followup);
-    add_runtime_ranges(
-        groups, memory.code, partition, arm_profile::a1r_foreground_panel_eeprom_ranges);
-    add_runtime_ranges(
-        groups, memory.code, partition, arm_profile::a1r_foreground_panel_cleanup_ranges);
-    add_runtime_ranges(
-        groups, memory.code, partition, arm_profile::a1r_foreground_timer_callback_ranges);
-    add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_foreground_callback_ranges);
-    add_runtime_ranges(
-        groups, memory.code, partition, arm_profile::a1r_deferred_delay_update_ranges);
-    add_runtime_ranges(groups, memory.code, partition, arm_profile::a1r_held_note_callback_ranges);
-  }
+  if (profile == OsArmProfile::a1r_application) { return prepare_application(memory); }
+  auto groups = runtime_groups(memory.code, post_mmu);
   std::vector<armv5::CodeTransition> transitions;
-  add_runtime_jumps(groups, partition, transitions);
-  if (application_profile) {
-    add_panel_interrupt(groups, partition, transitions);
-    // The shared UART1 parser dispatches from whichever region it interrupted.
-    constexpr auto sysex_body = 0xc01639e8U;
-    constexpr auto sysex_completion = 0xc0163a50U;
-    constexpr auto slot_enable_parser = 0xc0163d10U;
-    static_cast<void>(add_irq_dispatch(groups, partition, transitions, sysex_body));
-    static_cast<void>(add_irq_dispatch(groups, partition, transitions, sysex_completion));
-    static_cast<void>(add_irq_dispatch(groups, partition, transitions, slot_enable_parser));
-    add_contact_scan_callback(groups, partition, memory.shared, transitions);
-    add_application_timer_dispatch(groups, partition, memory.shared, transitions);
-  }
-  const auto local = [&memory](ArmRange range, const std::uint32_t &mode) {
-    return span(memory.local, range, mode, os_arm_local_base);
-  };
-  const std::array handler{local({.start = irq_vector, .end = irq_vector + instruction_bytes}, irq),
-                           local({.start = irq_wrapper, .end = irq_system}, irq),
-                           local({.start = irq_system, .end = irq_epilogue}, system),
-                           local({.start = irq_epilogue, .end = irq_wrapper_end}, irq),
-                           span(memory.code, timer_runtime_helper, system),
+  add_runtime_jumps(groups, post_mmu, transitions);
+  const auto local = irq_code(memory);
+  const std::array handler{span(memory.code, timer_runtime_helper, system),
                            span(memory.code, timer_queue_callback, system),
                            span(memory.code, timer_queue_trampoline, system),
                            span(memory.shared, timer_queue_poll, system, os_arm_shared_base)};
   std::vector<armv5::CodeVariant> variants;
   variants.reserve(groups.size());
-  const auto callbacks = application_profile
-                             ? std::span<const ArmRange>(arm_profile::a1r_timer_callbacks)
-                             : std::span<const ArmRange>(timer_callbacks);
   for (auto &[id, group] : groups) {
+    group.spans.insert(group.spans.end(), local.begin(), local.end());
     group.spans.insert(group.spans.end(), handler.begin(), handler.end());
-    for (const auto callback : callbacks) {
+    for (const auto callback : timer_callbacks) {
       group.spans.push_back(span(memory.shared, callback, system, os_arm_shared_base));
-    }
-    if (application_profile) {
-      add_application_uart_handler(group, memory, partition, transitions, id);
     }
     variants.push_back(
         {.id = id, .spans = group.spans, .entries = group.entries, .mapping = os_runtime_mapping});
   }
   const std::array vectors{irq_vector};
-  using Alignment = armv5::CompileOptions::DoublewordAlignment;
-  // The original panel Store uses an ARM926 pair store from a word-aligned stack.
-  const auto alignment = application_profile ? Alignment::word : Alignment::doubleword;
-  return prepare_arm(
-      {.identity = application_profile ? "lead-a1-os-1.36-a1r-runtime" : "lead-a1-os-1.36-runtime",
-       .variants = variants,
-       .layouts = {},
-       .transitions = transitions,
-       .interrupt_vectors = vectors},
-      {.callbacks = {}, .doubleword_alignment = alignment, .stable_polling = application_profile});
+  return prepare_arm({.identity = "lead-a1-os-1.36-runtime",
+                      .variants = variants,
+                      .layouts = {},
+                      .transitions = transitions,
+                      .interrupt_vectors = vectors});
 }
 
 }

@@ -248,7 +248,7 @@ private:
       }
       report_host_work(ready_work_, final_work, workload_.frames);
       report_periodic_dispatches(board.periodic_dispatches());
-      report_handoffs(board.sharc_handoffs(), board.periodic_dispatches().sharc);
+      report_handoffs(board.sharc_handoffs());
       report_native_objects();
       throw CaptureFinished{};
     }
@@ -301,11 +301,17 @@ private:
               << " auxclk=" << total.auxclk - startup_periodic_.auxclk << '\n';
   }
 
-  void report_handoffs(McuStartupIo::SharcHandoffs total, std::uint64_t controls) const {
+  void report_handoffs(McuStartupIo::SharcHandoffs total) const {
     const auto &start = startup_handoffs_;
     const auto native = total.native - start.native;
     const auto spi = total.spi - start.spi;
-    const auto control = controls - startup_periodic_.sharc;
+    const auto control = total.bootstrap - start.bootstrap;
+    std::clog << "DSP ownership startup control=" << start.bootstrap
+              << " deferred=" << start.deferred << " link_intervals=" << start.link_intervals
+              << '\n';
+    std::clog << "DSP ownership render control=" << control
+              << " deferred=" << total.deferred - start.deferred
+              << " link_intervals=" << total.link_intervals - start.link_intervals << '\n';
     const auto parked = total.parked - start.parked;
     std::clog << "SHARC worker handoffs render total=" << native + control + spi + parked
               << " native=" << native << " control=" << control << " spi=" << spi

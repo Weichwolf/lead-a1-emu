@@ -3,6 +3,7 @@
 
 #include <iterator>
 #include <llvm/ADT/DenseMap.h>
+#include <llvm/ADT/MapVector.h>
 #include <llvm/ADT/STLExtras.h>
 #include <llvm/IR/BasicBlock.h>
 #include <llvm/IR/CFG.h>
@@ -20,7 +21,9 @@ using Field = std::vector<llvm::PHINode *>;
 
 struct Slot {
   Values incoming;
-  Values outgoing;
+  // Bounded path proofs can stop at the recursion limit. Visit stores in
+  // IR order so their decisions do not depend on the allocator's addresses.
+  llvm::MapVector<llvm::BasicBlock *, llvm::Value *> outgoing;
 
   // A single store before a branch must satisfy every successor using
   // this field. Keep the original SSA form if two edges disagree.

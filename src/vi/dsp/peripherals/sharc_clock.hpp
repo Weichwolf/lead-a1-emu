@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <stdexcept>
 
 namespace lead_a1 {
 
@@ -26,6 +27,21 @@ struct SharcClockRatio {
   std::uint32_t denominator{1};
   bool operator==(const SharcClockRatio &) const = default;
 };
+
+// Both clock domains are positive. Use Euclidean remainders so even an
+// intermediate unsigned subtraction cannot wrap under checked arithmetic.
+[[nodiscard]] constexpr SharcClockRatio reduced_clock_ratio(std::uint32_t numerator,
+                                                            std::uint32_t denominator) {
+  if (numerator == 0 || denominator == 0) { throw std::logic_error("Invalid SHARC clock ratio"); }
+  auto divisor = numerator;
+  auto next = denominator;
+  while (next != 0) {
+    const auto remainder = divisor % next;
+    divisor = next;
+    next = remainder;
+  }
+  return {.numerator = numerator / divisor, .denominator = denominator / divisor};
+}
 
 struct SharcClockRates {
   std::optional<SharcClockRatio> core;

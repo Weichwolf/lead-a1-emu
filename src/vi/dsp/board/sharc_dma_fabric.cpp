@@ -16,6 +16,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -158,7 +159,7 @@ SharcSportDma *SharcDmaFabric::sport_dma(const SharcDmaCandidate &candidate) con
 }
 
 void SharcDmaFabric::select() {
-  if (chain_ || arbiter_.snapshot().transfer) { return; }
+  if (chain_ || arbiter_.current_.transfer) { return; }
   if (pdap_.dma_discard_ready()) { pdap_.discard_dma_word(); }
   std::array<SharcDmaCandidate, candidate_capacity> pending{};
   const auto count = candidates(pending);
@@ -213,6 +214,46 @@ void SharcDmaFabric::service_chain(SharcDmaChainState &chain, SharcSportDma &dma
   }
 }
 
+std::optional<SharcDmaFabric::LocalGrant> SharcDmaFabric::local_grant() const {
+  idle();
+  const auto &bus = bus_.state();
+  const auto &transfer = arbiter_.current_.transfer;
+  if (chain_ || bus.pending[1] || bus.carried[1] || bus.pending[2] || bus.pending[3] ||
+      std::ranges::any_of(bus.granted, [](const auto &grant) { return grant.has_value(); })) {
+    return {};
+  }
+  if (!transfer) {
+    if (bus.pending[0]) { return {}; }
+    return LocalGrant{};
+  }
+  const auto &selected = transfer->candidate;
+  if (selected.group != SharcDmaGroup::sport01 && selected.group != SharcDmaGroup::sport23) {
+    return {};
+  }
+  return LocalGrant{.word = selected.request};
+}
+
+// Selection and snapshot restore validate the captured normal32 request.
+// If its launch falls on an available active phase, submission and grant
+// coincide. Publish the grant before service so an error retains the same
+// retry state, including elapsed bus time, as the contended path.
+bool SharcDmaFabric::grant_selected() {
+  auto &selected = arbiter_.current_.transfer;
+  auto &bus = bus_.state_;
+  if (chain_ || !selected || selected->submitted || selected->remaining_half_pclk > 1 ||
+      bus.next_phase != SharcPeripheralPhase::active || bus.pending[0] || bus.pending[1] ||
+      bus.pending[2] || bus.pending[3] || bus.clocks == std::numeric_limits<std::uint64_t>::max()) {
+    return false;
+  }
+  selected->remaining_half_pclk = 0;
+  selected->submitted = true;
+  bus.granted[0] = selected->candidate.request;
+  bus.io1_held = false;
+  ++bus.clocks;
+  bus.next_phase = SharcPeripheralPhase::gap;
+  return true;
+}
+
 void SharcDmaFabric::deliver_event() {
   idle();
   for (const auto &grant : bus_.state().granted) {
@@ -225,8 +266,10 @@ void SharcDmaFabric::deliver_event() {
     bus_.advance();
     return;
   }
-  submit();
-  bus_.advance(chain_.has_value());
+  if (!grant_selected()) {
+    submit();
+    bus_.advance(chain_.has_value());
+  }
   if (chain_) {
     auto *dma = sport_dma(chain_->first);
     dma->advance_cclk(1);
@@ -257,7 +300,7 @@ bool SharcDmaFabric::advance_idle(std::uint64_t clocks) {
   arbiter_.advance_half_pclk(clocks);
   // A queued request becomes observable only at its SRAM grant. Retain the
   // request if the owner stops between submission and that grant.
-  const auto transfer = arbiter_.snapshot().transfer;
+  const auto &transfer = arbiter_.current_.transfer;
   if (transfer && !transfer->submitted && transfer->remaining_half_pclk == 0) {
     arbiter_.launch(bus_);
   }
@@ -283,7 +326,7 @@ SharcDmaFabric::IdleSpan SharcDmaFabric::idle_span(std::uint64_t limit) const tr
                           [](const auto &command) { return command.has_value(); })) {
     return {};
   }
-  const auto arbitration = arbiter_.snapshot();
+  const auto &arbitration = arbiter_.current_;
   if (arbitration.transfer && !arbitration.transfer->submitted) {
     const auto until_launch = std::max(1U, arbitration.transfer->remaining_half_pclk);
     const auto gap = bus_.state().next_phase == SharcPeripheralPhase::gap;

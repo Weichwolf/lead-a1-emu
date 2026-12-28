@@ -52,7 +52,7 @@ public:
     bool delivered_read_response{};
     bool control_pending{};
     // Valid only until the next state change on this owner.
-    std::optional<InterruptSample> resume_requests{};
+    std::optional<InterruptSample> resume_requests = std::nullopt;
     // Only the installed SRAM path may cross a buffered launch.
     std::uint32_t native_limit{};
     const LocalDmaFence *local_dma{};
