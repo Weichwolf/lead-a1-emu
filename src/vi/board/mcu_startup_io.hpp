@@ -115,6 +115,9 @@ public:
   }
 
   struct SharcHandoffs {
+    std::uint64_t bootstrap{};
+    std::uint64_t deferred{};
+    std::uint64_t link_intervals{};
     std::uint64_t local_dma{};
     std::uint64_t local_transmits{};
     std::uint64_t local_completions{};
@@ -222,7 +225,10 @@ private:
   [[nodiscard]] bool
   access_local(Device device, MemoryAccess access, bool writing, std::uint32_t &value);
   [[nodiscard]] bool null_leaf_bus_cycle(MemoryAccess access, bool writing, std::uint32_t &value);
-  void dispatch(BoardEvent event, std::uint64_t horizon);
+  void dispatch(BoardEvent event);
+  [[nodiscard]] std::optional<DspBoundary> first_issue() const noexcept;
+  [[nodiscard]] bool
+  advance_dsps(std::uint64_t horizon, std::optional<BoardEvent> controller, bool overlap_arm);
   void service_buffered_word(std::uint64_t horizon);
   void start_private_dma(std::uint64_t horizon);
   void dispatch_due_events(std::uint64_t horizon, bool overlap_arm = false);
@@ -236,27 +242,34 @@ private:
   void synchronize_pwm(std::uint64_t cycles);
   void dispatch_pru(BoardEvent event);
   void publish_pru_inputs(std::uint64_t timestamp, unsigned int source);
-  void dispatch_sharc(BoardEvent event);
+  void advance_bootstrap(DspBoundary boundary);
   [[nodiscard]] std::uint64_t project_boot_poll(DspBoundary boundary,
                                                 const SharcExecution::Effect &effect);
+  [[nodiscard]] bool boot_poll_input(BoardEvent event, unsigned transport) const;
   [[nodiscard]] bool resume_boot_polls(BoardEvent event);
   void resume_boot_poll(DspBoundary boundary, bool schedule);
-  void publish_link_interval(BoardEvent event, std::uint64_t horizon);
+
+  struct LinkInterval {
+    std::uint64_t start{};
+    std::uint64_t through{};
+  };
+
+  void publish_link_interval(LinkInterval window);
   [[nodiscard]] bool publish_dma_span(std::uint32_t clocks, std::uint64_t &timestamp);
   void service_word_fifo();
   [[nodiscard]] bool word_fifo_pending() const;
   [[nodiscard]] bool publish_word(std::uint64_t timestamp);
-  void dispatch_sharc_serial(BoardEvent event, std::uint64_t horizon);
+  void advance_link(LinkInterval window);
   [[nodiscard]] bool word_serial_fence(unsigned int source) const noexcept;
   [[nodiscard]] bool arm_owns_spi_event() const;
   void dispatch_arm_local(std::uint64_t horizon);
-  [[nodiscard]] std::optional<std::uint64_t> arm_link_publication() const;
-  [[nodiscard]] std::optional<std::uint64_t> arm_word_publication() const;
+  [[nodiscard]] std::optional<std::uint64_t> arm_link_publication();
+  [[nodiscard]] std::optional<std::uint64_t> arm_word_publication();
   [[nodiscard]] std::uint64_t word_serial_deadline();
   void materialize_word_serial_before(std::uint64_t before);
   void materialize_word_serial_at(BoardEvent event);
-  void schedule_word_serial();
-  [[nodiscard]] bool admit_sharc_pin_change(BoardEvent event, std::uint64_t horizon);
+  void project_link();
+  [[nodiscard]] bool admit_sharc_pin_change(unsigned int transport, std::uint64_t horizon);
   [[nodiscard]] std::optional<bool> pending_sharc_ready(unsigned int transport) const;
   [[nodiscard]] std::optional<bool> pending_sharc_release(unsigned int transport) const;
   [[nodiscard]] bool sharc_pins_admitted(unsigned int transport, SharcPins pins) const;
@@ -278,7 +291,7 @@ private:
                          std::optional<bool> ready);
   [[nodiscard]] bool sharc_owners_running() const noexcept;
   [[nodiscard]] bool finish_sharc_owners();
-  void flush_sharc_waits();
+  void flush_sharc_waits(std::uint64_t through);
   void synchronize_arm_access(std::uint32_t base);
   void publish_mcasp_clock_for_access(std::uint32_t base);
   [[nodiscard]] std::uint64_t arm_io_issue_cycle(std::uint64_t before) const;
@@ -401,6 +414,8 @@ private:
     std::uint64_t deadline;
   };
 
+  // Local issue times. A sleeping processor has no cursor until an input wakes it.
+  std::array<std::optional<std::uint64_t>, 2> dsp_issue_;
   std::array<std::optional<BootPoll>, 2> boot_polls_;
   std::array<DmaTrace, 2> dsp_dma_trace_;
   SpiSharcBus spi_bus_;
@@ -420,6 +435,16 @@ private:
   std::optional<SharcClockRatio> audio_clock_;
   std::optional<DspCadence> serial_cadence_;
   std::optional<std::uint64_t> word_serial_cursor_;
+  std::optional<std::uint64_t> link_deadline_;
+
+  struct ArmWordLimit {
+    std::uint64_t cursor;
+    unsigned private_words;
+    std::uint64_t before;
+  };
+
+  std::optional<ArmWordLimit> arm_word_limit_;
+
   PeriodicDispatches periodic_{};
   SharcHandoffs handoffs_{};
   std::uint64_t longest_native_interval_{};

@@ -248,6 +248,7 @@ std::optional<AccessKind> SharcApplicationIo::issue(std::uint32_t pc) {
     dac_word_route_dirty_ |= route_written || writes(sport23_registers);
     tdm_word_route_dirty_ |=
         route_written || writes(sport01_registers) || writes(sport23_registers);
+    if (tdm_word_route_dirty_) { word_route_ = WordRoute::unknown; }
   }
   const auto operation = access->write ? AccessKind::write : AccessKind::read;
   iop_.issue({.pc = pc,

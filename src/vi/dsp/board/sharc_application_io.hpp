@@ -160,7 +160,7 @@ public:
   };
 
   [[nodiscard]] LocalEvent next_local_event(OwnerSpan span) const;
-  [[nodiscard]] std::optional<SharcMemoryRequest> selected_local_word() const;
+  [[nodiscard]] std::optional<SharcDmaFabric::LocalGrant> local_grant() const;
   void process_local_dma(LocalEvent event, unsigned transport);
 
   void mark_dma_interrupt() noexcept { dma_interrupt_ = true; }
@@ -300,6 +300,11 @@ private:
   [[nodiscard]] std::uint32_t quiet_word_control_prefix(const SharcApplicationIo &peer,
                                                         std::uint32_t limit) const;
 
+  [[nodiscard]] bool settled_word_link(const SharcApplicationIo &peer) const noexcept {
+    return word_route_ == WordRoute::dac && peer.word_route_ == WordRoute::mcasp;
+  }
+
+  void remember_word_routes(SharcApplicationIo &peer);
   [[nodiscard]] bool dac_word_routes() const;
   [[nodiscard]] std::optional<PairedTdmFrame> project_paired_tdm_frame() const;
   void begin_tdm_frame(SharcApplicationIo &peer, SharcPcgSignals live);
@@ -436,6 +441,10 @@ private:
   std::uint64_t scheduled_sport_slots_{};
   bool tdm_words_enabled_{};
   bool tdm_word_route_dirty_{true};
+  // A positive result includes all sampled controls. A posted routing or
+  // SPORT write invalidates it on issue, before peripheral delivery.
+  enum class WordRoute : std::uint8_t { unknown, dac, mcasp };
+  WordRoute word_route_{WordRoute::unknown};
 
   struct CompletedSlot {
     Outgoing output;

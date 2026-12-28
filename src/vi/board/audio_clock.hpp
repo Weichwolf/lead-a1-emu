@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <cstdint>
 #include <limits>
-#include <numeric>
 #include <stdexcept>
 
 namespace lead_a1 {
@@ -22,8 +21,7 @@ inline constexpr std::uint32_t arm_reference_hz = 456'000'000;
   }
   constexpr std::uint32_t sharc_clocks_per_frame = 4'608;
   const auto sharc_hz = sample_rate * sharc_clocks_per_frame;
-  const auto divisor = std::gcd(arm_reference_hz, sharc_hz);
-  return {.numerator = arm_reference_hz / divisor, .denominator = sharc_hz / divisor};
+  return reduced_clock_ratio(arm_reference_hz, sharc_hz);
 }
 
 class DspCadence {

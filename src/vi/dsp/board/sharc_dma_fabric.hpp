@@ -45,6 +45,13 @@ public:
 
   [[nodiscard]] SharcMemoryBus &memory_bus() { return bus_; }
 
+  // An admitted clock can either move one selected SPORT word or
+  // select a later transfer. A competing grant stays with the owner.
+  struct LocalGrant {
+    std::optional<SharcMemoryRequest> word;
+  };
+
+  [[nodiscard]] std::optional<LocalGrant> local_grant() const;
   void deliver_event();
   // The owner holds external inputs constant. Age only up to the next
   // RAM grant, descriptor event or producer selection. A queued word may
@@ -67,6 +74,7 @@ private:
   void validate_chain(const SharcDmaFabricState &initial, const SharcDmaChainState &chain) const;
   void select();
   void submit();
+  [[nodiscard]] bool grant_selected();
   void service(const SharcDmaCandidate &candidate);
   void service_chain(SharcDmaChainState &chain, SharcSportDma &dma);
   void idle() const;

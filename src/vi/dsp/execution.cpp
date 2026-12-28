@@ -441,9 +441,11 @@ std::uint32_t SharcExecution::dma_deadline(const DmaWindow &window, std::uint32_
   return static_cast<std::uint32_t>(std::min(through, std::uint64_t{window.clocks}));
 }
 
-bool SharcExecution::local_dma_irq(unsigned transport) const {
-  return spi_.state().interrupt_pending || application_.dai_low_p2_pending() ||
-         application_.sport_frame_pending(transport);
+bool SharcExecution::new_dma_irq(unsigned transport, SharcStartup::InterruptSample latched) const {
+  // Admission has already latched these masked levels. A new request
+  // needs an interrupt check before the next packet can issue.
+  return spi_.state().interrupt_pending || (!latched.dai && application_.dai_low_p2_pending()) ||
+         (!latched.sport && application_.sport_frame_pending(transport));
 }
 
 std::uint32_t SharcExecution::deliver_native_dma(void *opaque,
@@ -456,22 +458,25 @@ std::uint32_t SharcExecution::deliver_native_dma(void *opaque,
   const auto elapsed = work.progress.elapsed + boundary.settled;
   using Kind = SharcApplicationIo::LocalEvent::Kind;
   if (work.progress.elapsed + boundary.deadline != context.deadline || !context.pending ||
-      context.pending->kind != Kind::dma || context.pending->stereo ||
-      context.pending->stereo_start || context.pending->offset >= window.link.limit ||
-      owner.local_dma_irq(work.interval.transport)) {
+      context.pending->offset > window.link.limit ||
+      owner.new_dma_irq(work.interval.transport, context.latched)) {
     return 0;
   }
-  const auto request = owner.application_.selected_local_word();
-  if (!request || !owner.startup_.local_dma_preserves_code(request->access, request->kind)) {
+  const auto grant = owner.application_.local_grant();
+  if (!grant || (grant->word && !owner.startup_.local_dma_preserves_code(grant->word->access,
+                                                                         grant->word->kind))) {
     return 0;
   }
-  if (!owner.transfer_word(work, *context.pending)) {
-    throw std::logic_error("A private native DMA fence reached the peer");
-  }
+  // At the link deadline transfer_word requires the peer's immutable
+  // word. A closed or absent peer leaves the event for ordinary issue.
+  if (!owner.transfer_word(work, *context.pending)) { return 0; }
+  work.progress.transmits += static_cast<unsigned>(context.pending->kind == Kind::transmit);
+  work.progress.completions += static_cast<unsigned>(context.pending->kind == Kind::completion);
   ++work.progress.dma_events;
   context.pending.reset();
   if (owner.spi_.state().interrupt_pending) { owner.application_.mark_dma_interrupt(); }
-  if (!owner.application_.can_continue_dma() || owner.local_dma_irq(work.interval.transport)) {
+  if (!owner.application_.can_continue_dma() ||
+      owner.new_dma_irq(work.interval.transport, context.latched)) {
     context.deadline = elapsed;
     return 0;
   }
@@ -538,14 +543,19 @@ SharcStartup::ApplicationProgress SharcExecution::run_interval_packet(NativeDmaC
                                                                       SharcStartup::Window grant) {
   auto &work = context.work;
   const auto &pending = context.pending;
-  using Kind = SharcApplicationIo::LocalEvent::Kind;
   const auto available = work.admitted - std::min(work.admitted, work.progress.elapsed);
   const SharcStartup::LocalDmaFence fence{.context = &context,
                                           .limit = static_cast<std::uint32_t>(available),
                                           .deliver = deliver_native_dma};
-  if (grant.resume_requests && work.interval.dma && grant.native_limit == 0 && pending &&
-      pending->kind == Kind::dma && !pending->stereo && !pending->stereo_start) {
-    grant.local_dma = &fence;
+  if (pending && work.interval.dma && grant.native_limit == 0 && !grant.control_pending) {
+    if (!grant.resume_requests) {
+      grant.resume_requests =
+          work.owner.startup_.native_resume_requests(work.interval.core, work.interval.transport);
+    }
+    if (grant.resume_requests) {
+      context.latched = *grant.resume_requests;
+      grant.local_dma = &fence;
+    }
   }
   return work.owner.startup_.execute_private_interval(work.interval.core, grant);
 }

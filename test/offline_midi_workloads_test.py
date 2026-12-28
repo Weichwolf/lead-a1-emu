@@ -3,6 +3,7 @@
 
 from argparse import Namespace
 from functools import cache
+import hashlib
 import json
 from pathlib import Path
 import struct
@@ -12,6 +13,7 @@ import tempfile
 from unittest.mock import patch
 import wave
 
+from original_four_note_reference import host_telemetry, native_objects_built, verify_trace
 from offline_workload_matrix import (WORKLOADS, Workload, portable_midi, run_matrix,
                                      verify_blofeld_capture, verify_capture)
 
@@ -89,6 +91,44 @@ def verify_portable_midi(binary):
             decoded.append((tick, *message))
         assert pos == len(midi) and tick == frames
         assert decoded == [event for event in events if event != (2048, 176, 115, 8)]
+
+
+def verify_diagnostics(binary):
+    def rejected(check, *args, **kwargs):
+        try:
+            check(*args, **kwargs)
+        except ValueError:
+            return
+        raise AssertionError(f"Invalid input accepted by {check.__name__}")
+
+    builds = ("Native objects built startup armv5=0 sharc=0\n"
+              "Native objects built render armv5=0 sharc=0\n")
+    native_objects_built(builds, require_warm=True)
+    for bad in ("", builds + builds, builds.replace("startup armv5=0", "startup armv5=1"),
+                builds.replace("render armv5=0 sharc=0", "render armv5=0 sharc=2")):
+        rejected(native_objects_built, bad, require_warm=True)
+    owners = ("DSP ownership startup control=9 deferred=2 link_intervals=3\n"
+              "DSP ownership render control=1 deferred=0 link_intervals=4\n")
+    result = host_telemetry(owners, 1)["dsp_ownership"]
+    assert result["startup"] == {"control": 9, "deferred": 2, "link_intervals": 3}
+    assert result["render"] == {"control": 1, "deferred": 0, "link_intervals": 4}
+    for bad in (owners + owners, owners.splitlines()[0], owners.replace("control=1", "control=-1")):
+        rejected(host_telemetry, bad, 1)
+
+    # The final sample still admits a simultaneous pad event. A later FLAG is excluded.
+    records = [(4, 0x123456789ABC, 0x92001, 2, 1, 48, 1), (8, 6, 0, 6, 0, 0, 0),
+               (8, 2, 2, 4, 0, 0, 0), (8, 3, 0, 7, 0, 0, 0)]
+    expected = b"A1TRACE1" + b"".join(struct.pack("<QQIBBBB", *row) for row in records)
+    digest = hashlib.sha256(expected).hexdigest()
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "cutoff.trace"
+        subprocess.run([binary, "--check-trace-capture", path], check=True)
+        assert path.read_bytes() == expected
+        assert verify_trace(path, 3, digest) == {"events": 3, "sha256": digest}
+        for bad in (b"", expected[:-1], expected + b"x", expected[:-1] + b"x",
+                    expected[:32] + expected[56:80] + expected[32:56] + expected[80:]):
+            path.write_bytes(bad)
+            rejected(verify_trace, path, 3, digest)
 
 
 def verify_fixture_capture():
@@ -259,6 +299,7 @@ def main(binary):
     bad = subprocess.run([binary, "--describe-workload", "unknown"], capture_output=True, text=True)
     assert bad.returncode and "Unknown MIDI workload" in bad.stderr
     verify_portable_midi(binary)
+    verify_diagnostics(binary)
     verify_fixture_capture()
     verify_blofeld_fixture_capture()
     verify_matrix_repeats()

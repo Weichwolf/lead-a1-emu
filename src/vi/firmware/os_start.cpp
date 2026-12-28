@@ -167,10 +167,9 @@ public:
       return;
     }
     const auto &registers = processors.mcu.state().registers;
-    constexpr std::uint32_t foreground_pc = 0xc0159da4;
     constexpr std::uint32_t foreground_link = 0xc0173ca0;
     foreground_entered_ |=
-        registers.r.back() == foreground_pc && registers.r[14] == foreground_link;
+        registers.r.back() == os_foreground_entry && registers.r[14] == foreground_link;
     if (foreground_entered_ && board_.mcasp_streaming() && original_midi_listener(ram)) {
       callbacks_->start(callbacks_->owner);
       // PCM publication runs on the ARM owner. Defer host service until
@@ -335,6 +334,7 @@ void run_os(std::span<const char> bundle, std::optional<OsHostIo> host, EepromIn
         if (!irq_prepared) {
           // The guest has installed its vector and the SRAM callback code is available.
           image = prepare_os_irq(ram.arm_memory(), profile);
+          if (profile == OsArmProfile::a1r_application) { variant = os_application_variant; }
           static_cast<void>(mcu.install(image, variant));
           irq_prepared = true;
         }

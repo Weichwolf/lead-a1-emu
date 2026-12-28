@@ -43,6 +43,12 @@ Each item records the current evidence and the remaining acceptance work.
    The local-control continuation fixture exercises a PC below the first
    SPORT section. The section index checks that bound before computing
    the offset, including in the ASan/UBSan build.
+   The ARM owner fixture checks interrupt delivery across the 8 KiB unit
+   boundary. The serial test changes a live route through the posted IOP
+   bridge. The DMA test checks an active-phase SPORT launch, contention
+   on the same bank, a refused grant and retry without another bus clock.
+   The owner fixture checks a fresh DAI level, a selection followed by an
+   intervening SRAM write, and a closed sender at the receive deadline.
    The ARM register test checks both predicate
    outcomes, a deadline after TST, reentry and a back edge across a
    1,801-block LLVM function on Apple Silicon. The owner samples DAI and
@@ -157,9 +163,31 @@ Each item records the current evidence and the remaining acceptance work.
    Qualify full firmware USB-MIDI and Sound Manager separately.
 
 5. Audio and performance — partial
+   The four-note checker can verify the complete trace digest and require
+   object reuse from process start. Its fixture retains simultaneous events
+   at the final DAC tick and rejects reordered records, malformed cutoffs,
+   incomplete captures and missing or inconsistent ownership reports.
    Firmware readiness and committed PCM frames trigger host service.
    JACK can also signal queued MIDI and endpoint errors. The offline
    replay checks that each service after readiness has fresh PCM.
+   ARMv5 801888a and SHARC d866215 on Mac17,5 (A18 Pro, macOS 27.2.1)
+   reproduce the reference PCM and complete ordered trace below. ARM0
+   reaches both DSPs and the UART listener at tick 88,564,249. The replay
+   dispatches no periodic SHARC, serial, PRU or AUXCLK events and makes
+   no calls to the serial pin reference. The two owners grant 241,134
+   startup control intervals and 164 deferred polls. There are 47,208
+   link intervals at startup and 34,834 in playback.
+   Five fresh trace-free LLVM 19.1.7 Release processes reused every ARM
+   and DSP object. Startup took 5.16499 s median. Rendering 0.170667 s
+   took 4.51850, 1.37960, 1.37389, 1.77619 and 1.52418 s in order
+   (median 1.52418 s, 0.111973x). The first run overlapped heavy compiler
+   activity. Median work was 2,850,175 host instructions and 849,610
+   cycles per frame. ARM collection accounted for 80.96% of playback
+   at the median. The 1x gate remains open. No live qualification here.
+   Worker    ARM collection (ms)    Peer wait (ms)    Idle (ms)
+   DSP0               1023.447           123.073      491.902
+   DSP1                210.511            74.531      417.727
+
    VM 4697649 with ARMv5 be05714 and SHARC 4090fa3 matches the Mac
    four-note PCM reference from VM 9444617. The replay contains 8,192
    stamped 48 kHz PCM frames, 27 UART1 bytes and 1,772,678 ordered effects. The

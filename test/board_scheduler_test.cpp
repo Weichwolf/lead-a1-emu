@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "vi/board/audio_clock.hpp"
 #include "vi/board/scheduler.hpp"
+#include "vi/dsp/peripherals/sharc_clock.hpp"
 
 #include <array>
 #include <cstdint>
@@ -185,6 +186,10 @@ void malformed_state_and_boundaries() {
 void cadence_budget_matches_scalar_steps() {
   constexpr auto rate_44_1_khz = 44'100U;
   constexpr auto rate_48_khz = 48'000U;
+  constexpr lead_a1::SharcClockRatio ratio_44_1_khz{.numerator = 11'875, .denominator = 5'292};
+  constexpr lead_a1::SharcClockRatio ratio_48_khz{.numerator = 2'375, .denominator = 1'152};
+  require(lead_a1::application_clock(rate_44_1_khz) == ratio_44_1_khz);
+  require(lead_a1::application_clock(rate_48_khz) == ratio_48_khz);
   constexpr std::array rates{rate_44_1_khz, rate_48_khz};
   constexpr auto largest = std::numeric_limits<std::uint64_t>::max();
   for (const auto rate : rates) {

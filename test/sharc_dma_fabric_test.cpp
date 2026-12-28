@@ -231,7 +231,10 @@ void failure_and_independent_owner_repair() {
   rejected([&] { f.owner().deliver_event(); }, "word-address=0x80100");
   const auto held = f.owner().snapshot();
   require(f.pdap.snapshot() == receiver && held.memory_bus.clocks == 3 &&
-          held.memory_bus.granted[0].has_value() && f.pdap.interrupts().dma == 0 &&
+          held.memory_bus.granted[0].has_value() && must(held.arbiter.transfer).submitted &&
+          must(held.arbiter.transfer).remaining_half_pclk == 0 &&
+          held.memory_bus.granted[0] == must(held.arbiter.transfer).candidate.request &&
+          !f.owner().local_grant() && f.pdap.interrupts().dma == 0 &&
           f.dai_interrupt.read(dai_shadow_low) == 0);
   const auto control = f.control.snapshot();
   rejected([&] { f.owner().deliver_event(); }, "retry/consume");
@@ -518,6 +521,43 @@ void first_two_sport_pairs_can_own_the_fabric() {
            "unbound producer");
 }
 
+void sport_launch_on_active_phase() {
+  using Phase = lead_a1::SharcPeripheralPhase;
+  for (const bool compete : {false, true}) {
+    Fixture f;
+    f.sport_ready();
+    f.bind();
+    auto &owner = f.owner();
+    auto &bus = owner.memory_bus();
+    require(!must(owner.local_grant()).word);
+    owner.deliver_event();
+    const auto request = must(must(owner.local_grant()).word);
+    require(request.access.address == sport_address && request.kind == lead_a1::AccessKind::write &&
+            request.value == sport_data && owner.quiet_prefix(8) == 1);
+    require(owner.advance_idle(1) && bus.state().next_phase == Phase::active &&
+            !bus.grant(Bus::io0) && !f.sport(1).interrupt_request());
+    if (compete) {
+      bus.request(Bus::io1, {.access = {.address = sport_address}});
+      require(!owner.local_grant());
+    }
+    owner.deliver_event();
+    const auto after = owner.snapshot();
+    require(after.memory_bus.clocks == 3 && after.memory_bus.next_phase == Phase::gap &&
+            !after.memory_bus.io1_held && !after.memory_bus.pending[0] &&
+            !after.memory_bus.granted[0] && !after.arbiter.transfer &&
+            (compete ? !owner.local_grant() : !must(owner.local_grant()).word) &&
+            f.sport(1).interrupt_request() &&
+            f.memory.read({.address = sport_address}) == sport_data);
+    require(after.memory_bus.pending[1].has_value() == compete &&
+            after.memory_bus.carried[1] == compete && !bus.grant(Bus::io1));
+    if (compete) {
+      owner.deliver_event();
+      require(bus.state().clocks == 4 && bus.grant(Bus::io1) &&
+              bus.execute(Bus::io1) == sport_data);
+    }
+  }
+}
+
 void queued_word_waits_for_sram() {
   Fixture f;
   f.sport_ready();
@@ -700,6 +740,7 @@ int main() try {
   failed_tcb_word_restores_and_retries_without_time();
   malformed_bus_owner_pair();
   first_two_sport_pairs_can_own_the_fabric();
+  sport_launch_on_active_phase();
   queued_word_waits_for_sram();
   second_lane_owns_the_only_request();
   select_local_idp_before_its_first_memory_grant();

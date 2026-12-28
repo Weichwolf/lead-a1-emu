@@ -199,24 +199,34 @@ render timer stops. Record whether the native object cache was cold or warm.
 
   ctest --preset release -R '^offline_midi_workloads$'
 
-Verify the reference four-note run with the pinned OS and EEPROM fixture using
-the complete stamped DAC capture and the runner's output. For the macOS
-throughput check, collect the log with detailed board tracing disabled.
+Run two separate checks of the same four-note replay. Use a fresh
+directory for the captures. The first run prepares missing objects and
+records the entire guest event stream. The second measures warm playback
+with detailed tracing disabled.
 
-  build/release/original-offline-ram --workload four-note \
-    doc/local/reference/firmware.bin doc/local/references/vm-eeprom.bin \
-    build/four-note.dac >build/four-note.log 2>&1
-  python3 test/original_four_note_reference.py build/four-note.dac build/four-note.log \
-    --min-realtime-factor 4
+  run=$(mktemp -d build/four-note.XXXXXX)
+  firmware=doc/local/reference/firmware.bin
+  eeprom=doc/local/references/vm-eeprom.bin
+  build/release/original-offline-ram --workload four-note "$firmware" "$eeprom" \
+    "$run/traced.dac" "$run/events.trace" >"$run/traced.log" 2>&1
+  python3 test/original_four_note_reference.py "$run/traced.dac" "$run/traced.log" \
+    --trace "$run/events.trace" --require-zero-sharc-reference-dispatches \
+    --require-zero-periodic-dispatches
+  build/release/original-offline-ram --workload four-note "$firmware" "$eeprom" \
+    "$run/warm.dac" >"$run/warm.log" 2>&1
+  cmp "$run/traced.dac" "$run/warm.dac"
+  python3 test/original_four_note_reference.py "$run/warm.dac" "$run/warm.log" \
+    --require-warm --require-zero-sharc-reference-dispatches \
+    --require-zero-periodic-dispatches --min-realtime-factor 1
 
 The capture fingerprint and readiness tick come from Lead A1 #14,
-comment 7866374272. Omitting the throughput threshold checks the full capture
-and reports the measured rate.
-
-The runner reports calls to the shared SHARC reference serial exchange before
-and after readiness. Add --require-zero-sharc-reference-dispatches to enforce
-zero calls in both phases. Full serial qualification also covers the other
-guest-facing transports.
+comment 7866374272. The trace digest in doc/coverage.txt covers 1,772,678
+ordered effects, the A1TRACE1 header and the final cutoff. The warm check
+requires full native object reuse in both phases. The timing gate for #347
+is 1x on the Mac. Use --min-realtime-factor 4 for the subsequent macOS goal
+or omit the threshold to measure throughput without a timing gate.
+The report separates processor control work and link intervals from
+periodic scheduler dispatches and calls to the serial pin reference.
 
 For headless playback on Linux, start the VM against an existing 48 kHz JACK
 session with the local EEPROM image described below:

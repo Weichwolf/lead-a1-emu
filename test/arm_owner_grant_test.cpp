@@ -351,14 +351,16 @@ void stable_status_execution() {
   require(execute(true) == execute(false), "Certified polling changed full ARM state");
 }
 
-void interrupt_after_code_transfer() {
+enum class Boundary : std::uint8_t { transfer, unit };
+
+void interrupt_after_code_transfer(Boundary boundary) {
   constexpr std::uint32_t target = 0x1100;
   constexpr std::uint32_t initial_r0 = 7;
   constexpr std::uint32_t system_mode = 0x1f;
   constexpr std::array normal{irq_mode};
   constexpr std::array system{system_mode};
   constexpr std::array irq_vectors{irq_vector};
-  // B target, followed in the destination variant by ADD r0, r0, #1.
+  // B target, followed at the destination by ADD r0, r0, #1.
   constexpr auto branch_displacement = std::byte{0x3e};
   constexpr auto branch_opcode = std::byte{0xea};
   constexpr auto immediate_opcode = std::byte{0xe2};
@@ -385,11 +387,22 @@ void interrupt_after_code_transfer() {
                             armv5::VariantLayout{.variant = 1, .regions = layouts}};
   const std::array transitions{
       armv5::CodeTransition{.source_variant = 0, .destination_variant = 1, .address = target}};
-  const auto image = lead_a1::prepare_arm({.identity = "owned UART IRQ at a native transfer",
-                                           .variants = variants,
-                                           .layouts = memories,
-                                           .transitions = transitions,
-                                           .interrupt_vectors = irq_vectors});
+  const bool transfer = boundary == Boundary::transfer;
+  const std::array code{source_spans.front(), destination_spans[0], destination_spans[1]};
+  const std::array entries{entry, irq_vector};
+  const std::array unified{armv5::CodeVariant{.spans = code, .entries = entries}};
+  const auto image =
+      transfer ? lead_a1::prepare_arm({.identity = "owned UART IRQ at a native transfer",
+                                       .variants = variants,
+                                       .layouts = memories,
+                                       .transitions = transitions,
+                                       .interrupt_vectors = irq_vectors})
+               : lead_a1::prepare_arm({.identity = "owned UART IRQ at a unit boundary",
+                                       .variants = unified,
+                                       .layouts = std::span(memories).first(1),
+                                       .transitions = {},
+                                       .interrupt_vectors = irq_vectors},
+                                      {.callbacks = {}, .arm_unit_bytes = target - entry});
   const std::array regions{
       armv5::Memory::Region{
           .address = irq_vector, .bytes = exception_code, .writable = false, .executable = true},
@@ -408,31 +421,34 @@ void interrupt_after_code_transfer() {
   core.set_registers(registers);
   static_cast<void>(core.install(image, 0));
   const auto branch_result = core.run(1);
-  require(branch_result.execution == armv5::ExecutionState::transfer &&
-              branch_result.progress.instructions == 1 && core.state().registers.r[15] == target,
-          "The source branch must retire at the declared native transition");
+  const auto expected = transfer ? armv5::ExecutionState::transfer : armv5::ExecutionState::ready;
+  require(branch_result.execution == expected && branch_result.progress.instructions == 1 &&
+              core.state().registers.r[15] == target,
+          "The source branch must retire at the declared native boundary");
   board.arm_boundary(first_stop);
   const auto lines = board.interrupt_lines();
-  require(lines.irq && !lines.fiq && !board.ready_interrupt(lines),
-          "The device IRQ must be present during the pending transfer");
-  static_cast<void>(core.install(image, 1));
-  require(!board.ready_interrupt(lines),
-          "Installation leaves the transfer pending until execution");
+  require(lines.irq && !lines.fiq, "The UART must assert IRQ at the branch destination");
   const auto before = core.state().progress;
-  const auto grant = core.run_until(first_stop + instruction_bytes, lines);
-  require(grant.execution == armv5::ExecutionState::ready && grant.progress.instructions == 0 &&
-              grant.progress.base_cycles == 0 && core.state().registers.r[15] == target &&
-              core.state().registers.r[0] == initial_r0,
-          "The owner grant must settle the transfer before executing its destination");
+  if (transfer) {
+    require(!board.ready_interrupt(lines), "The transfer must defer IRQ");
+    static_cast<void>(core.install(image, 1));
+    require(!board.ready_interrupt(lines),
+            "Installation leaves the transfer pending until execution");
+    const auto grant = core.run_until(first_stop + instruction_bytes, lines);
+    require(grant.execution == armv5::ExecutionState::ready && grant.progress.instructions == 0 &&
+                grant.progress.base_cycles == 0 && core.state().registers.r[15] == target &&
+                core.state().registers.r[0] == initial_r0,
+            "The owner grant must settle the transfer before executing its destination");
+  }
   const auto interrupt = board.ready_interrupt(lines);
   if (!interrupt || interrupt->kind != armv5::InterruptRequest::Kind::irq) {
-    throw std::runtime_error("The owner must resample IRQ after the transfer becomes ready");
+    throw std::runtime_error("The owner must see IRQ as soon as the destination becomes ready");
   }
   core.interrupt(*interrupt);
   const auto after = core.state();
   require(after.registers.r[15] == irq_vector &&
               after.registers.r[14] == target + instruction_bytes &&
-              after.registers.spsr == system_mode &&
+              after.registers.spsr == system_mode && after.registers.r[0] == initial_r0 &&
               after.progress.instructions == before.instructions &&
               after.progress.base_cycles == before.base_cycles + 3,
           "The IRQ must save the destination PC before its first instruction retires");
@@ -557,14 +573,14 @@ void compare_timer_grants(bool change_period) {
               grouped.grants == (change_period ? reprogrammed_grants : compare_grants),
           "ARM grants must end at compare, UART, write or requested execution boundaries");
 }
-
 }
 
 int main() try {
   dense_register_joins();
   stable_status_grant();
   stable_status_execution();
-  interrupt_after_code_transfer();
+  interrupt_after_code_transfer(Boundary::transfer);
+  interrupt_after_code_transfer(Boundary::unit);
   for (const bool rewrite_period : {false, true}) { compare_timer_grants(rewrite_period); }
   for (auto route : {Route::irq, Route::fiq, Route::both}) { compare(route); }
   return 0;

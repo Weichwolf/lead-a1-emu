@@ -69,6 +69,7 @@ public:
   void retire(SharcMemoryBus &bus);
 
 private:
+  friend class SharcDmaFabric;
   void idle() const;
   SharcControl &control_;
   SharcMemory &memory_;
